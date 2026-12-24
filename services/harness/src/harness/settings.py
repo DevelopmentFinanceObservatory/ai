@@ -90,12 +90,10 @@ DIGEST_HISTORY = HistorySettings.model_construct(
 )
 
 
-# How long after its deadline `harness.studio.refresh` cancels a refresh, and how
-# long the website waits for one. A refresh answers by its deadline plus the
-# grace, so the largest deadline accepted is the caller's timeout less the grace.
-LIVE_REFRESH_HARD_STOP_GRACE_S = 8.0
+# How long the website waits for a refresh, and the longest one may run, which leaves the
+# answer time to reach the website.
 LIVE_REFRESH_CALLER_TIMEOUT_S = 60.0
-LIVE_REFRESH_DEADLINE_MAX_S = LIVE_REFRESH_CALLER_TIMEOUT_S - LIVE_REFRESH_HARD_STOP_GRACE_S
+LIVE_REFRESH_DEADLINE_MAX_S = LIVE_REFRESH_CALLER_TIMEOUT_S - 8.0
 
 
 def normalise_thinking_level(
@@ -201,17 +199,10 @@ class Settings(BaseServiceSettings):
     `studio_api_token`: the studio routes refuse it, so one value for both would
     close them.
 
-    `live_refresh_deadline_s` is how long one refresh has before its replay
-    starts no new mint, verb, or publish. The run is cancelled
-    `LIVE_REFRESH_HARD_STOP_GRACE_S` (8 s) later and answers `pending`, so no
-    request runs past 53 s at the default of 45. The website gives the call
-    `LIVE_REFRESH_CALLER_TIMEOUT_S` (60 s), which leaves it 7 s to receive that
-    answer. A value above `LIVE_REFRESH_DEADLINE_MAX_S` (52, the caller's timeout
-    less the grace) is refused: its hard stop would fall after the website had
-    given up, so the `pending` answer would reach nobody. A root mint needs about
-    25 s of the deadline left to start (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`),
-    and the reads before the replay take a few seconds, so a value under 30 never
-    mints a root and is refused.
+    `live_refresh_deadline_s` is how long one refresh may run before it is cancelled and
+    answers `pending`. The website gives the call `LIVE_REFRESH_CALLER_TIMEOUT_S` (60 s), so
+    a value above `LIVE_REFRESH_DEADLINE_MAX_S` (52) is refused: the answer would come after
+    the website had given up.
 
     `live_refresh_requests_per_s`, `live_refresh_burst`, and
     `live_refresh_max_in_flight` are the refresh route's own token bucket and
@@ -221,8 +212,7 @@ class Settings(BaseServiceSettings):
     most 20 data cards and asks for all of them as it opens. The rate is 2 a
     second because the website asks about a card once in 300 s whatever the
     traffic, so only a `pending` poll repeats sooner. The cap is 8, half the
-    combined server's default of 16, since a refresh that replays holds its slot for up
-    to 53 s against a tool call's 45.
+    combined server's default of 16.
 
     The `turn_*`, `model_first_chunk_s` and `studio_fallback_model` fields
     bound one request (one POST
@@ -324,7 +314,7 @@ class Settings(BaseServiceSettings):
     # The refresh route's credential, deadline, and limits; see the class docstring.
     live_refresh_principal: str | None = None
     live_refresh_deadline_s: float = Field(
-        default=45.0, ge=30.0, le=LIVE_REFRESH_DEADLINE_MAX_S, allow_inf_nan=False
+        default=45.0, gt=0, le=LIVE_REFRESH_DEADLINE_MAX_S, allow_inf_nan=False
     )
     live_refresh_requests_per_s: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     live_refresh_burst: int = Field(default=20, ge=1)

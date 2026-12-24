@@ -12,6 +12,7 @@ from typing import Any
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RefusalEnvelope, refusal_code
 from common.reading.held_note import (
@@ -42,7 +43,7 @@ from harness.studio.clients.resolver import (
 from harness.wire.frames import log_unreadable_card, stored_card_fault
 
 logger = logging.getLogger(__name__)
-# The `spec_id` prefix of a frame an analysis verb computed.
+# The `spec_id` prefix of a frame dfo-apis' version 1 analysis runner computed.
 _DERIVED_PREFIX = "ops_"
 
 
@@ -510,22 +511,27 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
 
 
 async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The warnings dfo-apis serves for the derived (`ops_`) frame `frame_ref`
-    (`harness.cards.frames.derived.derived_warnings`), one read per card. Empty for a
-    retrieval's frame or a pair that is not complete.
+    """The warnings dfo-apis serves for the calculated frame `frame_ref`, one read per card:
+    those the version of a derived `/v2` dataset states with a `detail`, from the trace the
+    store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
+    and those of a derived (`ops_`) frame's manifest
+    (`harness.cards.frames.derived.derived_warnings`). Empty for a retrieval's frame or a
+    pair that is not complete.
 
     A failed read logs the frame at WARNING and leaves the card to render
     with its retrievals' warnings and those the step that produced the frame
     raised (`harness.cards.frames.provenance.ProvenanceStore.warnings`).
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
-    if not (
-        isinstance(spec_id, str)
-        and spec_id.startswith(_DERIVED_PREFIX)
-        and isinstance(content_version, str)
-        and content_version
-    ):
+    if not (isinstance(spec_id, str) and isinstance(content_version, str) and content_version):
         return []
+    if not spec_id.startswith(_DERIVED_PREFIX):
+        derivation = await stored_derivation(spec_id, content_version, logger=logger)
+        return [
+            {**warning, "message": warning["detail"]}
+            for warning in derivation.get("warnings") or ()
+            if warning.get("detail")
+        ]
     try:
         return await derived_warnings(FrameRef(spec_id=spec_id, content_version=content_version))
     except DerivedUnread as exc:

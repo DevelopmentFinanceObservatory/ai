@@ -298,22 +298,17 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "skill_resource_not_found": "The skill publishes no file at this path.",
     "rollup_not_summable": "The data does not add up across the groups asked for.",
     "open_role_unavailable": _DEFINITION,
-    "derived_dataset_unavailable": (
-        "{name} asked for a sum, a breakdown, a cut of totals or a changed scope, which "
-        "needs a derived dataset this deployment cannot build yet. Call get_data with the "
-        "spec_id alone to read the dataset as stored."
-    ),
 }
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     "derived_dataset_unavailable": Row(
         template=(
-            "A dataset or frame passed to {name} is a stored dataset version, and this "
-            "deployment cannot compute steps over one yet. Read its values with get_data "
-            "or describe."
+            "One frame passed to {name} was fetched the earlier way, and no calculation "
+            "reads it beside a newer one. Search for its data again, call get_data on what "
+            "the search finds, repeat the steps made on it, and pass the new frame."
         ),
-        data=("spec_id", "content_version"),
+        data=("spec_id",),
     ),
     **_common(
         "service_unavailable",
@@ -840,20 +835,14 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out yet, "
-            "in time or because the data service is not ready. {retry}"
+            "The latest period of the data this chart shows could not be worked out yet. {retry}"
         )
     ),
     ("write_component", "rolling_replay_refused"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out, so "
-            "{name} did not draw it."
-        )
-    ),
-    ("write_component", "rolling_replay_not_configured"): Row(
-        template=(
-            "This deployment cannot work out the latest period of the series a chart shows, "
-            "so {name} did not draw it."
+            "This data was computed the earlier way, and its latest period does not hold for "
+            "the series this chart shows. Search for the data again, call get_data on what the "
+            "search finds, run the steps again on it, then pass that frame to {name}."
         )
     ),
     ("write_component", "title_quotes_rolling_period"): Row(

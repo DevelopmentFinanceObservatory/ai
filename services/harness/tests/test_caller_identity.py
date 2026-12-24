@@ -282,8 +282,7 @@ class _Apis:
                     return httpx2.Response(403, json={"code": "forbidden", "retryable": False})
                 return self._written(200, revision=2)
             if path.startswith("/v2/datasets/") and upstream == "analysis":
-                # No `/v2` dataset under the bare id, so the verb sends it as a Spec
-                # (`analysis_mcp.runner.tree.bare_spec_refusal`).
+                # dfo-apis has no `/v2` dataset under the id the verb names.
                 return problem_response("not_found")
             unheld = path.startswith("/v2/datasets/")
             return problem_response("dataset_unknown") if unheld else httpx2.Response(200, json={})

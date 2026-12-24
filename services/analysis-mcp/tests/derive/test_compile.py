@@ -1049,6 +1049,9 @@ def test_each_form_with_no_step_is_refused_by_name(calls: list[Call], reason: st
 
     assert isinstance(refusal, DeriveRefusal), refusal
     assert refusal.reason == reason
+    if reason in API_GAPS and reason != Reason.PLACE_LEVEL:
+        # The edit of a level names the column to filter.
+        assert API_GAPS[Reason(reason)][1] in refusal.detail
 
 
 @pytest.mark.parametrize(
@@ -1068,6 +1071,7 @@ def test_a_frame_too_deep_or_at_two_versions_is_refused(
 
     assert isinstance(refusal, DeriveRefusal)
     assert refusal.reason == (reason or Reason.SEVERAL_VERSIONS)
+    assert ("Call get_data on" in refusal.detail) is (reason is None)
 
 
 def _sums(count: int) -> tuple[list[Call], dict[tuple[str, str], SourceFrame]]:
@@ -1418,5 +1422,5 @@ def test_the_role_columns_of_a_dataset_are_never_assumed() -> None:
 
 
 def test_every_gap_has_a_reason_no_other_table_names() -> None:
-    assert all(API_GAPS.values())
+    assert all(gap and edit for gap, edit in API_GAPS.values())
     assert set(API_GAPS) < set(Reason)

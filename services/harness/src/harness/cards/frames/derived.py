@@ -6,7 +6,7 @@ harness reader of a verb's result reads it from dfo-apis
 (`analysis_mcp.runner.client`):
 
 - `derived_recipe` is the frame's recipe as the runner stored it, from the
-  frame's manifest. `harness.cards.rolling.cards` replays it, and
+  frame's manifest. `harness.cards.rolling.cards` reads from it whether the frame rolls, and
   `harness.studio.clients.executor.McpExecutor.publish_result` takes its replay
   key.
 - `derived_file` is the frame's rows as its Parquet file, with whether its

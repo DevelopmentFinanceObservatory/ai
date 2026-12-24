@@ -182,16 +182,17 @@ class InputManifest(StrictModel):
 
 
 class ResultFrame(StrictModel):
-    """One terminal frame a run produced: a root `spec_` frame or a derived `ops_` one."""
+    """One terminal frame a run produced: a version of a dataset (`spec_`), retrieved or
+    computed, or a frame computed as version 1 does (`ops_`)."""
 
     spec_id: str = Field(pattern=r"^(?:spec|ops)_[0-9a-f]{32}$")
     content_version: str = Field(pattern=r"^(?:cv|ocv)_[0-9a-f]{32}$")
 
 
 class Publication(StrEnum):
-    """Where a terminal result stands on durable publication. A root `spec_`
-    frame needs none; a derived `ops_` frame is `required` until published with
-    its replay recipe."""
+    """Where a terminal result stands on durable publication. A dataset's version
+    (`spec_`), computed or not, needs none, since dfo-apis keeps it; an `ops_` frame is
+    `required` until published with its replay recipe."""
 
     NOT_REQUIRED = "not_required"
     REQUIRED = "required"

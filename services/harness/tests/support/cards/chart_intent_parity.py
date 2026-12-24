@@ -211,27 +211,3 @@ ROWS: dict[str, Row] = {
     "life_expectancy-bar-all": Row(frame="life_expectancy", recipe="ranked_bar", show="all"),
     "life_expectancy-trend-all": Row(frame="life_expectancy", recipe="trend", show="all"),
 }
-
-
-# Why a row fails today on /v2, as the open defects that close it name it.
-# analysis-mcp refuses a verb over a `/v2` version (`derived_dataset_unavailable`), since
-# dfo-apis' analysis door reads version 1 snapshots only.
-ANALYSIS_READS_NO_V2_VERSION = (
-    "analysis-mcp derives nothing from a /v2 version, since dfo-apis' analysis door reads "
-    "version 1 snapshots only, so there is no growth, share or rolling frame to chart"
-)
-# Each row that fails today, with the defect that closes it.
-FAILING: dict[str, str] = dict.fromkeys(
-    (
-        "rolling-trend-all",
-        "rolling-bar-all",
-        "fixed-bar-listed",
-        "fixed-trend-listed",
-        "fixed-bar-listed-relative",
-        "fixed-bar-all",
-        "fixed-headline-one",
-        "fixed-headline-one-relative",
-        "share-headline-one",
-    ),
-    ANALYSIS_READS_NO_V2_VERSION,
-)

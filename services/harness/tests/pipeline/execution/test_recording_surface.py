@@ -254,9 +254,6 @@ def test_create_app_shares_one_provenance_store_between_executor_and_surface_rec
     surface_recorder = app.state.studio.surface_recorder
     assert isinstance(surface_recorder, RecordingSurface)
     assert surface_recorder._provenance is executor._provenance
-    # Every card is written by this executor, which replays a
-    # card's frame with the refresh's clients and budget.
-    assert executor._rolling_cards._replay == app.state.live_refresh.replay
 
 
 # ---------------------------------------------------------------------------

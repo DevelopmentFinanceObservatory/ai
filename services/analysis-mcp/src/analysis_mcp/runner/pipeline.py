@@ -52,7 +52,11 @@ from typing import TYPE_CHECKING, Any
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, RESULT_CAVEATS_META_KEY
+from common.mcp.meta_keys import (
+    DIGEST_LISTS_META_KEY,
+    LATEST_YEAR_META_KEY,
+    RESULT_CAVEATS_META_KEY,
+)
 from common.mcp.refusal import REPOST_RECOVERS_CODES
 from common.moves.rules import FrameFacts, moves_meta
 from common.reading.breakdown_labels import (
@@ -502,6 +506,8 @@ async def _run_on_versions(
         digest = answer.digest(labels)
     if caveats:
         meta = {**meta, RESULT_CAVEATS_META_KEY: list(caveats)}
+    if (latest := answer.version.resolved_periods) is not None and latest.period is not None:
+        meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
     sentences = [
         f"{spec_id} was read at its newest version, {read}."
         for (spec_id, _), version in frames.versions.items()

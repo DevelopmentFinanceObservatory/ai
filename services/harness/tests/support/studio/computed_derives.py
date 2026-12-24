@@ -1,0 +1,399 @@
+"""dfo-apis' derived datasets for the harness tests that run a calculation end to end.
+
+`computed_derives` puts the `/v2` routes analysis-mcp's verbs call (`analysis_mcp.derive`) in
+front of a test's `StoredVersions`: the definition of each stored dataset, the derive, the
+version request that builds it, the version and its rows. A derive is computed when its
+version is first requested, by the engine dfo-apis' own runner runs
+(`dfo_analysis_engine.run.evaluate`) over the rows of the versions it reads.
+
+The engine takes a verb's op-spec, and the posted steps are that op-spec compiled
+(`compile_derive`), so the fake keeps the op-spec each body was compiled from and refuses a
+body it has not seen. That the steps say what the op-spec says is held by analysis-mcp's
+own tests, over dfo-apis' recorded answers (`testkit.derives`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx2
+import pytest
+from analysis_mcp.derive import run as derive_run
+from analysis_mcp.derive.compile import Derive, DeriveRefusal, Pair, SourceFrame, VerbStep
+from analysis_mcp.derive.lines import column_word
+from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
+from analysis_mcp.opspec.types import Verb
+from common.apis import versions
+from common.apis.client import LiveApisClient
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
+from common.materialisation.frame_name import KIND_COLUMNS
+from common.materialisation.frame_ref import FrameRef
+from data_mcp.frames import parse
+from data_mcp.get_data import version_path
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.calls import lift_relative_years
+from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
+from dfo_frame_grammar import (
+    UNIT_COLUMN,
+    Frame,
+    frame_sha256,
+    mint_content_version,
+    unit_cells,
+    unit_codes,
+)
+from testkit import identity_v2
+from testkit.stub_transport import StubTransport, off_contract
+from testkit.v2_contract import dataset, problem_response, version_facts
+
+from .stored_versions import StoredVersions, stored_versions
+
+APIS = "http://apis.fake"
+_STORAGE = "https://storage.test/working"
+_DATASETS = "/v2/datasets"
+_SLOTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
+
+type _Compiled = tuple[VerbStep, Mapping[Pair, SourceFrame]]
+
+
+@dataclass
+class ComputedDerives:
+    """The derived datasets of one test. `builds` holds the verb of each version request that
+    computed one, in order. While `held` is clear a build waits for it, and `building` is
+    set once one waits."""
+
+    stored: StoredVersions
+    builds: list[str] = field(default_factory=list)
+    requested: list[str] = field(default_factory=list)
+    held: asyncio.Event = field(default_factory=asyncio.Event)
+    building: asyncio.Event = field(default_factory=asyncio.Event)
+    # The window a dataset's definition states, where the years its version holds do not
+    # say it.
+    windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    _read_as: dict[Pair, Frame] = field(default_factory=dict)
+    _compiled: dict[str, _Compiled] = field(default_factory=dict)
+    _bodies: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    _facts: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def transport(self) -> StubTransport:
+        return StubTransport(self.answer, apis=APIS)
+
+    def keep(self, derive: Derive, step: VerbStep, frames: Mapping[Pair, SourceFrame]) -> None:
+        self._compiled[_key(derive.body["derive"])] = (step, frames)
+
+    async def answer(self, request: httpx2.Request) -> httpx2.Response:
+        path, method = request.url.path, request.method
+        if method == "POST" and path == _DATASETS:
+            return self._derived(json.loads(request.content)["derive"])
+        for spec_id, body in self._bodies.items():
+            if method == "GET" and path == f"{_DATASETS}/{spec_id}":
+                return _dataset(httpx2.codes.OK, spec_id, body)
+            if method == "POST" and path == versions.VERSIONS_ROUTE.format(id=spec_id):
+                return await self._version(spec_id, body)
+        for spec_id, facts in (self._facts | self.stored.facts).items():
+            if method == "GET" and (served := self._read(request, spec_id, facts)) is not None:
+                return served
+        if (stored := self.stored.answer(request)) is not None:
+            return stored
+        raise AssertionError(f"unexpected call to {method} {path}")
+
+    def _read(
+        self, request: httpx2.Request, spec_id: str, facts: Mapping[str, Any]
+    ) -> httpx2.Response | None:
+        """The answer to a read of the dataset `spec_id` or of its version `facts` states."""
+        path, at = request.url.path, f"{_DATASETS}/{spec_id}"
+        if path == f"{at}/versions/{facts['id']}":
+            return _facts_reply({**facts, **_of_rows(self._frame(spec_id, facts["id"]))})
+        if path == versions.ROWS_ROUTE.format(id=spec_id, cv=facts["id"]):
+            file = f"{_STORAGE}/{spec_id}/{facts['id']}.{request.url.params['format']}"
+            return httpx2.Response(302, headers={"Location": file})
+        if path == at:
+            frame = self._frame(spec_id, facts["id"])
+            window = self.windows.get(spec_id) or _window(frame)
+            definition = _definition(frame, window=window)
+            return httpx2.Response(200, json=dataset(spec_id, definition=definition))
+        return None
+
+    def file(self, request: httpx2.Request) -> httpx2.Response:
+        data = self.stored.files.get(str(request.url.copy_with(query=None)))
+        return httpx2.Response(404) if data is None else httpx2.Response(200, content=data)
+
+    def hold(self, ref: FrameRef, frame: Frame) -> None:
+        """Serve `frame` as the stored version `ref`, whose columns of types and kinds dfo-apis
+        reads for a calculation and leaves out of the version's file."""
+        self._read_as[ref.spec_id, ref.content_version] = frame
+        kept = tuple(
+            column for column in frame.columns if not column.endswith(("_type", *KIND_COLUMNS))
+        )
+        canonical = Frame.from_table(columns=kept, table=frame.table.select(kept))
+        self.stored.facts[ref.spec_id] = self._put(ref.spec_id, ref.content_version, canonical)
+
+    def rows(self, ref: FrameRef) -> list[dict[str, Any]]:
+        """The rows of a computed version."""
+        return self._frame(ref.spec_id, ref.content_version).table.to_pylist()
+
+    def _put(self, spec_id: str, version_id: str, frame: Frame, **facts: Any) -> dict[str, Any]:
+        """The facts of the version holding `frame`, whose file is stored."""
+        data = frame_to_parquet_bytes(frame)
+        self.stored.files[f"{_STORAGE}/{spec_id}/{version_id}.parquet"] = data
+        rows = versions.ROWS_ROUTE.format(id=spec_id, cv=version_id)
+        return version_facts(
+            spec_id,
+            version_id,
+            rows_sha256=frame_sha256(frame),
+            coverage={"rows": frame.num_rows},
+            series_total=frame.num_rows,
+            files={
+                "parquet": {
+                    "href": f"{rows}?format=parquet",
+                    "bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "state": "stored",
+                }
+            },
+            **facts,
+        )
+
+    def _frame(self, spec_id: str, version_id: str) -> Frame:
+        data = self.stored.files[f"{_STORAGE}/{spec_id}/{version_id}.parquet"]
+        return frame_from_verified_parquet_bytes(data)
+
+    def _described(self, spec_id: str, version_id: str, *, verb: Verb) -> Frame:
+        """The version's rows with the columns dfo-apis adds for a calculation, whatever the
+        caller's own read asked for: the kinds of each party, and for a ranking the types of
+        its places."""
+        frame = self._read_as.get((spec_id, version_id))
+        if frame is None:
+            frame = self._frame(spec_id, version_id)
+            data = self.stored.files.get(f"{_STORAGE}/{spec_id}/{version_id}.csv")
+            if data is not None:
+                frame = version_path.with_place_types(frame, data)[0]
+        kept = tuple(
+            column
+            for column in frame.columns
+            if not column.endswith("_type")
+            or (verb is Verb.RANK and column == "observationAbout_type")
+        )
+        return Frame.from_table(columns=kept, table=frame.table.select(kept))
+
+    def _derived(self, body: Mapping[str, Any]) -> httpx2.Response:
+        if _key(body) not in self._compiled:
+            raise AssertionError(f"no verb of analysis-mcp's compiled to {json.dumps(body)}")
+        spec_id = f"spec_{_key(body)}"
+        self._bodies[spec_id] = body
+        return _dataset(httpx2.codes.CREATED, spec_id, body)
+
+    async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
+        step, frames = self._compiled[_key(body)]
+        verb = str(step.op_spec.verb)
+        self.requested.append(verb)
+        read = {name: self._latest(bound) for name, bound in body["inputs"].items()}
+        if spec_id not in self._facts or self._facts[spec_id]["inputs"] != read:
+            if not self.held.is_set():
+                self.building.set()
+                await self.held.wait()
+            try:
+                evaluation = self._evaluated(step, frames)
+            except AnalysisRefused as refused:
+                return problem_response(
+                    "derive_step_invalid", cause=refused.code.value, detail=refused.refusal.message
+                )
+            self.builds.append(verb)
+            self._facts[spec_id] = self._store(spec_id, body, frames, evaluation)
+        return _facts_reply(self._facts[spec_id])
+
+    def _latest(self, spec_id: str) -> str:
+        return (self._facts | self.stored.facts)[spec_id]["id"]
+
+    def _evaluated(self, step: VerbStep, frames: Mapping[Pair, SourceFrame]) -> Evaluation:
+        """The op-spec run over its inputs, its relative years counted over every series
+        of them."""
+        parameters = step.op_spec.model_dump(mode="json", exclude_none=True)
+        verb = parameters.pop("verb")
+        refs = {slot: parameters.pop(slot) for slot in _SLOTS if slot in parameters}
+        roots: dict[int, RootFrame] = {}
+        for index, ref in enumerate(refs.values()):
+            source = frames[ref["spec_id"], ref["content_version"]]
+            roots[index] = RootFrame(
+                ref=FrameRef(spec_id=source.dataset_id, content_version=source.version_id),
+                frame=self._described(source.dataset_id, source.version_id, verb=step.op_spec.verb),
+            )
+        if lift_relative_years(parameters, verb=verb):
+            # A filter's columns are each a step, and the step of the year is the last.
+            kept = {
+                predicate["column"]: predicate["values"]
+                for predicate in parameters.get("predicates", ())
+                if predicate["kind"] == "category_match"
+            }
+            parameters["rolling"]["population"] = [
+                {"spec_id": spec_id, "bindings": kept}
+                for spec_id in sorted({root.ref.spec_id for root in roots.values()})
+            ]
+        node = {
+            "op_spec": {"verb": verb, "parameters": parameters},
+            "inputs": {slot: {"root": index} for index, slot in enumerate(refs)},
+        }
+        return evaluate(node, roots, policy=Policy(latest=True))
+
+    def _store(
+        self,
+        spec_id: str,
+        body: Mapping[str, Any],
+        frames: Mapping[Pair, SourceFrame],
+        evaluation: Evaluation,
+    ) -> dict[str, Any]:
+        version_id = mint_content_version(frame_sha256=frame_sha256(evaluation.frame))
+        read = {source.dataset_id: source.version_id for source in frames.values()}
+        periods = evaluation.resolved_periods
+        rolled = (
+            {}
+            if periods is None
+            else {
+                "resolved_periods": {
+                    "period": periods.period,
+                    "rule": periods.rule,
+                    "left_out": [
+                        {"input": "in0", "label": " / ".join(series.coordinates.values())}
+                        for series in periods.left_out
+                    ],
+                }
+            }
+        )
+        facts = self._put(
+            spec_id,
+            version_id,
+            evaluation.frame,
+            inputs={name: read[bound] for name, bound in body["inputs"].items()},
+            **rolled,
+        )
+        # Beside the ones the contract admits, since it states no such kind of member left out.
+        return {**facts, "warnings": _unmatched(body["steps"][-1], evaluation)}
+
+
+def _facts_reply(facts: Mapping[str, Any]) -> httpx2.Response:
+    return off_contract(
+        httpx2.Response(200, json=facts),
+        reason="the pinned contract states no unmatched members of a two-sided step",
+    )
+
+
+def _unmatched(step: Mapping[str, Any], evaluation: Evaluation) -> list[dict[str, Any]]:
+    """The keys each side of the two-sided `step` holds and the other does not."""
+    if "of" not in step:
+        return []
+    sides = [evaluation.shape.dropped_key_count, evaluation.shape.right_dropped_key_count]
+    if step["op"] == "compare":
+        # A comparison's result is its right side less its left.
+        sides.reverse()
+    return [
+        {
+            "code": "members_left_out",
+            "severity": "warn",
+            "detail": f"The step {step['as']} leaves out {count} members of {side}.",
+            "params": {"kind": "unmatched", "step": step["as"], "input": side, "count": count},
+        }
+        for side, count in zip((step["input"], step["of"]), sides, strict=True)
+        if count
+    ]
+
+
+def _key(body: Mapping[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def _dataset(status: int, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
+    """The derived dataset of `body`, as routes 5 and 6 serve it."""
+    served = {
+        **dataset(spec_id, kind="derived"),
+        "definition": {**identity_v2.vector("groupby-level"), **body},
+    }
+    return off_contract(
+        httpx2.Response(status, json=served, headers={"location": f"{_DATASETS}/{spec_id}"}),
+        reason="the pinned contract states no relative year in a filter, no rank over several "
+        "years and no rank of every line",
+    )
+
+
+def _of_rows(frame: Frame) -> dict[str, Any]:
+    """What a version's facts state of its rows: the first ones, each role under its column,
+    and the unit where the values have one."""
+    roles, _ = parse.observed_shape(frame)
+    column = frame.table.column(UNIT_COLUMN)
+    units = [cell for cell in unit_cells(column, unit_codes(column)) if isinstance(cell, str)]
+    return {
+        "preview": [
+            {
+                "value": row["value"],
+                "period": row["time_period"],
+                **{role: row[role] for role in roles},
+            }
+            for row in frame.table.slice(0, 5).to_pylist()
+        ],
+        "trace": {
+            "facets": [{"axis": "unit", "ref": unit} for unit in units if len(units) == 1],
+        },
+    }
+
+
+def _window(frame: Frame) -> dict[str, Any]:
+    """The one year `frame` holds, else every year."""
+    years = set(frame.table.column("time_period").to_pylist())
+    if len(years) > 1:
+        return {"kind": "all"}
+    (year,) = years
+    return {"kind": "range", "from": int(year), "to": int(year)}
+
+
+def _definition(frame: Frame, *, window: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition of a dataset holding `frame`: every member of each role by name."""
+    roles, _ = parse.observed_shape(frame)
+    return identity_v2.made(
+        roles={
+            column_word(role): sorted(set(frame.table.column(role).to_pylist())) for role in roles
+        },
+        window=dict(window),
+    )
+
+
+@contextmanager
+def computed_derives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[ComputedDerives]:
+    """dfo-apis for analysis-mcp's verbs and for the reads of a card's frame, over the
+    versions its `stored` holds."""
+    derives = ComputedDerives(stored=stored_versions(monkeypatch))
+    derives.held.set()
+    compiled: Callable[..., Derive | DeriveRefusal] = derive_run.compile_derive
+
+    def compile_and_keep(steps: Any, *, frames: Any, result: Any) -> Derive | DeriveRefusal:
+        answer = compiled(steps, frames=frames, result=result)
+        if isinstance(answer, Derive):
+            derives.keep(answer, steps[-1], frames)
+        return answer
+
+    monkeypatch.setattr(derive_run, "compile_derive", compile_and_keep)
+    derived_apis_holder.set(
+        DerivedApis(
+            client=LiveApisClient(
+                base_url=APIS,
+                transport=derives.transport,
+                max_attempts=1,
+            ),
+            max_rows=10_000,
+            timeout_s=30.0,
+            storage=StubTransport(derives.file, apis=None),
+        )
+    )
+    try:
+        yield derives
+    finally:
+        derived_apis_holder.set(None)

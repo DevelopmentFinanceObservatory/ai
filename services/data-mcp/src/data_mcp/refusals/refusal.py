@@ -970,22 +970,6 @@ class ToolRefusal:
         )
 
     @classmethod
-    def derived_dataset_unavailable(cls, *, asks: Sequence[str]) -> Self:
-        """A recorded root whose record asks for more than its dataset's stored version, a
-        `scope`, a sum, a cut of party totals or other columns, each named in `asks`
-        (`version_path.read_recorded_root`)."""
-        named = list(asks)
-        return cls(
-            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
-            message=(
-                f"This retrieval was recorded with {', '.join(named)}, which its dataset as "
-                "stored does not hold, so it cannot be read again from the record. Call "
-                "get_data for the dataset to read it anew."
-            ),
-            fix={"asks": named},
-        )
-
-    @classmethod
     def skill_not_found(
         cls,
         *,

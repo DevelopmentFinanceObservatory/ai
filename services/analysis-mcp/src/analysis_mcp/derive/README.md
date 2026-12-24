@@ -30,7 +30,7 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 
 `columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`. They show which roles the definition leaves unbound. Always include `observationAbout` when the rows have it: a definition that names no role, bound or open, holds every place, and `base_lines` then makes `place` a key with no edit.
 
-`unit` is the one unit of the rows. Leave it out when the definition binds it: `unit` for a converted currency, or `facets.unit` for a unit named by id. Otherwise read the rows' `unit` cells, and pass the unit when they all hold the same one. `series[].unit` in the facts is a label for readers and matches no pin.
+`unit` is the one unit of the rows. Leave it out when the definition binds it: `unit` for a converted currency, or `facets.unit` for a unit named by id. Otherwise pass the `ref` of the `unit` entry in the facts' `trace.facets`, unless the series name several units. `series[].unit` in the facts is a label for readers and matches no pin. `analysis_mcp.derive.sources` takes both facts from the version, `columns` from its `preview`, and reads no row.
 
 `one_period` comes from the definition's `window`. `coverage.from` and `coverage.to` describe one version, and the dataset can gain a year later, so they do not decide it.
 

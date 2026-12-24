@@ -115,6 +115,12 @@ EXPORT_META_KEY = "org.one.dfo/export"
 # carries for a step whose digest the answer leaves out.
 RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
 
+# The latest year an analysis verb over `/v2` frames counted its relative years from, as
+# `{"period", "rule"}` (`analysis_mcp.runner.pipeline`), beside a result whose call states
+# one. A Studio run reads the year its rolling steps stand on from it
+# (`harness.pipeline.execution.artifacts.declared_latest_year`).
+LATEST_YEAR_META_KEY = "org.one.dfo/latest_year"
+
 # How a Studio verb call asks its digest to print lists,
 # `{lines: "counts", whole_ranking_rows, whole_ranking_chars}`
 # (`analysis_mcp.digest.shared.DigestLists`), sent on the request. The public executor
@@ -153,6 +159,7 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         FRAME_REF_META_KEY: Audience.HOST,
         EXPORT_META_KEY: Audience.HOST,
         RESULT_CAVEATS_META_KEY: Audience.HARNESS,
+        LATEST_YEAR_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
         DIGEST_LIST_LINES_META_KEY: Audience.HARNESS,
     }

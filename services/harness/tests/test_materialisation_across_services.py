@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
+from common.apis.client import LiveApisClient
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.mcp.meta_keys import FRAME_REF_META_KEY
 from data_mcp.get_data import version_path
@@ -23,7 +25,7 @@ from harness.settings import Settings
 from testkit.asgi import run_lifespan
 from testkit.env import clean_env
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import version_facts
+from testkit.v2_contract import problem_response, version_facts
 
 from .support.replay_support import data_mcp_client
 
@@ -97,9 +99,8 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     """`get_data`, called on the Studio surface the composed app builds, reads the
     dataset's stored version and registers its frame in the shared
     `common.materialisation` store; a `filter` call on the same surface then resolves
-    that exact `{spec_id, content_version}` pair in the same store, and refuses it as a
-    `/v2` version's frame, which no analysis route reads yet -- the actual boundary this
-    test proves, across the servers' own lifespans in the real composition, not two
+    that exact `{spec_id, content_version}` pair in the same store, and asks dfo-apis for the
+    `/v2` dataset it was read from -- the actual boundary this test proves, across the servers' own lifespans in the real composition, not two
     services' own unit tests asserting compatible shapes in isolation.
 
     The signed storage URL the rows route redirects to is read through
@@ -139,14 +140,28 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
             "content_version": _CONTENT_VERSION,
         }
 
-        filter_result = await surface.call_tool(
+        asked: list[str] = []
+
+        def no_dataset(request: httpx2.Request) -> httpx2.Response:
+            asked.append(f"{request.method} {request.url.path}")
+            return problem_response("dataset_unknown")
+
+        derived_apis_holder.set(
+            DerivedApis(
+                client=LiveApisClient(
+                    base_url="http://apis.test",
+                    transport=StubTransport(no_dataset, apis="http://apis.test"),
+                ),
+                max_rows=10,
+                timeout_s=5.0,
+            )
+        )
+        await surface.call_tool(
             op="filter",
             arguments={"frame_ref": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}},
         )
 
-    # The one assertion that proves the boundary: `filter` refuses the frame as one read
-    # from a `/v2` version (`analysis_mcp.runner.tree.root_node`) only by reading the
-    # trace `data_mcp.get_data` stored with it, so both servers resolve one store. A
-    # `frame_not_held` would mean they never shared it.
-    assert filter_result.is_error is True
-    assert (filter_result.structured_content or {}).get("code") == "derived_dataset_unavailable"
+    # The one assertion that proves the boundary: `filter` reads the dataset route only for a
+    # frame the store's trace names as a `/v2` version's, which `data_mcp.get_data` stored,
+    # so both servers resolve one store.
+    assert asked[:1] == [f"GET /v2/datasets/{_SPEC_ID}"]

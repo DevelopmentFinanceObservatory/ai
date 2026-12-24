@@ -8,8 +8,8 @@ period predicate) hold a reference `{anchor, offset, rule}`, and
 years are the ones the plan read from Search.
 
 `is_rolling` tells such a step from a fixed one: its arguments hold `rolling`.
-The compiler writes no `anchor_key`, which names a stored resolution of the
-newest period and exists only once the retrievals it is taken over have run.
+A call states no such reference: it states each governed year relative to the
+latest one (`relative_arguments`), and its answer names the year it counted from.
 
 A newest period belongs to a group of rolling steps (`anchor_groups`). Two
 rolling steps are in one group when some step reads both, directly or through
@@ -21,12 +21,11 @@ retrievals that count. A retrieval no rolling step of the group reads is in
 neither, so a dataset of fixed years joined above a rolling step, and a
 dataset only another card reads, do not move the group's period
 (`harness.plan.model.text.anchored_over` backs the plan's refusal to pair an open dataset
-with a rolling step's period that is not resolved over it). At run time the
-caller resolves each group's period over its population and the frames of its
-roots, after those retrievals and before the group's steps, and sends each
-step `resolved_arguments`: the
-literals rewritten from the period, and the key. `rolling_bounds` lists those
-literals.
+with a rolling step's period that is not resolved over it). A group's `leads` are
+its steps that read no other step of it, and the group's period is the earliest
+year their calls count from. A step whose call counts from another year, such as
+one reading rows a lead already cut, is sent the group's year by name
+(`named_arguments`). `rolling_bounds` lists the literals either rewrites.
 
 `group_populations` builds each group's population from the arguments the
 compiler wrote (`dfo_analysis_engine.spec.rolling.anchor_populations`): one entry for each chain
@@ -41,7 +40,7 @@ frames do.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,9 +65,6 @@ from harness.plan.model.text import anchored_over
 from harness.plan.terms.records import RelativePeriod, RollingWindow
 from harness.plan.terms.workflow import Binding, Workflow, WorkflowStep
 
-# The argument naming the stored resolution of the newest period a rolling
-# call's literals were written from.
-ANCHOR_KEY_PARAMETER = "anchor_key"
 _WINDOW_BOUNDS = ("window_start", "window_end")
 _PREDICATES = "predicates"
 _FILTER = "filter"
@@ -77,7 +73,7 @@ _FILTER = "filter"
 class PopulationsDifferError(RuntimeError):
     """The rolling steps of one group carry different populations.
 
-    The newest period is resolved once for a group, over one population, so
+    A group stands on one newest period, taken over one population, so
     steps that disagree cannot all be checked against it. The compiler writes
     one value on every step of a group, so a difference is a fault in the
     workflow.
@@ -103,11 +99,13 @@ class AnchorGroup:
     """The rolling steps of a workflow that stand on one newest period.
 
     `steps` are the group's rolling steps and `roots` the retrieval steps they
-    rest on, both in the workflow's step order. `population` is the value every
-    step of the group carries.
+    rest on, both in the workflow's step order. `leads` are the steps of the group
+    that read no other step of it. `population` is the value every step of the group
+    carries.
     """
 
     steps: tuple[str, ...]
+    leads: tuple[str, ...]
     roots: tuple[str, ...]
     population: tuple[JsonValue, ...]
 
@@ -151,7 +149,7 @@ def with_population(
 
 
 def is_rolling(step: WorkflowStep) -> bool:
-    """Whether `step` states a period against the newest data, and so needs an `anchor_key`."""
+    """Whether `step` states a period against the newest data, as its `rolling` says."""
     return step.args.get(ROLLING_PARAMETER) is not None
 
 
@@ -183,6 +181,11 @@ def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
         groups.append(
             AnchorGroup(
                 steps=tuple(members),
+                leads=tuple(
+                    step_id
+                    for step_id in members
+                    if reached(step_id, reads).isdisjoint(set(members) - {step_id})
+                ),
                 roots=tuple(step_id for step_id in reads if step_id in over[members[0]]),
                 population=tuple(first),
             )
@@ -391,8 +394,7 @@ def rolling_bounds(arguments: Mapping[str, JsonValue]) -> tuple[RollingBound, ..
     """Every literal of `arguments` a reference governs.
 
     The window bounds come first, start then end, then the predicates in
-    order. Empty for arguments that hold no `rolling`. Read from
-    `resolved_arguments`' result, each `period` is the resolved one.
+    order. Empty for arguments that hold no `rolling`.
     """
     rolling = arguments.get(ROLLING_PARAMETER)
     if not isinstance(rolling, dict):
@@ -419,36 +421,42 @@ def rolling_bounds(arguments: Mapping[str, JsonValue]) -> tuple[RollingBound, ..
     return tuple(found)
 
 
-def resolved_arguments(
-    arguments: Mapping[str, JsonValue], *, period: str, anchor_key: str
-) -> dict[str, JsonValue]:
-    """A rolling step's arguments once the newest period is known.
+def relative_arguments(arguments: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    """A rolling step's arguments as its call states them, each governed literal
+    (`rolling_bounds`) as a year relative to the latest one, and no `rolling`.
 
-    Each literal a reference governs (`rolling_bounds`) becomes `period` moved
-    by the reference's offset: `window_start` and `window_end` of a `growth`
-    or a `rank`, and the `value` of each period predicate of a `filter`.
-    `anchor_key` is added.
-
-    Args:
-        arguments: The step's arguments, holding `rolling`.
-        period: The newest period, as `resolve_anchor` returned it.
-        anchor_key: The key of the stored resolution `period` was read from.
+    The call counts the latest year over the data it reads
+    (`analysis_mcp.opspec.types.RelativeYear`).
     """
-    resolved = {**arguments, ANCHOR_KEY_PARAMETER: anchor_key}
+    return _governed_as(arguments, lambda bound: RelativePeriod(offset=bound.offset).model_dump())
+
+
+def named_arguments(arguments: Mapping[str, JsonValue], *, period: str) -> dict[str, JsonValue]:
+    """A rolling step's arguments with each governed literal (`rolling_bounds`) as
+    the year its offset names counted from `period`, and no `rolling`."""
+    return _governed_as(arguments, lambda bound: shift_period(period, bound.offset))
+
+
+def _governed_as(
+    arguments: Mapping[str, JsonValue], stated: Callable[[RollingBound], JsonValue]
+) -> dict[str, JsonValue]:
+    """`arguments` with each literal a reference governs as `stated` writes it: a
+    window bound, or the `value` of a period predicate. The references go."""
+    written = {name: value for name, value in arguments.items() if name != ROLLING_PARAMETER}
     predicates = arguments.get(_PREDICATES)
     rewritten = list(predicates) if isinstance(predicates, list) else []
     for governed in rolling_bounds(arguments):
-        literal = shift_period(period, governed.offset)
         site, _, index = governed.bound.partition("/")
         if site != _PREDICATES:
-            resolved[site] = literal
+            written[site] = stated(governed)
             continue
         predicate = rewritten[int(index)]
         assert isinstance(predicate, dict)
-        rewritten[int(index)] = {**predicate, "value": literal}
+        kept = {name: value for name, value in predicate.items() if name != ROLLING_PARAMETER}
+        rewritten[int(index)] = {**kept, "value": stated(governed)}
     if rewritten:
-        resolved[_PREDICATES] = rewritten
-    return resolved
+        written[_PREDICATES] = rewritten
+    return written
 
 
 def _bound(

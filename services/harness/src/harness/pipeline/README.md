@@ -219,7 +219,9 @@ when the issues mean the plan rather than the proposal has to change.
 **The years approved are the years the run reads.** A workflow with a rolling
 step has each group's newest year read before it reaches the plan, through the
 run's own path (`harness.pipeline.execution.entry.read_anchors`): the retrievals the group rests on,
-whole-history copies included, and `resolve_anchor` over the same populations.
+whole-history copies included, and the steps from them to the group's first
+rolling steps, whose answers state the year. dfo-apis keeps what they compute, so
+the run is answered from it.
 The read takes no longer than the planner entry has left
 (`harness.plan.state.plan_slots.discovery_time_left`).
 A group whose newest year is the one its rolling years state, or later, keeps
@@ -591,37 +593,30 @@ A count outside the bound is `shape_mismatch`. A `get_data` asked to sum its fam
 carries the tool's `rolling` argument beside the years the plan read from
 Search (`harness.pipeline.compilation.rolling.is_rolling`). The rolling steps that some step reads
 together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on
-one newest period, taken over the retrievals its steps rest on. A retrieval no
-step of the group reads has no part in it. Every step of a group runs after
-every retrieval of the group. Once those are in, the run calls analysis-mcp's
-`resolve_anchor` once for the group, with the populations its steps carry,
-spelled the way the retrieved frames spell their columns, and the frames of its
-retrievals. The answer is the newest year at least half of the series of each
-population hold, and the key of its stored resolution. Each step of the group
-is then sent that year moved by its offsets, with the key. The outcome carries
-each group's answer in `anchors`: the key, the year, and the series that hold
-no value at it. The call takes the path a step's call takes, under the id of
-the group's first step to run, and `resolve_anchor` is part of the surface
-check, compared with its row of the capability table. A plan with no rolling
-step never calls it. The group's rolling years, less their offsets, state the
-newest year the plan was checked against, and the run reads them moved later
-only. An earlier newest year stops the run, and the user asks again to plan
-from the year the data holds. Translation reads the same newest years
-before approval (`read_anchors`, the run's own retrievals and `resolve_anchor`
-with no ledger and no derived step) and states the plan from them, so this stop
+one newest period. Each step's call states its years relative to the latest one
+(`harness.pipeline.compilation.rolling.relative_arguments`). dfo-apis counts that year over the
+data the call reads, the newest one at least half of its series hold, and the
+answer names it (`common.mcp.meta_keys.LATEST_YEAR_META_KEY`). The group's year is
+the earliest one its leads count from, the steps of it that read no other step of
+it, which run in one wave. A step that counted from another year is called again
+with the group's years by name, so one group's figures are of the same years. The
+outcome carries each group's year in `anchors`. The group's rolling years, less
+their offsets, state the newest year the plan was checked against, and the run
+reads them moved later only. An earlier newest year stops the run, and the user
+asks again to plan from the year the data holds. Translation reads the same newest
+years before approval (`read_anchors`, the run's own steps up to the leads, with no
+ledger) and states the plan from them, so this stop
 fires when the data changed between approval and the run, when translation had
 no time to read them or met a method choice or a source to discover again, and
 for a plan translated before translation read them.
 
-| Stop                                                                                    | Reported as                                                                                  |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `resolve_anchor` finds no year half of the series hold (`rolling_anchor_unresolved`)    | `step_refused` with the tool's code, a message for the user and a `fix.remedy`               |
-| `resolve_anchor` finds periods that are no calendar years (`rolling_grain_unsupported`) | the same                                                                                     |
-| The newest year is before the one the group's rolling years, less their offsets, state  | `rolling_anchor_behind_plan`, before the group's first step, with a payload of the same code |
-| A rolled start is before the first year its retrieval's evidence records                | `rolling_window_outside_dataset`, before the step's call, with a payload of the same code    |
-| Any other `rolling_anchor_unresolved`, from `resolve_anchor` or a rolling verb          | `step_refused` with an `internal_error` payload; the refusal is logged and kept in `fix`     |
+| Stop                                                                                   | Reported as                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| The newest year is before the one the group's rolling years, less their offsets, state | `rolling_anchor_behind_plan`, with a payload of the same code, and no figure of the group stands  |
+| A rolled start is before the first year its retrieval's evidence records               | `rolling_window_outside_dataset`, with a payload of the same code                                 |
+| A rolling step answers rows and names no latest year                                   | `step_result_unusable`                                                                            |
 
-Each of these carries a payload that classifies as a stop, so the turn closes
+Each payload classifies as a stop, so the turn closes
 on it and spends no replan.
 
 **Results are read as the values they were declared to be.** A step's frame
@@ -696,11 +691,13 @@ which the analysis runner answers when a root read at its newest version met an 
 mid-load) the step is called once more at once, within `MAX_ATTEMPTS_PER_STEP`. Otherwise, or when
 that call refuses too, it is `step_refused` with the refusal's message.
 
-**A retrieval step runs under one absolute budget.** A step whose tool
-capability pins `call_timeout_s` (`get_data`, among the workflow's tools) runs
+**A step runs under one absolute budget.** Every workflow tool's capability pins
+`call_timeout_s` (180 seconds for `get_data`, 150 for a verb, which waits while
+dfo-apis builds its result), and a step runs
 every attempt and every retry delay under one deadline, `step_budget_s`: three
 calls at the full timeout, the longest delay before each retry, and a
-30-second evidence allowance on top, 630 seconds for `get_data`. Each call's
+30-second evidence allowance on top for a retrieval, 630 seconds for `get_data`. A
+verb's step reports "Still computing" with the seconds taken every five seconds. Each call's
 timeout is clipped to what remains. The evidence check's own statistics fetch
 runs under a deadline of its own -- what's left of the step budget once the
 check starts, capped at that 30-second allowance -- so a fetch that outruns

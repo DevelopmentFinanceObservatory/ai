@@ -26,8 +26,8 @@ it to the user.
 None of the translator's work is confirmation-gated. Discovery reads
 metadata, and compiling writes a workflow that nothing runs before the user
 approves it. The one read of observations is a workflow's newest years. A
-workflow with a rolling step has them read through its own retrievals and
-`resolve_anchor`, as its run reads them (`harness.pipeline.execution.entry.read_anchors`), so the
+workflow with a rolling step has them read through its own steps up to the ones
+that count them, as its run reads them (`harness.pipeline.execution.entry.read_anchors`), so the
 years the user approves are the years the run reads. That read shows the user
 nothing and records nothing. The approval gate is the harness workflow's
 `approve` node.

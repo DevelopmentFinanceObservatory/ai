@@ -20,7 +20,6 @@ from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, FailureClass
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.plan_done import _user_sentence
 from harness.pipeline.execution.classify import (
-    _DATA_DETAILS,
     Disposition,
     ExecutorCode,
     ToolFailure,
@@ -250,15 +249,14 @@ _MINTED_FRAME_FAILED = DataRefusal.frame_integrity_failed(
 
 def _every_stop() -> list[Refused]:
     """A stop for every code a stopped run can fail with: each server code under
-    each retry mode its server answers it with, each `ceiling_kind` and each
-    data `detail`; each refusal the executor mints; each stop kind, retryable
+    each retry mode its server answers it with, and each `ceiling_kind`;
+    each refusal the executor mints; each stop kind, retryable
     or not; and each evidence finding."""
     fixes: list[dict[str, Any]] = [
         {},
         {"retryable": True},
         {"issues": [{"alternatives": ["x"]}]},
         *({"ceiling_kind": kind} for kind in get_args(CeilingKind)),
-        *({"detail": detail} for detail in _DATA_DETAILS),
     ]
     stops = [
         _tool_stop(_served(server(code=code, message="m", fix=fix, retry_after_s=wait)))

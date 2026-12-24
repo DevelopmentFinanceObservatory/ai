@@ -9,10 +9,11 @@ declares is an `ArtifactError` for the run to stop on.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Mapping
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, LATEST_YEAR_META_KEY
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
@@ -159,6 +160,16 @@ def declared_ranked_before_limit(structured_content: Mapping[str, object] | None
     if isinstance(count, bool) or not isinstance(count, int):
         return None
     return count
+
+
+def declared_latest_year(meta: Mapping[str, object] | None) -> str | None:
+    """The year a call counted its relative years from, as `meta` declares it under
+    `LATEST_YEAR_META_KEY`, or `None` when it declares no calendar year."""
+    declared = (meta or {}).get(LATEST_YEAR_META_KEY)
+    period = declared.get("period") if isinstance(declared, Mapping) else None
+    if isinstance(period, str) and re.fullmatch(r"[0-9]{4}", period):
+        return period
+    return None
 
 
 def declared_list_lines(

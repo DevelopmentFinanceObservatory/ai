@@ -488,7 +488,7 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     [
         ("capability_unavailable", False),
         ("member_not_resolvable", True),
-        ("derived_dataset_unavailable", False),
+        ("derived_dataset_unavailable", True),
         ("place_levels_mixed", False),
         ("internal_error", False),
     ],

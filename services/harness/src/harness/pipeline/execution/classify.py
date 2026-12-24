@@ -110,14 +110,6 @@ hand -- stays `STOP` for the same reason: the executor cannot tell whether
 an unnamed ceiling narrows with scope, and guessing wrong spends a replan
 reproducing the identical failing call.
 
-`rolling_anchor_unresolved` stops under every `fix.detail`, and the detail
-says whose stop it is. `no_qualifying_period` is `resolve_anchor` finding no
-year that half of the series hold, and `pairing_shares_no_key` a keyed verb
-whose two sides name no entity in common. The user is told of both. Every other
-detail says the populations, root frames, key or periods the executor itself sent do
-not fit together (`is_anchor_fault`); the run reports that as an
-`internal_error`, since nothing the user asked for is wrong.
-
 A stop does not throw the tool's offer away: `Refused.payload` carries the
 refusal verbatim, `fix` included. It just does not act on it.
 """
@@ -244,9 +236,10 @@ STOP_CODES = frozenset(
         # pair, a code it cannot decode, sources that disagree). `do_not_retry`
         # on the wire; reading the family separately is a different plan.
         "rollup_not_summable",
-        # On `/v2` a summed, broken-down, party-cut or scoped `get_data` reads a
-        # derived dataset, which data-mcp refuses before any request. `do_not_retry`
-        # on the wire; a plain read of the dataset is a different plan.
+        # A call reads a frame of an earlier kind beside a stored dataset version
+        # (analysis-mcp), or a recorded card asks for a scope, sum or breakdown a
+        # stored version does not hold (data-mcp). Only frames retrieved afresh
+        # get past it.
         "derived_dataset_unavailable",
         # The skill tools' own refusals. No workflow step calls those tools
         # (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
@@ -281,11 +274,9 @@ STOP_CODES = frozenset(
         # `stat_vars` sum (`common.materialisation.rendering.ROOT_READ_OPTIONS`). Fetching
         # the frame another way is a different plan.
         "rendering_not_recorded",
-        # The newest period a run's rolling steps stand on, which the executor
-        # resolves and writes each step's periods from. No year is held by half
-        # of the series, or the periods are no calendar years. Both are facts of
-        # the retrieved data, which the same plan meets again. Every other
-        # `rolling_anchor_unresolved` is a fault of the run (`is_anchor_fault`).
+        # No year is held by half of the series a relative year is counted over,
+        # or the periods are no calendar years. Both are facts of the data, which
+        # the same plan meets again.
         "rolling_anchor_unresolved",
         "rolling_grain_unsupported",
         "internal_error",
@@ -391,12 +382,12 @@ class ExecutorCode(StrEnum):
     # deployment.
     FAMILY_NOT_SUMMED = "family_not_summed"
     # A rolling step's resolved start falls before the first year its dataset
-    # holds (`harness.pipeline.execution.run.Run._check_rolled_start`). It travels with
+    # holds (`harness.pipeline.execution.run.Run._rolled_start_refusal`). It travels with
     # `do_not_retry`, since the same plan resolves the same start over the
     # same data.
     ROLLING_WINDOW_OUTSIDE_DATASET = "rolling_window_outside_dataset"
     # The newest period a group of rolling steps resolves is before the one
-    # the plan's rolling years state (`harness.pipeline.execution.run.Run._check_anchor_held`).
+    # the plan's rolling years state (`harness.pipeline.execution.run.Run._behind_plan`).
     # It travels with `do_not_retry`, since the same plan resolves the same
     # period over the same data, and the user asks again to plan from it.
     ROLLING_ANCHOR_BEHIND_PLAN = "rolling_anchor_behind_plan"
@@ -442,14 +433,6 @@ def internal_fault(detail: str | None = None) -> dict[str, JsonValue]:
     if detail is not None:
         refusal["fix"] = {"detail": detail}
     return refusal
-
-
-# analysis-mcp's code for a newest period that is not established, and the
-# `fix.detail`s of it that state a fact of the data: no year that half of the
-# series hold, and a pairing whose two sides name no entity in common.
-ROLLING_ANCHOR_UNRESOLVED = "rolling_anchor_unresolved"
-PAIRING_SHARES_NO_KEY = "pairing_shares_no_key"
-_DATA_DETAILS = frozenset({"no_qualifying_period", PAIRING_SHARES_NO_KEY})
 
 
 class ToolFailure(StrictModel):
@@ -531,21 +514,6 @@ def classify_refusal(failure: ToolFailure) -> Disposition:
     return Disposition.STOP
 
 
-def is_anchor_fault(failure: ToolFailure) -> bool:
-    """Whether `failure` says the run's own account of its newest period is wrong.
-
-    `resolve_anchor` refuses populations and root frames that do not fit
-    together, and a rolling `growth`, `rank` or `filter` refuses a key,
-    population, root or period that its stored resolution does not cover. The
-    executor writes all of them, so either is its own fault. Only a refusal
-    whose `fix.detail` says no period qualified, or that a pairing's two sides
-    share no key, is about the data.
-    """
-    return (
-        failure.code == ROLLING_ANCHOR_UNRESOLVED and failure.fix.get("detail") not in _DATA_DETAILS
-    )
-
-
 def is_upstream_fault(failure: ToolFailure) -> bool:
     """Whether `failure` says an upstream service failed of itself: a refusal
     under any code its server marks `SERVICE_FAILURE` that names no recovery
@@ -576,12 +544,9 @@ def is_store_fault(failure: ToolFailure) -> bool:
 
 def is_harness_fault(failure: ToolFailure) -> bool:
     """Whether `failure` is the harness's own fault (`HARNESS_FAULT_CODES`,
-    `is_anchor_fault`, `is_upstream_fault`, `is_store_fault`)."""
+    `is_upstream_fault`, `is_store_fault`)."""
     return (
-        failure.code in HARNESS_FAULT_CODES
-        or is_anchor_fault(failure)
-        or is_upstream_fault(failure)
-        or is_store_fault(failure)
+        failure.code in HARNESS_FAULT_CODES or is_upstream_fault(failure) or is_store_fault(failure)
     )
 
 

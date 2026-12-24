@@ -128,17 +128,37 @@ class Reason(StrEnum):
     TOO_MANY_STEPS = "too_many_steps"
 
 
-API_GAPS: Mapping[Reason, str] = {
-    Reason.PARTITION_EVERY_KEY: "a rank within groups of every key column, which leaves no line "
-    "to rank",
-    Reason.PARTY_ATTRIBUTE: "a step by a party's kind or class, or by a place's type",
-    Reason.PERIOD_NOT_YEAR: "a period that is not a calendar year",
-    Reason.PLACE_LEVEL: "the places or parties of one level, such as Country",
-    Reason.RANK_PER_SPAN: "a rank of each period over lines that hold one span of years",
-    Reason.STAT_VAR: "a step by the statistical variable, the stat_var column",
+API_GAPS: Mapping[Reason, tuple[str, str]] = {
+    Reason.PARTITION_EVERY_KEY: (
+        "ranks within groups of every key column, which leaves no line to rank",
+        "Leave one of the columns out of partition_by.",
+    ),
+    Reason.PARTY_ATTRIBUTE: (
+        "reads the kind or class of a party, or the type of a place",
+        "Use the column of the places or parties themselves, and name the ones to keep in a "
+        "filter with a category_match on it.",
+    ),
+    Reason.PERIOD_NOT_YEAR: (
+        "reads a period that is not a calendar year",
+        "Write each period as a year of four digits, such as 2020.",
+    ),
+    Reason.PLACE_LEVEL: (
+        "keeps the places or parties of one level, such as Country",
+        "Filter the frame with a category_match on their column naming the ones to keep, then "
+        "pass that result's frame_ref and leave the level out.",
+    ),
+    Reason.RANK_PER_SPAN: (
+        "ranks each period of lines that hold one figure for a span of years",
+        "Leave per_period out.",
+    ),
+    Reason.STAT_VAR: (
+        "reads the statistical variable, the stat_var column",
+        "Name the stat_var_ column of the breakdown that tells the measures apart, or call "
+        "get_data for one measure at a time and pass its frame_ref.",
+    ),
 }
-"""Each form a verb has and `/v2` has no step for. A form dfo-apis gains leaves this table when
-the compiler writes it."""
+"""Each form a verb has and `/v2` has no step for, and the edit that stands in for it. A form
+dfo-apis gains leaves this table when the compiler writes it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -227,6 +247,10 @@ def compile_derive(
         return refused.refusal
 
 
+# The edit of a calculation past a bound of one derive.
+_SPLIT = "Make it in two calls, the second over the result of the first."
+
+
 class _RefusedError(Exception):
     def __init__(self, refusal: DeriveRefusal) -> None:
         super().__init__(refusal.detail)
@@ -264,24 +288,27 @@ class _Compiler:
         node = self.verb(self.order[_pair(result)])
         self.at = None
         if node.name in self.inputs:
-            self.refuse(Reason.NO_STEP, "The calculation changes nothing in the frame it reads.")
+            self.refuse(
+                Reason.NO_STEP,
+                "The calculation changes nothing in the frame it reads. Use that frame as it is.",
+            )
         if len(self.inputs) > MAX_INPUTS:
             self.refuse(
                 Reason.TOO_MANY_INPUTS,
                 f"The calculation reads {len(self.inputs)} datasets, over the {MAX_INPUTS} "
-                "one derived dataset takes.",
+                f"one derived dataset takes. {_SPLIT}",
             )
         if len(self.written) > MAX_STEPS:
             self.refuse(
                 Reason.TOO_MANY_STEPS,
                 f"The calculation takes {len(self.written)} steps, over the {MAX_STEPS} one "
-                "derived dataset takes.",
+                f"derived dataset takes. {_SPLIT}",
             )
         if (nodes := _expanded_nodes(self.written)) > MAX_NODES:
             self.refuse(
                 Reason.TOO_MANY_NODES,
                 f"The steps expand to {nodes} nodes, a step read twice counted twice, over the "
-                f"{MAX_NODES} one derived dataset takes.",
+                f"{MAX_NODES} one derived dataset takes. {_SPLIT}",
             )
         return Derive(inputs=self.inputs, steps=self.written, lines=node.lines, depth=self.depth)
 
@@ -289,7 +316,8 @@ class _Compiler:
         self, reason: Reason, detail: str | None = None, *, columns: Collection[str] = ()
     ) -> NoReturn:
         if detail is None:
-            detail = f"/v2 has no step for {API_GAPS[reason]}."
+            gap, edit = API_GAPS[reason]
+            detail = f"No calculation {gap}. {edit}"
         step = None if self.at is None else self.at.ref
         raise _RefusedError(
             DeriveRefusal(reason=reason, detail=detail, step=step, columns=tuple(sorted(columns)))
@@ -324,7 +352,8 @@ class _Compiler:
             self.refuse(
                 Reason.TOO_DEEP,
                 f"{frame.dataset_id} is derived {frame.depth} deep, and derived datasets nest "
-                f"to a depth of {MAX_DEPTH}.",
+                f"to a depth of {MAX_DEPTH}. Pass the frame of an earlier step, and calculate "
+                "from it.",
             )
         name, version = self.by_dataset.setdefault(
             frame.dataset_id, (f"in{len(self.inputs)}", frame.version_id)
@@ -332,8 +361,9 @@ class _Compiler:
         if version != frame.version_id:
             self.refuse(
                 Reason.SEVERAL_VERSIONS,
-                f"The calculation reads two versions of {frame.dataset_id}, and an input "
-                "follows one.",
+                f"The calculation reads two versions of {frame.dataset_id}, and one calculation "
+                f"reads one. Call get_data on {frame.dataset_id}, repeat the steps made on the "
+                "older version over the frame it gives, and pass those results.",
             )
         self.inputs[name] = frame.dataset_id
         self.depth = max(self.depth, frame.depth + 1)
@@ -466,7 +496,7 @@ class _Compiler:
     def refuse_level(self, word: str) -> NoReturn:
         self.refuse(
             Reason.PLACE_LEVEL,
-            f"/v2 has no step for {API_GAPS[Reason.PLACE_LEVEL]}. Filter the frame with a "
+            f"No calculation {API_GAPS[Reason.PLACE_LEVEL][0]}. Filter the frame with a "
             f"category_match on {word} naming the ones to keep, then pass that result's "
             "frame_ref and leave the level out.",
         )
@@ -479,7 +509,8 @@ class _Compiler:
         if len(set(words)) != len(words):
             self.refuse(
                 Reason.COLUMN_AMBIGUOUS,
-                f"Two of the columns {_listed(columns)} are one column of the dataset.",
+                f"Two of the columns {_listed(columns)} are one column of the dataset. Name one "
+                "of them.",
             )
         return words
 
@@ -496,7 +527,7 @@ class _Compiler:
             self.refuse(
                 Reason.TOO_MANY_KEYS,
                 f"The step pairs its sides by {len(columns)} columns, over the {MAX_KEYS} one "
-                "step takes.",
+                "step takes. Name fewer.",
             )
         return dict(zip(self.words(columns), self.words(list(columns.values())), strict=True))
 
@@ -717,7 +748,7 @@ class _Compiler:
         self.refuse(
             Reason.SPAN_PERIODS,
             f"Each line of the frame is one figure for a span of years, so a {verb} over it has "
-            "no year to read.",
+            "no year to read. Pass the frame it was made from, which holds the years.",
         )
 
     def growth(self, op_spec: GrowthOpSpec, index: int) -> _Node:
@@ -744,7 +775,8 @@ class _Compiler:
         if partners and (missing := set(columns) - set(partners)):
             self.refuse(
                 Reason.COLUMN_UNKNOWN,
-                f"The share pairs {_listed(missing)} with no column of its other side.",
+                f"The share pairs {_listed(missing)} with no column of its other side. Name one "
+                "for it in denominator_by.",
             )
         pairs = self.pairs({column: partners.get(column, column) for column in columns})
         node = self.side(
@@ -804,7 +836,11 @@ class _Compiler:
         node = self.side(op_spec.frame_ref, {}, op_spec.left_unit, index)
         of = self.side(op_spec.right_frame_ref, {}, op_spec.right_unit, index)
         if node.name == of.name:
-            self.refuse(Reason.JOIN_WITH_ITSELF, "A join matches two different frames or results.")
+            self.refuse(
+                Reason.JOIN_WITH_ITSELF,
+                "A join matches two different frames or results. "
+                "Pass another frame as right_frame_ref.",
+            )
         keys = op_spec.join_keys
         # With no key named, a join matches on every column both sides have.
         shared = (node.lines.names | node.lines.unbound) & (of.lines.names | of.lines.unbound)
@@ -812,7 +848,11 @@ class _Compiler:
             {key: op_spec.right_keys.get(key, key) for key in keys or sorted(shared)}
         )
         if not pairs:
-            self.refuse(Reason.COLUMN_UNKNOWN, "The two frames share no role column to join by.")
+            self.refuse(
+                Reason.COLUMN_UNKNOWN,
+                "The two frames share no role column to join by. "
+                "Pair two of their columns with join_keys and right_keys.",
+            )
         self.known(pairs, node.lines)
         self.known(pairs.values(), of.lines)
         return self.write(op="join", input=node.name, of=of.name, by=_by(pairs))
@@ -851,12 +891,19 @@ class _Compiler:
             case PlaceLevelPredicate(column=column):
                 word = column_word(column.removesuffix("_type"))
                 if word not in PLACE_WORDS:
-                    self.refuse(Reason.FILTER_TYPE, f"{column} is no place's or party's type.")
+                    self.refuse(
+                        Reason.FILTER_TYPE,
+                        f"{column} is no place's or party's type. "
+                        "Name the members to keep with a category_match.",
+                    )
                 self.known([word], node.lines)
                 self.refuse_level(word)
             case CategoryMatchPredicate(column=column, values=values):
                 if column == VALUE_COLUMN:
-                    self.refuse(Reason.FILTER_TYPE, "A value is compared with a number.")
+                    self.refuse(
+                        Reason.FILTER_TYPE,
+                        "A value is compared with a number. Use an ordered_threshold.",
+                    )
                 if column == TIME_PERIOD_COLUMN:
                     return self.kept(node, column=PERIOD, **{"in": sorted(set(values))})
                 return self.cut(node, self.word(column), values)

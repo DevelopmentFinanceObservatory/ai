@@ -14,6 +14,7 @@ import httpx2
 import pytest
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.tree import root_node
+from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
@@ -32,22 +33,25 @@ from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
 from data_mcp.upstream import holder as client_holder
+from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.combined import CHILDREN
-from harness.public_mcp.ops.executor import OpResult, op_result, verb_handler
+from harness.public_mcp.combined import CHILDREN, HANDLERS
+from harness.public_mcp.ops.executor import ChildExecutor, OpResult, op_result, verb_handler
 from harness.public_mcp.ops.refusals import narrowed, public_envelope, public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, _phrase, resolve
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.parent import _RecordReads
 from harness.public_mcp.tools.steps import macros
+from harness.public_mcp.tools.steps import run as steps_run
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
-from harness.public_mcp.tools.steps.run import FrameNotHeld, run_steps
+from harness.public_mcp.tools.steps.run import FrameNotHeld, StatedFacts, VersionFrame, run_steps
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from testkit.derives import recording
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
@@ -72,6 +76,7 @@ from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autou
     COMBINED,
     serve_recorded_release,
 )
+from ...support.version_frames import AID_FRAME, TOTALS_FRAME, recorded_version_frames
 
 TOKEN = "test-token"
 _LOGGER = logging.getLogger(__name__)
@@ -82,7 +87,7 @@ SHARE_ARGS = {"frame_ref": ETH, "part": {"donor": "country/USA"}, "over": "donor
 async def _run(
     op: str,
     args: Mapping[str, Any],
-    facts: MoveFacts | RecordVerdict | FrameNotHeld | None,
+    facts: StatedFacts | None,
     executor: RecordingExecutor,
 ) -> OpResult:
     handler = macro_handlers(facts_of=facts_source(facts))[op]
@@ -1298,12 +1303,13 @@ async def test_a_spec_frame_nothing_names_is_not_held_only_where_dfo_apis_lacks_
     assert requested == [apis_path(RENDERING)]
 
 
-async def test_a_spec_frame_read_from_a_v2_version_states_no_facts_and_reads_no_snapshot(
-    apis: Any, records: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("held", [False, True], ids=["fetched", "of-an-earlier-step"])
+async def test_a_frame_of_a_v2_version_is_told_apart_and_reads_no_snapshot(
+    apis: Any, records: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    """A frame the store holds with no mint record under a trace naming a `/v2` version
-    was read from that version, which no version 1 snapshot route serves, so the facts
-    read asks dfo-apis nothing and states no facts, and the verb refuses it."""
+    """A frame the store holds with no mint record under a trace naming a `/v2` version was
+    read from that version, whether `get_data` fetched it or an earlier step computed it. No
+    version 1 route states its facts."""
     requested = apis({})
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
@@ -1316,9 +1322,268 @@ async def test_a_spec_frame_read_from_a_v2_version_states_no_facts_and_reads_no_
         )
 
     monkeypatch.setattr(records, "get_trace", get_trace)
-
-    assert await stated_facts(RENDERING) is None
+    pair = (RENDERING["spec_id"], RENDERING["content_version"])
+    token = steps_run._STEP_FACTS.set({pair: None} if held else None)
+    try:
+        assert await stated_facts(RENDERING) == VersionFrame()
+    finally:
+        steps_run._STEP_FACTS.reset(token)
     assert requested == []
+
+
+_VERSION_VIEW = {
+    "coverage": ["2018", "2023"],
+    "dimensions": [
+        {"name": "stat_var", "values": ["dcid:Aid"], "total_count": 1},
+        {"name": PROVIDER, "values": ["country/DEU", "country/USA"], "total_count": 2},
+        {"name": RECIPIENT, "values": ["country/ETH"], "total_count": 1},
+        {"name": f"{PROVIDER}_party_whole", "values": ["false", "true"], "total_count": 2},
+        {"name": "provenance", "values": ["a", "b"], "total_count": 2},
+    ],
+}
+_NEWEST = {"anchor": "latest", "offset": 0}
+_USA_SHARE = {"part": {"donor": "country/USA"}, "over": "donor"}
+
+
+@pytest.mark.parametrize(
+    ("op", "args", "sent"),
+    [
+        pytest.param(
+            "top_n",
+            {"by": "donor", "n": 5},
+            {
+                "rank_by": [PROVIDER],
+                "window_start": _NEWEST,
+                "window_end": _NEWEST,
+                "limit": 5,
+            },
+            id="top-n-of-the-latest-year",
+        ),
+        pytest.param(
+            "top_n",
+            {"by": "recipient", "window_start": 2019, "place_level": "Country"},
+            {
+                "rank_by": [RECIPIENT],
+                "window_start": "2019",
+                "window_end": "2019",
+                "limit": 10,
+                "aggregation": "sum",
+                "place_level": "Country",
+            },
+            id="top-n-over-another-side-summed",
+        ),
+        pytest.param(
+            "change_over",
+            {},
+            {
+                "entity_by": [PROVIDER],
+                "window_start": "2018",
+                "window_end": _NEWEST,
+                "change": "relative",
+            },
+            id="change-since-the-first-year",
+        ),
+        pytest.param(
+            "total_by",
+            {"by": ["time_period", "recipient"]},
+            {"group_by": [RECIPIENT, "time_period"], "aggregation": "sum"},
+            id="total-by-side-and-period",
+        ),
+        pytest.param(
+            "share_of_total",
+            {"part": {"donor": "country/USA"}, "over": "donor", "whole_frame_ref": WHOLE},
+            {"numerator_entity": {PROVIDER: "country/USA"}, "denominator_frame_ref": WHOLE},
+            id="share-of-a-frame",
+        ),
+    ],
+)
+async def test_a_macro_over_a_v2_frame_sends_one_call_written_from_its_dimensions(
+    op: str, args: dict[str, Any], sent: dict[str, Any]
+) -> None:
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    result = await _run(op, {"frame_ref": ETH, **args}, VersionFrame(), executor)
+
+    assert result.ok
+    verb = {**_MACRO_VERB, "share_of_total": "share_of"}[op]
+    assert executor.calls == [
+        ("describe_frame", {"frame_ref": ETH}),
+        (verb, {"frame_ref": ETH, **sent}),
+    ]
+
+
+async def test_a_macro_over_a_v2_frame_refuses_a_side_the_frame_lacks() -> None:
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    result = await _run("top_n", {"frame_ref": ETH, "by": "place"}, VersionFrame(), executor)
+
+    assert result.code == "role_unresolved"
+    assert (result.refusal or {})["fix"]["columns"] == [PROVIDER, RECIPIENT]
+    assert executor.sent("rank") == []
+
+
+def _aid_from(members: Mapping[str, tuple[str, str]]) -> Frame:
+    """One donor row for each of `members`, with the kind and whole mark `get_data` gives it."""
+    kind_column, whole_column = f"{PROVIDER}_party_kind", f"{PROVIDER}_party_whole"
+    return Frame.build(
+        role_keys=[PROVIDER, kind_column, whole_column],
+        rows=[
+            {
+                "stat_var": "dcid:Aid",
+                PROVIDER: member,
+                kind_column: kind,
+                whole_column: whole,
+                "time_period": "2022",
+                "value": 1.0,
+            }
+            for member, (kind, whole) in members.items()
+        ],
+    )
+
+
+_PARTIES = {"country/DEU": ("party", "false"), "country/USA": ("party", "false")}
+_PART_OF_WHOLE = {"DACEUMembers": ("total", "false")}
+
+
+@pytest.mark.parametrize(
+    ("wholes", "says"),
+    [
+        ([], "the sum of every provider in the data"),
+        (["DAC"], "The total is DAC, the group total the source publishes."),
+        (["AllDonors", "DAC"], "2 whole totals"),
+    ],
+    ids=["none", "one", "several"],
+)
+async def test_share_of_total_over_a_v2_frame_divides_by_the_total_version_1_divided_by(
+    records: InMemoryMaterialisationStore, wholes: list[str], says: str
+) -> None:
+    """A published whole total divides where the frame marks one, kept by its member, since a
+    derived dataset filters by members; the parties' sum divides where it marks none, and the
+    answer says which. A total of some of the parties is no whole."""
+    marked = {**_PARTIES, **_PART_OF_WHOLE, **dict.fromkeys(wholes, ("total", "true"))}
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        options={},
+        dataset_content_version=ETH["content_version"],
+        v2_version=True,
+        **ETH,
+    )
+    await records.put(FrameRef(**ETH), frame=_aid_from(marked), trace=trace, writer="")
+    cells = ["false", "true"] if wholes else ["false"]
+    view = {
+        "coverage": ["2022", "2022"],
+        "dimensions": [
+            {"name": PROVIDER, "values": list(marked), "total_count": len(marked)},
+            {"name": f"{PROVIDER}_party_whole", "values": cells, "total_count": len(cells)},
+        ],
+    }
+    executor = RecordingExecutor({"describe_frame": view})
+
+    result = await _run(
+        "share_of_total", {"frame_ref": ETH, **_USA_SHARE}, VersionFrame(), executor
+    )
+
+    part = {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}}
+    keep = {"kind": "category_match", "column": PROVIDER, "values": wholes}
+    assert executor.sent("filter") == (
+        [{"frame_ref": ETH, "predicates": [keep]}] if len(wholes) == 1 else []
+    )
+    assert (
+        executor.sent("share_of")
+        == {
+            0: [part],
+            1: [{**part, "denominator_frame_ref": ops_frame(2)}],
+            2: [],
+        }[len(wholes)]
+    )
+    if len(wholes) > 1:
+        assert result.code == "whole_ambiguous"
+        assert (result.refusal or {})["fix"]["wholes"] == wholes
+    else:
+        assert result.ok
+        assert says in result.text
+
+
+@pytest.mark.parametrize("word", ["donor", "Provider", "creditor"])
+async def test_rank_takes_the_role_words_of_the_macros(word: str) -> None:
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    await HANDLERS["rank"]({"frame_ref": ETH, "rank_by": [word], "limit": 5}, executor)
+
+    assert executor.sent("rank") == [{"frame_ref": ETH, "rank_by": [PROVIDER], "limit": 5}]
+
+
+async def test_rank_refuses_a_role_word_the_frame_has_no_column_for() -> None:
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    result = await HANDLERS["rank"]({"frame_ref": ETH, "rank_by": ["place"]}, executor)
+
+    assert result.code == "role_unresolved"
+    assert executor.sent("rank") == []
+
+
+class _OverRecordedVersions:
+    """analysis-mcp in process, with the view a macro reads first taken from `view`."""
+
+    def __init__(self, view: Mapping[str, Any]) -> None:
+        self._child = ChildExecutor(servers=(analysis_mcp,))
+        self._reading = RecordingExecutor({"describe_frame": view})
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        reads = tool == "describe_frame"
+        return await (self._reading if reads else self._child).call(tool, arguments)
+
+
+@pytest.mark.parametrize(
+    ("op", "frame", "args", "name", "said"),
+    [
+        ("total_by", AID_FRAME, {"by": ["recipient"]}, "call_aggregate", "Sum"),
+        (
+            "change_over",
+            TOTALS_FRAME,
+            {"window_start": {"anchor": "latest", "offset": -3}},
+            "call_growth",
+            "2022",
+        ),
+        (
+            "top_n",
+            TOTALS_FRAME,
+            {
+                "by": "recipient",
+                "n": 3,
+                "window_start": {"anchor": "latest", "offset": -2},
+                "window_end": {"anchor": "latest", "offset": 0},
+            },
+            "call_rolling_rank",
+            "2022",
+        ),
+    ],
+)
+async def test_a_macro_over_a_v2_frame_answers_the_derived_dataset(
+    op: str, frame: dict[str, str], args: dict[str, Any], name: str, said: str
+) -> None:
+    """The macro, analysis-mcp's verb and dfo-apis' recorded build, one after the other: the
+    result is a `/v2` dataset version, which the next step reads by the same pair."""
+    view = {
+        **_VERSION_VIEW,
+        "dimensions": [
+            {"name": PROVIDER, "values": ["country/DEU", "country/USA"], "total_count": 2},
+            {"name": RECIPIENT, "values": ["country/GHA", "country/KEN"], "total_count": 2},
+        ][frame == TOTALS_FRAME :],
+    }
+    async with recorded_version_frames():
+        handler = macro_handlers(facts_of=stated_facts)[op]
+        result = await handler({"frame_ref": frame, **args}, _OverRecordedVersions(view))
+
+        held = recording(name)
+        assert result.ok, result.text
+        assert result.frame_ref is not None
+        assert (result.frame_ref["spec_id"], result.frame_ref["content_version"]) == (
+            held.dataset_id,
+            held.version_id,
+        )
+        assert said in result.text
+        assert await stated_facts(result.frame_ref) == VersionFrame()
 
 
 async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(

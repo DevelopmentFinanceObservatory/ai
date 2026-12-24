@@ -1,10 +1,10 @@
 """The facts of the `/v2` frames a call reads, as `compile_derive` takes them (`SourceFrame`).
 
-`read_source` reads them from dfo-apis: the dataset's definition, the version's facts and,
-for a base dataset, the version's rows, whose role columns and one unit its definition may not
-state. A derived dataset is read through its inputs, down to the base datasets. Neither a
-version nor a definition changes, so each source is read once in a process (`DerivedApis`),
-and the one a call derives is kept when it is built.
+`read_source` reads them from dfo-apis: the dataset's definition and the version's facts,
+which name the role columns and the unit its definition may leave out. No row is read, so a
+call can start from a dataset of any size. A derived dataset is read through its inputs, down
+to the base datasets. Neither a version nor a definition changes, so each source is read once
+in a process (`DerivedApis`), and the one a call derives is kept when it is built.
 
 `derived_apis_holder` holds the process's client, which the service's lifespan closes.
 """
@@ -13,14 +13,14 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.derive import DerivedVersion, derived_rows
+from common.apis.derive import reporters_summed
 from common.apis.versions import (
     AnswerUnusable,
     post_version_request,
@@ -42,11 +42,15 @@ _MAX_SOURCES = 512
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use,
-    and `open_roles` the roles its definition opens, as the definition names them."""
+    and `open_roles` the roles its definition opens, as the definition names them. `reporters`
+    holds the warning of a total over it (`common.apis.derive.reporters_summed`), and `summed`
+    says that its own values are such totals."""
 
     frame: SourceFrame
     columns: Mapping[str, str]
     open_roles: tuple[str, ...] = ()
+    reporters: tuple[Mapping[str, str], ...] = ()
+    summed: bool = False
 
 
 @dataclass(kw_only=True)
@@ -129,35 +133,17 @@ async def read_source(
             apis, dataset_id, version_id, definition, facts=facts, deadline=deadline
         )
     else:
-        source = await _base(
-            apis, dataset_id, version_id, definition, facts=facts, deadline=deadline
-        )
+        source = _base(dataset_id, version_id, definition, facts=facts)
     apis.keep(source)
     return source
 
 
-async def _base(
-    apis: DerivedApis,
-    dataset_id: str,
-    version_id: str,
-    definition: Mapping[str, Any],
-    *,
-    facts: Mapping[str, Any],
-    deadline: CallDeadline,
+def _base(
+    dataset_id: str, version_id: str, definition: Mapping[str, Any], *, facts: Mapping[str, Any]
 ) -> Source:
-    version = DerivedVersion(
-        dataset_id=dataset_id,
-        version_id=version_id,
-        inputs=(),
-        warnings=(),
-        members_left_out=(),
-        resolved_periods=None,
-        facts=facts,
-    )
-    async with derived_rows(
-        apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
-    ) as rows:
-        columns, unit = rows.keys, rows.unit
+    columns = _role_columns(facts)
+    # A conversion the definition states is the unit, whatever the source's own one is.
+    unit = None if definition.get("unit") else _served_unit(facts)
     return Source(
         frame=SourceFrame(
             dataset_id=dataset_id,
@@ -166,7 +152,32 @@ async def _base(
         ),
         columns=columns_by_word(columns),
         open_roles=tuple(definition.get("open_roles") or ()),
+        reporters=tuple(reporters_summed(definition)),
     )
+
+
+# The members of a preview row that are no role column.
+_PREVIEW_VALUES = frozenset({"period", "value", "variable"})
+
+
+def _role_columns(facts: Mapping[str, Any]) -> tuple[str, ...]:
+    """The role columns of a version's frame: every preview row states each of them, and
+    `dimensions` those of a version with no preview."""
+    preview, dimensions = facts.get("preview"), facts.get("dimensions")
+    if preview:
+        return tuple(name for name in preview[0] if name not in _PREVIEW_VALUES)
+    if preview is None and dimensions is None:
+        raise AnswerUnusable("the version states neither a preview nor its dimensions")
+    return tuple(entry["name"] for entry in dimensions or () if entry["name"] != "years")
+
+
+def _served_unit(facts: Mapping[str, Any]) -> str | None:
+    """The one unit of a version's values by its id, `None` where its series differ in unit or
+    it states none."""
+    if len({entry.get("unit") for entry in facts.get("series") or ()}) > 1:
+        return None
+    chosen = (facts.get("trace") or {}).get("facets") or ()
+    return next((facet.get("ref") for facet in chosen if facet.get("axis") == "unit"), None)
 
 
 async def _derived(
@@ -187,11 +198,9 @@ async def _derived(
     ):
         raise AnswerUnusable("the derived dataset does not name the version of each input")
     names = list(inputs)
-    read = await asyncio.gather(
-        *(
-            read_source(apis, _dataset_of(inputs[name]), str(built[name]), deadline=deadline)
-            for name in names
-        )
+    read = await together(
+        read_source(apis, _dataset_of(inputs[name]), str(built[name]), deadline=deadline)
+        for name in names
     )
     sources = dict(zip(names, read, strict=True))
     return Source(
@@ -204,7 +213,35 @@ async def _derived(
             depth=1 + max(source.frame.depth for source in read),
         ),
         columns={word: name for source in read for word, name in source.columns.items()},
+        reporters=reporters_of(read),
+        summed=sums_reporters(definition["steps"], read),
     )
+
+
+def reporters_of(sources: Iterable[Source]) -> tuple[Mapping[str, str], ...]:
+    """The first warning of a total over `sources`, which all say the same."""
+    return next((source.reporters for source in sources if source.reporters), ())
+
+
+def sums_reporters(steps: Iterable[Mapping[str, Any]], sources: Iterable[Source]) -> bool:
+    """Whether `steps` over `sources` add up the accounts of several reporting organisations, or
+    read values that do. A rank adds up the years of a line, which are one account's."""
+    read = list(sources)
+    adds = any(
+        step["op"] in ("aggregate", "compare") and step["operation"] == "sum" for step in steps
+    )
+    return any(source.summed for source in read) or (adds and bool(reporters_of(read)))
+
+
+async def together[T](reads: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
+    """The results of `reads`, made at once and in their order. The first failure ends the
+    others and is raised as itself."""
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(read) for read in reads]
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return [task.result() for task in tasks]
 
 
 def _dataset_of(bound: object) -> str:

@@ -806,8 +806,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         window whole; `clear` unstates the paths it names. Places are node ids
         as a search answer lists them, so the same data for a place not yet
         searched is a search first. A `stat_vars` "sum" or a
-        `breakdown` needs a derived dataset, which this deployment cannot build:
-        such a fetch refuses `derived_dataset_unavailable`.
+        `breakdown` is computed from the dataset, which can take up to a minute the
+        first time.
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their

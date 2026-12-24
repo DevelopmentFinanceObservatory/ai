@@ -1058,7 +1058,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "facet_binding_unsupported",
             "verify_not_permitted",
             "not_configured",
-            HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
             HarnessCode.TOOL_NOT_CONFIGURED,
         }
     ),
@@ -1170,10 +1169,11 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
     ),
-    # The data is held and fits the question. No analysis step reads a `/v2` dataset
-    # version, so its class's text would blame the data for a limit of the system's.
+    # The data is held and fits the question: only the copy read earlier does not
+    # take the calculation, so its class's text would blame the data.
     "derived_dataset_unavailable": FailureText(
-        "The data was found, but the system cannot do this calculation on it yet"
+        "The data was fetched in an earlier form that this calculation cannot read",
+        "so ask for it again",
     ),
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",

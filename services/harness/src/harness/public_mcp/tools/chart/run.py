@@ -100,8 +100,7 @@ change, which a stat card Studio's `make_charts` draws does not, and `/mcp` read
 to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`).
 `run_chart` starts the call's deadline before any read. Every read before the write, the
 frame's view and record, the frame's recipe and its rows, ends no later than it
-less `WRITE_RESERVE_S`,
-and the rules wait on a replay no later than that. A read before the write still running
+less `WRITE_RESERVE_S`. A read before the write still running
 then refuses `service_unavailable`, to repeat after `READS_RETRY_S` (`in_time`), except
 the recipe read, whose lateness leaves whether the frame rolls unknown and refuses
 `rolling_replay_pending` (`harness.cards.rolling.cards.recipe_pending`); a read of the rows
@@ -240,7 +239,6 @@ from harness.public_mcp.ops.refusals import (
 )
 from harness.public_mcp.tools.chart.readers import (
     WRITE,
-    WRITE_RESERVE_S,
     ReadOnce,
     in_time,
     reads_out_of_time,
@@ -298,7 +296,6 @@ _COMPONENT_DETAIL_CHARS = 500
 # (`_sent`). `order` and `change` are DFO's alone.
 _SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
     "type": ("recipe", lambda sent, given: MEMBER.get(given) == sent),
-    # A card on a rolling frame may be written on its replay, a frame DFO picked.
     "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
     "select": ("show", lambda sent, given: True),
     "window": ("window", lambda sent, given: True),
@@ -435,12 +432,7 @@ class _Run:
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
         """Send the `write_component` call `arguments` after the rules for a card whose
-        period follows the latest data (`RollingCards.admit`), when `rolling` is set. The
-        card is written on the frame of the series it draws, which may be a replay of the
-        frame the intent named.
-
-        The rules wait on a replay no later than the call's deadline less
-        `WRITE_RESERVE_S`, so what the call already spent reading counts against it.
+        period follows the latest data (`RollingCards.admit`), when `rolling` is set.
 
         Raises:
             ChildRefusedError: A rule withheld the card (`withheld`), `describe_frame`
@@ -459,8 +451,6 @@ class _Run:
         rolling = self.rolling
         if rolling is None:
             return await self.call(WRITE, arguments)
-        current = current_call_deadline()
-        deadline = None if current is None else current.reserving(WRITE_RESERVE_S)
         sent: list[OpResult] = []
 
         async def send(admitted: AdmittedWrite) -> OpResult:
@@ -474,7 +464,6 @@ class _Run:
                 read_stored=_no_stored,
                 send=send,
                 drawn=_drawn_periods,
-                deadline=deadline,
             )
         except WindowUnread as unread:
             raise _window_unread(unread) from unread

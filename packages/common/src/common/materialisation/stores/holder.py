@@ -3,14 +3,17 @@ tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame
 record from it, or from dfo-apis when the store holds none and its pair is no `/v2`
 dataset version; `stored_mint_record` reads the store alone; `stored_version`
 reads the `/v2` dataset version a frame was read from off the trace the store keeps with
-it, and `stored_dataset` the dataset pair any frame was read from. Closing the store
+it, `stored_dataset` the dataset pair any frame was read from, and `stored_derivation` what
+a derived dataset's version states of how it was made. Closing the store
 (`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
 empty in-memory store."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -202,6 +205,16 @@ async def stored_dataset(
     if not isinstance(trace, MaterialisationTrace):
         return trace if isinstance(trace, StoreUnread) else None
     return _dataset_pair(trace, spec_id=spec_id)
+
+
+async def stored_derivation(
+    spec_id: str, content_version: str, *, logger: logging.Logger
+) -> Mapping[str, Any]:
+    """What the version of a derived `/v2` dataset states of how it was made, from the trace
+    the store keeps with its frame (`MaterialisationTrace.derivation`). Empty for any other
+    frame, and for one whose trace the store does not hold or could not be read."""
+    trace = await _stored_trace(spec_id, content_version, logger=logger)
+    return (trace.derivation if isinstance(trace, MaterialisationTrace) else None) or {}
 
 
 def _dataset_pair(trace: MaterialisationTrace, *, spec_id: str) -> FrameRef | None:

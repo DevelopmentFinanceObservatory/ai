@@ -13,8 +13,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 
-from common.apis.derive import DerivedRows, DerivedVersion, build_derived, derived_rows
+from common.apis.derive import (
+    REPORTERS_SUMMED,
+    DerivedRows,
+    DerivedVersion,
+    DerivedWarning,
+    build_derived,
+    derived_rows,
+)
 from common.apis.errors import ApisCallError
 from common.apis.versions import VersionUnread
 from common.materialisation.frame_ref import FrameRef
@@ -27,13 +35,13 @@ from dfo_frame_grammar import mint_content_version
 
 from analysis_mcp.derive.answer import DerivedAnswer, answer_of
 from analysis_mcp.derive.compile import (
-    Derive,
     DeriveRefusal,
     Pair,
     SourceFrame,
     VerbStep,
     compile_derive,
 )
+from analysis_mcp.derive.gaps import gaps_of
 from analysis_mcp.derive.refusals import (
     CallWords,
     frame_arguments,
@@ -46,6 +54,9 @@ from analysis_mcp.derive.sources import (
     columns_by_word,
     read_latest,
     read_source,
+    reporters_of,
+    sums_reporters,
+    together,
 )
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
@@ -55,6 +66,10 @@ logger = logging.getLogger(__name__)
 
 # The bound on putting a built frame in the store, which the answer does not need.
 STORE_WRITE_TIMEOUT_S = 5.0
+# The bound on comparing the frames a call reads with its result.
+COMPARE_TIMEOUT_S = 5.0
+# The time kept for writing the answer.
+ANSWER_RESERVE_S = 0.5
 
 # The pair the call's own result is compiled under. No frame has it.
 _RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
@@ -99,13 +114,11 @@ def _pair(ref: FrameRef) -> Pair:
 async def _sources(
     versions: Mapping[Pair, FrameRef | None], *, apis: DerivedApis, deadline: CallDeadline
 ) -> dict[Pair, Source]:
-    read = await asyncio.gather(
-        *(
-            read_latest(apis, spec_id, deadline=deadline)
-            if version is None
-            else read_source(apis, version.spec_id, version.content_version, deadline=deadline)
-            for (spec_id, _), version in versions.items()
-        )
+    read = await together(
+        read_latest(apis, spec_id, deadline=deadline)
+        if version is None
+        else read_source(apis, version.spec_id, version.content_version, deadline=deadline)
+        for (spec_id, _), version in versions.items()
     )
     return dict(zip(versions, read, strict=True))
 
@@ -121,31 +134,72 @@ async def _computed(
         read={name: read[dataset] for name, dataset in derive.inputs.items()},
         deadline=deadline,
     )
+    version = _with_reporters(version, words)
     async with derived_rows(
         apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
     ) as rows:
-        _keep_source(version, rows, derive=derive, apis=apis)
-        await _store(version, rows)
-        return answer_of(version, rows, words=words)
+        _keep_source(version, rows, words=words, apis=apis)
+        gaps = await gaps_of(
+            words.op_spec,
+            version,
+            rows.frame.table,
+            read={
+                name: FrameRef(
+                    spec_id=source.frame.dataset_id, content_version=source.frame.version_id
+                )
+                for name, source in words.sources.items()
+            },
+            max_rows=apis.max_rows,
+            timeout_s=_time_for(COMPARE_TIMEOUT_S, deadline),
+        )
+        await _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
+        return answer_of(version, rows, words=words, gaps=gaps)
+
+
+def _time_for(limit_s: float, deadline: CallDeadline) -> float:
+    """The bound of work the answer can do without: `limit_s`, or what the call has left
+    beyond the time its answer takes."""
+    return max(min(limit_s, deadline.remaining() - ANSWER_RESERVE_S), 0.0)
+
+
+def _with_reporters(version: DerivedVersion, words: CallWords) -> DerivedVersion:
+    """`version` with the warning of a total over several reporting organisations, where it
+    needs one and does not state it."""
+    sources = words.sources.values()
+    stated = any(warning.code == REPORTERS_SUMMED for warning in version.warnings)
+    if stated or not sums_reporters(words.derive.steps, sources):
+        return version
+    warned = reporters_of(sources)
+    added = (
+        DerivedWarning(code=warning["code"], severity=warning["severity"], detail=warning["detail"])
+        for warning in warned
+    )
+    return replace(
+        version,
+        warnings=(*version.warnings, *added),
+        facts={**version.facts, "warnings": [*(version.facts.get("warnings") or ()), *warned]},
+    )
 
 
 def _keep_source(
-    version: DerivedVersion, rows: DerivedRows, *, derive: Derive, apis: DerivedApis
+    version: DerivedVersion, rows: DerivedRows, *, words: CallWords, apis: DerivedApis
 ) -> None:
     apis.keep(
         Source(
             frame=SourceFrame(
                 dataset_id=version.dataset_id,
                 version_id=version.version_id,
-                lines=derive.lines,
-                depth=derive.depth,
+                lines=words.derive.lines,
+                depth=words.derive.depth,
             ),
             columns=columns_by_word(rows.keys),
+            reporters=reporters_of(words.sources.values()),
+            summed=sums_reporters(words.derive.steps, words.sources.values()),
         )
     )
 
 
-async def _store(version: DerivedVersion, rows: DerivedRows) -> None:
+async def _store(version: DerivedVersion, rows: DerivedRows, *, timeout_s: float) -> None:
     """Put the frame in the store under the version's pair, marked as a `/v2` version's."""
     ref = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
     trace = MaterialisationTrace(
@@ -155,12 +209,17 @@ async def _store(version: DerivedVersion, rows: DerivedRows) -> None:
         options={},
         dataset_content_version=ref.content_version,
         v2_version=True,
+        derivation={
+            name: version.facts[name]
+            for name in ("inputs", "resolved_periods", "warnings")
+            if version.facts.get(name)
+        },
         rendered_content_version=mint_content_version(
             frame_sha256=str(version.facts["rows_sha256"])
         ),
     )
     try:
-        async with asyncio.timeout(STORE_WRITE_TIMEOUT_S):
+        async with asyncio.timeout(timeout_s):
             await get_store().put(ref, frame=rows.frame, trace=trace, writer=current_writer())
     except Exception:
         # dfo-apis serves the pair, so a later read of it does not need the store.

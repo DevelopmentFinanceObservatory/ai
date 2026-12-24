@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from common.apis.move_facts import MoveFacts
-from common.mcp.echoed_text import escape_control_chars, truncate_value
+from common.mcp.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
 from common.reading.breakdown_labels import NO_LABELS
 from common.reading.figures import (
     Printed,
@@ -161,11 +161,11 @@ _RESULT_WARNING_BULLET = "  - "
 _stated_caveats: ContextVar[list[str] | None] = ContextVar("stated_caveats", default=None)
 
 
-def result_warnings_block(warnings: Sequence[str]) -> str:
+def result_warnings_block(warnings: Sequence[str], *, limit: int = MAX_LABEL_CHARS) -> str:
     """The section of a digest listing `warnings`, the caveats a verb's result states,
-    such as a facet `compare` chose on its own, each on one line, capped
-    (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
-    lines = [truncate_value(warning) for warning in warnings]
+    such as a facet `compare` chose on its own, each on one line, capped at `limit`
+    characters (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
+    lines = [truncate_value(warning, limit=limit) for warning in warnings]
     if (stated := _stated_caveats.get()) is not None:
         stated[:] = lines
     return "\n".join(

@@ -13,7 +13,7 @@ from typing import Any
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
-from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.caller import STUDIO_SURFACE
 from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
@@ -43,6 +43,7 @@ from harness.agents.models.surface import (
 from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
+from harness.cards.rolling.cards import RollingCards
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database, database_url
 from harness.db.errors import own_refusal
@@ -428,19 +429,8 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    #
-    # The refresh is built first, since the combined server replays a rolling frame
-    # through it when a chart draws other series than the frame's latest period was
-    # taken over, as the studio stack does below. The refresh builds both surfaces'
-    # rolling cards; the process lifecycle ends their work before its `aclose` closes
-    # the clients the work calls through.
     live_refresh = build_live_refresh(settings=resolved_settings)
-    combined_mcp = build_combined_mcp(
-        settings=resolved_settings,
-        rolling_cards=live_refresh.rolling_cards(
-            surface=MCP_SURFACE, max_replays=resolved_settings.live_refresh_max_in_flight
-        ),
-    )
+    combined_mcp = build_combined_mcp(settings=resolved_settings)
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             gated,
@@ -522,13 +512,11 @@ def create_app(
     # function is bound to it (conversation resolved per request via
     # contextvar).
     store = StudioStore(engine, lineage_engine=database.lineage_engine)
-    # The executor replays a rolling frame through the refresh's clients when
-    # a card draws other series than the frame's latest period was taken over.
     executor = McpExecutor(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        rolling_cards=live_refresh.rolling_cards(surface=STUDIO_SURFACE),
+        rolling_cards=RollingCards(surface=STUDIO_SURFACE),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.

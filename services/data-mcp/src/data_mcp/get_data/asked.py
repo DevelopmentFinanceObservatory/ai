@@ -30,6 +30,7 @@ from common.apis.derive import (
     PostedDerive,
     derived_version,
     post_derived,
+    reporters_summed,
 )
 from common.apis.v2_problem import V2Problem
 from common.mcp.refusal import fenced_detail
@@ -435,7 +436,7 @@ def _calculated(
 ) -> ToolResult:
     """The result of a calculation. Its version states no sentence, citation or dimensions, so
     the digest takes them from the version of the base it was built from."""
-    if doubled := _iati_warnings(base.definition):
+    if doubled := reporters_summed(base.definition):
         warned: dict[str, Any] = {"warnings": [*(facts.get("warnings") or ()), *doubled]}
         facts = {**facts, **warned}
     with refusing():
@@ -474,26 +475,6 @@ def _calculated(
             "dimensions": kept,
         },
     )
-
-
-# dfo-apis states `reporters_summed` on no version of a derived dataset, so a total over the
-# International Aid Transparency Initiative says here that it can count money twice.
-# TODO: delete with its call in `_calculated` when a derived version states `reporters_summed`.
-_IATI = "dataset/InternationalAidTransparencyInitiative"
-_IATI_PUBLISHER = "provenance/IATI"
-
-
-def _iati_warnings(definition: Mapping[str, Any]) -> list[dict[str, str]]:
-    family = str(definition.get("family") or "").partition("@")[0]
-    source = (definition.get("facets") or {}).get("provenance")
-    one_publisher = isinstance(source, str) and source.startswith(_IATI_PUBLISHER)
-    if one_publisher or _IATI not in (family, source):
-        return []
-    detail = (
-        "This figure can add up transactions that several reporting organisations each report "
-        "in their own accounts. Money one of them passes to another can then be counted twice."
-    )
-    return [{"code": "reporters_summed", "severity": "warn", "detail": detail}]
 
 
 def _sentence(

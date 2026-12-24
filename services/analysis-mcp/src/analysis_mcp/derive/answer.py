@@ -12,16 +12,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pyarrow as pa
-from common.apis.derive import DerivedRows, DerivedVersion
+from common.apis.derive import MEMBERS_LEFT_OUT, DerivedRows, DerivedVersion
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
-from dfo_frame_grammar import mint_content_version
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
+from dfo_frame_grammar import mint_content_version, unit_cells, unit_codes
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
+    VALUE_COLUMN,
+    UnitCell,
+)
 
+from analysis_mcp.derive.gaps import UNMATCHED, Gap
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
     cell_label,
@@ -54,9 +61,9 @@ from analysis_mcp.opspec.models import (
 from analysis_mcp.opspec.types import Verb
 from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 
-# The kinds of `members_left_out` that name keys one side has and the other has no value to
-# pair with. The warning's own `detail` states these and every other kind.
-_UNMATCHED = frozenset({"unmatched", "period_unmatched", "zero_denominator"})
+# The longest caution a digest prints. A warning that two members overlap names both of them
+# before it says what follows.
+_CAUTION_CHARS = 600
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,21 +71,26 @@ class _Row:
     key: tuple[Cell, ...]
     period: str
     value: float
+    unit: UnitCell | None
 
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedAnswer:
     """The answer of a call. `rows` are the ones the digest can list, in the order it lists
-    them, and `caveats` what a reader of the figures must know beside them."""
+    them, `units` each distinct unit of the result, and `caveats` and `gaps` what a reader of the
+    figures must know beside them."""
 
     result: VerbResult
     op_spec: OpSpecVariant
     version: DerivedVersion
     rows: tuple[_Row, ...]
-    unit: UnitReading
+    units: tuple[UnitReading, ...]
     periods: tuple[str, str] | None
     positions: bool
+    # Whether each value is a move between two rank positions.
+    places: bool
     caveats: tuple[str, ...]
+    gaps: tuple[Gap, ...] = ()
 
     @property
     def ref(self) -> FrameRef:
@@ -88,7 +100,8 @@ class DerivedAnswer:
     def cells(self) -> list[Cell]:
         """The cells the digest names."""
         named = [cell for entity in _entities(self.op_spec) for cell in entity]
-        return [*named, *(cell for row in self.rows for cell in row.key)]
+        left_out = [cell for gap in self.gaps for member in gap.shown for cell in member]
+        return [*named, *(cell for row in self.rows for cell in row.key), *left_out]
 
     @property
     def kept_by_limit(self) -> bool:
@@ -104,9 +117,9 @@ class DerivedAnswer:
         """The answer as text, its cells read as `labels` names them."""
         token = cell_label.set(labels.label)
         try:
-            sections = [self._heading(), unit_sentence([self.unit]), self._list(), self._latest()]
-            if self.caveats:
-                sections.append(result_warnings_block(self.caveats))
+            sections = [self._heading(), unit_sentence(self.units), self._list(), self._latest()]
+            if cautions := [*self.caveats, *(gap.text for gap in self.gaps)]:
+                sections.append(result_warnings_block(cautions, limit=_CAUTION_CHARS))
         finally:
             cell_label.reset(token)
         if isinstance(cited := self.version.facts.get("cite_as"), str):
@@ -141,14 +154,24 @@ class DerivedAnswer:
         )
 
     def _row_lines(self) -> list[str]:
-        texts = printed([row.value for row in self.rows], unit=self.unit)
+        by_unit: dict[UnitCell | None, list[float]] = {}
+        for row in self.rows:
+            by_unit.setdefault(row.unit, []).append(row.value)
+        readings = {cell: unit_of(cell) for cell in by_unit}
+        texts = {cell: printed(values, unit=readings[cell]) for cell, values in by_unit.items()}
         several = len({row.period for row in self.rows}) > 1
         lines = []
         for row in self.rows:
             named = [key_text(row.key)] if row.key else []
             if several or not named:
                 named.append(row.period.replace("/", " to "))
-            value = f"rank {row.value:.0f}" if self.positions else texts[row.value]
+            if self.places:
+                value = _places_text(row.value)
+            else:
+                value = f"rank {row.value:.0f}" if self.positions else texts[row.unit][row.value]
+            unit = readings[row.unit]
+            if len(self.units) > 1 and not _reads_whole(unit):
+                value += f" ({unit.label})"
             lines.append(f"  - {', '.join(named)}: {value}")
         return lines
 
@@ -157,7 +180,7 @@ class DerivedAnswer:
         highest values, or none when they state more than a list holds."""
         facts = self.version.facts
         series = facts.get("series") or []
-        if self.positions or not 0 < len(series) <= LIST_CAP:
+        if self.positions or self.places or not 0 < len(series) <= LIST_CAP:
             return []
         if facts.get("series_total") != len(series):
             return []
@@ -167,13 +190,18 @@ class DerivedAnswer:
                 SeriesPoint(str(entry[name]["period"]), float(entry[name]["value"]))
                 for name in ("first", "latest", "lowest", "highest")
             )
+            label, unit = entry.get("label"), self.units[0]
+            if len(self.units) > 1:
+                # The facts name a series' unit by its label alone.
+                label = ", ".join(text for text in (label, entry.get("unit")) if text)
+                unit = unit_of(None)
             text = series_summary(
                 first=first,
                 latest=latest,
                 lowest=lowest,
                 highest=highest,
-                unit=self.unit,
-                label=entry.get("label"),
+                unit=unit,
+                label=label,
                 relative=self.op_spec.verb is not Verb.COMPARE,
             )
             lines.append(f"  - {text}")
@@ -197,9 +225,19 @@ class DerivedAnswer:
         return text
 
 
-def answer_of(version: DerivedVersion, rows: DerivedRows, *, words: CallWords) -> DerivedAnswer:
+def _reads_whole(unit: UnitReading) -> bool:
+    """Whether a figure printed in `unit` says all of it, where a money unit's price basis or
+    another unit's name is left out."""
+    if unit.kind == "money":
+        return unit.label == unit.currency_noun
+    return unit.kind in ("percent", "relative_change") or not unit.label
+
+
+def answer_of(
+    version: DerivedVersion, rows: DerivedRows, *, words: CallWords, gaps: Sequence[Gap] = ()
+) -> DerivedAnswer:
     """The answer of the call of `words`, from the `version` it built and that version's
-    `rows`."""
+    `rows`. `gaps` is what the version leaves out and does not state."""
     op_spec, lines = words.op_spec, words.derive.lines
     table = rows.frame.table
     count = table.num_rows
@@ -217,9 +255,12 @@ def answer_of(version: DerivedVersion, rows: DerivedRows, *, words: CallWords) -
         AnalysisWarning(
             code=warning.code,
             severity=warning.severity or "warn",
-            message=words.text(warning.detail or warning.code),
+            message=words.text(warning.detail or warning.code, params=warning.params),
         )
         for warning in version.warnings
+    )
+    found = tuple(
+        AnalysisWarning(code=MEMBERS_LEFT_OUT, severity="warn", message=gap.text) for gap in gaps
     )
     result = VerbResult(
         spec_id=version.dataset_id,
@@ -232,7 +273,7 @@ def answer_of(version: DerivedVersion, rows: DerivedRows, *, words: CallWords) -
         right_dropped_key_count=right_dropped,
         exclusions=None,
         time=time,
-        warnings=warnings,
+        warnings=(*warnings, *found),
     )
     # A difference of positions is a number of places, and no place itself.
     positions = lines.positions and not lines.combined
@@ -242,10 +283,14 @@ def answer_of(version: DerivedVersion, rows: DerivedRows, *, words: CallWords) -
         op_spec=op_spec,
         version=version,
         rows=_listed_rows(table, keys, op_spec=op_spec, positions=positions),
-        unit=unit_of(rows.unit),
+        units=tuple(unit_of(cell) for cell in rows.units) or (unit_of(None),),
         periods=periods,
         positions=positions,
+        places=lines.positions
+        and isinstance(op_spec, GrowthOpSpec)
+        and op_spec.change == "absolute",
         caveats=(*_moved(version), *(warning.message for warning in for_model(warnings))),
+        gaps=tuple(gaps),
     )
 
 
@@ -267,13 +312,17 @@ def _listed_rows(
     if table.num_rows > LIST_CAP:
         return ()
     names = [*keys, TIME_PERIOD_COLUMN, VALUE_COLUMN]
+    column = table.column(UNIT_COLUMN)
+    codes = unit_codes(column)
+    cells = unit_cells(column, codes)
     return tuple(
         _Row(
             tuple((key, row[key]) for key in keys if row[key] is not None),
             row[TIME_PERIOD_COLUMN],
             row[VALUE_COLUMN],
+            cells[code],
         )
-        for row in table.select(names).to_pylist()
+        for row, code in zip(table.select(names).to_pylist(), codes.codes.to_pylist(), strict=True)
     )
 
 
@@ -286,7 +335,7 @@ def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
     counts = {last["input"]: 0, last["of"]: 0}
     for left_out in version.members_left_out:
         side = left_out.params.get("input")
-        if left_out.kind in _UNMATCHED and left_out.step == last["as"] and side in counts:
+        if left_out.kind in UNMATCHED and left_out.step == last["as"] and side in counts:
             named = left_out.params.get("combinations") or left_out.members
             counts[side] += int(left_out.params.get("count") or len(named))
     data, other = counts[last["input"]], counts[last["of"]]
@@ -294,6 +343,15 @@ def _dropped(version: DerivedVersion, *, words: CallWords) -> tuple[int, int]:
         # A difference is the right side less the left, which `frame_ref` names.
         return other, data
     return data, 0 if verb in (Verb.SHARE_OF, Verb.QUOTIENT_OF) else other
+
+
+def _places_text(change: float) -> str:
+    """A move of `change` rank positions in words, since a negative number for an improvement
+    misreads."""
+    if not change:
+        return "no change of place"
+    direction = "better" if change < 0 else "worse"
+    return f"{counted(abs(round(change)), ('place', 'places'))} {direction}"
 
 
 def _moved(version: DerivedVersion) -> list[str]:

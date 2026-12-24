@@ -1,27 +1,21 @@
 """`harness.cards.rolling.cards`: the rules every `write_component` passes, as
 `RollingCards.admit` applies them, and the test for a year in a title.
 
-The frames, recipes and anchors are those dfo-apis' analysis runner computed,
-replayed from its recorded answers (`conftest.runner`). `Scene`
-(`test_recipe_replay.py`) mints the roots into an in-memory store, with apis as
-`FakeApis`, and `RollingCards` reads each frame's recipe from the runner. One reporter of three holds 2023, so the
-latest year over all three is 2022 and the latest year over that reporter alone
-is 2023.
+An `ops_` frame and its recipe are those dfo-apis' version 1 analysis runner computed,
+replayed from its recorded answers (`conftest.runner`): one reporter of three holds 2023, so
+the latest year over all three is 2022. A `/v2` frame is known from its dataset's definition
+and its version's facts, which `_Datasets` answers.
 """
 
 from __future__ import annotations
 
 import asyncio
-import copy
-import dataclasses
 import gc
-import hashlib
 import json
 import logging
 import weakref
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
@@ -29,7 +23,6 @@ import pytest
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
-from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import (
     DEFAULT_MINT_OPTIONS,
@@ -38,92 +31,51 @@ from common.materialisation.records.mint_record import (
 )
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
-from common.materialisation.store import FrameExpired
+from common.materialisation.stores.holder import get_store, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import (
     MCP_SURFACE,
-    conversation_caller,
-    current_caller,
-    current_turn,
-    set_supplied_caller,
-    set_supplied_turn,
 )
 from common.service.lifecycle import LIFECYCLE
-from common.telemetry import tracing as telemetry
-from common.telemetry.tracing import record_event, turn_segment
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.get_data.version_path import RootRead, VersionPending
-from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.run.anchor import latest_period
-from dfo_analysis_engine.run.calls import admit
-from dfo_analysis_engine.spec.op_spec import Populations
-from dfo_analysis_engine.spec.rolling import anchor_key, anchor_populations
+from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_frame_grammar import Frame
-from fastmcp.tools import ToolResult
-from harness.cards.frames import derived as derived_frames
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import (
-    CARD_REPLAY_DEADLINE_S,
-    KEPT_FOR_S,
-    WITHHELD_FOR_S,
     CardWithheld,
     RollingCards,
     WindowUnread,
     card_selection,
-    frame_periods,
+    relative_offsets,
     title_refusal,
     written_title_refusal,
 )
-from harness.cards.rolling.recipe_replay import (
-    BUSY_RETRY_AFTER_S,
-    RESUME_RETRY_AFTER_S,
-    Pending,
-    Refused,
-    Replayed,
-)
-from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.pipeline.surface.context import (
-    current_caller_turn,
-    current_conversation_id,
-    current_turn_id,
-)
-from harness.pipeline.surface.parent import CallerTurn
-from harness.pipeline.surface.tool_surface import current_spec_uses
-from opentelemetry import trace as otel_trace
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from pydantic import TypeAdapter
-from testkit.clock import FakeClock
+from harness.pipeline.contracts import HarnessCode
+from testkit import identity_v2
+from testkit.derives import recording
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import dataset as dataset_document
+from testkit.v2_contract import problem_response, version_facts
 
-from ...support.cards.recipe_replay import (
-    BESIDE,
-    SHARED_WIRE,
-    Scene,
-    Wire,
-    shared_wire,
-    wire_identity,
-)
 from ...support.cards.rolling_cards import (
     BRITAIN,
     FRANCE,
-    VIEW,
-    Platform,
-    Replays,
-    WindowDefinitions,
-    apis_definitions,
-    one_reporter_ahead,
-)
-from ...support.replay_support import (
-    OPTIONS,
     REPORTERS,
     SPEC,
     STAT_VAR,
+    VIEW,
+    Dataset,
+    Platform,
+    Scene,
+    WindowDefinitions,
+    Wire,
+    apis_definitions,
+    one_reporter_ahead,
     reporter_rows,
+    shared_wire,
+    wire_identity,
     yearly,
 )
 
@@ -200,14 +152,13 @@ async def test_whether_a_frame_rolls_is_read_from_its_recipe_alone(scene: Scene)
     a later turn editing its card reads the same answer."""
     rolling, recipe = await scene.rolling()
     fixed, _ = await scene.fixed()
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     frame = await cards.frame(rolling.model_dump())
 
     assert frame is not None
     assert (frame.ref, frame.populations) == (rolling, EVERY_SERIES)
-    assert frame.recipe["anchor"] == recipe["anchor"]
-    assert frame.recipe["anchor"]["period"] == "2022"
+    assert frame.recipe == recipe
     assert await cards.frame(fixed.model_dump()) is None
     assert await cards.frame(recipe["roots"][0]["frame"]) is None
     # A pair no verb computed has no recipe, so no card on it can roll.
@@ -233,7 +184,7 @@ async def test_a_retryable_failed_recipe_read_withholds_the_card_as_pending(
 
     monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
     unknown = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     if retryable:
         with pytest.raises(CardWithheld) as withheld:
@@ -247,927 +198,192 @@ async def test_a_card_drawing_the_series_the_frame_counted_is_written_as_asked(
     scene: Scene,
 ) -> None:
     ref, _ = await scene.rolling()
-    replays = Replays(scene)
     card = _card(ref.model_dump(), select={"reporter": list(REPORTERS), "stat_var": STAT_VAR})
 
-    assert await _admit(RollingCards(replay=replays), card) == card
-    assert replays.populations == []
-    assert scene.dataset.minted == []
+    assert await _admit(RollingCards(), card) == card
 
 
-async def test_cards_drawing_the_same_other_series_share_one_replay(scene: Scene) -> None:
+async def test_a_card_drawing_other_series_than_a_frame_of_the_version_1_runner_counted_is_refused(
+    scene: Scene,
+) -> None:
+    """Nothing computes an `ops_` frame again, and the latest year of one reporter can differ
+    from that of the three it was counted over. The words say to compute it anew."""
     ref, _ = await scene.rolling()
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
-    platform = Platform()
-    scene.tools.calls.clear()
-
-    first = await cards.admit(
-        {"intent": _card(ref.model_dump(), select={"reporter": FRANCE, "stat_var": STAT_VAR})},
-        read_view=platform.view,
-        read_stored=platform.stored,
-    )
-    second = await _admit(
-        cards, _card(ref.model_dump(), type="table", select={"reporter": [FRANCE]})
-    )
-
-    moved = first.args["intent"]["frame_ref"]
-    assert first.replayed_from == ref.model_dump()
-    assert moved == second["frame_ref"] != ref.model_dump()
-    # Only the frame changes: the card keeps its select, title and type.
-    assert {**first.args["intent"], "frame_ref": ref.model_dump()} == _card(
-        ref.model_dump(), select={"reporter": FRANCE, "stat_var": STAT_VAR}
-    )
-    assert replays.populations == [[{"spec_id": SPEC, "bindings": {"reporter": [FRANCE]}}]]
-    # One replay: one mint of the root, one resolution, one run of the rolling step.
-    assert len(scene.dataset.minted) == 1
-    assert scene.tools.names == ["resolve_anchor", "growth"]
-    replayed = await cards.frame(moved)
-    assert replayed is not None
-    assert replayed.populations == replays.populations[0]
-    # France alone holds 2023, so its card's window ends a year after the frame's.
-    assert replayed.recipe["anchor"]["period"] == "2023"
-    growth = scene.tools.arguments("growth")
-    assert (growth["window_start"], growth["window_end"]) == ("2020", "2023")
-    # A card already on the replayed frame, drawing its series, stays there.
-    assert await _admit(cards, _card(moved, select={"reporter": FRANCE})) == _card(
-        moved, select={"reporter": FRANCE}
-    )
-    assert len(replays.populations) == 1
-    # Its root is read from the store under the pair the recipe names, with no mint.
-    assert len(scene.dataset.minted) == 1
-
-
-_DIGEST = "sha256:" + "d" * 64
-_REPLAYED = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "e" * 32)
-
-
-class _ReplayedOnce:
-    """A replay that keeps the populations and root mints it is given and gives
-    `_REPLAYED`."""
-
-    def __init__(self) -> None:
-        self.populations: list[Sequence[Mapping[str, Any]]] = []
-        self.minted: list[Sequence[RootRead | None]] = []
-
-    async def __call__(
-        self,
-        recipe: Mapping[str, Any],
-        *,
-        deadline: CallDeadline,
-        surface: str,
-        populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootRead | None],
-    ) -> Replayed | Pending | Refused:
-        del recipe, deadline, surface
-        self.populations.append(populations)
-        self.minted.append(minted)
-        return Replayed(frame=_REPLAYED, recipe={})
-
-
-def _renamed_roots(value: Any, *, renamed: Mapping[str, Any], to: Mapping[str, Any]) -> Any:
-    """`value` with every root node's `frame` that is `renamed` set to `to`."""
-    if isinstance(value, Mapping):
-        if "root" in value and value.get("frame") == renamed:
-            return {**value, "frame": dict(to)}
-        return {key: _renamed_roots(item, renamed=renamed, to=to) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_renamed_roots(item, renamed=renamed, to=to) for item in value]
-    return value
-
-
-_SUMMED = OPTIONS | {"groupby": {"by": ["reporter"], "op": "sum"}}
-
-
-async def _runner_named(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, options: Mapping[str, Any]
-) -> tuple[FrameRef, dict[str, Any], dict[str, Any]]:
-    """A rolling frame over one root read with `options`, its recipe as dfo-apis'
-    analysis runner stores it: the root under a pair of the runner's own, which
-    names no file digest. data-mcp registers a rendering other than the default
-    under a pair naming the digest of the file it read, so the store holds no
-    frame under the runner's pair. Returns the frame, its root as data-mcp
-    recorded it, and the runner's pair for the root."""
-    scene.dataset.artifact_digest = _DIGEST
-    ref, stored = await scene.rolling()
-    (root,) = stored["roots"]
-    runner_named = frame_ref_for(
-        spec_id=SPEC,
-        content_version=root["dataset"]["content_version"],
-        columns=tuple(options.get("columns") or ()),
-        groupby=options.get("groupby"),
-    ).model_dump()
-    recipe = _renamed_roots(stored, renamed=root["frame"], to=runner_named)
-    recipe["roots"] = [
-        {
-            "schema_version": 1,
-            "frame": runner_named,
-            "dataset": root["dataset"],
-            "options": dict(options),
-            "scope": {},
-        }
-    ]
-
-    async def runner_recipe(frame: FrameRef) -> dict[str, Any]:
-        if frame != ref:
-            raise DerivedUnread(code="snapshot_not_found", retryable=False, detail="unserved")
-        return copy.deepcopy(recipe)
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", runner_recipe)
-    # Control: the store holds no frame under the runner's pair.
-    assert await scene.store.open(FrameRef.model_validate(runner_named)) is None
-    return ref, root, runner_named
-
-
-@pytest.mark.parametrize(
-    "options", [_SUMMED, OPTIONS | {"columns": ["sector"]}], ids=["summed", "with-columns"]
-)
-async def test_a_root_the_store_holds_under_another_pair_is_read_through_its_record(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, options: dict[str, Any]
-) -> None:
-    """The root's columns are read from the frame its record mints, and the replay
-    is handed that mint."""
-    ref, root, runner_named = await _runner_named(scene, monkeypatch, options)
-    replays = _ReplayedOnce()
-
-    moved = await _admit(
-        RollingCards(replay=replays, mint_root=scene.dataset),
-        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
-    )
-
-    assert moved["frame_ref"] == _REPLAYED.model_dump()
-    assert replays.populations == [[{"spec_id": SPEC, "bindings": {"reporter": [FRANCE]}}]]
-    (minted,) = scene.dataset.minted
-    assert (minted.dataset.model_dump(), minted.options) == (root["dataset"], options)
-    # The replay is handed that mint, under the pair the store holds the root under.
-    ((given,),) = replays.minted
-    assert given is not None
-    assert given.frame.model_dump() != runner_named
-    assert await scene.store.open(given.frame) is not None
-
-
-async def test_cards_written_side_by_side_on_a_new_frame_share_one_root_mint(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """data-mcp refuses a second identical mint while the first runs, so two cards
-    of one executor wave must not each mint the root to read its columns."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    replays = _ReplayedOnce()
-    sent: list[MintRecord] = []
-    gate = asyncio.Event()
-
-    async def gated(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        sent.append(record)
-        await gate.wait()
-        return await scene.dataset(record, deadline=deadline)
-
-    cards = RollingCards(replay=replays, mint_root=gated)
-    select = {"reporter": [FRANCE]}
-    writes = [
-        asyncio.create_task(_admit(cards, _card(ref.model_dump(), type=kind, select=select)))
-        for kind in ("bar_chart", "table")
-    ]
-    # Both writes reach the column read before the mint answers.
-    for _ in range(20):
-        await asyncio.sleep(0)
-    gate.set()
-    moved = await asyncio.gather(*writes)
-
-    assert len(sent) == 1
-    assert [card["frame_ref"] for card in moved] == [_REPLAYED.model_dump()] * 2
-    assert len(replays.populations) == 1
-
-
-async def test_the_root_mints_and_the_replay_share_one_deadline(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A slow mint leaves the replay the rest of the card's deadline, so the card's
-    worst case is one deadline and one hard stop, however many roots it mints."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    clock = FakeClock()
-    left: list[float] = []
-
-    async def slow(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        left.append(deadline.remaining())
-        clock.now += 30.0
-        return await scene.dataset(record, deadline=deadline)
-
-    class Timed(_ReplayedOnce):
-        async def __call__(self, recipe: Any, *, deadline: CallDeadline, **rest: Any) -> Any:
-            left.append(deadline.remaining())
-            return await super().__call__(recipe, deadline=deadline, **rest)
-
-    cards = RollingCards(replay=Timed(), mint_root=slow, clock=clock)
-
-    await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-
-    assert left == [CARD_REPLAY_DEADLINE_S, CARD_REPLAY_DEADLINE_S - 30.0]
-
-
-async def test_a_card_that_stops_waiting_on_a_replay_holds_its_series(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A replay past its hard stop ends at the instant its card stops waiting on it,
-    and the series is held for `WITHHELD_FOR_S` whichever of the two fires first."""
-    monkeypatch.setattr(rolling_cards, "_HARD_STOP_GRACE_S", 0.02)
-    ref, _ = await scene.rolling()
-    entered: list[Sequence[Mapping[str, Any]]] = []
-    ended = asyncio.Event()
-
-    async def hung(recipe: Any, *, populations: Any, **_: Any) -> Any:
-        entered.append(populations)
-        try:
-            await asyncio.Event().wait()
-        finally:
-            ended.set()
-
-    clock = FakeClock()
-    cards = RollingCards(replay=hung, deadline_s=0.02, clock=clock)
     card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    with pytest.raises(CardWithheld) as first:
-        await _admit(cards, card)
-    assert first.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    # The replay has ended at its own hard stop, so a new card would start another.
-    await asyncio.wait_for(ended.wait(), timeout=5.0)
-    # Its task finishes, and leaves the map of replays in flight, a few steps later.
-    for _ in range(5):
-        await asyncio.sleep(0)
-    with pytest.raises(CardWithheld):
-        await _admit(cards, card)
-    assert len(entered) == 1
-    clock.now = WITHHELD_FOR_S
-    with pytest.raises(CardWithheld):
-        await _admit(cards, card)
-    assert len(entered) == 2
-
-
-async def test_a_root_mint_refused_for_good_holds_every_card_on_the_frame(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No card on the frame sends the refused mint again until the hold lapses."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    sent: list[MintRecord] = []
-
-    async def refused(record: MintRecord, *, deadline: CallDeadline) -> ToolResult:
-        del deadline
-        sent.append(record)
-        return ToolResult(
-            content="gone",
-            structured_content={
-                "code": "definition_not_held",
-                "retry_mode": "correct_and_retry",
-                "message": "the definition is not held",
-            },
-        )
-
-    clock = FakeClock()
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=refused, clock=clock)
-    select = {"reporter": [FRANCE]}
-
-    for kind in ("bar_chart", "table", "line_chart"):
-        if kind == "line_chart":
-            clock.now = WITHHELD_FOR_S
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, _card(ref.model_dump(), type=kind, select=select))
-        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-        assert len(sent) == (1 if kind != "line_chart" else 2)
-
-
-async def test_a_root_evicted_between_its_mint_and_its_read_is_pending(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next card mints the root again, as a replay does after such an eviction."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    evicted = FrameRef(spec_id=SPEC, content_version="cv_" + "0" * 32)
-
-    async def evicting(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        minted = await scene.dataset(record, deadline=deadline)
-        assert isinstance(minted, RootRead)
-        return dataclasses.replace(minted, frame=evicted)
-
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=evicting)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    for _ in range(2):
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert len(scene.dataset.minted) == 2
-
-
-async def test_a_cold_read_sends_the_mint_of_every_root_before_it_is_pending(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A queued mint of the first root leaves the second root's mint to be sent on
-    the same read, so one card queues every root the frame needs."""
-    ref, root, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    runner_recipe = rolling_cards._recipe_of
-
-    async def two_roots(frame: FrameRef) -> dict[str, Any]:
-        recipe = await runner_recipe(frame)
-        (first,) = recipe["roots"]
-        recipe["roots"] = [first, {**first, "options": OPTIONS | {"columns": ["sector"]}}]
-        # The rolling step reads the second root through a second frame slot.
-        step = recipe["tree"]
-        step["op_spec"]["parameters"]["right_frame_ref"] = None
-        step["inputs"]["right_frame_ref"] = {**step["inputs"]["frame_ref"], "root": 1}
-        return recipe
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", two_roots)
-    sent: list[MintRecord] = []
-
-    async def queued(record: MintRecord, *, deadline: CallDeadline) -> VersionPending:
-        del deadline
-        sent.append(record)
-        return VersionPending(
-            job_id="job_" + str(len(sent)) * 26, status="queued", retry_after_s=1.5
-        )
-
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=queued)
 
     with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+        await _admit(RollingCards(), card)
 
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert [record.options for record in sent] == [_SUMMED, OPTIONS | {"columns": ["sector"]}]
-    assert {record.dataset.spec_id for record in sent} == {root["dataset"]["spec_id"]}
-
-
-async def _left_waiting(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, outcome: Replayed | Refused
-) -> tuple[RollingCards, dict[str, Any], _ReplayedOnce, asyncio.Event]:
-    """Cards whose first card stops waiting on its replay at the card's hard stop.
-    The root mint takes 50 ms of the card's 100 ms, so the replay's own hard stop
-    falls 50 ms after the card's. The replay gives `outcome` once the gate opens."""
-    monkeypatch.setattr(rolling_cards, "_HARD_STOP_GRACE_S", 0.05)
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-
-    async def slow(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        await asyncio.sleep(0.05)
-        return await scene.dataset(record, deadline=deadline)
-
-    gate = asyncio.Event()
-
-    class Gated(_ReplayedOnce):
-        async def __call__(self, recipe: Any, **rest: Any) -> Any:
-            await gate.wait()
-            await super().__call__(recipe, **rest)
-            return outcome
-
-    replays = Gated()
-    cards = RollingCards(replay=replays, mint_root=slow, deadline_s=0.05, clock=FakeClock())
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, card)
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    return cards, card, replays, gate
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    assert "Compute it again" in withheld.value.refusal["message"]
 
 
-async def test_a_replay_that_ends_after_its_card_stopped_waiting_is_kept(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The next card of the series is written on the frame the replay gave, with
-    no replay of its own and no wait on the stopped card's hold."""
-    cards, card, replays, gate = await _left_waiting(
-        scene, monkeypatch, Replayed(frame=_REPLAYED, recipe={})
-    )
-    gate.set()
-    for _ in range(10):
-        await asyncio.sleep(0)
-
-    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
-    assert len(replays.populations) == 1
+type _Dataset = tuple[dict[str, Any], dict[str, Any]]
 
 
-async def test_a_replay_refused_after_its_card_stopped_waiting_leaves_no_unread_exception(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    loop = asyncio.get_running_loop()
-    unretrieved: list[dict[str, Any]] = []
-    loop.set_exception_handler(lambda _, context: unretrieved.append(context))
+class _Datasets:
+    """dfo-apis' dataset and version routes (routes 6 and 10) over `held`: a definition and
+    its version's facts, by dataset id. `failing` answers 503 to both. `asked` lists the
+    paths requested."""
+
+    def __init__(self, held: Mapping[str, _Dataset]) -> None:
+        self.held = held
+        self.failing = False
+        self.asked: list[str] = []
+
+    def client(self) -> LiveApisClient:
+        return LiveApisClient(
+            base_url="http://apis.test",
+            transport=StubTransport(self._answer, apis="http://apis.test"),
+            max_attempts=1,
+        )
+
+    def _answer(self, request: httpx2.Request) -> httpx2.Response:
+        self.asked.append(request.url.path)
+        if self.failing:
+            return problem_response("service_unavailable")
+        _, _, _, dataset, *version = request.url.path.split("/")
+        if dataset not in self.held:
+            return problem_response("dataset_unknown")
+        definition, facts = self.held[dataset]
+        if version:
+            return httpx2.Response(200, json=version_facts(dataset, version[1], **facts))
+        kind = "derived" if "steps" in definition else "base"
+        return httpx2.Response(
+            200, json=dataset_document(dataset, kind=kind, definition=definition)
+        )
+
+
+_CV = "cv_" + "0" * 32
+_AID, _GROWTH, _RANKED = (f"spec_{letter * 32}" for letter in "abc")
+
+
+def _derived(*steps: dict[str, Any], source: str = _AID, latest: str | None = None) -> _Dataset:
+    facts: dict[str, Any] = {"inputs": {"in0": _CV}}
+    if latest is not None:
+        facts["resolved_periods"] = {"rule": "half1", "period": latest, "left_out": []}
+    definition = identity_v2.edited("groupby-level", inputs={"in0": source}, steps=list(steps))
+    return definition, facts
+
+
+def _base(**window: Any) -> _Dataset:
+    held = recording("sources").exchanges[0]["reply"]["body"]["definition"]
+    return {**held, **({"window": window} if window else {})}, {}
+
+
+_GROW = {
+    "as": "step0",
+    "input": "in0",
+    "op": "growth",
+    "operation": "relative",
+    "period": {"from": {"latest": -3}, "to": "latest"},
+}
+_RANK = {
+    "as": "latest",
+    "input": "in0",
+    "op": "rank",
+    "by": "value",
+    "order": "desc",
+    "limit": 3,
+    "period": 2022,
+}
+
+
+@asynccontextmanager
+async def _served(held: Mapping[str, _Dataset]) -> AsyncIterator[_Datasets]:
+    datasets = _Datasets(held)
+    set_record_lookup(datasets.client())
+    set_store(InMemoryMaterialisationStore())
     try:
-        _, _, replays, gate = await _left_waiting(
-            scene, monkeypatch, Refused(code="anchor_unresolved", detail="none", stage="anchor")
-        )
-        gate.set()
-        for _ in range(10):
-            await asyncio.sleep(0)
-        assert len(replays.populations) == 1
-        gc.collect()
+        yield datasets
     finally:
-        loop.set_exception_handler(None)
-
-    assert unretrieved == []
-
-
-async def test_a_root_read_past_its_hard_stop_holds_every_card_on_the_frame(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No card on the frame sends the same mint and waits out its hard stop again
-    until the hold lapses."""
-    monkeypatch.setattr(rolling_cards, "_HARD_STOP_GRACE_S", 0.02)
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    sent: list[MintRecord] = []
-
-    async def hung(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        del deadline
-        sent.append(record)
-        await asyncio.Event().wait()
-
-    clock = FakeClock()
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=hung, deadline_s=0.02, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    for now, mints in ((0.0, 1), (0.0, 1), (WITHHELD_FOR_S, 2)):
-        clock.now = now
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-        assert len(sent) == mints
-        # The read in flight ends at its own hard stop.
-        await asyncio.sleep(0.05)
-
-
-async def test_a_card_with_no_replayer_sends_no_root_mint(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    sent: list[MintRecord] = []
-
-    async def counted(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        sent.append(record)
-        return await scene.dataset(record, deadline=deadline)
-
-    cards = RollingCards(replay=None, mint_root=counted)
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED
-    assert sent == []
+        set_store(None)
+        await reset_record_lookup()
 
 
 @pytest.mark.parametrize(
-    ("unmintable", "code"),
+    ("steps", "offsets"),
     [
-        pytest.param(
-            {"roots": [{"rendering_shared": True}]},
-            HarnessCode.ROLLING_REPLAY_REFUSED,
-            id="rendering-shared-root",
-        ),
-        pytest.param(
-            {"schema_version": 1}, HarnessCode.ROLLING_REPLAY_PENDING, id="unmigrated-recipe"
-        ),
+        ([_GROW], {-3, 0}),
+        ([{**_GROW, "period": {"from": "2019", "to": "latest"}}], {0}),
+        ([{**_GROW, "period": {"from": "2019", "to": "2022"}}], set()),
+        ([{"as": "step0", "input": "in0", "op": "keep", "period": {"last": 3}}], {-2, 0}),
+        # A step, and an input, may be named `latest`.
+        ([_RANK, {**_RANK, "as": "step1", "input": "latest"}], set()),
     ],
+    ids=["growth", "fixed-start", "fixed", "last-years", "a-step-named-latest"],
 )
-async def test_a_root_the_replay_refuses_before_its_mint_is_not_minted_for_its_columns(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, unmintable: Mapping[str, Any], code: str
+def test_the_relative_years_of_a_derived_definition_are_counted_from_the_latest(
+    steps: list[dict[str, Any]], offsets: set[int]
 ) -> None:
-    """The column read mints a root only where the replay would: a recipe the
-    replay refuses before any mint withholds the card as its replay would, with
-    no mint sent."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    recipe = await rolling_cards._recipe_of(ref)
-    if "roots" in unmintable:
-        recipe["roots"] = [{**recipe["roots"][0], **unmintable["roots"][0]}]
-    else:
-        recipe.update(unmintable)
-
-    async def stored_recipe(frame: FrameRef) -> dict[str, Any]:
-        del frame
-        return copy.deepcopy(recipe)
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", stored_recipe)
-    sent: list[MintRecord] = []
-
-    async def counted(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        sent.append(record)
-        return await scene.dataset(record, deadline=deadline)
-
-    replays = _ReplayedOnce()
-    cards = RollingCards(replay=replays, mint_root=counted)
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-
-    assert withheld.value.refusal["code"] == code
-    assert sent == []
-    assert replays.populations == []
+    assert relative_offsets(steps) == offsets
 
 
-@pytest.mark.parametrize(
-    ("moved", "code", "mints"),
-    [
-        pytest.param("spec_id", HarnessCode.ROLLING_REPLAY_REFUSED, 1, id="another-dataset"),
-        pytest.param("content_version", None, 2, id="another-version"),
-    ],
-)
-async def test_a_root_minted_under_another_identity_keeps_no_columns(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, moved: str, code: str | None, mints: int
-) -> None:
-    """A mint naming another dataset is refused, as a replay refuses it
-    (`root_dataset_changed`), and the cards on the frame are held. A mint of
-    another version is read for the card in hand and its names are not kept, so
-    the next card mints the root again."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    sent: list[MintRecord] = []
-    other = {"spec_id": "spec_" + "f" * 32, "content_version": "cv_" + "f" * 32}
-
-    async def moving(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        sent.append(record)
-        minted = await scene.dataset(record, deadline=deadline)
-        assert isinstance(minted, RootRead)
-        dataset = minted.dataset.model_copy(update={moved: other[moved]})
-        return dataclasses.replace(minted, dataset=dataset)
-
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=moving)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    for _ in range(2):
-        if code is None:
-            assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
-            continue
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        assert withheld.value.refusal["code"] == code
-    assert len(sent) == mints
-
-
-def _values_from(start: float) -> dict[str, dict[str, float]]:
-    """Each reporter's values from 2019 to 2023, rising from a multiple of `start`."""
-    return {
-        reporter: yearly(range(2019, 2024), start=start * (index + 1))
-        for index, reporter in enumerate(REPORTERS)
+async def test_a_derived_dataset_rolls_by_its_definition_and_that_of_its_inputs() -> None:
+    """A rank over a growth to the latest year moves when the growth does. Each pair is read
+    once, and a title may name no year the calculation counted from the latest."""
+    held = {
+        _AID: _base(),
+        _GROWTH: _derived(_GROW, latest="2022"),
+        _RANKED: _derived(_RANK, source=_GROWTH),
     }
+    async with _served(held) as datasets:
+        cards = RollingCards()
+        for dataset in (_GROWTH, _RANKED):
+            ref = {"spec_id": dataset, "content_version": _CV}
+            frame = await cards.frame(ref)
+            assert frame is not None
+            assert frame.periods == {"2019", "2022"}
+            # The API counts the latest year over every series, so any of them may be drawn.
+            card = _card(ref, select={"reporter": [FRANCE]}, title="Growth against 2015")
+            assert await _admit(cards, card) == card
+            with pytest.raises(CardWithheld) as withheld:
+                await _admit(cards, _card(ref, title="Growth since 2019"))
+            assert withheld.value.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
+        asked = list(datasets.asked)
+        await cards.frame({"spec_id": _RANKED, "content_version": _CV})
+        assert datasets.asked == asked
+        assert await cards.frame({"spec_id": _AID, "content_version": _CV}) is None
 
 
-class _ReplayedPerRoot:
-    """A replay that gives a frame of its own for each version of the root it is
-    handed minted, as dfo-apis' runner gives another frame for other data."""
-
-    def __init__(self) -> None:
-        self.versions: list[str] = []
-
-    async def __call__(
-        self,
-        recipe: Mapping[str, Any],
-        *,
-        deadline: CallDeadline,
-        surface: str,
-        populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootRead | None],
-    ) -> Replayed | Pending | Refused:
-        del recipe, deadline, surface, populations
-        (root,) = minted
-        assert root is not None
-        version = root.dataset.content_version
-        self.versions.append(version)
-        digit = "0123456789abcdef"[len(self.versions)]
-        return Replayed(
-            frame=FrameRef(spec_id="ops_" + digit * 32, content_version="ocv_" + version[-32:]),
-            recipe={},
-        )
-
-
-async def test_a_card_whose_root_mints_another_version_is_not_served_an_earlier_replay(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each card on a frame whose dataset has moved on mints its root again, and
-    is written on the replay over the version that mint gave."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    replays = _ReplayedPerRoot()
-    cards = RollingCards(replay=replays, mint_root=scene.dataset)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    written: list[Mapping[str, Any]] = []
-    for start in (150.0, 170.0):
-        scene.dataset.move(_values_from(start))
-        written.append((await _admit(cards, card))["frame_ref"])
-
-    assert len(scene.dataset.minted) == 2
-    assert len(set(replays.versions)) == 2
-    assert written[0] != written[1]
-    assert written[1]["content_version"].endswith(replays.versions[1][-32:])
-
-
-class _MintingReplay:
-    """A replay that mints the recipe's one root at the dataset's version, unless the
-    card minted it for its columns, and gives a frame of its own for each populations
-    and version, naming the version it read as dfo-apis' replay does
-    (`Replayed.roots`)."""
-
-    def __init__(self, scene: Scene) -> None:
-        self._scene = scene
-        self.versions: list[str] = []
-
-    async def __call__(
-        self,
-        recipe: Mapping[str, Any],
-        *,
-        deadline: CallDeadline,
-        surface: str,
-        populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootRead | None],
-    ) -> Replayed | Pending | Refused:
-        del surface
-        (given,) = minted or [None]
-        root = given or await self._scene.dataset(
-            read_mint_record(recipe["roots"][0]), deadline=deadline
-        )
-        assert isinstance(root, RootRead)
-        self.versions.append(root.dataset.content_version)
-        series = hashlib.md5(json.dumps(populations, sort_keys=True).encode()).hexdigest()
-        frame = FrameRef(
-            spec_id="ops_" + series, content_version="ocv_" + root.dataset.content_version[-32:]
-        )
-        return Replayed(frame=frame, recipe={}, roots=(root.dataset,))
-
-
-def _read_at(frame_ref: Mapping[str, Any], version: str) -> bool:
-    """Whether `_MintingReplay` gave `frame_ref` over the dataset version `version`."""
-    return frame_ref["content_version"] == "ocv_" + version[-32:]
-
-
-async def test_a_card_is_drawn_on_a_moved_dataset_once_its_kept_replay_lapses(
-    scene: Scene,
-) -> None:
-    """A card's replay at the dataset's first version serves the cards of its series
-    for `KEPT_FOR_S`, though the dataset moves meanwhile, and the first card after
-    it replays over the new version, which then serves the next card."""
-    ref, _ = await scene.rolling()
-    replays = _MintingReplay(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-    first_version = scene.dataset.content_version
-    first = (await _admit(cards, card))["frame_ref"]
-    scene.dataset.move(_values_from(150.0))
-
-    clock.now = KEPT_FOR_S - 1
-    assert (await _admit(cards, card))["frame_ref"] == first
-    clock.now = KEPT_FOR_S
-    moved = (await _admit(cards, card))["frame_ref"]
-    assert (await _admit(cards, card))["frame_ref"] == moved
-
-    assert replays.versions == [first_version, scene.dataset.content_version]
-    assert _read_at(first, first_version)
-    assert _read_at(moved, scene.dataset.content_version)
-
-
-async def test_a_replay_over_a_moved_dataset_is_kept_under_the_version_it_read(
-    scene: Scene,
-) -> None:
-    """Once any replay of the frame reads the dataset's new version, a card whose
-    series were replayed at the first version is replayed again over the new one,
-    so a frame of the new version is never served as one of the first, nor one of
-    the first once the new version is known."""
-    ref, _ = await scene.rolling()
-    replays = _MintingReplay(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    france = _card(ref.model_dump(), select={"reporter": FRANCE})
-    first_version = scene.dataset.content_version
-    first = (await _admit(cards, france))["frame_ref"]
-    scene.dataset.move(_values_from(150.0))
-
-    clock.now = 1.0
-    britain = await _admit(cards, _card(ref.model_dump(), select={"reporter": BRITAIN}))
-    moved = (await _admit(cards, france))["frame_ref"]
-
-    version = scene.dataset.content_version
-    assert replays.versions == [first_version, version, version]
-    assert _read_at(first, first_version)
-    assert _read_at(britain["frame_ref"], version)
-    assert _read_at(moved, version)
-
-
-def _upstream_changed() -> ToolResult:
-    return ToolResult(
-        content="moved",
-        structured_content={
-            "code": "upstream_version_changed",
-            "retry_mode": "refresh_then_retry",
-            "message": "the dataset moved between the mint and its read",
-        },
-    )
-
-
-async def test_a_root_whose_dataset_moved_during_its_mint_is_minted_once_more(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A mint refused `upstream_version_changed` is sent again at once, as a replay
-    is, and the card is written on the second mint with no hold."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    scene.dataset.answers = [_upstream_changed()]
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=FakeClock())
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
-    assert len(scene.dataset.minted) == 2
-    # Nothing is held: the next card on the frame is written too.
-    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
-
-
-async def test_a_moved_dataset_that_names_a_wait_is_not_minted_again_at_once(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    waits = {
-        "code": "upstream_version_changed",
-        "retry_mode": "retry_after_delay",
-        "retry_after_s": 30.0,
-        "message": "the dataset moved between the mint and its read",
-    }
-    scene.dataset.answers = [ToolResult(content="moved", structured_content=waits)]
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=FakeClock())
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert len(scene.dataset.minted) == 1
-
-
-async def test_a_root_whose_dataset_moves_on_every_mint_holds_its_frame_for_a_short_wait(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Once the retry is used up the frame is held for the wait a replay that ends
-    the same way names, which is far shorter than the hold of a refusal."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    scene.dataset.answers = [_upstream_changed(), _upstream_changed()]
-    clock = FakeClock()
-    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-
-    for _ in range(2):
+async def test_a_derived_dataset_that_cannot_be_read_leaves_its_card_pending() -> None:
+    """An outage leaves open whether the frame rolls, and the next write reads it again. A
+    frame the store holds as a base dataset's needs no read."""
+    held = {_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}
+    async with _served(held) as datasets:
+        datasets.failing = True
+        cards = RollingCards()
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
         with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
+            await cards.frame(ref)
         assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-        assert len(scene.dataset.minted) == 2
-    clock.now = BUSY_RETRY_AFTER_S
-    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
-    assert len(scene.dataset.minted) == 3
+
+        asked = len(datasets.asked)
+        base = await Dataset(get_store()).store(SPEC)
+        assert await cards.frame(base.model_dump()) is None
+        assert len(datasets.asked) == asked
+
+        datasets.failing = False
+        assert await cards.frame(ref) is not None
 
 
-async def _unrecorded_root(scene: Scene) -> tuple[FrameRef, dict[str, Any]]:
-    """A rolling frame whose root the store holds under the recipe's pair, and
-    whose root states no `options`, so it is no mint record."""
-    ref, recipe = await scene.rolling()
-    (root,) = recipe["roots"]
-    del root["options"]
-    return ref, recipe
+@pytest.mark.parametrize("inputs", [1, 2])
+async def test_a_derived_dataset_has_the_window_of_its_one_input(inputs: int) -> None:
+    """A definition of steps states no years. The years of its one input are the frame's, so
+    a period counted from the latest is refused on data that ends at a stated year; several
+    inputs state none together."""
+    definition, facts = _derived(_RANK)
+    if inputs == 2:
+        definition["inputs"]["in1"] = _GROWTH
+    held = {_RANKED: (definition, facts), _AID: _base(kind="range", **{"from": 2010, "to": 2020})}
+    async with _served(held):
+        set_definition_store(WindowDefinitions(None, held=False))
+        try:
+            window = await RollingCards().window({"spec_id": _RANKED, "content_version": _CV})
+        finally:
+            set_definition_store(None)
 
-
-async def _unreadable_anchor_root(scene: Scene) -> tuple[FrameRef, dict[str, Any]]:
-    """A rolling frame whose recipe names a second root, among the roots its
-    anchor was read over alone, that the store does not hold and that is no
-    mint record. No rolling period is taken over it, so no card reads its
-    columns."""
-    ref, recipe = await scene.rolling()
-    (root,) = recipe["roots"]
-    unheld = {"spec_id": BESIDE, "content_version": "cv_" + "0" * 32}
-    recipe["roots"].append({"frame": unheld, "dataset": unheld})
-    recipe["tree"]["anchor_roots"] = [
-        {"frame": root["frame"], "root": 0},
-        {"frame": unheld, "root": 1},
-    ]
-    return ref, recipe
-
-
-@pytest.mark.parametrize("arrange", [_unrecorded_root, _unreadable_anchor_root])
-async def test_a_root_is_read_as_a_mint_record_only_when_a_card_needs_it_minted(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, arrange: Any
-) -> None:
-    ref, recipe = await arrange(scene)
-
-    async def stored_recipe(frame: FrameRef) -> dict[str, Any]:
-        if frame != ref:
-            raise DerivedUnread(code="snapshot_not_found", retryable=False, detail="unserved")
-        return copy.deepcopy(recipe)
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", stored_recipe)
-    replays = _ReplayedOnce()
-
-    moved = await _admit(
-        RollingCards(replay=replays, mint_root=scene.dataset),
-        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
-    )
-
-    assert moved["frame_ref"] == _REPLAYED.model_dump()
-    assert scene.dataset.minted == []
-    # One entry for each root, in the recipe's order.
-    assert replays.minted == [[None] * len(recipe["roots"])]
-
-
-async def test_a_root_past_the_stores_retention_is_minted_again_for_its_columns(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A root frame aged out of the store is missing as one never held is, and the
-    mint registers it again."""
-    ref, stored = await scene.rolling()
-
-    async def stored_recipe(frame: FrameRef) -> dict[str, Any]:
-        if frame != ref:
-            raise DerivedUnread(code="snapshot_not_found", retryable=False, detail="unserved")
-        return copy.deepcopy(stored)
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", stored_recipe)
-    later = datetime.now(UTC) + timedelta(days=31)
-    monkeypatch.setattr(scene.store, "_now", lambda: later)
-    (root,) = stored["roots"]
-    # Control: the store reports the root frame expired.
-    with pytest.raises(FrameExpired):
-        await scene.store.open(FrameRef.model_validate(root["frame"]))
-    replays = _ReplayedOnce()
-
-    moved = await _admit(
-        RollingCards(replay=replays, mint_root=scene.dataset),
-        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
-    )
-
-    assert moved["frame_ref"] == _REPLAYED.model_dump()
-    assert len(scene.dataset.minted) == 1
-    ((given,),) = replays.minted
-    assert given is not None
-    assert given.frame.model_dump() == root["frame"]
-
-
-async def test_a_replay_a_conversation_starts_names_neither_its_caller_nor_its_turn(
-    scene: Scene,
-) -> None:
-    """Another conversation's card may join the replay, so its dfo-apis calls and
-    the harness's child calls alike name no conversation and no turn. They name
-    the Studio surface to the child servers and on dfo-apis reads, and nothing on
-    dfo-apis writes."""
-    ref, _ = await scene.rolling()
-    replays = Replays(scene)
-    seen: list[tuple[str | None, str | None, CallerTurn, Wire]] = []
-    scene.tools.after = lambda _name: seen.append(
-        (current_caller(), current_turn(), current_caller_turn(), wire_identity())
-    )
-    caller, turn = conversation_caller("user-1/conv-a"), "tr_" + "1" * 16
-    current_conversation_id.set("user-1/conv-a")
-    current_turn_id.set(turn)
-    set_supplied_caller(caller)
-    set_supplied_turn(turn)
-    # Control: the card is admitted inside conversation A's turn.
-    assert (current_caller(), current_turn(), current_caller_turn()) == (
-        caller,
-        turn,
-        CallerTurn(caller, turn),
-    )
-
-    await _admit(
-        RollingCards(replay=replays),
-        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
-    )
-
-    assert len(replays.populations) == 1
-    assert replays.surfaces == ["studio"]
-    assert seen
-    assert set(seen) == {(None, None, CallerTurn(None, None, "studio"), SHARED_WIRE)}
-
-
-async def test_a_replay_a_conversation_starts_records_nothing_on_its_turns_trace(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Another conversation's card may join the replay, so the replay runs
-    outside the starting turn's trace: no span is current in it, an event it
-    records lands on no span of that turn, and its fetches reach no turn's
-    spec-use sink."""
-    ref, _ = await scene.rolling()
-    replays = Replays(scene)
-    exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    monkeypatch.setattr(otel_trace, "_TRACER_PROVIDER", provider)
-    monkeypatch.setattr(telemetry, "_backend", "otel")
-    current: list[bool] = []
-    sinks: list[object] = []
-
-    def probe(_name: str) -> None:
-        current.append(otel_trace.get_current_span().get_span_context().is_valid)
-        sinks.append(current_spec_uses.get())
-        record_event("replay.probe", level="DEFAULT")
-
-    scene.tools.after = probe
-    token = current_spec_uses.set(lambda use, spec_id: None)
-    with turn_segment("tr_" + "1" * 16):
-        # Control: inside conversation A's turn an event lands on its segment.
-        record_event("turn.probe", level="DEFAULT")
-        assert current_spec_uses.get() is not None
-        await _admit(
-            RollingCards(replay=replays),
-            _card(ref.model_dump(), select={"reporter": [FRANCE]}),
-        )
-
-    current_spec_uses.reset(token)
-    assert current
-    assert set(current) == {False}
-    assert set(sinks) == {None}
-    (segment,) = exporter.get_finished_spans()
-    assert [event.name for event in segment.events] == ["turn.probe"]
+    assert (window or {}).get("end_year") == (2020 if inputs == 1 else None)
 
 
 _LATEST = {"anchor": "latest", "offset": 0}
@@ -1233,15 +449,15 @@ async def test_a_rolling_frames_resolved_periods_leave_out_the_years_the_plan_fi
 ) -> None:
     both_roll, _ = await scene.rolling()
     end_rolls = await _growth_to_the_latest_year_from_2019(scene)
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     moving = await cards.frame(both_roll.model_dump())
     fixed_start = await cards.frame(end_rolls.model_dump())
 
     assert moving is not None
     assert fixed_start is not None
-    assert frame_periods(moving.recipe) == {"2019", "2022"}
-    assert frame_periods(fixed_start.recipe) == {"2022"}
+    assert moving.periods == {"2019", "2022"}
+    assert fixed_start.periods == {"2022"}
     # "Since 2019" names the fixed start of one frame and a moving bound of the other.
     since = _card(end_rolls.model_dump(), title="Growth since 2019")
     assert await _admit(cards, since) == since
@@ -1252,7 +468,7 @@ async def test_a_rolling_frames_resolved_periods_leave_out_the_years_the_plan_fi
 
 async def test_a_title_on_a_fixed_or_dataset_frame_may_name_any_year(scene: Scene) -> None:
     fixed, recipe = await scene.fixed()
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     for ref in (fixed.model_dump(), recipe["roots"][0]["frame"]):
         card = _card(ref, title="Growth, 2019-2022")
@@ -1292,7 +508,7 @@ async def test_a_card_stating_a_relative_period_is_marked_for_the_check_after_it
 ) -> None:
     _, recipe = await scene.rolling()
     dataset = recipe["roots"][0]["frame"]
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     # No stored object states the dataset's window here; the window rule has its own tests.
     monkeypatch.setattr(cards, "window", Platform().window)
     platform = Platform()
@@ -1323,7 +539,7 @@ async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_y
 ) -> None:
     _, recipe = await scene.rolling()
     dataset = recipe["roots"][0]["frame"]
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     moving = _card(dataset, window=_WINDOW)
 
     # A revise adding a relative window to a card of named years meets the same rule.
@@ -1340,221 +556,6 @@ async def test_a_relative_period_is_refused_on_data_defined_to_end_at_a_stated_y
     # Named years are drawn on any definition.
     named = _card(dataset, window={"start": "2015", "end": "2020"})
     assert await _admit(cards, named, platform=platform) == named
-
-
-async def _withheld_by_a_queued_mint(scene: Scene) -> Replays | None:
-    scene.dataset.answers = [
-        VersionPending(job_id="job_" + "0" * 26, status="queued", retry_after_s=1.5)
-    ]
-    return Replays(scene)
-
-
-async def _withheld_by_an_unresolved_anchor(scene: Scene) -> Replays | None:
-    scene.tools.answers["resolve_anchor"] = SimpleNamespace(
-        is_error=True,
-        structured_content={
-            "code": "rolling_anchor_unresolved",
-            "retry_mode": "correct_and_retry",
-            "message": "no period is held by half of the series",
-        },
-    )
-    return Replays(scene)
-
-
-async def _withheld_with_no_replayer(scene: Scene) -> Replays | None:
-    del scene
-    return None
-
-
-@pytest.mark.parametrize(
-    ("arrange", "code"),
-    [
-        pytest.param(_withheld_by_a_queued_mint, HarnessCode.ROLLING_REPLAY_PENDING, id="pending"),
-        pytest.param(
-            _withheld_by_an_unresolved_anchor, HarnessCode.ROLLING_REPLAY_REFUSED, id="refused"
-        ),
-        pytest.param(
-            _withheld_with_no_replayer, HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED, id="no-replayer"
-        ),
-    ],
-)
-async def test_a_replay_that_gives_no_frame_withholds_every_card_of_its_series(
-    scene: Scene, arrange: Any, code: str
-) -> None:
-    """The card is sent on no frame: the run's frame took its latest year over
-    other series. A second card of the same series does not replay again until
-    the wait has passed: the 1.5 s the queued mint named for a replay that ended
-    `Pending`, and `WITHHELD_FOR_S` for one that was refused."""
-    ref, _ = await scene.rolling()
-    replays = await arrange(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-
-    codes = []
-    for _ in range(2):
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        codes.append(withheld.value.refusal["code"])
-
-    assert codes == [code, code]
-    assert replays is None or len(replays.populations) == 1
-    if replays is None:
-        return
-    # The dataset answers and the tool works again; the wait has to pass first.
-    scene.tools.answers.clear()
-    wait = 1.5 if code == HarnessCode.ROLLING_REPLAY_PENDING else WITHHELD_FOR_S
-    clock.now = wait - 0.1
-    with pytest.raises(CardWithheld):
-        await _admit(cards, card)
-    assert len(replays.populations) == 1
-    clock.now = wait
-    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
-    assert len(replays.populations) == 2
-
-
-async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
-    scene: Scene,
-) -> None:
-    """A recipe dfo-apis' recipe migration has not made canonical refuses
-    `recipe_not_migrated` (`recipe_replay`), which the migration clears, so its cards
-    are withheld as pending and draw once the wait has passed on a migrated recipe."""
-    ref, _ = await scene.rolling()
-
-    class BeforeTheMigration(Replays):
-        migrated = False
-
-        async def __call__(
-            self, recipe: Mapping[str, Any], **kwargs: Any
-        ) -> Replayed | Pending | Refused:
-            version = {} if self.migrated else {"schema_version": 1}
-            return await super().__call__(dict(recipe) | version, **kwargs)
-
-    replays = BeforeTheMigration(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, card)
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    replays.migrated = True
-    clock.now = WITHHELD_FOR_S
-    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
-
-
-async def test_a_card_reads_the_recipe_the_migration_wrote_behind_the_same_frame(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """dfo-apis' recipe migration rewrites a frame's stored recipe from version 1
-    to 2 under the same pair. A card withheld on the version-1 recipe reads the
-    manifest again once the wait has passed, and replays the version-2 recipe."""
-    ref, _ = await scene.rolling()
-    read_manifest = derived_frames.read_derived_manifest
-    migrated = False
-    replayed_versions: list[object] = []
-
-    async def migrating_manifest(frame: FrameRef) -> Mapping[str, Any]:
-        manifest = await read_manifest(frame)
-        if migrated:
-            return manifest
-        return {**manifest, "recipe": {**manifest["recipe"], "schema_version": 1}}
-
-    class Seen(Replays):
-        async def __call__(
-            self, recipe: Mapping[str, Any], **kwargs: Any
-        ) -> Replayed | Pending | Refused:
-            replayed_versions.append(recipe.get("schema_version"))
-            return await super().__call__(recipe, **kwargs)
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", migrating_manifest)
-    replays = Seen(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, card)
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-
-    migrated = True
-    clock.now = WITHHELD_FOR_S
-    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
-    assert replayed_versions == [1, 2]
-
-
-async def test_a_card_whose_manifest_recipe_is_marked_frozen_is_withheld_for_good(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A version-1 recipe the manifest marks `frozen` is a row the migration cannot
-    settle, so its card is refused (`recipe_frozen`) rather than held as a wait, and
-    stays refused after the wait has passed. The mark travels from the manifest's
-    `recipe` through `derived_recipe` to the replay."""
-    ref, _ = await scene.rolling()
-    read_manifest = derived_frames.read_derived_manifest
-
-    async def frozen_manifest(frame: FrameRef) -> Mapping[str, Any]:
-        manifest = await read_manifest(frame)
-        return {
-            **manifest,
-            "recipe": {**manifest["recipe"], "schema_version": 1, "frozen": "root_not_read"},
-        }
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", frozen_manifest)
-    replays = Replays(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-
-    for now in (0.0, WITHHELD_FOR_S):
-        clock.now = now
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-
-
-async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_named(
-    scene: Scene,
-) -> None:
-    """A replay that ended `Pending` withholds its cards for the wait it named,
-    not `WITHHELD_FOR_S`."""
-    ref, _ = await scene.rolling()
-    ran_out = FakeClock()
-
-    class CutAfterTheVerb(Replays):
-        async def __call__(
-            self, recipe: Any, *, deadline: Any, surface: str, populations: Any, minted: Any
-        ) -> Any:
-            del deadline
-            return await super().__call__(
-                recipe,
-                deadline=CallDeadline(expires_at=50.0, clock=ran_out),
-                surface=surface,
-                populations=populations,
-                minted=minted,
-            )
-
-    def run_out(name: str) -> None:
-        ran_out.now = 100.0 if name == "resolve_anchor" else ran_out.now
-
-    scene.tools.after = run_out
-    replays = CutAfterTheVerb(scene)
-    clock = FakeClock()
-    cards = RollingCards(replay=replays, clock=clock)
-    card = _card(ref.model_dump(), select={"reporter": FRANCE})
-
-    for _ in range(2):
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, card)
-        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert len(replays.populations) == 1
-
-    ran_out.now = 0.0
-    scene.tools.after = None
-    clock.now = RESUME_RETRY_AFTER_S
-    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
-    assert len(replays.populations) == 2
 
 
 async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
@@ -1579,8 +580,7 @@ async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
             },
         }
     )
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
+    cards = RollingCards()
     # No stored object states the dataset's window here; the window rule has its own tests.
     monkeypatch.setattr(cards, "window", Platform().window)
 
@@ -1633,16 +633,11 @@ async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
     assert await revise({"title": "Growth, 2019-2022"}) == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
     assert await revise({"title": "Growth of 2030 targets"}) is None
     assert await revise({"select": {"reporter": sorted(REPORTERS)}}) is None
-    assert replays.populations == []
-    # Other series need another frame, which a revise cannot name.
+    # Other series need the calculation made anew, which a revise cannot do.
     assert (
         await revise({"select": {"reporter": [FRANCE]}})
         == HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME
     )
-    # The same card written as a create is moved to that frame, with no second replay.
-    created = await _admit(cards, {**stored, "select": {"reporter": [FRANCE]}})
-    assert created["frame_ref"] != ref.model_dump()
-    assert len(replays.populations) == 1
 
 
 async def _other_datasets(scene: Scene, *spec_ids: str) -> None:
@@ -1657,65 +652,6 @@ async def _other_datasets(scene: Scene, *spec_ids: str) -> None:
         )
 
 
-async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_reads_only_the_roots_it_reads(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """S1 on A, S2 on B and S3 on C are filters on one latest year over all three,
-    because T3 joins S2 with S3 as T2 joins S1 with S2. The runner stores T2's
-    anchor as resolved over A, B and C, though T2 reads A and B alone, so T2's
-    recipe names C among its roots. C's frame has expired from the store. A card
-    drawing every series on T2 is written on it as asked, the frame its recipe
-    describes, and a card selecting one reporter is replayed over T2's own pairing
-    without opening C."""
-    gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
-    await _other_datasets(scene, gni, debt)
-    every = [SPEC, gni, debt]
-    s1, s2, s3 = [
-        await scene.since(await scene.root(spec_id=spec_id), spec_ids=every) for spec_id in every
-    ]
-    t2, t3 = [
-        await scene.joined(left, right, join_keys=("reporter",))
-        for left, right in ((s1, s2), (s2, s3))
-    ]
-    del t3  # it puts C in the population, and is not drawn
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
-    held = await cards.frame(t2.model_dump())
-    assert held is not None
-    (unread,) = [
-        FrameRef.model_validate(root["frame"])
-        for root in held.recipe["roots"]
-        if root["dataset"]["spec_id"] == debt
-    ]
-    store = rolling_cards.get_store()
-    opened: list[FrameRef] = []
-
-    class Expired:
-        """The store as the card rules read root columns from it, C's frame expired.
-        The replay reads the store itself, which mints C again."""
-
-        async def open(self, ref: FrameRef) -> Any:
-            opened.append(ref)
-            if ref == unread:
-                raise FrameExpired(ref)
-            return await store.open(ref)
-
-    monkeypatch.setattr(rolling_cards, "get_store", Expired)
-
-    drawn = await _admit(cards, _card(t2.model_dump()))
-
-    assert drawn["frame_ref"] == t2.model_dump()
-    assert replays.populations == []
-
-    await _admit(cards, _card(t2.model_dump(), select={"reporter": "dcid:FRA"}))
-
-    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
-    assert [list(call) for call in replays.populations] == [
-        [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
-    ]
-    assert unread not in opened
-
-
 async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_anchors_other_root_is_written_as_asked(
     scene: Scene,
 ) -> None:
@@ -1727,10 +663,8 @@ async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_a
     await _other_datasets(scene, gni)
     kept = await scene.since(await scene.root(), spec_ids=[SPEC, gni])
     ref = await scene.joined(kept, await scene.root(spec_id=gni), join_keys=("reporter",))
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
+    cards = RollingCards()
     assert (await _admit(cards, _card(ref.model_dump())))["frame_ref"] == ref.model_dump()
-    assert replays.populations == []
 
 
 async def test_a_rolling_recipe_with_no_anchor_is_refused(
@@ -1756,7 +690,7 @@ async def test_a_rolling_recipe_with_no_anchor_is_refused(
         return {**recipe, "anchor": None}
 
     monkeypatch.setattr(rolling_cards, "derived_recipe", anchorless)
-    cards = RollingCards(replay=Replays(scene))
+    cards = RollingCards()
 
     raised: list[weakref.ref[CardWithheld]] = []
     for _ in range(2):
@@ -1805,60 +739,6 @@ async def test_a_rolling_recipe_with_no_anchor_is_refused(
     )
 
 
-@pytest.mark.parametrize("join_keys", [("reporter",), ()], ids=["keyed", "auto-detected"])
-async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_anchor(
-    scene: Scene, join_keys: tuple[str, ...]
-) -> None:
-    """T joins S1 on A with S2 on B, both filters on one latest year over A and
-    B, recorded as two flat populations: a direct caller's join, or one minted
-    before a keyed join was counted as a pairing. T's tree now gives a pairing,
-    or, when its join leaves the keys to auto-detection, each side's population
-    flat. A card that narrows no series is still written on T, which its anchor
-    covers. One that narrows them replays over the pairing, or over the two
-    flat populations."""
-    gni = "spec_" + "b" * 32
-    await _other_datasets(scene, gni)
-    both = [SPEC, gni]
-    s1, s2 = [
-        await scene.since(await scene.root(spec_id=spec_id), spec_ids=both) for spec_id in both
-    ]
-    joined = await scene.joined(s1, s2, join_keys=join_keys)
-    _, recipe = await scene.stored(joined)
-    assert recipe["anchor"] is not None
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
-
-    drawn = await _admit(cards, _card(joined.model_dump()))
-
-    assert drawn["frame_ref"] == joined.model_dump()
-    assert replays.populations == []
-    narrowing = _card(joined.model_dump(), select={"reporter": "dcid:FRA"})
-    await _admit(cards, narrowing)
-    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
-    populations = (
-        [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
-        if join_keys
-        else [fra, {**fra, "spec_id": gni}]
-    )
-    assert [list(call) for call in replays.populations] == [populations]
-    # The replay's anchor is the engine's latest period over the recipe's root frames.
-    roots = [FrameRef.model_validate(root["frame"]) for root in recipe["roots"]]
-    held = [await scene.store.get(root) for root in roots]
-    resolved = latest_period(
-        TypeAdapter(Populations).validate_python(populations),
-        [
-            (root.spec_id, admit(frame, content_version=root.content_version))
-            for root, (frame, _) in zip(roots, held, strict=True)
-        ],
-    )
-    key = anchor_key(
-        populations=populations, roots=[root.model_dump() for root in roots], rule=resolved.rule
-    )
-    record = await scene.store.get_anchor_record(key)
-    assert record is not None
-    assert (record.period, list(record.left_out)) == (resolved.period, list(resolved.left_out))
-
-
 def _predicate_no_object(tree: dict[str, Any]) -> None:
     tree["op_spec"]["parameters"]["predicates"] = ["time_period >= 2021"]
 
@@ -1881,13 +761,6 @@ def _on_a_string(tree: dict[str, Any]) -> None:
     tree["op_spec"]["parameters"]["on"] = "reporter"
 
 
-def _root_index_past_roots(tree: dict[str, Any]) -> None:
-    node = tree
-    while "root" not in node:
-        node = next(iter(node["inputs"].values()))
-    node["root"] = 99
-
-
 @pytest.mark.parametrize(
     "break_tree",
     [
@@ -1896,7 +769,6 @@ def _root_index_past_roots(tree: dict[str, Any]) -> None:
         _entity_binding_no_mapping,
         _on_under_a_verb_without_sides,
         _on_a_string,
-        _root_index_past_roots,
     ],
 )
 async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
@@ -1910,232 +782,14 @@ async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
     def unwalkable(tree: Mapping[str, Any], *args: Any, **kwargs: Any) -> Any:
         broken = json.loads(json.dumps(tree))
         break_tree(broken)
-        return anchor_populations(broken, *args, **kwargs)
+        return canonical_populations(broken, *args, **kwargs)
 
-    monkeypatch.setattr(rolling_cards, "anchor_populations", unwalkable)
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
+    monkeypatch.setattr(rolling_cards, "canonical_populations", unwalkable)
+    cards = RollingCards()
 
     with pytest.raises(CardWithheld) as withheld:
         await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-    assert replays.populations == []
-
-
-@pytest.mark.parametrize(
-    ("raised", "level"),
-    [
-        (AnalysisRefused(EngineRefusal.op_spec_invalid(detail="x")), logging.WARNING),
-        (KeyError("column"), logging.ERROR),
-    ],
-    ids=["refusal", "builtin"],
-)
-@pytest.mark.parametrize("walked", ["anchor_populations", "canonical_populations"])
-async def test_a_builtin_out_of_the_walk_is_logged_as_an_error(
-    scene: Scene,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    raised: Exception,
-    level: int,
-    walked: str,
-) -> None:
-    """Both withhold the card, whether the walk building the card's populations or
-    the one reading the stored tree's own raises, but a builtin exception is what
-    an engine regression raises as well as a malformed stored tree, so it logs at
-    error."""
-    ref, _ = await scene.rolling()
-
-    def walk(*args: Any, **kwargs: Any) -> Any:
-        raise raised
-
-    monkeypatch.setattr(rolling_cards, walked, walk)
-    cards = RollingCards(replay=Replays(scene))
-
-    with caplog.at_level(logging.DEBUG), pytest.raises(CardWithheld):
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
-    withheld = [r for r in caplog.records if "withheld" in r.getMessage()]
-    assert [r.levelno for r in withheld] == [level]
-
-
-async def test_a_fault_reading_the_roots_columns_is_not_withheld_as_a_refusal(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only the engine's walk is read as a refused replay: a `KeyError` raised by the
-    read of the roots' columns reaches the caller."""
-    ref, _ = await scene.rolling()
-
-    async def broken(self: RollingCards, frame: Any, **_: Any) -> Any:
-        del self, frame
-        raise KeyError("column")
-
-    monkeypatch.setattr(RollingCards, "_columns", broken)
-    cards = RollingCards(replay=Replays(scene))
-
-    with pytest.raises(KeyError):
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
-
-
-async def test_only_the_most_recently_used_replays_are_remembered(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Past the bound the oldest replay is forgotten, and its card replays again."""
-    monkeypatch.setattr(rolling_cards, "MAX_REPLAYS_KEPT", 1)
-    ref, _ = await scene.rolling()
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
-
-    async def card_of(reporter: str) -> dict[str, Any]:
-        return await _admit(cards, _card(ref.model_dump(), select={"reporter": reporter}))
-
-    france = await card_of(FRANCE)
-    await card_of(FRANCE)
-    assert len(replays.populations) == 1
-    await card_of(BRITAIN)
-    assert len(replays.populations) == 2
-
-    assert await card_of(FRANCE) == france
-    assert len(replays.populations) == 3
-
-
-@pytest.mark.parametrize(
-    ("surface", "expected"),
-    [(None, "studio"), (MCP_SURFACE, "mcp")],
-    ids=["default-is-studios", "mcp"],
-)
-async def test_the_work_a_card_joins_serves_the_surface_the_cards_are_for(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, surface: str | None, expected: str
-) -> None:
-    """A root mint and a replay of shared work name the surface of the process's cards on
-    the wire, and no caller or turn: `/mcp`'s cards do not count as Studio's."""
-    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
-    wires: list[Wire] = []
-
-    async def mint(record: MintRecord, *, deadline: CallDeadline) -> Any:
-        wires.append(wire_identity())
-        return await scene.dataset(record, deadline=deadline)
-
-    surfaces: list[str] = []
-
-    async def replay(recipe: Mapping[str, Any], *, surface: str, **kwargs: Any) -> Any:
-        del recipe, kwargs
-        surfaces.append(surface)
-        wires.append(wire_identity())
-        return Replayed(frame=_REPLAYED, recipe={})
-
-    cards = RollingCards(
-        replay=replay, mint_root=mint, **({} if surface is None else {"surface": surface})
-    )
-
-    await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-
-    assert surfaces == [expected]
-    assert len(wires) == 2
-    assert set(wires) == {shared_wire(expected)}
-
-
-async def test_replays_past_the_bound_are_withheld_as_pending_and_hold_nothing(
-    scene: Scene,
-) -> None:
-    """With `max_replays` replays running, a card of other series is told to wait
-    `REPLAYS_BUSY_RETRY_S` and starts none, and cards of series already replaying join
-    that replay."""
-    ref, _ = await scene.rolling()
-    release = asyncio.Event()
-    started = asyncio.Event()
-    replays = Replays(scene)
-
-    async def gated(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
-        started.set()
-        await release.wait()
-        return await replays(recipe, **kwargs)
-
-    cards = RollingCards(replay=gated, max_replays=1)
-    first = asyncio.create_task(
-        _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-    )
-    await started.wait()
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(ref.model_dump(), select={"reporter": [BRITAIN]}))
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert withheld.value.held_for_s == rolling_cards.REPLAYS_BUSY_RETRY_S
-    joined = asyncio.create_task(
-        _admit(cards, _card(ref.model_dump(), type="table", select={"reporter": [FRANCE]}))
-    )
-    release.set()
-    moved, together = await asyncio.gather(first, joined)
-    assert moved["frame_ref"] == together["frame_ref"] != ref.model_dump()
-    assert len(replays.populations) == 1
-
-
-async def test_a_card_whose_work_the_shutdown_ends_is_pending(scene: Scene) -> None:
-    """The process lifecycle's close ends a replay a card waits on before it returns.
-    That card, and a card written after it, are told to wait as a card that stopped
-    waiting is, with nothing held against the series and no replay started; a window
-    read after it reads nothing."""
-    ref, _ = await scene.rolling()
-    started = asyncio.Event()
-    ended: list[str] = []
-
-    async def hung(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
-        del recipe, kwargs
-        started.set()
-        try:
-            await asyncio.Event().wait()
-        finally:
-            ended.append("replay")
-
-    cards = RollingCards(replay=hung)
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-    waiting = asyncio.create_task(_admit(cards, card))
-    await started.wait()
-
-    await LIFECYCLE.close()
-
-    assert ended == ["replay"]
-    with pytest.raises(CardWithheld) as during:
-        await waiting
-    with pytest.raises(CardWithheld) as after:
-        await _admit(cards, card)
-    for withheld in (during.value, after.value):
-        assert withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-        assert withheld.held_for_s == rolling_cards.CALLER_WAIT_RETRY_S
-    assert ended == ["replay"]
-    assert not cards._withheld
-
-    async def read() -> Any:
-        raise AssertionError("the window read started")
-
-    with pytest.raises(WindowUnread) as unread:
-        await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, read)
-    assert unread.value.code == "service_unavailable"
-
-
-async def test_a_busy_card_of_a_frame_with_no_replay_running_reads_no_columns(
-    scene: Scene,
-) -> None:
-    """With `max_replays` replays running, none of them of this card's frame, the card is
-    told to wait before its column read starts."""
-    ref, _ = await scene.rolling()
-    read: list[object] = []
-
-    async def column_read(frame: Any, **kwargs: Any) -> Any:
-        read.append(frame)
-        raise AssertionError("the column read started")
-
-    cards = RollingCards(replay=Replays(scene), max_replays=1)
-    cards._read_columns = column_read  # type: ignore[method-assign]
-    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
-    try:
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-    finally:
-        cards._running.cancel_all()
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert withheld.value.held_for_s == rolling_cards.REPLAYS_BUSY_RETRY_S
-    assert read == []
 
 
 async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_logger(
@@ -2164,7 +818,7 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
 
     callers = logging.getLogger("caller.test")
     with caplog.at_level(logging.WARNING), pytest.raises(CardWithheld):
-        await RollingCards(replay=None).written(
+        await RollingCards().written(
             {"intent": intent},
             read_view=platform.view,
             read_stored=platform.stored,
@@ -2200,7 +854,7 @@ async def test_the_window_is_read_only_for_a_card_the_closed_window_rule_judges(
     platform = Platform()
     intent = _card(frame) if window is None else _card(frame, window=window)
 
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     monkeypatch.setattr(cards, "window", read_window)
     await cards.admit({"intent": intent}, read_view=platform.view, read_stored=platform.stored)
 
@@ -2222,10 +876,10 @@ async def test_a_definition_the_store_misses_is_read_from_dfo_apis(scene: Scene)
     try:
         set_definition_store(WindowDefinitions(None, held=False))
         with pytest.raises(CardWithheld) as withheld:
-            await _admit(RollingCards(replay=None), card)
+            await _admit(RollingCards(), card)
         missed = list(asked)
         set_definition_store(WindowDefinitions({"kind": "range", "start_year": 2010}))
-        admitted = await _admit(RollingCards(replay=None), card)
+        admitted = await _admit(RollingCards(), card)
     finally:
         set_definition_store(None)
         await reset_record_lookup()
@@ -2273,7 +927,7 @@ async def test_one_card_on_a_derived_frame_reads_its_recipe_once(
     monkeypatch.setattr(rolling_cards, "_settled", lambda _: False)
 
     with pytest.raises(CardWithheld) as withheld:
-        await _admit(RollingCards(replay=None), _card(_DERIVED, window=_WINDOW))
+        await _admit(RollingCards(), _card(_DERIVED, window=_WINDOW))
 
     assert withheld.value.refusal["code"] == code
     assert len(reads) == 1
@@ -2339,10 +993,10 @@ async def test_a_card_is_judged_on_the_frame_its_write_draws(
     set_definition_store(definitions)
     try:
         if code is None:
-            assert await _admit(RollingCards(replay=None), card) == card
+            assert await _admit(RollingCards(), card) == card
         else:
             with pytest.raises(CardWithheld) as withheld:
-                await _admit(RollingCards(replay=None), card)
+                await _admit(RollingCards(), card)
             assert withheld.value.refusal["code"] == code
     finally:
         set_definition_store(None)
@@ -2354,9 +1008,12 @@ _DATASET_FRAME = FrameRef(spec_id="spec_" + "5" * 32, content_version="cv_" + "b
 
 
 def _failing_apis(fault: str) -> LiveApisClient:
-    """A dfo-apis client whose version manifest read fails as `fault` names."""
+    """A dfo-apis client whose version manifest read fails as `fault` names, and whose `/v2`
+    routes hold no such dataset."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            return problem_response("dataset_unknown")
         match fault:
             case "transport":
                 raise httpx2.ConnectError("refused", request=request)
@@ -2415,9 +1072,7 @@ async def test_a_failed_dfo_apis_version_read_falls_to_the_records_scope(
     set_definition_store(WindowDefinitions(None, held=False))
     try:
         with pytest.raises(CardWithheld) as withheld:
-            await _admit(
-                RollingCards(replay=None), _card(_DATASET_FRAME.model_dump(), window=_WINDOW)
-            )
+            await _admit(RollingCards(), _card(_DATASET_FRAME.model_dump(), window=_WINDOW))
     finally:
         set_definition_store(None)
         await reset_record_lookup()
@@ -2428,81 +1083,6 @@ async def test_a_failed_dfo_apis_version_read_falls_to_the_records_scope(
     assert (retry == RetryMode.RETRY_AFTER_DELAY) is (
         not scoped and unread == "service_unavailable"
     )
-
-
-async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
-    scene: Scene,
-) -> None:
-    """Kept names serve cards only while they last (`KEPT_FOR_S`); once they lapse the
-    card's read is new work, which `max_replays` replays already running refuse."""
-    ref, _ = await scene.rolling()
-    clock = FakeClock()
-    cards = RollingCards(replay=Replays(scene), max_replays=1, clock=clock)
-    read: list[object] = []
-
-    async def column_read(frame: Any, **kwargs: Any) -> Any:
-        read.append(frame)
-        raise AssertionError("the column read started")
-
-    cards._read_columns = column_read  # type: ignore[method-assign]
-    cards._root_columns[(ref.spec_id, ref.content_version)] = (-1.0, [])
-    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
-    try:
-        with pytest.raises(CardWithheld) as withheld:
-            await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
-    finally:
-        cards._running.cancel_all()
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert read == []
-
-
-async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_callers_time_is_checked(
-    scene: Scene,
-) -> None:
-    """The hold on a frame whose column read was refused is checked first, so the card hears
-    the refusal it is held under, not a pending for the replays running or its own time."""
-    ref, _ = await scene.rolling()
-    cards = RollingCards(replay=Replays(scene), max_replays=1)
-    refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message="held")
-    cards._unread[(ref.spec_id, ref.content_version)] = (1e12, refusal)
-    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
-    try:
-        with pytest.raises(CardWithheld) as withheld:
-            await cards.admit(
-                {"intent": _card(ref.model_dump(), select={"reporter": [FRANCE]})},
-                read_view=Platform().view,
-                read_stored=Platform().stored,
-                deadline=CallDeadline.after(0.0),
-            )
-    finally:
-        cards._running.cancel_all()
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-
-
-async def test_a_hold_on_a_frames_column_read_does_not_bind_a_card_that_finds_the_names_kept(
-    scene: Scene,
-) -> None:
-    """A hold left by an earlier refused read lapses on its own clock, but the names a later
-    read kept serve every card that needs no read, as before the hold was checked first: the
-    card is written, and only a card that must read the names meets the hold."""
-    ref, _ = await scene.rolling()
-    cards = RollingCards(replay=Replays(scene))
-    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
-    first = await _admit(cards, card)
-    pair = (ref.spec_id, ref.content_version)
-    assert cards._columns_kept(pair)
-    refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message="held")
-    cards._unread[pair] = (1e12, refusal)
-
-    again = await _admit(cards, card)
-
-    assert again == first
-    del cards._root_columns[pair]
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, card)
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
 
 
 @pytest.mark.parametrize(
@@ -2519,7 +1099,7 @@ async def test_a_window_read_runs_as_shared_work_for_the_surface_of_the_cards(
         wires.append(wire_identity())
         return {"kind": "range", "start_year": 2010}
 
-    cards = RollingCards(replay=None, **({} if surface is None else {"surface": surface}))
+    cards = RollingCards(**({} if surface is None else {"surface": surface}))
 
     window = await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, read)
 
@@ -2537,7 +1117,7 @@ async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
     async def hung() -> Any:
         await asyncio.Event().wait()
 
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     async with asyncio.timeout(5):
         with pytest.raises(TimeoutError):
@@ -2576,7 +1156,7 @@ async def test_a_window_read_a_call_joins_runs_on_no_starters_deadline(starter_s
     asked: list[str] = []
     set_record_lookup(_names_no_frame(asked))
     set_definition_store(WindowDefinitions(window))
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     async def call(seconds: float) -> Any:
         with use_call_deadline(CallDeadline.after(seconds)):
@@ -2616,7 +1196,7 @@ async def test_a_write_needing_no_shared_work_goes_through_once_the_gate_shuts(
 ) -> None:
     """A write that needs no read, replay or kept frame is admitted as it is after the
     process lifecycle's gate has shut, and reads nothing."""
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     LIFECYCLE.shut()
 
     admitted = await cards.admit(args, read_view=_reads_nothing, read_stored=_reads_nothing)
@@ -2624,40 +1204,17 @@ async def test_a_write_needing_no_shared_work_goes_through_once_the_gate_shuts(
     assert admitted.args == args
 
 
+async def test_a_window_read_after_the_gate_shuts_reads_nothing() -> None:
+    await LIFECYCLE.close()
+
+    with pytest.raises(WindowUnread) as unread:
+        await RollingCards().kept_window(_DATASET_FRAME.model_dump(), _reads_nothing)
+
+    assert unread.value.code == "service_unavailable"
+
+
 async def test_a_dataset_frame_does_not_roll_once_the_gate_shuts() -> None:
     """`describe_frame`'s rolling check of a dataset frame needs no shared work."""
     LIFECYCLE.shut()
 
-    assert await RollingCards(replay=None).frame(_DATASET_FRAME.model_dump()) is None
-
-
-async def test_a_rolling_card_whose_gate_shut_while_its_recipe_was_read_reads_no_view(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A write admitted before the gate shut, whose frame turns out to roll, is withheld
-    pending before it reads the frame's view."""
-    ref, _ = await scene.rolling()
-    read_recipe = rolling_cards._recipe_of
-    views: list[object] = []
-
-    async def recipe_then_shut(frame: Any) -> Any:
-        recipe = await read_recipe(frame)
-        LIFECYCLE.shut()
-        return recipe
-
-    async def view(frame_ref: Mapping[str, Any]) -> Any:
-        views.append(frame_ref)
-        raise AssertionError("the view was read after the gate shut")
-
-    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_then_shut)
-    cards = RollingCards(replay=Replays(scene))
-
-    with pytest.raises(CardWithheld) as withheld:
-        await cards.admit(
-            {"intent": _card(ref.model_dump(), select={"reporter": [FRANCE]})},
-            read_view=view,
-            read_stored=_reads_nothing,
-        )
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert views == []
+    assert await RollingCards().frame(_DATASET_FRAME.model_dump()) is None

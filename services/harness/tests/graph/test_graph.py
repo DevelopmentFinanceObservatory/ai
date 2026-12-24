@@ -700,9 +700,11 @@ _CHANGE_REFUSAL = ToolCallResult(
 )
 
 
-def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurface:
+def _stopping_at_growth_surface(
+    real_schemas: list[ToolSchema], *, computed: dict[str, Any]
+) -> FixtureSurface:
     """get_data and totals (aggregate) succeed; change (growth) always
-    refuses. A run against this surface completes a retrieval and a derived
+    refuses. `computed` is the pair of totals' frame. A run against this surface completes a retrieval and a derived
     step before exhausting the replan budget."""
     named = {schema.name: schema for schema in real_schemas}
     return FixtureSurface(
@@ -712,7 +714,9 @@ def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurfac
                 is_error=False, structured_content=_get_data_manifest(), text="fetched"
             ),
             "aggregate": ToolCallResult(
-                is_error=False, structured_content=_analysis_result(), text="computed"
+                is_error=False,
+                structured_content={**_analysis_result(), **computed},
+                text="computed",
             ),
             "growth": _CHANGE_REFUSAL,
         },
@@ -839,12 +843,23 @@ def _planner_plan_with_two_terminal_steps(*, schemas: list[ToolSchema]) -> Plann
     ],
     ids=["intermediate", "sibling_terminal"],
 )
+@pytest.mark.parametrize(
+    "computed",
+    [
+        {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32},
+        {"spec_id": "spec_" + "3" * 32, "content_version": "cv_" + "3" * 32},
+    ],
+    ids=["version-1", "version-2"],
+)
 async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], build_plan: Callable[..., PlannerPlan]
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    build_plan: Callable[..., PlannerPlan],
+    computed: dict[str, Any],
 ) -> None:
     """change fails past the replan budget, leaving get_data's and totals'
-    frames in `completed`. totals' derived frame is never published on a
-    stopped run, so neither its frame nor its digest reaches the agent,
+    frames in `completed`. A stopped run hands back no computed figure,
+    whichever version of dfo-apis computed it, so neither its frame nor its digest reaches the agent,
     whether totals fed change or was a terminal step of its own; the
     retrieval's digest still does, and `plan_done` lists no frame to chart."""
     plan = build_plan(schemas=real_schemas)
@@ -853,7 +868,7 @@ async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
     runner, model = plan_runner(
         pg_engine,
         planner,
-        tool_surface=_stopping_at_growth_surface(real_schemas),
+        tool_surface=_stopping_at_growth_surface(real_schemas, computed=computed),
         executor=executor,
     )
     await start_graph(runner)

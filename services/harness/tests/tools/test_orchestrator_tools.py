@@ -173,8 +173,8 @@ from ..support import drawn_cards
 from ..support.agents.route5_wholes import described, minted_id, stored_definition
 from ..support.cards import row_binding
 from ..support.cards.rolling_cards import (
+    REPORTERS,
     Platform,
-    Replays,
     one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
@@ -182,7 +182,6 @@ from ..support.cards.turn_records import (
 )
 from ..support.pipeline.converted_blocks import open_axis
 from ..support.pipeline.unreachable_surface import unreachable_surface
-from ..support.replay_support import REPORTERS
 from ..support.resolved_revision import resolved_revision
 from ..support.runner_frames import hold_root
 from ..support.tools.orchestrator_tools import (
@@ -6298,7 +6297,7 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is
     under a title that leaves it out."""
     async with one_reporter_ahead(runner) as scene:
         ref, recipe = await scene.rolling()
-        cards = RollingCards(replay=Replays(scene))
+        cards = RollingCards()
         platform = RollingPlatform(cards, ref.model_dump())
         tools, ctx = _tools(executor=platform)
         await tools["fetch"](SPEC_LIFE, ctx)

@@ -2324,10 +2324,10 @@ def rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, RelativeP
 def check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
     """Reject rolling years that stand for different newest years where a run reads one, or for one the data lacks.
 
-    The run resolves one newest year for each group of rolling requirements
+    The run finds one newest year for each group of rolling requirements
     (`rolling_groups`, as `harness.pipeline.compilation.rolling.anchor_groups` groups their
-    steps) and writes every rolling year of the group as that year moved by
-    its offset (`harness.pipeline.compilation.rolling.resolved_arguments`). Every rule here
+    steps) and counts every rolling year of the group from that year by
+    its offset (`harness.pipeline.compilation.rolling.relative_arguments`). Every rule here
     reads the years a plan states, so all of a group's rolling years state
     one newest year (`RelativePeriod.latest_implied_by`): within one filter
     or window, and across the steps one result reads. That year is one the

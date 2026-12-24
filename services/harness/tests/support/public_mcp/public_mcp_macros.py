@@ -9,9 +9,8 @@ from typing import Any
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.records.record_verdict import RecordVerdict
 from harness.public_mcp.ops.executor import OpResult
-from harness.public_mcp.tools.steps.run import FrameNotHeld
+from harness.public_mcp.tools.steps.run import StatedFacts
 from mcp.types import TextContent
 
 ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
@@ -81,9 +80,9 @@ def stated_move_facts(
 
 
 def facts_source(
-    facts: MoveFacts | RecordVerdict | FrameNotHeld | None,
+    facts: StatedFacts | None,
 ) -> Callable[[Mapping[str, str]], Any]:
-    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | FrameNotHeld | None:
+    async def facts_of(frame: Mapping[str, str]) -> StatedFacts | None:
         return facts
 
     return facts_of

@@ -5,9 +5,10 @@
 Runs each calculation of `CALCULATIONS`, `CALLS` and `QUEUED` through `common.apis.derive`,
 and the reads of `SOURCES`, or the ones named, and writes `recordings/<name>.json`. The builds
 are stored on the dfo-apis it calls. It sends about four requests a calculation, spaced to stay
-under fifteen a minute, with an identity token from `gcloud auth print-identity-token`, which
-reaches no file: a recording keeps the path, body and named headers of each exchange,
-`_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`.
+under fifteen a minute, with an identity token from `gcloud auth print-identity-token`, or none
+to a proxy on this machine, which adds its own. The token reaches no file: a recording keeps the path, body and named headers of each exchange,
+`_KEPT_HEADERS`, a stand-in for the address of each file, and no `trace_id`. It exits 1 naming
+each calculation that dfo-apis did not build, `refused_step` aside, which is one it refuses.
 """
 
 from __future__ import annotations
@@ -180,6 +181,9 @@ SOURCES = "sources"
 # The calculation whose build dfo-apis is asked to wait one second for, so it answers a job.
 QUEUED = "queued"
 
+# The calculation dfo-apis refuses.
+REFUSED = "refused_step"
+
 _KEPT_HEADERS = ("content-type", "location", "preference-applied", "retry-after")
 _CITED = re.compile(r"https?://[^/]+/v/")
 _FILES = "https://files.example/"
@@ -256,13 +260,16 @@ def _decoded_headers(response: httpx2.Response) -> dict[str, str]:
 
 def _auth(token: str) -> AuthProvider:
     async def auth() -> Mapping[str, str]:
-        return {TOKEN_HEADER: f"Bearer {token}"}
+        return {TOKEN_HEADER: f"Bearer {token}"} if token else {}
 
     return auth
 
 
-async def record(name: str, derive: dict[str, Any], *, base_url: str, token: str) -> int:
-    """Run `derive`, write its recording, and return the number of requests sent."""
+async def record(
+    name: str, derive: dict[str, Any], *, base_url: str, token: str
+) -> tuple[int, bool]:
+    """Run `derive`, write its recording, and return the number of requests sent and whether
+    dfo-apis built it."""
     recorder = _Recorder(cut_wait=name == QUEUED)
     deadline = CallDeadline.after(120.0)
     stored: dict[str, Any] = {"derive": derive, "read": {}, "dataset_id": None, "version_id": None}
@@ -286,7 +293,7 @@ async def record(name: str, derive: dict[str, Any], *, base_url: str, token: str
             print(f"{name}: refused {refused.status} {refused.code}")
     stored |= {"exchanges": recorder.exchanges, "files": recorder.files}
     (RECORDINGS / f"{name}.json").write_text(json.dumps(stored, indent=2) + "\n")
-    return len(recorder.exchanges)
+    return len(recorder.exchanges), stored["version_id"] is not None
 
 
 async def record_sources(*, base_url: str, token: str) -> int:
@@ -342,14 +349,17 @@ async def _unbuilt(*, base_url: str, token: str) -> str:
     return answer.json()["id"]
 
 
+def _identity_token() -> str:
+    command = ["gcloud", "auth", "print-identity-token"]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+
+
 async def main(names: list[str]) -> None:
     if unknown := set(names) - {*CALCULATIONS, *CALLS, SOURCES, QUEUED}:
         raise SystemExit(f"no calculation named {', '.join(sorted(unknown))}")
-    token = subprocess.run(
-        ["gcloud", "auth", "print-identity-token"], capture_output=True, text=True, check=True
-    ).stdout.strip()
     base_url = os.environ["DFO_APIS_URL"]
-    sent = 0
+    token = "" if httpx2.URL(base_url).host in ("localhost", "127.0.0.1") else _identity_token()
+    sent, unbuilt = 0, []
     for name in names or (*CALCULATIONS, *CALLS, SOURCES, QUEUED):
         if name == SOURCES:
             sent += await record_sources(base_url=base_url, token=token)
@@ -359,9 +369,14 @@ async def main(names: list[str]) -> None:
             derive = _derive(_TOTAL, aid=await _unbuilt(base_url=base_url, token=token))
         else:
             derive = (CALCULATIONS | CALLS)[name]
-        sent += await record(name, derive, base_url=base_url, token=token)
+        requests, built = await record(name, derive, base_url=base_url, token=token)
+        sent += requests
+        if not built and name != REFUSED:
+            unbuilt.append(name)
         await asyncio.sleep(_PAUSE_S)
     print(f"{sent} requests")
+    if unbuilt:
+        raise SystemExit(f"dfo-apis did not build {', '.join(unbuilt)}")
 
 
 if __name__ == "__main__":

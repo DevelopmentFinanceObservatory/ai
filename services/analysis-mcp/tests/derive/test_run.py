@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import replace
@@ -10,9 +11,10 @@ from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive import run
 from analysis_mcp.derive.compile import SourceFrame
 from analysis_mcp.derive.lines import Lines
-from analysis_mcp.derive.sources import DerivedApis, Source, derived_apis_holder
+from analysis_mcp.derive.sources import DerivedApis, Source, derived_apis_holder, together
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
@@ -21,9 +23,11 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
-from common.mcp.meta_keys import RESULT_CAVEATS_META_KEY
+from common.mcp.echoed_text import MAX_LABEL_CHARS
+from common.mcp.meta_keys import LATEST_YEAR_META_KEY, RESULT_CAVEATS_META_KEY
 from common.moves.rules import frame_moves
 from common.reading.breakdown_labels import NODES_PATH
+from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.derives.record import CALLS
@@ -159,10 +163,84 @@ async def _put(
         v2_version=v2_version,
         **ref,
     )
-    # No call reads a stored frame's rows, so both pairs hold the same ones.
-    [data] = recording("sources").files.values()
-    frame = frame_from_verified_parquet_bytes(data)
+    frame = _frame("call_aggregate" if ref["spec_id"] == _TOTALS else "sources")
     await held.put(FrameRef(**ref), frame=frame, trace=trace, writer="test")
+
+
+def _frame(name: str) -> Frame:
+    """The frame of the one version the recording `name` holds the file of."""
+    [data] = recording(name).files.values()
+    return frame_from_verified_parquet_bytes(data)
+
+
+type _Figures = dict[tuple[str, ...], float]
+
+
+def _figures(frame: Frame) -> _Figures:
+    """Each value of `frame` by its members and its period."""
+    columns = [name for name in (_PROVIDER, _RECIPIENT) if name in frame.columns]
+    return {
+        (*(row[column] for column in columns), row["time_period"]): row["value"]
+        for row in frame.table.to_pylist()
+    }
+
+
+def _donors_of(recipient: str) -> _Figures:
+    """The aid to `recipient` by donor and year, from the rows the calls start from."""
+    aid = _figures(_frame("sources"))
+    return {(donor, year): aid[donor, to, year] for donor, to, year in aid if to == recipient}
+
+
+def _totals() -> _Figures:
+    totals: _Figures = {}
+    for (_, recipient, year), value in _figures(_frame("sources")).items():
+        totals[recipient, year] = totals.get((recipient, year), 0.0) + value
+    return totals
+
+
+def _first_three_in_2022() -> _Figures:
+    donors: _Figures = {}
+    for (donor, _, year), value in _figures(_frame("sources")).items():
+        if year == "2022":
+            donors[donor, year] = donors.get((donor, year), 0.0) + value
+    return dict(sorted(donors.items(), key=lambda entry: entry[1], reverse=True)[:3])
+
+
+def _last_three_years() -> _Figures:
+    totals = _totals()
+    return {
+        (code, "2020/2022"): sum(totals[code, year] for year in ("2020", "2021", "2022"))
+        for code in (_GHANA, _KENYA)
+    }
+
+
+def _change_since_2019() -> _Figures:
+    totals = _totals()
+    return {
+        (code, "2019/2022"): totals[code, "2022"] / totals[code, "2019"] - 1
+        for code in (_GHANA, _KENYA)
+    }
+
+
+def _kenya_less_ghana() -> _Figures:
+    kenya, ghana = _donors_of(_KENYA), _donors_of(_GHANA)
+    return {key: kenya[key] - ghana[key] for key in kenya.keys() & ghana.keys()}
+
+
+def _shares_of_ghana() -> _Figures:
+    totals = _totals()
+    return {
+        (donor, year): 100 * value / totals[_GHANA, year]
+        for (donor, year), value in _donors_of(_GHANA).items()
+    }
+
+
+def _large_to_kenya() -> _Figures:
+    return {
+        (donor, _KENYA, year): value
+        for (donor, year), value in _donors_of(_KENYA).items()
+        if value > 2e7
+    }
 
 
 def _facts(name: str, path: str) -> dict[str, Any]:
@@ -198,50 +276,48 @@ def _refused(result: ToolResult) -> dict[str, Any]:
 
 
 _CALLS = [
-    pytest.param(verbs.filter_verb, _FILTER, "call_filter", id="filter"),
-    pytest.param(verbs.rank, _IN_2022, "call_rank", id="rank"),
-    pytest.param(verbs.rank, _LAST_THREE, "call_rolling_rank", id="rolling-rank"),
-    pytest.param(verbs.share_of, _SHARE, "call_share", id="share"),
-    pytest.param(verbs.compare, _COMPARE, "call_compare", id="compare"),
-    pytest.param(verbs.aggregate, _AGGREGATE, "call_aggregate", id="aggregate"),
-    pytest.param(verbs.growth, _GROWTH, "call_growth", id="growth"),
+    pytest.param(verbs.filter_verb, _FILTER, _large_to_kenya, id="filter"),
+    pytest.param(verbs.rank, _IN_2022, _first_three_in_2022, id="rank"),
+    pytest.param(verbs.rank, _LAST_THREE, _last_three_years, id="rolling-rank"),
+    pytest.param(verbs.share_of, _SHARE, _shares_of_ghana, id="share"),
+    pytest.param(verbs.compare, _COMPARE, _kenya_less_ghana, id="compare"),
+    pytest.param(verbs.aggregate, _AGGREGATE, _totals, id="aggregate"),
+    pytest.param(verbs.growth, _GROWTH, _change_since_2019, id="growth"),
 ]
 
 
-@pytest.mark.parametrize(("verb", "arguments", "name"), _CALLS)
-async def test_a_call_over_v2_frames_is_one_derived_dataset(
+@pytest.mark.parametrize(("verb", "arguments", "computed"), _CALLS)
+async def test_a_call_over_v2_frames_gives_the_figures_of_its_input_rows(
     apis: RecordedDerives,
     store: InMemoryMaterialisationStore,
     verb: Verb,
     arguments: dict[str, Any],
-    name: str,
+    computed: Callable[[], _Figures],
 ) -> None:
+    """The recorded build of the definition the call compiles to holds what the input rows
+    give, worked out here."""
     result = await verb(**arguments)
 
     answer = _answered(result)
-    held = recording(name)
-    assert (answer["spec_id"], answer["content_version"]) == (held.dataset_id, held.version_id)
-    [posted] = [json.loads(call.content) for call in apis.calls if call.url.path == _POST[1]]
-    assert posted == {"derive": held.derive}
-    [facts] = [
-        exchange["reply"]["body"]
-        for exchange in held.exchanges
-        if exchange["path"].endswith("/versions")
-    ]
-    assert answer["rows"] == facts["coverage"]["rows"]
+    held = await store.get(FrameRef(**_pair(answer)))
+    assert held is not None
+    assert _figures(held[0]) == pytest.approx(computed())
+    assert answer["rows"] == len(computed())
+    [facts] = [body for body in _built() if body.get("id") == answer["content_version"]]
     assert facts["cite_as"] in _text(result)
     moves = frame_moves(result.meta)
     assert moves is not None
     assert moves.frame_ref == FrameRef(**_pair(answer))
 
 
-def test_each_recorded_call_is_one_a_verb_makes() -> None:
-    """The tests above post the bodies the compiler writes, so a call that is recorded and
-    matches none of them is stale."""
-    refused = {"call_share_of_own_total", "call_join"}
-
-    assert {case.values[2] for case in _CALLS} | refused == CALLS.keys()
-    assert all(recording(name).derive == derive for name, derive in CALLS.items())
+def _built() -> list[dict[str, Any]]:
+    """The facts of every version the recordings hold as the answer of a build."""
+    return [
+        exchange["reply"]["body"]
+        for name in CALLS
+        for exchange in recording(name).exchanges
+        if exchange["path"].endswith("/versions")
+    ]
 
 
 def _pair(answer: Mapping[str, Any]) -> dict[str, str]:
@@ -275,6 +351,11 @@ async def test_relative_years_state_the_years_used(
     assert (time["kind"], time["start"], time["end"]) == ("interval", "2019", "2022")
     assert "The latest year is 2022" in _text(result)
     assert "2 series have no value for it" in _text(result)
+    assert (result.meta or {})[LATEST_YEAR_META_KEY] == {"period": "2022", "rule": "half1"}
+    trace = await store.get_trace(FrameRef(**_pair(_answered(result))))
+    assert isinstance(trace, MaterialisationTrace)
+    built = {"inputs": facts["inputs"], "resolved_periods": resolved | {"left_out": left_out}}
+    assert trace.derivation == built
 
 
 async def test_a_result_is_read_by_its_dataset_in_a_later_call(apis: RecordedDerives) -> None:
@@ -335,13 +416,16 @@ async def test_an_input_that_moved_is_stated(
     older = {"spec_id": _AID, "content_version": "cv_" + "1" * 32}
     await _put(store, older)
     facts = _facts("sources", _VERSIONS.replace("{id}", _AID))
-    apis.answer_next("GET", _VERSION, _facts_reply(facts | {"id": older["content_version"]}))
+    held = facts | {"id": older["content_version"]}
+    # Read for the call, and again for the id dfo-apis has for the version now.
+    apis.answer_next("GET", _VERSION, _facts_reply(held), _facts_reply(held))
 
     result = await verbs.aggregate(**{**_AGGREGATE, "frame_ref": older})
 
     _answered(result)
     assert result.meta is not None
-    [caveat] = result.meta[RESULT_CAVEATS_META_KEY]
+    caveat, uncompared = result.meta[RESULT_CAVEATS_META_KEY]
+    assert "were not compared" in uncompared
     assert _AID_FRAME["content_version"] in caveat
     assert older["content_version"] in caveat
     assert caveat in _text(result)
@@ -364,7 +448,7 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
         for side, count, kind, named in (
             ("input", 2, "unmatched", {"members": pair, "count": 2}),
             ("of", 1, "zero_denominator", {"combinations": [pair], "count": 1}),
-            ("of", 2, "period_unmatched", {"combinations": [pair, pair]}),
+            ("of", 2, "period_unmatched", {"combinations": [pair, pair], "count": 2}),
             # A kind this service has no rule for is no unmatched member, and is still stated.
             ("of", 4, "withheld", {"members": pair, "count": 4}),
         )
@@ -382,6 +466,170 @@ async def test_unmatched_members_are_counted_on_the_side_the_call_names(
         "The step compare leaves out 2 members of the left side.",
         "The step compare leaves out 4 members of the left side.",
     ]
+
+
+def _stated(**changes: Any) -> httpx2.Response:
+    """The answer of the compare's build with `changes` to its facts."""
+    held = recording("call_compare")
+    facts = _facts("call_compare", f"/v2/datasets/{held.dataset_id}/versions")
+    return _facts_reply(facts | changes)
+
+
+async def test_the_years_one_side_alone_has_are_stated(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    result = await verbs.compare(**_COMPARE)
+
+    kenya, ghana = _donors_of(_KENYA), _donors_of(_GHANA)
+    alone = [message["message"] for message in _answered(result)["warnings"]]
+    assert len(alone) == 2
+    assert "left side alone" in alone[0]
+    assert f"those {len(ghana.keys() - kenya.keys())} rows" in alone[0]
+    assert "right side alone" in alone[1]
+    assert f"those {len(kenya.keys() - ghana.keys())} rows" in alone[1]
+    assert _text(result).count("alone has data for some years") == 2
+
+
+async def test_a_version_that_states_its_gaps_is_read_alone(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    warning = {
+        "code": "members_left_out",
+        "severity": "warn",
+        "detail": "The step step4 leaves out 16 rows.",
+        "params": {"kind": "period_on_one_side", "step": "step4", "count": 16},
+    }
+    apis.answer_next("POST", _VERSIONS, _stated(warnings=[warning]))
+
+    warnings = _answered(await verbs.compare(**_COMPARE))["warnings"]
+
+    assert [warning["message"] for warning in warnings] == ["The step compare leaves out 16 rows."]
+
+
+async def test_data_the_store_does_not_hold_is_said_to_be_uncompared(
+    apis: RecordedDerives,
+) -> None:
+    set_store(InMemoryMaterialisationStore())
+
+    result = await verbs.compare(**{**_COMPARE, "frame_ref": {"spec_id": _AID}})
+
+    [warning] = _answered(result)["warnings"]
+    assert "were not compared" in warning["message"]
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "warned"),
+    [(verbs.aggregate, _AGGREGATE, True), (verbs.filter_verb, _FILTER, False)],
+    ids=["a-total", "rows-as-reported"],
+)
+async def test_a_total_over_several_reporters_says_that_it_can_count_money_twice(
+    apis: RecordedDerives,
+    verb: Verb,
+    arguments: dict[str, Any],
+    warned: bool,
+) -> None:
+    # The total is in no store yet, so its frame is stored with this answer's trace.
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    await _put(store, _AID_FRAME)
+    dataset = _facts("sources", f"/v2/datasets/{_AID}")
+    source = {"provenance": "dataset/InternationalAidTransparencyInitiative"}
+    definition = dataset["definition"] | {"facets": source}
+    reply = httpx2.Response(200, json=dataset | {"definition": definition})
+    apis.answer_next("GET", "/v2/datasets/{id}", reply)
+
+    answer = _answered(await verb(**arguments))
+
+    codes = [warning["code"] for warning in answer["warnings"]]
+    assert ("reporters_summed" in codes) is warned
+    trace = await store.get_trace(FrameRef(**_pair(answer)))
+    assert isinstance(trace, MaterialisationTrace)
+    stated = [warning["code"] for warning in (trace.derivation or {}).get("warnings", ())]
+    assert ("reporters_summed" in stated) is warned
+
+
+async def test_a_caution_is_printed_whole_with_its_labels(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    label = "Any place in need, " + "a recipient of aid " * 10
+    detail = f"step4 adds up {label} by its columns: period, recipient, twice."
+    params = {"members": [{"id": "x", "label": label}]}
+    overlap = {"code": "overlap", "severity": "warn", "detail": detail, "params": params}
+    apis.answer_next("POST", _VERSIONS, _stated(warnings=[overlap]))
+
+    text = _text(await verbs.compare(**_COMPARE))
+
+    assert len(detail) > MAX_LABEL_CHARS
+    assert f"adds up {label} by its columns: time_period, {_RECIPIENT}, twice." in text
+
+
+async def test_a_slow_store_does_not_cost_the_answer(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def slow(*_: Any, **__: Any) -> None:
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(store, "put", slow)
+    # All but a tenth of a second is kept for the answer.
+    monkeypatch.setattr(run, "ANSWER_RESERVE_S", 3.9)
+    derived_apis_holder.get().timeout_s = 4.0
+
+    assert _answered(await verbs.aggregate(**_AGGREGATE))["rows"] == 10
+
+
+@pytest.mark.parametrize("unstated", ["preview", "dimensions"])
+async def test_a_source_of_any_size_is_read_by_its_facts(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, unstated: str
+) -> None:
+    path = f"/v2/datasets/{_AID}/versions/{_AID_FRAME['content_version']}"
+    facts = _facts("sources", path)
+    large = facts | {"coverage": facts["coverage"] | {"rows": 1_000_000}}
+    del large[unstated]
+    apis.answer_next("GET", _VERSION, _facts_reply(large))
+
+    assert _answered(await verbs.aggregate(**_AGGREGATE))["rows"] == 10
+    # The one file read is the result's.
+    assert apis.routes().count(f"GET {_DATA}") == 1
+
+
+async def test_the_unit_a_version_states_answers_a_pin_of_it(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    pinned = await verbs.aggregate(**_AGGREGATE, unit="CurrencyUSD")
+    other = await verbs.aggregate(**_AGGREGATE, unit="CurrencyEUR")
+
+    assert _answered(pinned)["rows"] == 10
+    assert _refused(other)["fix"]["reason"] == "unit_pin"
+
+
+@pytest.mark.parametrize("code", ["version_replaced", "version_withdrawn"])
+async def test_a_version_no_longer_served_is_read_again(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, code: str
+) -> None:
+    apis.answer_next("GET", _VERSION, problem_response(code))
+
+    refusal = _refused(await verbs.aggregate(**_AGGREGATE))
+
+    assert "get_data" in refusal["message"]
+    assert refusal["retry_mode"] == "correct_and_retry"
+
+
+async def test_the_first_failed_read_ends_the_others_and_is_raised_as_itself() -> None:
+    ended = asyncio.Event()
+
+    async def failing() -> None:
+        await asyncio.sleep(0)
+        raise LookupError
+
+    async def reading() -> None:
+        try:
+            await asyncio.sleep(30)
+        finally:
+            ended.set()
+
+    with pytest.raises(LookupError):
+        await together([reading(), failing()])
+    assert ended.is_set()
 
 
 async def test_a_frame_of_each_kind_is_refused(
@@ -448,7 +696,10 @@ async def test_a_form_v2_lacks_is_refused_by_the_argument_that_states_it(
 
     assert refusal["upstream_code"] == "request_invalid"
     assert refusal["retry_mode"] == "correct_and_retry"
-    assert refusal["fix"]["parameter"] == "denominator_by"
+    # The call leaves `denominator_by` out, and a frame of the total mends it.
+    assert refusal["fix"]["parameter"] == "denominator_frame_ref"
+    assert "Change denominator_frame_ref" in refusal["message"]
+    assert "/v2" not in refusal["message"]
 
 
 async def test_rows_that_repeat_a_member_are_refused_by_the_columns_argument(

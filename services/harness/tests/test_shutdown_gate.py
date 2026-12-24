@@ -22,16 +22,14 @@ import pytest
 from analysis_mcp.runner.derived import runner_holder
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from harness.cards.rolling import cards as rolling_cards
-from harness.cards.rolling.cards import CardWithheld, RollingCards, WindowUnread
+from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.pipeline import early_mint
-from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.early_mint import EarlyMints
 from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.tools.steps import labels as steps_labels
 from harness.public_mcp.tools.steps.labels import LabelResolver
-from harness.studio.refresh import RESUME_RETRY_AFTER_S, LiveRefresh
+from harness.studio.refresh import RETRY_AFTER_S, LiveRefresh
 
 
 class _Recording(OrderedDict[Any, Any]):
@@ -167,48 +165,13 @@ async def _place_read(scene: _Scene) -> None:
 _DERIVED_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 
 
-def _rolling_cards(scene: _Scene) -> RollingCards:
-    cards = RollingCards(replay=scene.no_calls("replay"), mint_root=scene.no_calls("mint_root"))
-    cards._running.start(("ops_a", "ocv_a", b""), _parked)
+async def _kept_window(scene: _Scene) -> None:
+    cards = RollingCards()
+    key = (_DERIVED_REF["spec_id"], _DERIVED_REF["content_version"])
+    cards._window_flights.start(key, _parked)
+    dict.__setitem__(cards._windows, key, (time.monotonic() + 600, {"kind": "all"}))
     scene.record(cards)
     scene.shut()
-    return cards
-
-
-def _assert_closed_withheld(withheld: CardWithheld) -> None:
-    assert withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert withheld.held_for_s == rolling_cards.CALLER_WAIT_RETRY_S
-
-
-async def _card_write(scene: _Scene) -> None:
-    """A revise, whose path reads the stored card before any frame: `frame` holds a
-    gate of its own."""
-    cards = _rolling_cards(scene)
-    intent = {"type": "bar_chart", "frame_ref": _DERIVED_REF, "select": {}, "title": "t"}
-
-    with pytest.raises(CardWithheld) as withheld:
-        await cards.admit(
-            {"intent": intent, "component_id": "card_a"},
-            read_view=scene.no_calls("describe_frame"),
-            read_stored=scene.no_calls("describe_component"),
-        )
-
-    _assert_closed_withheld(withheld.value)
-
-
-async def _rolling_check(scene: _Scene) -> None:
-    cards = _rolling_cards(scene)
-
-    with pytest.raises(CardWithheld) as withheld:
-        await cards.frame(_DERIVED_REF)
-
-    _assert_closed_withheld(withheld.value)
-
-
-async def _kept_window(scene: _Scene) -> None:
-    cards = _rolling_cards(scene)
-    key = (_DERIVED_REF["spec_id"], _DERIVED_REF["content_version"])
-    dict.__setitem__(cards._windows, key, (time.monotonic() + 600, {"kind": "all"}))
 
     with pytest.raises(WindowUnread) as unread:
         await cards.kept_window(_DERIVED_REF, scene.no_calls("window read"))
@@ -219,12 +182,10 @@ async def _kept_window(scene: _Scene) -> None:
 async def _live_refresh(scene: _Scene) -> None:
     refresh = LiveRefresh(
         apis=scene.no_calls("apis"),
-        call_tool=scene.no_calls("call_tool"),
         deadline_s=30.0,
         requests_per_s=100.0,
         burst=100,
         max_in_flight=100,
-        replay=scene.no_calls("replay"),
     )
     refresh._runs.start(("card_a", 1), _parked)
     refresh._bucket = scene.no_calls("rate bucket")
@@ -235,7 +196,7 @@ async def _live_refresh(scene: _Scene) -> None:
 
     assert (answer.status, answer.body, answer.outcome) == (
         200,
-        {"status": "pending", "retry_after_s": RESUME_RETRY_AFTER_S},
+        {"status": "pending", "retry_after_s": RETRY_AFTER_S},
         "pending:closed",
     )
 
@@ -296,8 +257,6 @@ async def _flight(scene: _Scene) -> None:
     "entry",
     [
         _place_read,
-        _card_write,
-        _rolling_check,
         _kept_window,
         _live_refresh,
         _early_mint_offer,

@@ -142,12 +142,12 @@ class EndDrift(StrEnum):
     `FIXED` is a fixed year: a fixed bound, or the end a retrieval states.
     `ANCHOR` is a bound that follows the newest data. At run time it is the
     anchor, the newest year at least half the series hold
-    (`harness.pipeline.execution.run`, analysis-mcp's `resolve_anchor`), moved by the bound's
-    offset; the run resolves one anchor per group of rolling years
+    (`harness.pipeline.execution.run.Run._on_one_year`), moved by the bound's
+    offset; the run finds one anchor per group of rolling years
     (`harness.plan.model.requirements.rolling_groups`), and every step of one group counts
     from it. That anchor is the plan's stated newest year or later.
     Translation states the rolling years from the anchor it reads, and the
-    run refuses an earlier one (`harness.pipeline.execution.run.Run._check_anchor_held`). `DATA`
+    run refuses an earlier one (`harness.pipeline.execution.run.Run._behind_plan`). `DATA`
     is each series' own newest year, which a retrieval stating no end year
     holds, so a series reporting past the anchor holds years after it.
     """
@@ -724,7 +724,7 @@ def stays(year: MovingYear, bound: MovingYear, *, after: bool, same_series: bool
     year moves only later, since translation states a plan's rolling years
     from the newest year its run will read (`harness.agents.planner.translate.tool`) and the run
     refuses a newest year before the stated one
-    (`harness.pipeline.execution.run.Run._check_anchor_held`). Every rolling year of one
+    (`harness.pipeline.execution.run.Run._behind_plan`). Every rolling year of one
     group counts from one newest year (`harness.plan.model.requirements.check_rolling_years_agree`),
     and the years compared here always fall in one group, since a step reading both
     merges their groups. So the years held today order two years that both

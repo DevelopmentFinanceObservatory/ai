@@ -423,6 +423,20 @@ eval-planner-entry-record *args: _check-env _check-apis
     DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
         python -m evals.planner_entry.record "$@"
 
+# `origin` is a proxy to a dfo-apis whose `/v2` takes every form a verb compiles to, and
+# has no default, since the recording stores datasets and cards there. Paced under fifteen
+# requests a minute, and exits 1 naming what dfo-apis did not build or answer.
+# Record the calculations and the chart parity rows the fixtures lack
+record-calculations origin:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=0
+    DFO_APIS_URL={{origin}} uv run --package testkit python -m testkit.derives.record \
+        call_share_of_own_total call_join || failed=1
+    uv run --package harness python \
+        services/harness/tests/support/cards/record_chart_parity.py --origin {{origin}} || failed=1
+    exit $failed
+
 # Needs the LANGFUSE_* keys in .env; see evals/src/evals/planner_entry/README.md.
 # Push a planner-entry run directory's records to Langfuse
 eval-planner-entry-push run: _check-env

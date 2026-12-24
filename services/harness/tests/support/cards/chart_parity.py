@@ -1,8 +1,8 @@
 """Studio's and `/mcp`'s chart paths, each run end to end in process on frames dfo-apis minted.
 
-`Surfaces` holds what the harness server builds (`harness.server.create_app`): one
-`LiveRefresh`, whose replay both surfaces share; Studio's `McpExecutor`, which calls its
-tools in process, behind the orchestrator's `fetch` and `make_charts`; and the combined `/mcp/` server, driven through an MCP client, whose
+`Surfaces` holds what the harness server builds (`harness.server.create_app`): Studio's
+`McpExecutor`, which calls its tools in process, behind the orchestrator's `fetch` and
+`make_charts`; and the combined `/mcp/` server, driven through an MCP client, whose
 lifespan mounts the child servers' tools. Every request either sends dfo-apis is
 answered by `chart_parity_platform`, so only dfo-apis' replies are recorded.
 
@@ -38,14 +38,14 @@ from common.materialisation.records.record_lookup import (
     install_record_lookup,
 )
 from common.mcp.meta_keys import REFUSAL_META_KEY
-from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.caller import STUDIO_SURFACE
 from fastmcp import Client
 from harness.cards.frames.provenance import ProvenanceStore
+from harness.cards.rolling.cards import RollingCards
 from harness.pipeline.surface.context import current_conversation_id
 from harness.public_mcp.combined import build_combined_mcp
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.refresh import build_live_refresh
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
@@ -202,30 +202,13 @@ class Surfaces:
     async def growth(self, root: Held, *, rolling: bool) -> Held:
         """The growth of each provider in `root`: over the three periods to the latest
         where `rolling` says, else from 2019 to 2022."""
-        if not rolling:
-            grown = await verbs.growth(
-                frame_ref=root.ref,
-                window_start="2019",
-                window_end="2022",
-                entity_by=("financingProvider",),
-            )
-        else:
-            populations = [{"spec_id": root.ref["spec_id"], "bindings": {}}]
-            anchor = await verbs.resolve_anchor(populations=populations, roots=[root.ref])
-            assert anchor.structured_content is not None, anchor.content
-            latest = int(anchor.structured_content["period"])
-            grown = await verbs.growth(
-                frame_ref=root.ref,
-                window_start=str(latest - _ROLLING_SPAN),
-                window_end=str(latest),
-                entity_by=("financingProvider",),
-                rolling={
-                    "window_start": {"anchor": "latest", "offset": -_ROLLING_SPAN, "rule": "half1"},
-                    "window_end": {"anchor": "latest", "offset": 0, "rule": "half1"},
-                    "population": populations,
-                },
-                anchor_key=anchor.structured_content["anchor_key"],
-            )
+        latest = {"anchor": "latest", "offset": 0}
+        grown = await verbs.growth(
+            frame_ref=root.ref,
+            window_start={**latest, "offset": -_ROLLING_SPAN} if rolling else "2019",
+            window_end=latest if rolling else "2022",
+            entity_by=("financingProvider",),
+        )
         content = grown.structured_content
         assert not grown.is_error and content is not None, grown.content
         ref = {"spec_id": content["spec_id"], "content_version": content["content_version"]}
@@ -302,12 +285,11 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
         PresentationSettings(dfo_caller_principal=SecretStr(_CHART_PRINCIPAL))
     )
     settings = Settings()
-    refresh = build_live_refresh(settings=settings)
     provenance = ProvenanceStore()
     studio = McpExecutor(
         settings=settings,
         provenance=provenance,
-        rolling_cards=refresh.rolling_cards(surface=STUDIO_SURFACE),
+        rolling_cards=RollingCards(surface=STUDIO_SURFACE),
     )
 
     async def no_search(**_: Any) -> dict[str, Any]:
@@ -316,15 +298,12 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     tools = {
         fn.__name__: fn for fn in build_orchestrator_tools(resolver=no_search, executor=studio)
     }
-    public = refresh.rolling_cards(
-        surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
-    )
     # The harness's own reads of dfo-apis (a dataset's definition, a route 5 copy) go
     # through the lookup client a service holding a frame store installs.
     install_record_lookup(base_url=settings.dfo_apis_url)
     async with (
         contextlib.AsyncExitStack() as closers,
-        Client(build_combined_mcp(settings=settings, rolling_cards=public)) as client,
+        Client(build_combined_mcp(settings=settings)) as client,
     ):
         closers.push_async_callback(aclose_record_lookup)
         yield Surfaces(

@@ -41,7 +41,8 @@ To record, run `record_chart_parity.py --origin` with the dfo-apis to record fro
 it passes on as `CHART_PARITY_APIS_URL`; recording without that variable is refused, and a
 replay stands in `http://localhost:8083`. It runs the tests serially with
 `CHART_PARITY_RECORD=1`: a send past a key's recorded replies goes to dfo-apis and its reply
-joins them, and the fixture is written again at the end of each test. Recording under
+joins them, and the fixture is written again at the end of each test, which then waits for as long as
+its requests take at fifteen a minute. Recording under
 xdist is refused, since each worker would write its own fixture.
 """
 
@@ -51,6 +52,7 @@ import gzip
 import hashlib
 import json
 import os
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -107,6 +109,8 @@ _RECORDED_TOKEN = "cmw_recorded"
 # The paths the pinned `/v2` contract covers, whose replies are held to it as they are
 # replayed or recorded (`hold_reply`).
 _CONTRACT_PATHS = ("/v2/", "/v/", "/internal/")
+# The wait after a recorded test for each request it sent, under fifteen a minute in all.
+_RECORDED_SEND_S = 4.5
 # The reply headers a client reads.
 _KEPT_HEADERS = ("content-type", "location", "retry-after")
 _REAL_SEND = httpx2.AsyncHTTPTransport.handle_async_request
@@ -185,6 +189,8 @@ class Platform:
         self._served: dict[str, int] = {}
         self.exchanges: list[Exchange] = []
         self.unrecorded: list[str] = []
+        # The requests this test sent dfo-apis itself, not the file store.
+        self.sent = 0
         self.conversation = "conv-chart-parity"
         # While recording, each object-store link the client was handed unsigned, with the
         # signed link dfo-apis gave, which the read that follows is sent to.
@@ -196,6 +202,7 @@ class Platform:
         self._served.clear()
         self.exchanges.clear()
         self.unrecorded.clear()
+        self.sent = 0
 
     async def handle(
         self, transport: httpx2.AsyncHTTPTransport, request: httpx2.Request
@@ -214,6 +221,7 @@ class Platform:
                 httpx2.Response(599, json={"code": "unrecorded", "detail": key}),
                 reason="no dfo-apis reply: the request is past its recorded ones",
             )
+        self.sent += request.url.host != _SIGNED_HOST
         response = await _REAL_SEND(transport, self._signed_again(request))
         raw = await _reply(response)
         reply = _kept(raw)
@@ -389,9 +397,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     _fresh_state()
     if replayed.record:
         replayed.write()
-    # A row marked xfail for replies that predate its requests sends past them by design;
-    # its own call fails and reports it, so teardown leaves it to the mark.
-    if request.node.get_closest_marker("xfail") is None:
-        assert not replayed.unrecorded, (
-            f"requests past their recorded replies: {replayed.unrecorded}"
-        )
+        # The replies in between are recorded, so the wait falls here and no call's deadline
+        # runs through it.
+        time.sleep(replayed.sent * _RECORDED_SEND_S)
+    assert not replayed.unrecorded, f"requests past their recorded replies: {replayed.unrecorded}"

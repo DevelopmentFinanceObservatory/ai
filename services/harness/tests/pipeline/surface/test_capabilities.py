@@ -15,12 +15,14 @@ import math
 import pytest
 from analysis_mcp.opspec.types import AGGREGATIONS
 from analysis_mcp.server import mcp as analysis_mcp
+from analysis_mcp.settings import Settings as AnalysisMcpSettings
 from data_mcp.definitions.resolve_tool import RESOLVE_CALL_BUDGET_S, RESOLVE_READ_TIMEOUT_S
 from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.capabilities import (
+    _VERB_CALL_TIMEOUT_S,
     CAPABILITIES,
     EXCLUDED_TOOLS,
     Phase,
@@ -317,7 +319,29 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
         ToolId(server="data-mcp", name="resolve_definition"): 110.0,
         ToolId(server="data-mcp", name="read_version_types"): 180.0,
         ToolId(server="data-mcp", name="get_data"): 180.0,
+        **{
+            ToolId(server="analysis-mcp", name=verb): _VERB_CALL_TIMEOUT_S
+            for verb in (
+                "aggregate",
+                "compare",
+                "filter",
+                "growth",
+                "join",
+                "quotient_of",
+                "rank",
+                "share_of",
+                "sum_of",
+            )
+        },
     }
+
+
+def test_a_verb_answers_in_words_before_its_call_is_cut() -> None:
+    """analysis-mcp ends a call whose dataset dfo-apis is still computing with a refusal the
+    executor waits on and repeats, which a timeout of the call would lose."""
+    budget = AnalysisMcpSettings.model_fields["analysis_runner_timeout_s"].default
+
+    assert budget < _VERB_CALL_TIMEOUT_S
 
 
 # The apis service's search request deadline: `request_timeout_s` (env `SEARCH_REQUEST_TIMEOUT_S`)

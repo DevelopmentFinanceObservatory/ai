@@ -52,8 +52,8 @@ refusal's message, as does any other refusal. `harness.pipeline.execution.classi
 every server code. The executor never corrects a call, because a corrected
 call is a different plan.
 
-A step whose tool capability pins `call_timeout_s` (`get_data`, among the
-workflow's tools) runs under one absolute budget, `step_budget_s`, covering
+A step whose tool capability pins `call_timeout_s` (every workflow tool's
+does) runs under one absolute budget, `step_budget_s`, covering
 every attempt and every retry delay at their own worst case, so it never cuts
 an attempt the retry policy would have made, plus `EVIDENCE_ALLOWANCE_S` on
 an evidence-bearing step. Each call runs inside it, so its timeout is clipped
@@ -87,41 +87,30 @@ other step may declare is bounded by the count of the frame it reads
 
 A step whose plan states a period against the newest data is rolling
 (`harness.pipeline.compilation.rolling.is_rolling`): its literal years are the ones the plan read
-from Search, and the run writes them again from the data it retrieved. The
-rolling steps that some step reads together form a group
-(`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on one newest period,
-taken over the retrievals its steps rest on. A retrieval no step of the group
-reads has no part in it. Every step of a group runs after every retrieval of
-the group (`dependency_waves`). Once those are in and before the group's first step, the
-run calls analysis-mcp's `resolve_anchor` once for the group, with the
-populations its steps carry, spelled the way the retrieved frames spell their
-columns, and the frames of its retrievals. The answer is the newest year at
-least half of the series of each population hold, and the key of its stored
-resolution. Each of the group's steps has its periods written as that year
-moved by the step's offsets (`harness.pipeline.compilation.rolling.resolved_arguments`), and the
-key goes with the call. The call takes the path a step's call takes
-(`Run._call`), reports under the id of the group's first step to run, and its
-tool is part of the surface check. A plan with no rolling step never calls it.
-The outcome carries each group's answer in `anchors`.
+from Search, and its call states them relative to the latest year instead
+(`harness.pipeline.compilation.rolling.relative_arguments`). The call counts that year over the
+data it reads, and its answer names it. The rolling steps that some step reads
+together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group
+stands on one newest period: the earliest year its leads, the steps of it that
+read no other step of it, counted from. The leads run in one wave
+(`dependency_waves`). A step whose call counted from another year is called again
+with the group's years by name (`harness.pipeline.compilation.rolling.named_arguments`),
+so the figures of one group are of the same years. The outcome carries each
+group's year in `anchors`.
 
 A group's rolling literals, less their offsets, state the newest period the
 plan was checked against. The run reads the plan's years moved later. A
-resolved period before the stated one is refused
-`ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN` before the group's first step, with
-a message asking the user to ask again, so the plan is made from the period
+period before the stated one is refused
+`ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN`, and none of the group's figures stands,
+with a message asking the user to ask again, so the plan is made from the period
 the data holds. `read_anchors` takes the same path before a plan is
 approved, so translation states the plan's rolling years from the period its
-run will resolve. It runs the retrievals each group rests on and
-`resolve_anchor`, with no ledger, no derived step and no check against the
-stated period.
+run will count from. It runs the steps up to each group's leads, with no ledger
+and no check against the stated period.
 
 A rolled start before the first year its dataset holds is refused
-`ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` before the step's call, with the first year
-read off the retrieval's own evidence. `resolve_anchor` finding no qualifying
-year, or periods that are no calendar years, stops the run with the tool's
-code and a message for the user. A `rolling_anchor_unresolved` of any other
-detail says the run's own populations, roots, key or periods do not fit
-(`harness.pipeline.execution.classify.is_anchor_fault`) and stops it as an `internal_error`.
+`ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` once the year is known, with the first
+year read off the retrieval's own evidence.
 
 A keyed `quotient_of` or `share_of` leaves out each numerator key it finds
 nothing to divide by, and a `join` each entity of either side that matches
@@ -166,24 +155,25 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.refusal import internal_error_message
 from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
-from common.telemetry.tracing import current_trace_id
 from data_mcp.frames.stat_var_list import without_long_stat_var_list
-from pydantic import JsonValue, ValidationError
+from dfo_frame_grammar import shift_period
+from pydantic import JsonValue
 
 from harness.pipeline.compilation.rolling import (
     AnchorGroup,
     RollingBound,
     anchor_groups,
     is_rolling,
-    resolved_arguments,
+    named_arguments,
+    relative_arguments,
     rolling_bounds,
 )
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
@@ -197,6 +187,7 @@ from harness.pipeline.evidence.series import (
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
     declared_dropped_key_counts,
+    declared_latest_year,
     declared_list_lines,
     declared_ranked_before_limit,
     declared_shape,
@@ -208,15 +199,12 @@ from harness.pipeline.execution.artifacts import (
 )
 from harness.pipeline.execution.classify import (
     MAX_ATTEMPTS_PER_STEP,
-    PAIRING_SHARES_NO_KEY,
-    ROLLING_ANCHOR_UNRESOLVED,
     Disposition,
     ExecutorCode,
     ToolFailure,
     candidates_of,
     classify_refusal,
     delay_before_retry,
-    is_anchor_fault,
     jittered_retry_delay,
     parse_tool_failure,
     repost_recovers,
@@ -242,12 +230,13 @@ from harness.pipeline.execution.outcomes import (
     Refused,
     StepEnding,
     StepRecord,
+    StopCause,
     answer_checks,
     answer_refusal,
+    stop_cause,
     stop_terms,
 )
 from harness.pipeline.execution.records import (
-    Anchored,
     AnchorRead,
     CallEnd,
     HeldAnchor,
@@ -295,7 +284,7 @@ from harness.pipeline.surface.tool_surface import (
     schema_matches_pin,
     step_budget,
 )
-from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.requirements import DatasetRequirement, reached
 from harness.plan.terms.records import EvidenceIssue, Severity
 from harness.plan.terms.workflow import (
     ArtifactKind,
@@ -318,31 +307,12 @@ _FAMILY_NOT_SUMMED_REMEDY = (
     "Ask for the component series separately, or ask for the total again later."
 )
 
-# The tool that resolves the newest period a run's rolling steps stand on.
-_RESOLVE_ANCHOR = ToolId(server="analysis-mcp", name="resolve_anchor")
+# The one workflow tool that reports its own wait (`data_mcp.get_data`).
+_GET_DATA = ToolId(server="data-mcp", name="get_data")
 
-# What the user reads when `resolve_anchor` cannot name a newest period, by the
-# tool's code, and what to ask instead.
-_ANCHOR_REFUSAL_MESSAGES = {
-    ROLLING_ANCHOR_UNRESOLVED: (
-        "No recent year is reported by at least half of the series this question reads, "
-        "so there is no latest year to count the period from."
-    ),
-    "rolling_grain_unsupported": (
-        "This data is not reported by calendar year, so a period counted from its latest "
-        "year cannot be worked out."
-    ),
-}
-_NAMED_YEARS_REMEDY = "Ask for the period in named years instead."
-# The message and remedy for a `rolling_anchor_unresolved` whose `fix.detail`
-# says more than its code.
-_ANCHOR_DETAIL_WORDING = {
-    PAIRING_SHARES_NO_KEY: (
-        "The two sides this question pairs name no place or party in common, so "
-        "nothing can be matched across them in any year.",
-        "Ask about a place or party both sides report on.",
-    ),
-}
+# How long a call to a tool that reports no progress of its own runs before its step
+# says it is still computing, and how long between two such reports.
+STILL_COMPUTING_EVERY_S = 5.0
 
 # The comparisons under which a rolled period threshold is where a filter's
 # rows start, and how far past the threshold the first year kept is.
@@ -381,6 +351,48 @@ async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mappin
         return {}
 
 
+@asynccontextmanager
+async def _still_computing(
+    on_progress: ProgressCallback | None, attempt: int
+) -> AsyncGenerator[None]:
+    """Report every `STILL_COMPUTING_EVERY_S` of the block that its call, of the
+    zero-based `attempt`, is still computing, with the seconds it has taken. Reports
+    nothing with no `on_progress`, as for `get_data`, which reports its own wait."""
+
+    async def report(heard: ProgressCallback) -> None:
+        started = time.monotonic()
+        while True:
+            await asyncio.sleep(STILL_COMPUTING_EVERY_S)
+            taken = time.monotonic() - started
+            deliver_progress(
+                heard,
+                ProgressReport(
+                    progress=attempt + 1,
+                    total=MAX_ATTEMPTS_PER_STEP,
+                    message=f"Still computing ({taken:.0f}s)",
+                ),
+            )
+
+    if on_progress is None:
+        yield
+        return
+    reporting = asyncio.create_task(report(on_progress))
+    try:
+        yield
+    finally:
+        reporting.cancel()
+
+
+# How a step's own run ended within its wave (`Run._attempt`): what it produced, its stop,
+# or an exception that escaped it.
+type _Outcome = tuple[StepRecord, EvidenceRecord | None] | Stopped | BaseException
+
+
+def _escaped(outcome: _Outcome | None) -> bool:
+    """Whether `outcome` is an exception that escaped its step."""
+    return isinstance(outcome, BaseException) and not isinstance(outcome, Stopped)
+
+
 class Run:
     """One run's working state.
 
@@ -415,10 +427,6 @@ class Run:
         # Each step's last call of its own tool that returned or failed on
         # the transport, by step id (`_call`).
         self.last_calls: dict[str, CallEnd] = {}
-        # The `resolve_anchor` call each group's first step made before its
-        # own, by that step's id (`_resolve_anchor`), kept apart from the
-        # step's own calls (`_stopped_ending`).
-        self.anchor_calls: dict[str, CallEnd] = {}
         # Bounds how many steps of one wave may have their tool call in
         # flight at once, acquired in `_attempt` around `_run_step`; a wave
         # wider than the bound queues at the point of call rather than
@@ -483,14 +491,12 @@ class Run:
         self.records: dict[str, StepRecord] = {}
         self.evidence_by_step: dict[str, EvidenceRecord] = {}
         # The groups of rolling steps that each stand on one newest period,
-        # none when no step rolls; each rolling step's group; and each group's
-        # period once the run has resolved it, under every step of the group.
+        # none when no step rolls; the year each rolling step's last call counted
+        # from, by step id; and each group's period, by the group's steps, once
+        # its leads have run (`_on_one_year`).
         self.anchor_groups = anchor_groups(workflow)
-        self.group_of: dict[str, AnchorGroup] = {
-            step_id: group for group in self.anchor_groups for step_id in group.steps
-        }
-        self.anchored: dict[str, Anchored] = {}
-        self._resolutions: dict[str, Anchored] = {}
+        self.years: dict[str, str] = {}
+        self.anchors: dict[tuple[str, ...], AnchorResult] = {}
         # The input each retrieval read and the `get_data` result it was
         # read from, its long StatVar list left out, by step id, and whether
         # the run has sealed them (`_seal`).
@@ -506,14 +512,6 @@ class Run:
             if not self.sealed and not all(self._retrieves(s) for s in wave):
                 await self._seal()
                 self._check_left_out_narrowings()
-            # Every retrieval of a group is in a wave before the group's first
-            # step (`dependency_waves`), and the wave's steps start only once these return.
-            for group, first in self._groups_starting(wave):
-                anchor = await self._resolve_group(group, first, schemas)
-                try:
-                    self._check_anchor_held(group, first, anchor)
-                except Stopped as stopped:
-                    raise Stopped(self._restamped(stopped.outcome)) from stopped
             await self._run_wave(wave, schemas)
         answers, refused = self._answers(self.workflow.terminal_steps)
         if refused is not None:
@@ -530,103 +528,127 @@ class Run:
         )
 
     async def read_anchors(self, *, held: Mapping[str, HeldAnchor]) -> tuple[AnchorRead, ...]:
-        """Run the retrievals the anchor groups rest on, seal them, and resolve each group.
+        """Run the steps each anchor group's year rests on, and read the year.
 
         The run's own steps for the part of it a group's newest period rests
-        on (`execute`), with each group resolved under its first step to
-        run, and no derived step run and no check of the period against the
-        plan's (`_check_anchor_held`), which the caller makes. A retrieval
+        on (`_read_for`): the retrievals, sealed, then the steps from them to the
+        group's leads, whose answers state the year. No check of the period
+        against the plan's is made (`_behind_plan`), which the caller makes. A step
         that stops stops only the groups resting on it, which read as that
         stop, the first in step order. With no retrieval stopped, a step
         reading only entities they left out stops the whole read before any
-        group is resolved, as it stops the run (`_check_left_out_narrowings`).
-        A group whose resolution stops reads as that stop too. Every other
-        group is resolved.
+        derived step runs, as it stops the run (`_check_left_out_narrowings`).
+        A group whose leads found no rows states no year and is left out: its run
+        answers that no row matched. So is one whose derived step dfo-apis is still
+        computing, or did not answer: its run waits for it again.
 
         A group `held` names by its key (`_group_key`) reads as the held
         result instead, renamed to the group's steps, and the entities its
-        retrievals left out are taken from it; a retrieval runs only for a
+        retrievals left out are taken from it; a step runs only for a
         group `held` does not name. A held group resting on a retrieval that
         ran for another group and stopped reads as that stop. The surface is
         listed and checked (`_surface_as_compiled`) only when some group is
         read.
         """
         keys = {group.steps: self._group_key(group) for group in self.anchor_groups}
-        standing = {
-            group.steps: held[keys[group.steps]]
-            for group in self.anchor_groups
-            if keys[group.steps] in held
-        }
-        roots = {
-            root
+        standing = {steps: held[key] for steps, key in keys.items() if key in held}
+        needed = {
+            step.id
             for group in self.anchor_groups
             if group.steps not in standing
-            for root in group.roots
+            for step in self._read_for(group)
         }
-        reading = any(group.steps not in standing for group in self.anchor_groups)
-        schemas = await self._surface_as_compiled() if reading else {}
+        schemas = await self._surface_as_compiled() if needed else {}
         for group in self.anchor_groups:
             if (anchor := standing.get(group.steps)) is not None:
                 for root, left_out in zip(group.roots, anchor.left_out, strict=True):
-                    if root not in roots:
+                    if root not in needed:
                         self.left_out[root] = {
                             (entity.role, entity.ref): entity.issue for entity in left_out
                         }
         stops: dict[str, MethodChoiceNeeded | Refused | RediscoveryNeeded] = {}
-        try:
-            await self._run_wave(tuple(s for s in self.workflow.steps if s.id in roots), schemas)
-        except Stopped as stopped:
-            for outcome in (stopped.outcome, *stopped.siblings):
-                if outcome.step_id is None:
-                    raise
-                stops.setdefault(outcome.step_id, outcome)
+
+        async def run_due(wave: Sequence[WorkflowStep]) -> None:
+            due = tuple(
+                step
+                for step in wave
+                if step.id in needed and self._steps_under(step.id).isdisjoint(stops)
+            )
+            try:
+                await self._run_wave(due, schemas, on_one_year=False)
+            except Stopped as stopped:
+                for outcome in (stopped.outcome, *stopped.siblings):
+                    if outcome.step_id is None:
+                        raise
+                    stops.setdefault(outcome.step_id, outcome)
+
+        waves = dependency_waves(self.workflow)
+        await run_due([step for wave in waves for step in wave if self._retrieves(step)])
         await self._seal()
         # The run meets a retrieval's stop before this check, which it makes
         # once its retrievals return (`execute`).
         if not stops:
             self._check_left_out_narrowings()
+        for wave in waves:
+            await run_due([step for step in wave if not self._retrieves(step)])
         read: list[AnchorRead] = []
-        for wave in dependency_waves(self.workflow):
-            for group, first in self._groups_starting(wave):
-                if any(read_group.steps == group.steps for read_group in read):
-                    continue
-                planned = planned_anchor(group, self.steps_by_id)
-                stop = next((stops[step] for step in group.roots if step in stops), None)
-                if stop is None and (anchor := standing.get(group.steps)) is not None:
-                    result = anchor.result.model_copy(
-                        update={"steps": group.steps, "roots": group.roots}
-                    )
-                    read.append(AnchorRead(group.steps, planned, result, anchor))
-                    continue
-                result = stop or await self._resolved_or_stop(group, first, schemas)
-                kept = (
-                    HeldAnchor(
-                        key=keys[group.steps], result=result, left_out=self._left_out_of(group)
-                    )
-                    if isinstance(result, AnchorResult)
-                    else None
+        for group in self.anchor_groups:
+            planned = planned_anchor(group, self.steps_by_id)
+            stop = next((stops[s.id] for s in self._read_for(group) if s.id in stops), None)
+            if stop is not None:
+                if stop.step_id in group.roots or stop_cause(stop) is not StopCause.TRANSIENT:
+                    read.append(AnchorRead(group.steps, planned, stop))
+            elif (anchor := standing.get(group.steps)) is not None:
+                result = anchor.result.model_copy(
+                    update={"steps": group.steps, "roots": group.roots}
+                )
+                read.append(AnchorRead(group.steps, planned, result, anchor))
+            elif years := [self.years[lead] for lead in group.leads if lead in self.years]:
+                result = self._anchor_result(group, min(years))
+                kept = HeldAnchor(
+                    key=keys[group.steps], result=result, left_out=self._left_out_of(group)
                 )
                 read.append(AnchorRead(group.steps, planned, result, kept))
         return tuple(read)
 
+    def _read_for(self, group: AnchorGroup) -> tuple[WorkflowStep, ...]:
+        """The steps `group`'s year rests on, in step order: its retrievals, its leads
+        and the steps between them."""
+        under = {*group.roots, *group.leads}.union(*map(self._steps_under, group.leads))
+        return tuple(step for step in self.workflow.steps if step.id in under)
+
+    def _steps_under(self, step_id: str) -> set[str]:
+        """The steps `step_id` reads, directly or through others."""
+        reads = {
+            step.id: [binding.from_step for binding in step.bindings.values()]
+            for step in self.workflow.steps
+        }
+        return reached(step_id, reads) - {step_id}
+
     def _group_key(self, group: AnchorGroup) -> str:
-        """What `group`'s read rests on, hashed: its population, and each retrieval's
-        tool, arguments, approved source and requirement, in the group's order.
-        Step ids play no part, so a group compiled again from the same plan keeps it."""
-        roots: list[JsonValue] = []
-        for root in group.roots:
-            step = self.steps_by_id[root]
-            requirement = self.requirements[self.evidence_bindings[root].requirement_id]
-            roots.append(
-                {
-                    "tool": [step.tool.server, step.tool.name],
-                    "args": step.args,
-                    "source": self.approved_source[root].model_dump(mode="json"),
-                    "requirement": requirement.model_dump(mode="json"),
-                }
-            )
-        stated = json.dumps({"population": list(group.population), "roots": roots}, sort_keys=True)
-        return hashlib.sha256(stated.encode()).hexdigest()
+        """What `group`'s read rests on, hashed: its population, and the tool, arguments
+        and bindings of each step it runs (`_read_for`), with each retrieval's approved
+        source and requirement. A binding names its step by position and a rolling step's
+        years count as their offsets, so a group compiled again from the same plan, or
+        restated from another year, keeps its key."""
+        steps = self._read_for(group)
+        position = {step.id: index for index, step in enumerate(steps)}
+        run: list[JsonValue] = []
+        for step in steps:
+            stated: dict[str, JsonValue] = {
+                "tool": [step.tool.server, step.tool.name],
+                "args": relative_arguments(step.args) if is_rolling(step) else step.args,
+                "reads": {name: position[b.from_step] for name, b in step.bindings.items()},
+            }
+            if (binding := self.evidence_bindings.get(step.id)) is not None:
+                requirement = self.requirements[binding.requirement_id]
+                stated["source"] = self.approved_source[step.id].model_dump(mode="json")
+                stated["requirement"] = requirement.model_dump(mode="json")
+            run.append(stated)
+        stated_whole = json.dumps(
+            {"population": list(group.population), "steps": run}, sort_keys=True
+        )
+        return hashlib.sha256(stated_whole.encode()).hexdigest()
 
     def _left_out_of(self, group: AnchorGroup) -> tuple[tuple[LeftOutEntity, ...], ...]:
         """The entities each retrieval of `group` left out, in the group's order."""
@@ -638,39 +660,16 @@ class Run:
             for root in group.roots
         )
 
-    async def _resolved_or_stop(
-        self, group: AnchorGroup, first: WorkflowStep, schemas: Mapping[str, ToolSchema]
-    ) -> AnchorResult | MethodChoiceNeeded | Refused | RediscoveryNeeded:
-        """`_resolve_group`'s period for `group`, or the stop it raised."""
-        try:
-            return await self._resolve_group(group, first, schemas)
-        except Stopped as stopped:
-            return stopped.outcome
-
-    def _groups_starting(
-        self, wave: Sequence[WorkflowStep]
-    ) -> list[tuple[AnchorGroup, WorkflowStep]]:
-        """Each group not yet resolved whose first step to run is in `wave`, with that step."""
-        starting: list[tuple[AnchorGroup, WorkflowStep]] = []
-        for group in self.anchor_groups:
-            first = next((step for step in wave if step.id in group.steps), None)
-            if first is not None and first.id not in self.anchored:
-                starting.append((group, first))
-        return starting
-
-    async def _resolve_group(
-        self, group: AnchorGroup, first: WorkflowStep, schemas: Mapping[str, ToolSchema]
-    ) -> AnchorResult:
-        """`_resolve_anchor` for `group` under `first`, a stop carrying what the run finished."""
-        try:
-            return await self._resolve_anchor(group, first, schemas[_RESOLVE_ANCHOR.name])
-        except Stopped as stopped:
-            raise Stopped(self._restamped(stopped.outcome)) from stopped
-
     async def _run_wave(
-        self, wave: Sequence[WorkflowStep], schemas: Mapping[str, ToolSchema]
+        self,
+        wave: Sequence[WorkflowStep],
+        schemas: Mapping[str, ToolSchema],
+        *,
+        on_one_year: bool = True,
     ) -> None:
-        """Run every step of `wave` to completion, then raise the first stop among them."""
+        """Run every step of `wave` to completion, put its rolling steps on their groups'
+        years unless `on_one_year` is off (`_on_one_year`), then raise the first stop
+        among them."""
         # Each step runs as its own task. `asyncio.gather` copies the
         # calling context per task, so `current_step_id`, set inside
         # `_run_step`, stays with its step among concurrent siblings.
@@ -683,13 +682,27 @@ class Run:
         # raised below: when this task was cancelled the cancellation
         # also reaches the `gather` itself, and when it was not, the step
         # leaked one, which `_drive` records as a defect.
-        outcomes = await asyncio.gather(
-            *(self._attempt(step, schemas[step.tool.name]) for step in wave),
-            return_exceptions=True,
+        outcomes: dict[str, _Outcome | None] = dict(
+            zip(
+                (step.id for step in wave),
+                await asyncio.gather(
+                    *(self._attempt(step, schemas[step.tool.name]) for step in wave),
+                    return_exceptions=True,
+                ),
+                strict=True,
+            )
         )
+        if on_one_year and not any(map(_escaped, outcomes.values())):
+            await self._on_one_year(outcomes, schemas)
+        for step in wave:
+            if is_rolling(step) and isinstance(outcome := outcomes[step.id], tuple):
+                self._end_returned(step.id, outcome[0])
         stopped: Stopped | None = None
         other_stops: list[MethodChoiceNeeded | Refused | RediscoveryNeeded] = []
-        for outcome in outcomes:
+        for outcome in outcomes.values():
+            # A step of a group stopped under another of its steps.
+            if outcome is None:
+                continue
             # `_attempt` returns `Stopped`, an `Exception` subclass, and
             # never raises it, so it is read off first, before the general
             # `BaseException` check below that re-raises anything else.
@@ -701,7 +714,7 @@ class Run:
                 continue
             if isinstance(outcome, BaseException):
                 # The first such exception in the wave's own step order,
-                # since `outcomes` keeps `asyncio.gather`'s input order
+                # since `outcomes` keeps the wave's order
                 # regardless of which task finished first.
                 raise outcome
             record, evidence = outcome
@@ -721,6 +734,57 @@ class Run:
                 self._restamped(stopped.outcome),
                 siblings=tuple(self._restamped(sibling) for sibling in other_stops),
             )
+
+    async def _on_one_year(
+        self, outcomes: dict[str, _Outcome | None], schemas: Mapping[str, ToolSchema]
+    ) -> None:
+        """Put the rolling steps a wave finished on their groups' years, in `outcomes`.
+
+        A group's leads run in one wave (`dependency_waves`), and the earliest year
+        their calls counted from is the group's (`self.anchors`). Fewer than half of
+        some lead's series have a later one. A group behind the plan is stopped under
+        its first step (`_behind_plan`), its other steps with no outcome of their own
+        (`None`), and a step whose rolled start is before its data is stopped
+        (`_rolled_start_refusal`). Any other whose call counted from another year is
+        called again with the group's years by name, once. A step that reads rows a
+        lead cut can count from an earlier year, and its group's year stands.
+        """
+        again: list[tuple[WorkflowStep, str]] = []
+        for group in self.anchor_groups:
+            finished = [
+                step_id
+                for step_id in group.steps
+                if step_id in self.years and isinstance(outcomes.get(step_id), tuple)
+            ]
+            if not finished:
+                continue
+            anchor = self.anchors.get(group.steps)
+            if anchor is None:
+                anchor = self._anchor_result(group, min(self.years[s] for s in finished))
+                self.anchors[group.steps] = anchor
+                behind = self._behind_plan(group, finished[0], anchor)
+                if behind is not None:
+                    outcomes |= dict.fromkeys(finished)
+                    outcomes[finished[0]] = behind
+                    for step_id in finished:
+                        self._end(self._stopped_ending(step_id, behind.outcome))
+                    continue
+            for step_id in finished:
+                step = self.steps_by_id[step_id]
+                refusal = self._rolled_start_refusal(step, group, anchor.period)
+                if refusal is not None:
+                    outcomes[step_id] = refusal
+                    self._end(self._stopped_ending(step_id, refusal.outcome))
+                elif self.years[step_id] != anchor.period:
+                    again.append((step, anchor.period))
+        named = await asyncio.gather(
+            *(
+                self._attempt(step, schemas[step.tool.name], period=period)
+                for step, period in again
+            ),
+            return_exceptions=True,
+        )
+        outcomes |= {step.id: outcome for (step, _), outcome in zip(again, named, strict=True)}
 
     async def _record(self, change: RunChange, *, step_id: str | None = None) -> None:
         """Record `change` to the run, refusing the run when the ledger says
@@ -752,7 +816,7 @@ class Run:
         self.sealed = True
 
     async def _attempt(
-        self, step: WorkflowStep, schema: ToolSchema
+        self, step: WorkflowStep, schema: ToolSchema, *, period: str | None = None
     ) -> tuple[StepRecord, EvidenceRecord | None] | Stopped:
         """Run one step, returning its own `Stopped` rather than raising it.
 
@@ -762,11 +826,13 @@ class Run:
         for the step's own run. Ends the step (`_end`): refused or cut off by
         its stop, refused by the answer check for a terminal step whose frame
         does not stand (`_answer_refusal`), which the run raises only once its
-        last wave is over (`_answers`), and finished otherwise.
+        last wave is over (`_answers`), and finished otherwise. A rolling step that
+        returned is ended by `_run_wave`, since it can still be called again on
+        `period`, its group's year (`_on_one_year`).
         """
         async with self.concurrency:
             try:
-                finished = await self._run_step(step, schema)
+                finished = await self._run_step(step, schema, period=period)
             except Stopped as stopped:
                 self._end(self._stopped_ending(step.id, stopped.outcome))
                 return stopped
@@ -777,22 +843,28 @@ class Run:
                 if last is not None and last.refused:
                     self._end(self._refused_call_ending(step.id, last))
                 raise
+        if not is_rolling(step):
+            self._end_returned(step.id, finished[0])
+        return finished
+
+    def _end_returned(self, step_id: str, record: StepRecord) -> None:
+        """End step `step_id`, whose call returned `record`: refused where its frame
+        does not stand as the answer it is for, else finished."""
         refusal = (
-            self._answer_refusal(step.id, finished[0])
-            if step.id in self.workflow.terminal_steps
+            self._answer_refusal(step_id, record)
+            if step_id in self.workflow.terminal_steps
             else None
         )
         if refusal is not None:
-            self._end(self._stopped_ending(step.id, refusal.outcome))
+            self._end(self._stopped_ending(step_id, refusal.outcome))
         else:
-            self._end(self._finished_ending(step.id))
-        return finished
+            self._end(self._finished_ending(step_id))
 
     def end_stopped(self, stopped: Stopped) -> None:
         """End each step a stop of `stopped`, its outcome and each sibling,
         names and that has no ending yet: a stop raised outside the step's own
-        run (`_attempt`), before the step ran, as `_surface_as_compiled`,
-        `_check_anchor_held` and `_check_left_out_narrowings` raise. A step the
+        run (`_attempt`), before the step ran, as `_surface_as_compiled`
+        and `_check_left_out_narrowings` raise. A step the
         run already ended keeps its ending, as a terminal step the answer
         check refused (`_answers`) does."""
         for outcome in (stopped.outcome, *stopped.siblings):
@@ -833,21 +905,13 @@ class Run:
         stop (`stop_terms`): its last call answered and a check on it, or on
         the run, refused it, or it made no call, and then the ending has no
         duration. So is any step whose stop states an internal error of the
-        run's own, a transport no attempt gets past or a refusal of the
-        run's own newest period, whatever its call returned.
-
-        The `resolve_anchor` call a group's first step made before its own
-        tells the step only when the transport failed it. A refusal of it is
-        told by the stop, which carries it worded for the user
-        (`_stopped_by_anchor_refusal`), and an answer of it times nothing.
+        run's own, whatever its call returned.
         """
         terms = stop_terms(stop)
         started = self.calling.get(step_id)
         if started is not None:
             return StepEnding(step_id, "cut_off", duration_ms=ms_since(started), terms=terms)
         last = self.last_calls.get(step_id)
-        if last is None and (anchor := self.anchor_calls.get(step_id)) is not None:
-            last = anchor if anchor.result is None else None
         if last is None:
             return StepEnding(step_id, "refused", terms=terms)
         if last.refused and terms["code"] != ExecutorCode.INTERNAL_ERROR:
@@ -887,8 +951,19 @@ class Run:
         )
 
     def _anchors_so_far(self) -> tuple[AnchorResult, ...]:
-        """Each newest period resolved so far, once, in the order it was resolved."""
-        return tuple(anchored.result for anchored in self._resolutions.values())
+        """Each newest period found so far, in the order it was, groups over the same
+        series on the same year as one."""
+        held: dict[str, AnchorResult] = {}
+        for anchor in self.anchors.values():
+            series = json.dumps([anchor.period, *anchor.populations], sort_keys=True)
+            if (same := held.get(series)) is None:
+                held[series] = anchor
+                continue
+            roots = (*same.roots, *(root for root in anchor.roots if root not in same.roots))
+            held[series] = same.model_copy(
+                update={"steps": (*same.steps, *anchor.steps), "roots": roots}
+            )
+        return tuple(held.values())
 
     def _restamped(
         self, outcome: MethodChoiceNeeded | Refused | RediscoveryNeeded
@@ -955,9 +1030,6 @@ class Run:
         """Re-read the surface and refuse to run against tools that have changed.
 
         Each step's tool is compared with what the step was compiled against.
-        A workflow with a rolling step also calls `resolve_anchor`, which no
-        step names, so that tool is compared with its row of the capability
-        table, under the first rolling step's id.
         """
         try:
             schemas = {schema.name: schema for schema in await self.surface.list_tools()}
@@ -973,24 +1045,6 @@ class Run:
                 output_schema_hash=step.output_schema_hash,
                 implementation_version=step.implementation_version,
                 step_id=step.id,
-            )
-        if self.anchor_groups:
-            rolling = next(step for step in self.workflow.steps if is_rolling(step))
-            capability = self.capabilities.get(_RESOLVE_ANCHOR)
-            if capability is None:
-                raise self._refused(
-                    RefusalKind.SURFACE_CHANGED,
-                    f"no capability pins {_RESOLVE_ANCHOR.name!r}, which a plan with a rolling "
-                    "period calls",
-                    step_id=rolling.id,
-                )
-            self._check_as_compiled(
-                schemas.get(_RESOLVE_ANCHOR.name),
-                tool=_RESOLVE_ANCHOR,
-                input_schema_hash=capability.input_schema_hash,
-                output_schema_hash=capability.output_schema_hash,
-                implementation_version=capability.implementation_version,
-                step_id=rolling.id,
             )
         return schemas
 
@@ -1045,80 +1099,38 @@ class Run:
 
     # -- the newest period ----------------------------------------------------------
 
-    async def _resolve_anchor(
-        self, group: AnchorGroup, step: WorkflowStep, schema: ToolSchema
-    ) -> AnchorResult:
-        """Resolve the newest period the rolling steps of `group` stand on, once.
+    def _year_counted_from(self, step: WorkflowStep, result: ToolCallResult) -> str | None:
+        """The year rolling step `step`'s call counted from, as `result` states it, or
+        `None` for a result with no rows, which can state none."""
+        year = declared_latest_year(result.meta)
+        if year is None and self.row_counts[step.id] != 0:
+            raise self._refused(
+                RefusalKind.STEP_RESULT_UNUSABLE,
+                f"{step.tool.name!r} answered relative years with no latest year the run can read",
+                step_id=step.id,
+            )
+        return year
 
-        Sends `resolve_anchor` the populations the group's steps carry, with
-        every column spelled the way the retrieved frames spell it
-        (`bound_populations`, the value `_arguments` writes on each of them),
-        and the frame of each retrieval of the group. `step` is the group's
-        first step about to run: the call reports and is refused under its id.
-
-        Writes `self.anchored` for every step of the group, and returns the
-        period resolved.
-        """
+    def _anchor_result(self, group: AnchorGroup, period: str) -> AnchorResult:
+        """The newest period `group` stands on, with the series it reads spelled the way
+        the retrieved frames spell them. A population they cannot spell is left out,
+        which leaves its series out of the answer's notes and no figure."""
         roots: dict[str, list[FrameColumns | None]] = {}
         for root in group.roots:
             roots.setdefault(self.approved_source[root].spec_id, []).append(self.columns.get(root))
         try:
-            populations = bound_populations(group.population, roots=roots)
+            populations = tuple(bound_populations(group.population, roots=roots))
         except UnboundColumnError as exc:
-            raise self._column_unbound(step, exc) from exc
-        # Two retrievals that returned one frame name it once.
-        frames = {
-            (frame.spec_id, frame.content_version): frame.model_dump()
-            for frame in (self.frames[root] for root in group.roots)
-        }
-        arguments: dict[str, JsonValue] = {
-            "populations": populations,
-            "roots": list(frames.values()),
-        }
-        # Groups over the same series and frames, such as two rolling steps
-        # each over the one retrieval, share one resolution.
-        sent = json.dumps({"populations": populations, "roots": sorted(frames)}, sort_keys=True)
-        if (held := self._resolutions.get(sent)) is not None:
-            steps = (*held.result.steps, *group.steps)
-            shared = held.result.roots
-            shared = (*shared, *(root for root in group.roots if root not in shared))
-            held = replace(
-                held, result=held.result.model_copy(update={"steps": steps, "roots": shared})
-            )
-            self._resolutions[sent] = held
-            self.anchored.update(dict.fromkeys(group.steps, held))
-            return held.result
-        self._check_fit(step, _RESOLVE_ANCHOR, arguments, schema)
-        token = current_step_id.set(step.id)
-        try:
-            result, _ = await self._call(step.id, _RESOLVE_ANCHOR, arguments)
-        finally:
-            current_step_id.reset(token)
-        if result.is_error:
-            raise self._stopped_by_anchor_refusal(step, result)
-        try:
-            anchor = AnchorResult.model_validate(result.structured_content).model_copy(
-                update={
-                    "steps": group.steps,
-                    "roots": group.roots,
-                    "populations": tuple(populations),
-                }
-            )
-        except ValidationError as exc:
-            raise self._refused(
-                RefusalKind.STEP_RESULT_UNUSABLE,
-                f"{_RESOLVE_ANCHOR.name!r} answered with no newest period the run can read: {exc}",
-                step_id=step.id,
-            ) from exc
-        anchored = Anchored(result=anchor, columns=roots)
-        self._resolutions[sent] = anchored
-        self.anchored.update(dict.fromkeys(group.steps, anchored))
-        return anchor
+            logger.warning("executor: the series of a rolling period are not known: %s", exc)
+            populations = ()
+        return AnchorResult(
+            period=period, steps=group.steps, roots=group.roots, populations=populations
+        )
 
-    def _check_anchor_held(
-        self, group: AnchorGroup, step: WorkflowStep, anchor: AnchorResult
-    ) -> None:
-        """Refuse `ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN` for a newest period before the plan's.
+    def _behind_plan(
+        self, group: AnchorGroup, step_id: str, anchor: AnchorResult
+    ) -> Stopped | None:
+        """`ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN` for a newest period before the plan's.
 
         The plan's newest period is the one its literals state
         (`planned_anchor`). Every rule the plan met holds of its years moved later, so a period
@@ -1126,16 +1138,16 @@ class Run:
         against, which can leave a step no rows or the wrong years.
 
         The refusal's payload is worded for the user and classifies as a
-        stop, since the same plan resolves the same period over the same data.
+        stop, since the same plan counts from the same period over the same data.
         """
         planned = planned_anchor(group, self.steps_by_id)
         if not AnchorRead(steps=group.steps, planned=planned, result=anchor).behind:
-            return
-        raise self._refused(
+            return None
+        return self._refused(
             RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN,
-            f"step {step.id!r} counts from {anchor.period}, the newest period resolved, "
+            f"step {step_id!r} counts from {anchor.period}, the newest period of its data, "
             f"before {planned}, the one the plan states",
-            step_id=step.id,
+            step_id=step_id,
             payload=ToolFailure(
                 code=ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN,
                 message=(
@@ -1152,74 +1164,30 @@ class Run:
             ),
         )
 
-    def _stopped_by_anchor_refusal(self, step: WorkflowStep, result: ToolCallResult) -> Stopped:
-        """The stop for a `resolve_anchor` call the tool refused.
+    def _rolled_start_refusal(
+        self, step: WorkflowStep, group: AnchorGroup, period: str
+    ) -> Stopped | None:
+        """`ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` for a rolled start before the data.
 
-        A refusal that states a fact of the data keeps its code and carries a
-        message and a `fix.remedy` written for the user, who reads them in the
-        turn's closing text.
-        """
-        failure = parse_tool_failure(result.structured_content or {})
-        if is_anchor_fault(failure):
-            return self._anchor_fault(step, failure)
-        detail = failure.fix.get("detail")
-        worded = _ANCHOR_DETAIL_WORDING.get(detail) if isinstance(detail, str) else None
-        if worded is None and (message := _ANCHOR_REFUSAL_MESSAGES.get(failure.code)):
-            worded = (message, _NAMED_YEARS_REMEDY)
-        if worded is not None:
-            message, remedy = worded
-            failure = failure.model_copy(
-                update={"message": message, "fix": failure.fix | {"remedy": remedy}}
-            )
-        return self._step_refused(step.id, _RESOLVE_ANCHOR, result, failure)
-
-    def _anchor_fault(self, step: WorkflowStep, failure: ToolFailure) -> Stopped:
-        """The stop for a refusal saying the run's own newest period is not in order.
-
-        The populations, root frames, key and periods a rolling call carries
-        are all the run's own, so the user is told of an internal error and
-        the refusal is logged with its trace id.
-        """
-        trace_id = current_trace_id()
-        logger.error(
-            "executor: step %s was refused %s (%s) on the newest period the run resolved "
-            "trace_id=%s",
-            step.id,
-            failure.code,
-            failure.fix.get("detail"),
-            trace_id,
-        )
-        return self._refused(
-            RefusalKind.STEP_REFUSED,
-            f"step {step.id!r} was refused {failure.code!r} on the newest period the run itself "
-            f"resolved: {failure.fix.get('detail')!r}",
-            step_id=step.id,
-            payload=ToolFailure(
-                code=ExecutorCode.INTERNAL_ERROR,
-                message=internal_error_message(subject="Working out the latest period"),
-                retry_mode="do_not_retry",
-                fix={"refusal": failure.model_dump(mode="json")},
-            ),
-        )
-
-    def _check_rolled_start(self, step: WorkflowStep, bounds: Sequence[RollingBound]) -> None:
-        """Refuse `ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET` for a rolled start before the data.
-
-        The start is the earliest year a rolled bound keeps (`_first_year_kept`).
+        The start is the earliest year a rolled bound of `step` keeps, counted from
+        `period` (`_first_year_kept`).
         A dataset's first year is the start of the window its retrieval's
         evidence recorded, which is read off the retrieved series. A retrieval
         whose evidence states no window is not compared.
 
         The refusal's payload is worded for the user and classifies as a
-        stop, since the same plan resolves the same start over the same data.
+        stop, since the same plan counts to the same start over the same data.
         """
+        bounds = [
+            replace(bound, period=shift_period(period, bound.offset))
+            for bound in rolling_bounds(step.args)
+        ]
         starts = [year for bound in bounds if (year := _first_year_kept(bound)) is not None]
         if not starts:
-            return
-        anchor = self.anchored[step.id].result
+            return None
         start = min(starts)
         under = self._retrievals_under(step.id)
-        for root in self.group_of[step.id].roots:
+        for root in group.roots:
             evidence = self.evidence_by_step.get(root)
             if root not in under or evidence is None or evidence.window is None:
                 continue
@@ -1230,9 +1198,9 @@ class Run:
             requirement = self.requirements[binding.requirement_id]
             assert isinstance(requirement, DatasetRequirement)
             name = self.approved_source[root].measure_label or requirement.measure
-            raise self._refused(
+            return self._refused(
                 RefusalKind.ROLLING_WINDOW_OUTSIDE_DATASET,
-                f"step {step.id!r} would start in {start}, counted from {anchor.period}, "
+                f"step {step.id!r} would start in {start}, counted from {period}, "
                 f"before {first}, the first year {binding.spec_id} holds",
                 step_id=step.id,
                 requirement_id=requirement.id,
@@ -1240,7 +1208,7 @@ class Run:
                     code=ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET,
                     message=(
                         f"The data for {name} starts in {first}. The period asked for would "
-                        f"start in {start}, counted back from {anchor.period}, the latest "
+                        f"start in {start}, counted back from {period}, the latest "
                         "year at least half of its series report."
                     ),
                     retry_mode="do_not_retry",
@@ -1249,10 +1217,11 @@ class Run:
                         "spec_id": binding.spec_id,
                         "first_year": first,
                         "window_start": start,
-                        "anchor": anchor.period,
+                        "anchor": period,
                     },
                 ),
             )
+        return None
 
     def _check_left_out_narrowings(self) -> None:
         """Refuse the run before its first derived step when a step narrows a
@@ -1332,9 +1301,13 @@ class Run:
     # -- one step -----------------------------------------------------------------------
 
     async def _run_step(
-        self, step: WorkflowStep, schema: ToolSchema
+        self, step: WorkflowStep, schema: ToolSchema, *, period: str | None
     ) -> tuple[StepRecord, EvidenceRecord | None]:
         """Call `step`'s tool and return what it produced.
+
+        A rolling step's years are sent relative to the latest one, or counted
+        from `period` when it is given, and `self.years[step.id]` is the year they
+        were counted from.
 
         Writes `self.frames[step.id]`, `self.row_counts[step.id]`,
         `self.stat_var_counts[step.id]`, `self.dropped_key_counts[step.id]`,
@@ -1356,7 +1329,7 @@ class Run:
         once per attempt), so a step whose arguments do not bind reports
         nothing.
         """
-        arguments = self._arguments(step, schema)
+        arguments = self._arguments(step, schema, period=period)
         expected_role_keys = self._expected_role_keys(step)
         budget_s = self._budget_s(step)
         step_deadline = CallDeadline.after(budget_s) if budget_s is not None else None
@@ -1388,6 +1361,10 @@ class Run:
                         )
                     self._learn_columns(step, result)
                     self._check_declared_shape(step, result, arguments, expected_role_keys)
+                    if is_rolling(step):
+                        year = period or self._year_counted_from(step, result)
+                        if year is not None:
+                            self.years[step.id] = year
                     self.frames[step.id] = frame
                     record = StepRecord(
                         step_id=step.id,
@@ -1612,18 +1589,24 @@ class Run:
             step_id=step.id,
         )
 
-    def _arguments(self, step: WorkflowStep, schema: ToolSchema) -> dict[str, JsonValue]:
+    def _arguments(
+        self, step: WorkflowStep, schema: ToolSchema, *, period: str | None
+    ) -> dict[str, JsonValue]:
         """The step's literal arguments plus every binding resolved to a frame,
         with every role column they name spelled the way that frame spells it
         (`harness.pipeline.surface.frame_columns.bound_arguments`).
 
-        A rolling step's population is spelled the way the workflow's
-        retrieved frames spell it, its periods are written from the newest
-        period the run resolved, and that resolution's key is added
-        (`harness.pipeline.compilation.rolling.resolved_arguments`). A rolled start before the
-        step's data refuses here (`_check_rolled_start`).
+        A rolling step's years are stated relative to the latest one
+        (`harness.pipeline.compilation.rolling.relative_arguments`), or counted from
+        `period` when it is given (`harness.pipeline.compilation.rolling.named_arguments`).
         """
         arguments: dict[str, JsonValue] = dict(step.args)
+        if is_rolling(step):
+            arguments = (
+                relative_arguments(arguments)
+                if period is None
+                else named_arguments(arguments, period=period)
+            )
         for parameter, binding in step.bindings.items():
             frame = self.frames.get(binding.from_step)
             if frame is None or binding.output is not ArtifactKind.FRAME_REF:
@@ -1634,7 +1617,6 @@ class Run:
                     step_id=step.id,
                 )
             arguments[parameter] = frame.model_dump()
-        anchored = self.anchored.get(step.id)
         try:
             arguments = bound_arguments(
                 step.tool,
@@ -1643,16 +1625,9 @@ class Run:
                     parameter: self.columns.get(binding.from_step)
                     for parameter, binding in step.bindings.items()
                 },
-                roots=anchored.columns if anchored is not None else None,
             )
         except UnboundColumnError as exc:
             raise self._column_unbound(step, exc) from exc
-        if is_rolling(step):
-            assert anchored is not None, "a rolling step runs once its newest period is resolved"
-            arguments = resolved_arguments(
-                arguments, period=anchored.result.period, anchor_key=anchored.result.anchor_key
-            )
-            self._check_rolled_start(step, rolling_bounds(arguments))
         self._check_fit(step, step.tool, arguments, schema)
         return arguments
 
@@ -1685,10 +1660,6 @@ class Run:
         once, within the same attempt limit.
         """
         on_progress = partial(self.on_progress, step_id) if self.on_progress is not None else None
-        # The step's own calls are timed while in flight, for a budget cut;
-        # `resolve_anchor`, which runs outside any budget, is kept apart.
-        own = tool != _RESOLVE_ANCHOR
-        calls = self.last_calls if own else self.anchor_calls
         reposted = False
         for attempt in range(MAX_ATTEMPTS_PER_STEP):
             last = attempt + 1 == MAX_ATTEMPTS_PER_STEP
@@ -1696,18 +1667,18 @@ class Run:
                 await self._record_attempt(step_id, tool)
             except Stopped:
                 # The stop is the ledger's, not the last attempt's refusal.
-                calls.pop(step_id, None)
+                self.last_calls.pop(step_id, None)
                 raise
             started = time.monotonic()
-            if own:
-                self.calling[step_id] = started
+            self.calling[step_id] = started
             try:
-                result = await self.surface.call_tool(
-                    op=tool.name, arguments=arguments, on_progress=on_progress
-                )
+                async with _still_computing(on_progress if tool != _GET_DATA else None, attempt):
+                    result = await self.surface.call_tool(
+                        op=tool.name, arguments=arguments, on_progress=on_progress
+                    )
             except ToolSurfaceUnavailableError as exc:
                 self.calling.pop(step_id, None)
-                calls[step_id] = CallEnd(
+                self.last_calls[step_id] = CallEnd(
                     tool.name,
                     ms_since(started),
                     terms={
@@ -1734,7 +1705,7 @@ class Run:
                 )
                 continue
             self.calling.pop(step_id, None)
-            calls[step_id] = CallEnd(tool.name, ms_since(started), result=result)
+            self.last_calls[step_id] = CallEnd(tool.name, ms_since(started), result=result)
             if on_progress is not None:
                 deliver_progress(
                     on_progress,
@@ -1806,8 +1777,6 @@ class Run:
     def _stopped_by_refusal(self, step: WorkflowStep, result: ToolCallResult) -> Stopped:
         payload = result.structured_content or {}
         failure = parse_tool_failure(payload)
-        if is_anchor_fault(failure):
-            return self._anchor_fault(step, failure)
         disposition = classify_refusal(failure)
         if disposition is Disposition.METHOD_CHOICE:
             return Stopped(

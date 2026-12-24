@@ -76,21 +76,21 @@ class LeftOutSeries(StrictModel):
 
 
 class AnchorResult(StrictModel):
-    """The newest period one group of a run's rolling steps stands on, as
-    `resolve_anchor` answered it (`harness.pipeline.compilation.rolling.anchor_groups`).
+    """The newest period one group of a run's rolling steps stands on
+    (`harness.pipeline.compilation.rolling.anchor_groups`).
 
-    `anchor_key` names the stored resolution every rolling call of the group
-    was sent, `period` is the newest period held by at least half of the
-    series of each population, and `left_out` the series that hold no value
-    at it. `steps` are the rolling steps of every group that stands on it
+    `period` is the year the group's calls counted from, as their answers state it
+    (`harness.pipeline.execution.artifacts.declared_latest_year`). `steps` are the
+    rolling steps of every group that stands on it
     (`AnchorGroup.steps`), `roots` the retrieval steps of those groups
-    (`AnchorGroup.roots`), and `populations` the populations the period was
-    taken over, spelled the way the retrieved frames spell their columns
-    (`harness.pipeline.surface.frame_columns.bound_populations`). The run writes all three;
-    `resolve_anchor` does not send them.
+    (`AnchorGroup.roots`), and `populations` the series of those retrievals the
+    group's steps read, spelled the way the retrieved frames spell their columns
+    (`harness.pipeline.surface.frame_columns.bound_populations`). `anchor_key` and
+    `left_out` are set only on a stored outcome whose run resolved the period by a
+    call of its own: the key of that resolution and the series with no value at it.
     """
 
-    anchor_key: str
+    anchor_key: str | None = None
     period: str
     left_out: tuple[LeftOutSeries, ...] = ()
     steps: tuple[str, ...] = ()
@@ -902,9 +902,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # ceiling a narrower request avoids is a method choice.
     "over_ceiling": Remedy.USER,
     "capability_unavailable": Remedy.USER,
-    # No step computes over a `/v2` dataset version, whatever plan asks for it
-    # (`analysis_mcp.runner.tree.root_node`, `data_mcp.get_data.version_path.derived_asks`).
-    "derived_dataset_unavailable": Remedy.USER,
+    # A frame of an earlier kind beside a stored dataset version, or a recorded
+    # retrieval its dataset no longer answers. A plan's retrievals read the data anew.
+    "derived_dataset_unavailable": Remedy.REPLAN,
     "entity_not_found": Remedy.USER,
     # A definition the platform refused to register, or a refusal of the
     # request under a code the server does not map, which another spec or

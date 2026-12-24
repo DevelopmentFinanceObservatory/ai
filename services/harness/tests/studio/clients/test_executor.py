@@ -30,6 +30,9 @@ import mcp.types as mt
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import (
     COMPONENT_REPLY_META_KEY,
     PERIOD_META_KEY,
@@ -63,6 +66,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from dfo_frame_grammar import Frame
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -75,7 +79,6 @@ from harness.cards.frames.provenance import (
     CardLineageDecodeError,
     ProvenanceStore,
 )
-from harness.cards.rolling.cards import AdmittedWrite, RollingCards
 from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP
 from harness.pipeline.surface.context import (
@@ -1296,6 +1299,34 @@ async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_
         ]
 
 
+async def test_a_derived_dataset_states_the_warnings_of_its_version() -> None:
+    """The warnings come from what the stored frame's version states of how it was made, in
+    the words of their `detail`. One that states none is left out."""
+    ref = FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "6" * 32)
+    stated = {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."}
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={},
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+        derivation={"warnings": [stated, {"code": "group_total_differs", "severity": "info"}]},
+    )
+    store = InMemoryMaterialisationStore()
+    rows = Frame.build(
+        role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+    )
+    await store.put(ref, frame=rows, trace=trace, writer="")
+    set_frame_store(store)
+    try:
+        warnings = await summaries.derived_frame_warnings(ref.model_dump())
+    finally:
+        set_frame_store(None)
+
+    assert warnings == [{**stated, "message": "Units differ."}]
+
+
 async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -1495,95 +1526,6 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
             outcome["component"]["provenance"]["sources"]
             == (card["component"]["provenance"]["sources"])
         )
-
-
-@pytest.mark.parametrize(
-    "asked",
-    [
-        pytest.param("replayed", id="recreate-on-the-stored-intents-frame"),
-        pytest.param("named", id="redraw-on-the-frame-the-first-create-named"),
-    ],
-)
-async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sources_and_count(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    monkeypatch: pytest.MonkeyPatch,
-    asked: str,
-) -> None:
-    """A rolling card asked for on frame N is drawn on N's replay R from a
-    frame resting on two retrievals whose step declared one StatVar. A second
-    executor, its provenance store empty, writes a card asking for R (an Edit
-    Card recreate from the stored intent), which the rolling rules replay onto
-    R2, or for N (a redraw from the canvas), replayed onto R again. It reads the first card's stored
-    lineage before the write, so the new card states the same sources and
-    indicator count."""
-    named = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
-    replayed = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    replayed_again = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32}
-    moves = {
-        (named["spec_id"], named["content_version"]): replayed,
-        (replayed["spec_id"], replayed["content_version"]): replayed_again,
-    }
-
-    async def admit(self: RollingCards, args: dict[str, Any], **_: Any) -> AdmittedWrite:
-        intent = args["intent"]
-        frame = intent["frame_ref"]
-        target = moves[(frame["spec_id"], frame["content_version"])]
-        return AdmittedWrite(
-            args={**args, "intent": {**intent, "frame_ref": target}}, replayed_from=dict(frame)
-        )
-
-    monkeypatch.setattr(RollingCards, "admit", admit)
-    redraw_frame = replayed if asked == "replayed" else named
-    written_on = moves[(redraw_frame["spec_id"], redraw_frame["content_version"])]
-    scripted_presentation_client(
-        [
-            _component_result(
-                {"component_id": component_id, "revision": 1, "fact_summary": {}},
-                meta={
-                    RESOLVED_PAYLOAD_META_KEY: resolved_revision(
-                        "line_chart", component_id=component_id, revision=1, frame_ref=frame_ref
-                    )
-                },
-            )
-            for component_id, frame_ref in (("cmp_1", replayed), ("cmp_2", written_on))
-        ]
-    )
-    conversation = current_conversation_id.get()
-    current_conversation_key.set(("principal", conversation))
-    drawn = ProvenanceStore()
-    sources = []
-    for n in (4, 5):
-        ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        drawn.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
-        sources.append((ref["spec_id"], ref["content_version"]))
-    assert drawn.alias(conversation=conversation, **named, sources=sources, stat_var_count=1)
-    lineages = _CardLineages()
-    first = McpExecutor(settings=Settings(), provenance=drawn, card_lineages=lineages)
-    drawn_card = await first(
-        tool="write_component",
-        args={"intent": {"type": "line_chart", "title": "t", "frame_ref": named}},
-    )
-    lineages.commit(drawn_card.pop(CARD_LINEAGE_KEY))
-
-    second = McpExecutor(settings=Settings(), provenance=ProvenanceStore(), card_lineages=lineages)
-    redrawn = await second(
-        tool="write_component",
-        args={
-            "intent": {
-                "type": "line_chart",
-                "title": "t",
-                "frame_ref": redraw_frame,
-            }
-        },
-    )
-
-    assert redrawn["outcome"] == "ok", redrawn
-    first_card, new_card = drawn_card["component"], redrawn["component"]
-    assert [source["id"] for source in first_card["provenance"]["sources"]] == ["src:4", "src:5"]
-    assert new_card["provenance"]["sources"] == first_card["provenance"]["sources"]
-    assert first_card["fact_summary"]["attribution"]["indicator_count"] == 1
-    assert new_card["fact_summary"]["attribution"] == first_card["fact_summary"]["attribution"]
-    assert new_card["provenance"]["inputs"][0] == written_on
 
 
 async def test_the_executor_relays_a_platform_write_refusal_as_a_service_refusal(

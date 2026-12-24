@@ -546,7 +546,7 @@ def restated_to_the_data(
 
     A group whose newest year is the one its rolling years state, or later,
     keeps its years, since every plan rule holds of them moved later and the
-    run reads them so (`harness.pipeline.execution.run.Run._check_anchor_held`). So does a group
+    run reads them so (`harness.pipeline.execution.run.Run._behind_plan`). So does a group
     `read` holds a stop for. A group behind moves to its newest year
     (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`). A plan
     rule that refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND`

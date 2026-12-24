@@ -31,21 +31,16 @@ A row that diverges today states, for each field that differs, the (Studio, `/mc
 it expects (`Divergence.pairs`), and asserts those pairs exactly and every other field
 equal. It is then marked xfail with the rule that closes it, so a change to either
 surface's rule fails it until the row is moved to agreement.
-
-Rows on a rolling frame that narrow its members are absent: they replay the frame's
-recipe, which sends dfo-apis the datasets principal, and the recording does not hold it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import fields
 from typing import Any
 
 import pytest
 
 from ...support.cards.chart_intent_parity import (
-    FAILING,
     ROWS,
     Divergence,
     Row,
@@ -65,14 +60,7 @@ def _diverges(reason: str, **pairs: tuple[Any, Any]) -> Divergence:
     return Divergence(reason=reason, pairs=pairs)
 
 
-def _rows() -> Iterator[Any]:
-    for row_id, row in ROWS.items():
-        failing = FAILING.get(row_id)
-        marks = () if failing is None else pytest.mark.xfail(strict=True, reason=failing)
-        yield pytest.param(row, id=row_id, marks=marks)
-
-
-@pytest.mark.parametrize("row", list(_rows()))
+@pytest.mark.parametrize("row", [pytest.param(row, id=name) for name, row in ROWS.items()])
 async def test_studio_and_mcp_store_the_same_card(row: Row, platform: Platform) -> None:
     async with surfaces(platform) as s:
         held = await held_frame(s, row.frame)

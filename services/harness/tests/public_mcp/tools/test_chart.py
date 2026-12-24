@@ -26,6 +26,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
+from unittest.mock import AsyncMock
 
 import httpx2
 import pyarrow as pa
@@ -172,19 +173,16 @@ from ...support import drawn_cards
 from ...support.cards.chart_binding import (
     COVERAGES,
 )
-from ...support.cards.recipe_replay import (
-    Scene,
-)
 from ...support.cards.rolling_cards import (
-    Platform,
-    Replays,
+    REPORTERS,
+    STAT_VAR,
+    Scene,
     WindowDefinitions,
     apis_definitions,
     one_reporter_ahead,
 )
 from ...support.public_mcp.public_mcp_server import envelope_of
 from ...support.public_mcp.refusal_leaves import unstated
-from ...support.replay_support import REPORTERS, STAT_VAR
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
 
@@ -647,7 +645,7 @@ async def test_a_headline_naming_no_one_value_of_its_compare_is_refused_before_a
     assert executor.tools() == ["describe_frame"]
 
 
-@pytest.mark.parametrize("rolling", [None, RollingCards(replay=None)], ids=["plain", "rolling"])
+@pytest.mark.parametrize("rolling", [None, RollingCards()], ids=["plain", "rolling"])
 async def test_a_write_reply_with_no_resolved_revision_hands_back_the_stored_card(
     rolling: RollingCards | None, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2714,6 +2712,8 @@ async def rolling_scene(runner: Any) -> AsyncIterator[Scene]:
 
 FRANCE = REPORTERS[0]
 _FRANCE_ONLY = {"frame_ref": None, "recipe": "trend", "compare": "reporter", "show": [FRANCE]}
+# Every series a rolling frame of the version 1 runner took its latest year over.
+_EVERY_REPORTER = {**_FRANCE_ONLY, "show": list(REPORTERS)}
 
 
 async def test_a_chart_of_a_frame_with_no_latest_period_yet_answers_rolling_replay_pending(
@@ -2732,7 +2732,7 @@ async def test_a_chart_of_a_frame_with_no_latest_period_yet_answers_rolling_repl
     result = await run_chart(
         {**_FRANCE_ONLY, "frame_ref": ref.model_dump()},
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.refusal is not None
@@ -2750,8 +2750,8 @@ async def test_a_lost_rolling_frame_is_rebuilt_once_and_charted_and_a_second_los
     and the card rules' read of the frame are one call, so it is rebuilt once. A frame
     the rebuild loses again refuses `frame_unavailable` and writes nothing."""
     ref, _ = await rolling_scene.rolling()
-    arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+    arguments = {**_EVERY_REPORTER, "frame_ref": ref.model_dump()}
+    cards = RollingCards(surface=MCP_SURFACE)
 
     rebuilt = _Rolling(lost=True)
     charted = await run_chart(arguments, rebuilt, rolling=cards)
@@ -2769,40 +2769,25 @@ async def test_a_lost_rolling_frame_is_rebuilt_once_and_charted_and_a_second_los
     assert lost_again.sent("write_component") == []
 
 
-async def test_a_chart_of_a_rolling_frame_draws_the_frame_studios_card_draws(
+async def test_a_chart_of_one_series_of_a_rolling_version_1_frame_is_told_to_compute_it_again(
     rolling_scene: Scene,
 ) -> None:
-    """A card of one reporter on a frame counted over three is written on the frame
-    replayed for that reporter, as Studio's write of the same intent is, and the replay
-    runs for `/mcp`'s surface."""
+    """The frame's latest year was counted over three reporters and nothing computes the
+    frame again, so a chart of one is refused before any write, with what to call."""
     ref, _ = await rolling_scene.rolling()
-    public_replays = Replays(rolling_scene)
     executor = _Rolling()
 
     result = await run_chart(
         {**_FRANCE_ONLY, "frame_ref": ref.model_dump()},
         executor,
-        rolling=RollingCards(replay=public_replays, surface=MCP_SURFACE),
+        rolling=RollingCards(surface=MCP_SURFACE),
     )
 
-    assert result.ok, result.text
-    [write] = executor.sent("write_component")
-    drawn = write["intent"]["frame_ref"]
-    assert drawn != ref.model_dump()
-    studio = await _studio_card(rolling_scene, {**write["intent"], "frame_ref": ref.model_dump()})
-    assert drawn == studio["frame_ref"]
-    assert public_replays.surfaces == [MCP_SURFACE]
-
-
-async def _studio_card(scene: Scene, intent: dict[str, Any]) -> dict[str, Any]:
-    """The intent `McpExecutor` sends for a write of `intent`: Studio's admission."""
-    platform = Platform()
-    admitted = await RollingCards(replay=Replays(scene)).admit(
-        {"intent": intent},
-        read_view=platform.view,
-        read_stored=platform.stored,
-    )
-    return admitted.args["intent"]
+    assert result.refusal is not None
+    assert result.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    assert result.refusal["retry_mode"] == RetryMode.CORRECT_AND_RETRY
+    assert "get_data" in result.refusal["message"]
+    assert executor.sent("write_component") == []
 
 
 _CLOSED = {"kind": "range", "start_year": 2010, "end_year": 2020}
@@ -2890,7 +2875,7 @@ async def test_a_relative_period_on_a_frame_fetched_to_a_stated_year_is_refused(
                     "window": {"start": {"anchor": "latest", "offset": -3}, "end": LATEST},
                 },
                 executor,
-                rolling=RollingCards(replay=None),
+                rolling=RollingCards(),
             )
     finally:
         set_definition_store(None)
@@ -3031,7 +3016,7 @@ async def test_a_headline_title_naming_a_period_the_platform_resolved_is_refused
             "window": {"start": {**LATEST, "offset": -1}, "end": LATEST},
         },
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     [write] = executor.sent("write_component")
@@ -3044,84 +3029,6 @@ async def test_a_headline_title_naming_a_period_the_platform_resolved_is_refused
         assert result.refusal["message"].endswith(STORED)
     else:
         assert result.ok, result.text
-
-
-class _Gated:
-    """A replay that waits for `gate`, then runs `inner`, counting its starts."""
-
-    def __init__(self, inner: Replays) -> None:
-        self.inner = inner
-        self.gate = asyncio.Event()
-        self.started = 0
-
-    async def __call__(self, recipe: Any, **kwargs: Any) -> Any:
-        self.started += 1
-        await self.gate.wait()
-        return await self.inner(recipe, **kwargs)
-
-
-async def _settled(cards: RollingCards) -> None:
-    """Wait for the work `cards` has in flight to end."""
-    async with asyncio.timeout(5):
-        await asyncio.gather(*[*cards._running.values(), *cards._reading.values()])
-
-
-async def test_a_replay_a_caller_stopped_waiting_on_runs_on_and_draws_the_next_call(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The replay runs on its own deadline, not the caller's. A caller whose time runs out
-    answers `rolling_replay_pending` to repeat after `CALLER_WAIT_RETRY_S` and holds
-    nothing, so the next call finds the frame the replay kept and draws it."""
-    monkeypatch.setattr(rolling_cards, "MIN_CALLER_WAIT_S", 0.0)
-    monkeypatch.setattr(chart, "WRITE_RESERVE_S", 0.0)
-    monkeypatch.setattr(readers, "WRITE_RESERVE_S", 0.0)
-    ref, _ = await rolling_scene.rolling()
-    replay = _Gated(Replays(rolling_scene))
-    cards = RollingCards(replay=replay, surface=MCP_SURFACE)
-    arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
-
-    async with asyncio.timeout(10):
-        with use_call_deadline(CallDeadline.after(0.2)):
-            first = await run_chart(arguments, _Rolling(), rolling=cards)
-        replay.gate.set()
-        await _settled(cards)
-        executor = _Rolling()
-        later = await run_chart(arguments, executor, rolling=cards)
-
-    assert first.refusal is not None
-    assert first.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert first.refusal["retry_after_s"] == rolling_cards.CALLER_WAIT_RETRY_S
-    assert later.ok, later.text
-    assert replay.started == 1
-    [write] = executor.sent("write_component")
-    assert write["intent"]["frame_ref"] != ref.model_dump()
-
-
-async def test_a_caller_with_no_time_left_starts_no_work_and_holds_nothing_against_the_next(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A caller with under `MIN_CALLER_WAIT_S` left answers pending before any read or
-    replay starts, and no hold is kept against the frame's series, so a caller with time
-    draws the card."""
-    monkeypatch.setattr(chart, "WRITE_RESERVE_S", 0.0)
-    monkeypatch.setattr(readers, "WRITE_RESERVE_S", 0.0)
-    ref, _ = await rolling_scene.rolling()
-    replay = _Gated(Replays(rolling_scene))
-    replay.gate.set()
-    cards = RollingCards(replay=replay, surface=MCP_SURFACE)
-    arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
-
-    async with asyncio.timeout(10):
-        with use_call_deadline(CallDeadline.after(rolling_cards.MIN_CALLER_WAIT_S / 4)):
-            spent = await run_chart(arguments, _Rolling(), rolling=cards)
-        assert replay.started == 0
-        fresh = await run_chart(arguments, _Rolling(), rolling=cards)
-
-    assert spent.refusal is not None
-    assert spent.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert spent.refusal["retry_after_s"] == rolling_cards.CALLER_WAIT_RETRY_S
-    assert fresh.ok, fresh.text
-    assert replay.started == 1
 
 
 _RELATIVE = {"start": {"anchor": "latest", "offset": -3}, "end": LATEST}
@@ -3166,7 +3073,7 @@ async def test_a_window_read_that_runs_long_refuses_to_repeat_and_the_retry_is_a
     set_definition_store(slow)
     executor = _Rolling()
     arguments = {"frame_ref": DEU, **_RELATIVE_TREND}
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     try:
         async with asyncio.timeout(5):
@@ -3206,7 +3113,7 @@ async def test_a_window_read_outliving_the_call_that_started_it_serves_the_calls
 
     _patch_mint(monkeypatch, slow)
     set_definition_store(_Definitions(None))
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
 
     async def call(delay_s: float) -> tuple[str, Any]:
         await asyncio.sleep(delay_s)
@@ -3249,7 +3156,7 @@ async def test_a_window_read_of_a_frame_whose_file_is_gone_refuses_as_the_chart_
     monkeypatch.setattr(holder, "named_record", gone)
 
     with pytest.raises(WindowUnread) as unread:
-        await RollingCards(replay=None).window(DEU)
+        await RollingCards().window(DEU)
     refused = chart._window_unread(unread.value)
 
     assert isinstance(refused, chart._RecordRefusedError)
@@ -3266,7 +3173,7 @@ async def test_cards_written_side_by_side_on_one_frame_share_one_window_read(
     slow = _SlowDefinitions(0.1)
     reads = slow.reads
     set_definition_store(slow)
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     arguments = {"frame_ref": DEU, **_RELATIVE_TREND}
 
     try:
@@ -3299,7 +3206,7 @@ async def test_a_mint_record_store_that_is_down_refuses_to_repeat_and_one_withou
     executor = _Rolling()
     arguments = {"frame_ref": DEU, **_RELATIVE_TREND}
 
-    refused = await run_chart(arguments, executor, rolling=RollingCards(replay=None))
+    refused = await run_chart(arguments, executor, rolling=RollingCards())
 
     assert refused.refusal is not None
     assert refused.refusal["code"] == "service_unavailable"
@@ -3309,7 +3216,7 @@ async def test_a_mint_record_store_that_is_down_refuses_to_repeat_and_one_withou
     _patch_mint(monkeypatch, _no_mint_record)
     try:
         set_definition_store(_Definitions({}))
-        drawn = await run_chart(arguments, executor, rolling=RollingCards(replay=None))
+        drawn = await run_chart(arguments, executor, rolling=RollingCards())
     finally:
         set_definition_store(None)
 
@@ -3326,9 +3233,9 @@ async def test_a_frame_with_no_mint_record_is_read_through_its_definition(
     arguments = {"frame_ref": DEU, **_RELATIVE_TREND}
     try:
         set_definition_store(_Definitions({"requested_window": _CLOSED}))
-        refused = await run_chart(arguments, _Rolling(), rolling=RollingCards(replay=None))
+        refused = await run_chart(arguments, _Rolling(), rolling=RollingCards())
         set_definition_store(_Definitions({"requested_window": _OPEN}))
-        drawn = await run_chart(arguments, _Rolling(), rolling=RollingCards(replay=None))
+        drawn = await run_chart(arguments, _Rolling(), rolling=RollingCards())
     finally:
         set_definition_store(None)
 
@@ -3349,10 +3256,10 @@ async def test_a_frame_with_neither_mint_record_nor_definition_refuses_a_relativ
         set_definition_store(_Definitions(None))
         with caplog.at_level(logging.WARNING, logger=rolling_cards.logger.name):
             refused = await run_chart(
-                {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards(replay=None)
+                {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards()
             )
         drawn = await run_chart(
-            {"frame_ref": DEU, **_FIXED_TREND}, executor, rolling=RollingCards(replay=None)
+            {"frame_ref": DEU, **_FIXED_TREND}, executor, rolling=RollingCards()
         )
     finally:
         set_definition_store(None)
@@ -3380,10 +3287,10 @@ async def test_a_card_on_a_rolling_frame_reads_no_window(
         return await real(rolling, frame)
 
     monkeypatch.setattr(RollingCards, "_read_window", counted)
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+    cards = RollingCards(surface=MCP_SURFACE)
 
     result = await run_chart(
-        {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
+        {**_EVERY_REPORTER, "frame_ref": ref.model_dump(), "window": _RELATIVE},
         _Rolling(),
         rolling=cards,
     )
@@ -3407,7 +3314,7 @@ async def test_a_derived_frame_that_does_not_roll_and_rests_on_one_retrieval_has
         result = await run_chart(
             {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
             executor,
-            rolling=RollingCards(replay=None),
+            rolling=RollingCards(),
         )
     finally:
         set_definition_store(None)
@@ -3444,51 +3351,13 @@ async def test_a_title_naming_the_latest_period_of_a_bar_is_refused_after_its_wr
         "title": title,
     }
 
-    result = await run_chart(arguments, executor, rolling=RollingCards(replay=None))
+    result = await run_chart(arguments, executor, rolling=RollingCards())
 
     assert len(executor.sent("write_component")) == 1
     assert result.refusal is not None
     assert result.refusal["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
     assert result.refusal["fix"] == {"period": "2024", "argument": "title"}
     assert "cmw_" not in json.dumps(result.refusal)
-
-
-async def test_the_reads_a_chart_makes_before_its_write_count_against_the_write_reserve(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The call's deadline starts when the chart starts. A slow `describe_frame` before the
-    write and a slow recipe read inside the rules leave the replay the rest of the call
-    less the write's reserve, so the chart answers before `deadline - reserve`, not
-    after it."""
-    monkeypatch.setattr(chart, "WRITE_RESERVE_S", 0.4)
-    monkeypatch.setattr(readers, "WRITE_RESERVE_S", 0.4)
-    monkeypatch.setattr(rolling_cards, "MIN_CALLER_WAIT_S", 0.0)
-    ref, _ = await rolling_scene.rolling()
-    real = rolling_cards.derived_recipe
-
-    async def slow_recipe(frame: FrameRef) -> Any:
-        await asyncio.sleep(0.3)
-        return await real(frame)
-
-    monkeypatch.setattr(rolling_cards, "derived_recipe", slow_recipe)
-    replay = _Gated(Replays(rolling_scene))
-    cards = RollingCards(replay=replay, surface=MCP_SURFACE)
-    begun = time.monotonic()
-
-    async with asyncio.timeout(5):
-        result = await run_chart(
-            {**_FRANCE_ONLY, "frame_ref": ref.model_dump()},
-            _Rolling(view_delay=0.3),
-            rolling=cards,
-            deadline_s=1.0,
-        )
-    elapsed = time.monotonic() - begun
-    replay.gate.set()
-    await _settled(cards)
-
-    assert result.refusal is not None
-    assert result.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
-    assert elapsed < 1.0 - 0.4 + 0.15
 
 
 async def test_a_kept_frames_recipe_stays_with_it_while_other_frames_are_read(
@@ -3504,7 +3373,7 @@ async def test_a_kept_frames_recipe_stays_with_it_while_other_frames_are_read(
         return recipe
 
     monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_of)
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     held = ref.model_dump()
     await cards.frame(held)
     for number in range(3):
@@ -3527,7 +3396,7 @@ async def test_a_derived_frame_whose_recipe_is_not_held_refuses_to_repeat_and_is
     result = await run_chart(
         {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.refusal is not None
@@ -3535,34 +3404,13 @@ async def test_a_derived_frame_whose_recipe_is_not_held_refuses_to_repeat_and_is
     assert executor.sent("write_component") == []
 
 
-async def test_a_caller_nearly_out_of_time_writes_a_card_whose_replay_is_kept(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The floor on a caller's time applies where a read or replay would start or be
-    joined. A card whose frame the earlier call kept is written however little time its
-    caller has left."""
-    monkeypatch.setattr(chart, "WRITE_RESERVE_S", 0.0)
-    monkeypatch.setattr(readers, "WRITE_RESERVE_S", 0.0)
-    ref, _ = await rolling_scene.rolling()
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
-    arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
-    first = await run_chart(arguments, _Rolling(), rolling=cards)
-    assert first.ok, first.text
-
-    with use_call_deadline(CallDeadline.after(rolling_cards.MIN_CALLER_WAIT_S / 4)):
-        late = await run_chart(arguments, _Rolling(), rolling=cards)
-
-    assert late.ok, late.text
-
-
 async def test_the_chart_and_run_steps_run_under_the_call_limit_the_combined_server_is_built_with(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A call that carries no deadline of its own gets the server's call limit less the
     margin `get_data` keeps, not the default limit, in `chart`, `run_steps` and the
-    `chart` step's handler. With no card replay the server still builds `RollingCards`, so
-    a card whose period follows the latest data refuses `rolling_replay_not_configured`
-    where it would otherwise be drawn unchecked."""
+    `chart` step's handler. It checks each chart by the
+    rules for a card whose period follows the latest data."""
     built: dict[str, dict[str, Any]] = {"chart": {}, "steps": {}, "handler": {}}
 
     def spied(name: str, original: Any) -> Any:
@@ -3646,7 +3494,7 @@ async def test_a_derived_frame_dfo_apis_did_not_serve_refuses_with_the_reason_it
         result = await run_chart(
             {**_FRANCE_ONLY, "frame_ref": ref.model_dump(), "window": _RELATIVE},
             _Rolling(),
-            rolling=RollingCards(replay=None),
+            rolling=RollingCards(),
         )
 
     assert result.refusal is not None
@@ -3691,7 +3539,7 @@ async def test_a_derived_frame_dfo_apis_holds_no_recipe_of_has_no_window_to_read
         raise DerivedUnread(code="recipe_not_found", retryable=False, detail=frame.spec_id)
 
     monkeypatch.setattr(rolling_cards, "derived_recipe", unheld)
-    cards = RollingCards(replay=None)
+    cards = RollingCards()
     executor = _Rolling()
     arguments = {**_FRANCE_ONLY, "frame_ref": ref.model_dump()}
 
@@ -3757,7 +3605,7 @@ async def test_a_stored_object_that_fails_its_integrity_check_refuses_unless_ano
     try:
         with caplog.at_level(logging.ERROR, logger=rolling_cards.logger.name):
             result = await run_chart(
-                {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards(replay=None)
+                {"frame_ref": DEU, **_RELATIVE_TREND}, executor, rolling=RollingCards()
             )
     finally:
         set_definition_store(None)
@@ -3804,11 +3652,11 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
 ) -> None:
     """Studio cuts no select over the cap on a rolling frame, since a list of the largest
     values picked today would not follow a period that moves. `/mcp` refuses it
-    `show_over_cap` with no write, and draws it once `show` names the values."""
+    `show_over_cap` with no write."""
     admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
     _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
     ref, _ = await rolling_scene.rolling()
-    cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+    cards = RollingCards(surface=MCP_SURFACE)
     arguments = {"frame_ref": ref.model_dump(), "recipe": "trend", "compare": "reporter"}
     executor = _Rolling()
 
@@ -3818,10 +3666,6 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
     assert refused.refusal["code"] == "show_over_cap"
     assert refused.refusal["fix"]["argument"] == "show"
     assert [tool for tool, _ in executor.calls if tool == "write_component"] == []
-
-    named = await run_chart({**arguments, "show": [FRANCE]}, _Rolling(), rolling=cards)
-
-    assert named.ok, named.text
 
 
 async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_read() -> None:
@@ -3856,7 +3700,7 @@ async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_r
         result = await run_chart(
             {"frame_ref": frame, "recipe": "trend"},
             executor,
-            rolling=RollingCards(replay=None),
+            rolling=RollingCards(),
         )
 
     assert result.refusal is not None
@@ -3974,7 +3818,7 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     intent = {
         "type": "line_chart",
         "frame_ref": frame,
-        "select": {"stat_var": STAT_VAR, "reporter": [FRANCE]},
+        "select": {"stat_var": STAT_VAR, "reporter": list(REPORTERS)},
         "window": _PARITY_WINDOWS[period],
         "title": "Growth",
     }
@@ -4021,9 +3865,7 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     try:
         # Studio.
         studio_sent: list[dict[str, Any]] = []
-        studio = McpExecutor(
-            settings=Settings(), rolling_cards=RollingCards(replay=Replays(rolling_scene))
-        )
+        studio = McpExecutor(settings=Settings(), rolling_cards=RollingCards())
 
         async def frame_view(_: Any) -> Any:
             return view_body
@@ -4042,7 +3884,7 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
 
         # `/mcp`.
         mcp_executor = _Rolling()
-        cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+        cards = RollingCards(surface=MCP_SURFACE)
         run = chart._Run(executor=readers.ReadOnce(mcp_executor), rolling=cards)
         try:
             await run.write({"intent": intent})
@@ -4235,7 +4077,7 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     result = await run_chart(
         arguments,
         executor,
-        rolling=RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE),
+        rolling=RollingCards(surface=MCP_SURFACE),
     )
 
     written = any(tool == "write_component" for tool, _ in executor.calls)
@@ -4431,12 +4273,12 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
     assert "write_component" not in executor.calls
 
 
-@pytest.mark.parametrize("view_rolls", [True, False], ids=["view-rolls", "recipe-rolls"])
+@pytest.mark.parametrize("view_rolls", [True, False], ids=["view-rolls", "definition-rolls"])
 async def test_a_headline_on_a_rolling_frame_states_its_change_from_the_latest(
-    rolling_scene: Scene, view_rolls: bool
+    monkeypatch: pytest.MonkeyPatch, view_rolls: bool
 ) -> None:
-    """A headline on a frame whose periods move with the data, as its view says or as
-    only its recipe does, states the change from the period before the latest to the
+    """A headline on a frame whose periods move with the data, as its view says or as only
+    its `/v2` dataset's definition does, states the change from the period before the latest to the
     latest, counted from the latest, and no fixed window."""
     if view_rolls:
         view = {
@@ -4459,10 +4301,11 @@ async def test_a_headline_on_a_rolling_frame_states_its_change_from_the_latest(
         )
         frame, rolling = DEU, None
     else:
-        ref, _ = await rolling_scene.rolling()
         executor = _Rolling()
-        frame = ref.model_dump()
-        rolling = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
+        frame = DEU
+        rolling = RollingCards(surface=MCP_SURFACE)
+        rolls = rolling_cards.RollingFrame(ref=FrameRef(**DEU), periods=frozenset({"2022"}))
+        monkeypatch.setattr(rolling, "frame", AsyncMock(return_value=rolls))
 
     result = await run_chart(
         {"frame_ref": frame, "recipe": "headline", "compare": "reporter", "show": [FRANCE]},
@@ -4857,7 +4700,7 @@ async def test_a_show_over_the_cap_on_a_pending_recipe_is_refused_with_no_offer(
             "show": reporters[:10],
         },
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.code == "show_over_cap"
@@ -4920,7 +4763,7 @@ async def test_a_list_over_the_cap_on_a_frame_whose_recipe_rolls_offers_no_cut(
             "show": reporters[:10],
         },
         executor,
-        rolling=RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE),
+        rolling=RollingCards(surface=MCP_SURFACE),
     )
 
     assert result.code == "show_over_cap"
@@ -4936,7 +4779,7 @@ async def test_a_listed_bar_on_a_rolling_frame_is_not_pinned(rolling_scene: Scen
     result = await run_chart(
         {"frame_ref": ref.model_dump(), "recipe": "ranked_bar", "compare": "reporter"},
         executor,
-        rolling=RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE),
+        rolling=RollingCards(surface=MCP_SURFACE),
     )
 
     assert result.ok, result.text
@@ -4989,7 +4832,7 @@ async def test_a_select_refused_for_its_shape_reads_no_recipe(
             "show": [FRANCE],
         },
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.code == "select_invalid"
@@ -5018,7 +4861,7 @@ async def test_a_headline_on_a_frame_whose_recipe_is_pending_is_told_to_wait(
             "show": [FRANCE],
         },
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.refusal is not None
@@ -5048,7 +4891,7 @@ async def test_a_chart_cut_before_its_write_reads_whether_it_rolls_once(
     result = await run_chart(
         {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"},
         executor,
-        rolling=RollingCards(replay=None),
+        rolling=RollingCards(),
     )
 
     assert result.ok, result.text
@@ -5583,7 +5426,7 @@ async def test_a_chart_reads_its_dataset_frames_record_once(
         await run_chart(
             {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider"},
             executor,
-            rolling=RollingCards(replay=None),
+            rolling=RollingCards(),
         )
     finally:
         set_store(None)

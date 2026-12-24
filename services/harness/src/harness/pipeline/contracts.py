@@ -92,7 +92,6 @@ class HarnessCode(StrEnum):
     TITLE_QUOTES_ROLLING_PERIOD = "title_quotes_rolling_period"
     ROLLING_REPLAY_PENDING = "rolling_replay_pending"
     ROLLING_REPLAY_REFUSED = "rolling_replay_refused"
-    ROLLING_REPLAY_NOT_CONFIGURED = "rolling_replay_not_configured"
     ROLLING_SELECT_NEEDS_NEW_FRAME = "rolling_select_needs_new_frame"
     RELATIVE_PERIOD_ON_CLOSED_WINDOW = "relative_period_on_closed_window"
     # `harness.studio.clients.executor`: a tool the executor does not route, a card the

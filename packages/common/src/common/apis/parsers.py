@@ -8,7 +8,6 @@ import httpx2
 
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.apis.models import (
-    DatasetVersion,
     FramePair,
     RenderingName,
     StatedScopeEntry,
@@ -118,65 +117,6 @@ def frame_pair(value: object) -> FramePair | None:
     if spec_id is None or content_version is None:
         return None
     return FramePair(spec_id=spec_id, content_version=content_version)
-
-
-def _dataset_version(item: dict[str, Any]) -> DatasetVersion | None:
-    """One entry of the versions answer, or `None` when it is outside the contract:
-    no `content_version`, a `rendering` that is none of the four, a `groupby` present on
-    anything but a `groupby` rendering, or a `without_party_totals` that is not a
-    boolean. apis leaves a false `without_party_totals` out, and a
-    `without_party_totals` rendering implies it. apis also leaves out the
-    `enrichment_stamp` of a version that has none."""
-    content_version = text(item.get("content_version"))
-    base_content_version = text(item.get("base_content_version"))
-    groupby = item.get("groupby")
-    without_party_totals = item.get("without_party_totals", False)
-    stamp = text(item.get("enrichment_stamp"))
-    if content_version is None or not isinstance(without_party_totals, bool):
-        return None
-    match item.get("rendering"):
-        case "groupby" if isinstance(groupby, dict):
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "groupby",
-                groupby,
-                without_party_totals,
-                enrichment_stamp=stamp,
-            )
-        case "without_party_totals" if groupby is None:
-            return DatasetVersion(
-                content_version,
-                base_content_version,
-                "without_party_totals",
-                None,
-                True,
-                enrichment_stamp=stamp,
-            )
-        case ("plain" | "not_recorded") as rendering if groupby is None:
-            return DatasetVersion(
-                content_version, base_content_version, rendering, None, enrichment_stamp=stamp
-            )
-    return None
-
-
-def versions_page(response: httpx2.Response) -> tuple[list[DatasetVersion], str | None]:
-    """One page of the versions answer and the cursor that continues it, `None` on
-    the complete page. A page that is not complete must list a version and name a
-    cursor."""
-    body = json_object(response, "versions answer")
-    items, complete, cursor = body.get("versions"), body.get("complete"), body.get("next_cursor")
-    if not isinstance(items, list) or not isinstance(complete, bool):
-        raise invalid(response, "versions answer")
-    if complete != (cursor is None) or (not complete and (text(cursor) is None or not items)):
-        raise invalid(response, "versions answer")
-    page: list[DatasetVersion] = []
-    for item in items:
-        version = _dataset_version(item) if isinstance(item, dict) else None
-        if version is None:
-            raise invalid(response, "versions answer")
-        page.append(version)
-    return page, text(cursor)
 
 
 def stated_scope_reading(value: object) -> StatedScopeReading | None:

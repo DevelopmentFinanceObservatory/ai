@@ -26,6 +26,7 @@ from common.apis.versions import (
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import RetryMode, relayed_problem
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
 from analysis_mcp.derive.lines import column_word
@@ -59,8 +60,8 @@ _ARGUMENTS: Mapping[Verb, Mapping[str, str]] = {
     Verb.GROWTH: {"operation": "change"},
     Verb.COMPARE: {"by": "on"},
     Verb.SUM_OF: {"by": "on"},
-    Verb.SHARE_OF: {"by": "numerator_by", "match": "denominator_by"},
-    Verb.QUOTIENT_OF: {"by": "numerator_by", "match": "denominator_by"},
+    Verb.SHARE_OF: {"by": "numerator_by"},
+    Verb.QUOTIENT_OF: {"by": "numerator_by"},
     Verb.JOIN: {"by": "join_keys"},
     Verb.FILTER: {},
 }
@@ -110,6 +111,13 @@ class CallWords:
             return self._filter_argument(step["where"])
         if member == "period" and hasattr(self.op_spec, "window_start"):
             return "window_end" if rest[1:] == ["to"] else "window_start"
+        if member == "match":
+            # The compiler writes it from `denominator_by`, or for a call that leaves that out.
+            return (
+                "denominator_by"
+                if getattr(self.op_spec, "denominator_by", None)
+                else "denominator_frame_ref"
+            )
         return None if member is None else _ARGUMENTS[self.op_spec.verb].get(member)
 
     def _filter_argument(self, where: Mapping[str, Any]) -> str:
@@ -135,8 +143,9 @@ class CallWords:
             None,
         )
 
-    def text(self, text: str) -> str:
-        """`text` with the derive's names and column words as the call states them."""
+    def text(self, text: str, *, params: Mapping[str, Any] | None = None) -> str:
+        """`text` with the derive's names and column words as the call states them. A label
+        `params` states of a member stays as it is, whatever words it holds."""
         names = {name: self._frame(name) or "the frame" for name in self.derive.inputs}
         names |= {step["as"]: "the frame's rows" for step in self.derive.steps}
         last = self.derive.steps[-1]
@@ -147,6 +156,7 @@ class CallWords:
         names["allow_sparse"] = "allow_sparse_breakdowns"
         for source in self.sources.values():
             names |= {word: name for word, name in source.columns.items() if word != name}
+        names |= {label: label for label in _labels(params or {})}
         pattern = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
 
         def named(found: re.Match[str]) -> str:
@@ -156,7 +166,21 @@ class CallWords:
             # A step the compiler added is a frame or a side of the call, and no step to name.
             return name[0].upper() + name[1:] if lead[0] == "T" else name
 
-        return re.sub(rf"(?P<lead>\b[Tt]he step )?\b(?P<name>{pattern})\b", named, text)
+        text = _COLUMN_LIST.sub(
+            lambda found: re.sub(r"\bperiod\b", TIME_PERIOD_COLUMN, found[0]), text
+        )
+        return re.sub(rf"(?P<lead>\b[Tt]he step )?(?<!\w)(?P<name>{pattern})(?!\w)", named, text)
+
+
+# The columns a text names after the word, where `period` is one and no common noun.
+_COLUMN_LIST = re.compile(r"\bcolumns?:? \w+(?:, \w+)*")
+
+
+def _labels(params: Mapping[str, Any]) -> set[str]:
+    """The labels of the members the `params` of a warning state, alone or combined."""
+    named = [*(params.get("members") or ())]
+    named += [member for key in params.get("combinations") or () for member in key]
+    return {str(member["label"]) for member in named if member.get("label")}
 
 
 def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
@@ -182,7 +206,7 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     if words is not None and problem.code == "request_invalid":
         # The compiler wrote the body, so dfo-apis has no form for what the call asks.
         form = argument or "this combination of arguments"
-        detail = f"/v2 does not take {form} as this call states it: {detail}"
+        detail = f"No calculation takes {form} as this call states it: {detail}"
     elif argument is not None:
         detail = f"{argument}: {detail}"
     fix = {
@@ -198,6 +222,12 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
             fix={"detail": detail, **fix},
             runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
         )
+    if problem.code in _GONE:
+        # A withdrawn version stops the calculation, and the dataset can have another one.
+        detail = f"{detail.rstrip('.')}. {_READ_AGAIN}"
+        problem = replace(problem, action="fix")
+    elif words is not None and problem.code == "request_invalid":
+        detail = f"{detail.rstrip('.')}. Change {argument or 'the arguments named'}"
     retry = problem.action == "retry"
     return ToolRefusal.upstream_error(
         upstream_code=problem.cause or problem.code,
@@ -210,6 +240,13 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
 
 
 _CODES = frozenset(ToolErrorCode)
+
+# The problems of a version dfo-apis no longer serves.
+_GONE = frozenset({"version_expired", "version_replaced", "version_withdrawn"})
+_READ_AGAIN = (
+    "Call get_data on that frame's dataset, repeat the steps made on the frame, and pass the "
+    "frame_ref that gives"
+)
 
 
 # The change that mends places of several levels. `/v2` has no step for `place_level`

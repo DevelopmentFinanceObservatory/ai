@@ -142,6 +142,12 @@ _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FR
 # so they share this one pin.
 _VERB_RESULT_HASH = "103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40"
 
+# A verb's call waits while dfo-apis builds its result. The bound sits above
+# analysis-mcp's `Settings.analysis_runner_timeout_s` (130 s), the labels and the store
+# write that follow, so a build that runs long is answered as a refusal that asks for the
+# call again, which joins the build under way.
+_VERB_CALL_TIMEOUT_S = 150.0
+
 # The pin of `get_data` covers its `goal` parameter, which orders the `Next:` line its
 # digest ends with on `/mcp` (`harness.public_mcp.server.next_line`).
 CAPABILITIES: tuple[ToolCapability, ...] = (
@@ -219,6 +225,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="aa9b6a3fc69d67d413fdf6ad88d55976dfe6f04f3b6794d0e6bfba31413a105f",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("growth"),
@@ -230,6 +237,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `change`, `rolling` and `anchor_key` parameters.
         input_schema_hash="900404917f7febde9a3949908dbf6773dbf5fa732248777c3d40f49e212560d4",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("compare"),
@@ -240,6 +248,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="360ede112c513b1ab578b017b83fd0fe2f2e9d5cd27780da2b9db506c6c3e1c5",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("rank"),
@@ -251,6 +260,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `per_period`, `limit`, `rolling` and `anchor_key` parameters.
         input_schema_hash="6b7ef298aa5ba1c3fb855620c3a5bd35af7fd22439f59dc9d5d81182bf88e31d",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("share_of"),
@@ -265,6 +275,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `numerator_by`/`denominator_by` parameters.
         input_schema_hash="6dbfb35f6f1951534d0d39cb289f4baa1c61f50116028915ccff8192b0952b5b",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("quotient_of"),
@@ -278,6 +289,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="4c837cc47e775f82f30a3f71262ac76cd991675c5b58f96b52f517eabc3d7e99",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("join"),
@@ -288,6 +300,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="09e49f0f3c4b30f77b2aa36c0d8a54a8d0b5d18dda4bcce5fa1eae850082364e",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
     ToolCapability(
         tool=_analysis("filter"),
@@ -300,6 +313,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # threshold's `rolling`, and the `rolling` and `anchor_key` parameters.
         input_schema_hash="3e477188cf1c02bc14d4d366369976707b4bbc9c7ee7ae3f038eacf9087ccde4",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
         empty_is_an_answer=True,
     ),
     ToolCapability(
@@ -311,9 +325,10 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         input_schema_hash="6c8dfced5d51511e2e9c7c8a583a8ae36c085ab82c5b1687505f0e5121c003dd",
         output_schema_hash=_VERB_RESULT_HASH,
+        call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
-    # Finds the latest period a workflow's rolling steps follow. It implements no
-    # operation and returns no frame. It takes every root frame at once, in `roots`,
+    # Finds the latest period of stored frames of the earlier kind, for the replay of a
+    # stored card (`harness.cards.rolling`). No workflow step calls it. It takes every root frame at once, in `roots`,
     # and answers with an `anchor_key`, a period and the series that period left out.
     ToolCapability(
         tool=_analysis("resolve_anchor"),

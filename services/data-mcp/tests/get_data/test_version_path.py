@@ -20,11 +20,11 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import FrameNotNamed
 from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, MINT_ADMISSION_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
@@ -47,7 +47,7 @@ from testkit.clock import FakeClock
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import check_body, contract, problem, problem_response, version_facts
+from testkit.v2_contract import check_body, contract, problem, problem_response
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
 from ..support.upstream_client import _client, _settings, text_of
@@ -1355,85 +1355,6 @@ def test_a_background_calls_answer_reads_as_one_word(
     assert background_outcome(structured) == word
 
 
-# A recorded root read again for a refresh or a rolling replay.
-
-
-def _record(**fields: Any) -> MintRecord:
-    pair = FrameRef(spec_id=_DATASET, content_version="cv_" + "0" * 32)
-    return MintRecord(frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS), **fields)
-
-
-async def _read_root(record: MintRecord, apis: _Apis) -> Any:
-    client_holder.set_client(_client(apis))
-    return await version_path.read_recorded_root(record, deadline=CallDeadline.after(60.0))
-
-
-async def test_a_recorded_root_is_read_at_its_datasets_latest_version(
-    frame_store: InMemoryMaterialisationStore,
-) -> None:
-    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
-
-    read = await _read_root(_record(), apis)
-
-    pair = FrameRef(spec_id=_DATASET, content_version=_CV)
-    assert read == version_path.RootRead(frame=pair, dataset=pair)
-    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
-    assert await frame_store.get(pair) is not None
-
-
-async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
-    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    csv_bytes = _flow_csv()
-    _serve_files(monkeypatch, csv_bytes)
-    apis = _flow_apis(csv_bytes)
-    record = _record()
-    record = record.model_copy(
-        update={"options": {**record.options, "columns": ["party_kind", "type"]}}
-    )
-
-    read = await _read_root(record, apis)
-
-    assert isinstance(read, version_path.RootRead)
-    assert read.dataset == FrameRef(spec_id=_DATASET, content_version=_CV)
-    assert read.frame != read.dataset
-    assert sorted(r.url.params["format"] for r in apis.calls[1:]) == ["csv", "parquet"]
-    assert await frame_store.get(read.frame) is not None
-
-
-async def test_a_recorded_root_whose_version_is_building_answers_pending_at_once() -> None:
-    apis = _apis({("POST", _VERSIONS): [_accepted(_job("running"), retry_after=7)]})
-
-    read = await _read_root(_record(), apis)
-
-    assert read == version_path.VersionPending(job_id=_JOB, status="running", retry_after_s=7.0)
-    assert apis.routes() == [f"POST {_VERSIONS}"]
-
-
-@pytest.mark.parametrize(
-    ("fields", "options", "asks"),
-    [
-        ({"scope": {"window": {"kind": "latest"}}}, {}, ["scope"]),
-        ({}, {"groupby": {"by": ["time_period"], "op": "sum"}}, ["stat_vars"]),
-        ({}, {"without_party_totals": True}, ["without_party_totals"]),
-        ({}, {"columns": ["financingProvider_label"]}, ["columns"]),
-    ],
-    ids=["scope", "sum", "cut", "other-columns"],
-)
-async def test_a_recorded_root_asking_for_a_derived_dataset_refuses_before_any_request(
-    fields: dict[str, Any], options: dict[str, Any], asks: list[str]
-) -> None:
-    apis = _apis({})
-    record = _record(**fields)
-    record = record.model_copy(update={"options": {**record.options, **options}})
-
-    read = await _read_root(record, apis)
-
-    assert apis.calls == []
-    assert read.structured_content["code"] == "derived_dataset_unavailable"
-    assert read.structured_content["fix"] == {"asks": asks}
-
-
 async def test_a_second_read_of_a_held_version_requests_no_file(
     monkeypatch: pytest.MonkeyPatch, frame_store: InMemoryMaterialisationStore
 ) -> None:
@@ -1534,74 +1455,28 @@ def derives(monkeypatch: pytest.MonkeyPatch) -> RecordedDerives:
     return fake
 
 
-@pytest.mark.parametrize("name", ["rank", "queued"])
-async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at(
-    frame_store: InMemoryMaterialisationStore, derives: RecordedDerives, name: str
+async def test_a_derived_dataset_is_read_as_any_stored_dataset_is(
+    frame_store: InMemoryMaterialisationStore, derives: RecordedDerives
 ) -> None:
-    held = recording(name)
-    read = held.read
-    if name == "rank":
-        read = {"aid": _CV}
-        facts = version_facts(held.derive["inputs"]["aid"], _CV)
-        derives.answer_next(
-            "GET", "/v2/datasets/{id}/versions/{cv}", httpx2.Response(200, json=facts)
-        )
-    result = await version_path.read_derived_dataset(
-        derive=held.derive, read=read, deadline=CallDeadline.after(60.0)
-    )
-
-    assert isinstance(result, version_path.DerivedDatasetRead)
+    held = recording("queued")
     assert held.dataset_id is not None
     assert held.version_id is not None
-    assert result.ref == FrameRef(spec_id=held.dataset_id, content_version=held.version_id)
-    stored = await frame_store.get(result.ref)
-    assert stored is not None
-    assert stored[0].num_rows == result.version.facts["coverage"]["rows"]
-    assert result.stat_var_count == 1
-    moved = [(each.read, each.built) for each in result.version.moved]
-    assert moved == ([(_CV, held.read["aid"])] if name == "rank" else [])
 
-    if name == "queued":
-        # `download_data` links the file of a derived version, like any fetched frame's.
-        linked = await download_data(frame_ref={**result.ref.model_dump()}, format="parquet")
-        assert linked.structured_content is not None, text_of(linked)
-        assert linked.structured_content["exported_frame_ref"] == result.ref.model_dump()
-
-
-@pytest.mark.parametrize(
-    ("failure", "code", "upstream_code"),
-    [
-        ("refused_step", "upstream_error", "role_ambiguous"),
-        ("withdrawn", "upstream_error", "version_withdrawn"),
-        ("no_inputs", "upstream_error", None),
-        ("too_late", "service_unavailable", None),
-    ],
-)
-async def test_a_derived_dataset_that_cannot_be_read_refuses_and_stores_nothing(
-    frame_store: InMemoryMaterialisationStore,
-    derives: RecordedDerives,
-    failure: str,
-    code: str,
-    upstream_code: str | None,
-) -> None:
-    held = recording("refused_step" if failure == "refused_step" else "sum")
-    if failure == "withdrawn":
-        derives.answer_next("POST", "/v2/datasets", _problem("version_withdrawn"))
-    elif failure == "no_inputs":
-        assert held.dataset_id is not None
-        facts = version_facts(held.dataset_id, _CV)
-        derives.answer_next("POST", "/v2/datasets/{id}/versions", _built(facts))
-    seconds = version_path.current_call_budget().post_mint_reserve_s + 1.5
-
-    result = await version_path.read_derived_dataset(
-        derive=held.derive,
-        read={},
-        deadline=CallDeadline.after(seconds if failure == "too_late" else 60.0),
+    result = await version_path.read_stored_version(
+        client=client_holder.get_client(),
+        dataset_id=held.dataset_id,
+        settings=_settings(),
+        writer="test",
+        deadline=CallDeadline.after(60.0),
     )
 
-    assert not isinstance(result, version_path.DerivedDatasetRead)
-    assert result.is_error
+    ref = FrameRef(spec_id=held.dataset_id, content_version=held.version_id)
     assert result.structured_content is not None
-    assert result.structured_content["code"] == code, result.structured_content
-    assert result.structured_content.get("upstream_code") == upstream_code
-    assert not [route for route in derives.routes() if route.endswith("/data")]
+    assert result.structured_content["frame_ref"] == ref.model_dump()
+    trace = await frame_store.get_trace(ref)
+    assert isinstance(trace, MaterialisationTrace)
+    assert trace.derivation is not None
+    assert trace.derivation["inputs"] == held.read
+    linked = await download_data(frame_ref={**ref.model_dump()}, format="parquet")
+    assert linked.structured_content is not None, text_of(linked)
+    assert linked.structured_content["exported_frame_ref"] == ref.model_dump()
