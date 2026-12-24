@@ -51,6 +51,7 @@ DERIVE_CAUSES = frozenset(
         "mixed_time_grain",
         "non_finite_result",
         "operation_uncovered",
+        "period_ends_before_it_starts",
         "place_levels_mixed",
         "quotient_of_no_key_matched",
         "quotient_of_side_unit_unsupported",

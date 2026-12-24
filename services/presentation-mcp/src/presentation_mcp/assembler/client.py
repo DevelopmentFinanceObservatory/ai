@@ -76,6 +76,7 @@ from presentation_mcp.assembler.contract import (
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.assembler.holder import admitted_release, held_release
 from presentation_mcp.assembler.native import (
+    carried_layout,
     changes_intent,
     chart_create,
     component_patch,
@@ -976,6 +977,10 @@ class PlatformAssembler:
             body = component_patch(
                 patch, kind=None if component is None else component.get("kind"), stored=stored
             )
+            if component is not None and "items" in body and "layout" not in body:
+                layout = carried_layout(component, body["items"])
+                if layout is not None:
+                    body["layout"] = layout
             headers = self._native_headers(path)
             if "Authorization" not in headers:
                 raise PlatformError(

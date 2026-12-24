@@ -1193,6 +1193,54 @@ async def test_a_patch_is_sent_as_the_contract_takes_it(
     assert body == sent
 
 
+_CARDS = [f"comp_{letter * 26}" for letter in "ABCD"]
+_FIRST = {"place": "new_line", "width": 30, "plot_ratio": 2}
+_SECOND = {"place": "beside", "width": 20, "rows_shown": 5}
+_THIRD = {"place": "below", "width": 20}
+
+
+@pytest.mark.parametrize(
+    ("patch", "layout"),
+    [
+        pytest.param({"title": "New"}, None, id="retitle"),
+        pytest.param(
+            {"items": _CARDS},
+            [_FIRST, _SECOND, _THIRD, {"place": "new_line", "width": 30}],
+            id="add",
+        ),
+        pytest.param(
+            {"items": _CARDS[1:3]}, [{**_SECOND, "place": "new_line"}, _THIRD], id="remove-first"
+        ),
+        pytest.param({"items": _CARDS[:2], "layout": None}, None, id="layout-stated"),
+    ],
+)
+async def test_an_edit_of_a_pages_items_keeps_its_authors_layout(
+    patch: dict[str, Any], layout: list[dict[str, Any]] | None
+) -> None:
+    """The platform removes the layout of a page whose items change unless the patch states
+    one."""
+    page = component(
+        _COMPONENT, kind="page", live=True, items=_CARDS[:3], layout=[_FIRST, _SECOND, _THIRD]
+    )
+    bodies = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "PATCH":
+            bodies.append(json.loads(request.content))
+        return httpx2.Response(200, json=page, headers={"ETag": _ETAG})
+
+    async with _client(reply, drawings=[]) as client:
+        with _visitor(_jwt("user", 120)):
+            edited = await client.revise_component(
+                component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
+            )
+
+    assert isinstance(edited, WriteReply), edited
+    (body,) = bodies
+    check_body("ComponentPatch", body)
+    assert body == (patch if layout is None else {**patch, "layout": layout})
+
+
 def _stored_unread_envelope(
     refused: object, *, tool: str, site: str | None = _SITE
 ) -> dict[str, Any]:
