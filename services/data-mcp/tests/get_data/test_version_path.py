@@ -1,6 +1,5 @@
 """`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`):
-a foreground read, a background version request, a recorded root read again, and the
-refusal of a call asking for a derived dataset."""
+a foreground read, a background version request, and a recorded root read again."""
 
 from __future__ import annotations
 
@@ -1226,53 +1225,6 @@ async def test_a_version_past_the_series_cap_states_its_split(
     assert meta[DIGEST_LIST_LINES_META_KEY] == []
 
 
-_REFUSED_SHAPES = [
-    ({"scope": {"entities": {"recipient": ["Kenya"]}}}, ["scope"]),
-    ({"scope": {"entities": {}}}, ["scope"]),
-    ({"scope": {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}}, ["scope"]),
-    ({"scope": {"facets": {"unit": {"ref": "CurrencyUSD"}}}}, ["scope"]),
-    ({"stat_vars": "sum"}, ["stat_vars"]),
-    ({"breakdown": {"code_system": "crsPurpose", "level": 0}}, ["breakdown"]),
-    (
-        {"scope": {"entities": {}}, "breakdown": {"code_system": "crsPurpose", "level": 0}},
-        ["scope", "breakdown"],
-    ),
-    ({"scope": {"entities": {}}, "stat_vars": "sum"}, ["scope", "stat_vars"]),
-]
-
-
-@pytest.mark.parametrize("background", [False, True])
-@pytest.mark.parametrize(("arguments", "asks"), _REFUSED_SHAPES)
-async def test_a_call_asking_for_a_derived_dataset_refuses_before_any_request(
-    frame_store: InMemoryMaterialisationStore,
-    arguments: dict[str, object],
-    asks: list[str],
-    background: bool,
-) -> None:
-    """The `/v2` routes build no derived dataset and the v1 mint door refuses a `/v2`
-    id, so the call refuses by name and sends nothing: the fake fails any request."""
-    apis = _apis({})
-    definitions = _StubStore(None)
-
-    with _as_the_harness():
-        result = await _call_get_data(
-            apis,
-            definitions,
-            {"spec_id": _DATASET, **arguments},
-            meta=_BACKGROUND_META if background else None,
-            routes_nodes=True,
-        )
-
-    assert apis.calls == []
-    assert definitions.get_calls == []
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "derived_dataset_unavailable"
-    assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert result.structured_content["fix"] == {"asks": asks}
-    assert await frame_store.list_frames() == []
-
-
 # A background call: the version request alone, answered at once.
 
 
@@ -1587,8 +1539,15 @@ async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at
     frame_store: InMemoryMaterialisationStore, derives: RecordedDerives, name: str
 ) -> None:
     held = recording(name)
+    read = held.read
+    if name == "rank":
+        read = {"aid": _CV}
+        facts = version_facts(held.derive["inputs"]["aid"], _CV)
+        derives.answer_next(
+            "GET", "/v2/datasets/{id}/versions/{cv}", httpx2.Response(200, json=facts)
+        )
     result = await version_path.read_derived_dataset(
-        derive=held.derive, read={"aid": _CV}, deadline=CallDeadline.after(60.0)
+        derive=held.derive, read=read, deadline=CallDeadline.after(60.0)
     )
 
     assert isinstance(result, version_path.DerivedDatasetRead)
@@ -1599,8 +1558,8 @@ async def test_a_derived_dataset_is_registered_under_the_version_it_was_built_at
     assert stored is not None
     assert stored[0].num_rows == result.version.facts["coverage"]["rows"]
     assert result.stat_var_count == 1
-    [moved] = result.version.moved
-    assert (moved.read, moved.built) == (_CV, held.read["aid"])
+    moved = [(each.read, each.built) for each in result.version.moved]
+    assert moved == ([(_CV, held.read["aid"])] if name == "rank" else [])
 
     if name == "queued":
         # `download_data` links the file of a derived version, like any fetched frame's.

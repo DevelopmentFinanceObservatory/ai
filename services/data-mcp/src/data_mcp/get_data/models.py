@@ -8,13 +8,8 @@ from typing import Any, Literal
 from common.apis.dcid import ENTITY_DCID_MARKER
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# The mixer behind a mint request supports at most 3 entity-role slots per
-# observation (`SdmxRoleCeilingError`, apis' `datasets_api/doors/mint.py`
-# around lines 464-474); a role count beyond that already reaches a clean
-# `request_invalid` refusal from the mint call itself. 8 stays as this
-# tool's own bound rather than matching upstream's 3 exactly -- it exists to
-# keep one call's resolve fan-out and mint request bounded against a
-# pathological role count, not to preempt upstream's own refusal.
+# Keeps one call's resolve fan-out and edit bounded against a pathological role count. A
+# dataset has three roles at most.
 _MAX_ROLES = 8
 
 # Same reasoning as `_MAX_ROLES`, applied to names summed across every role
@@ -43,11 +38,11 @@ StatVarsReading = Literal["sum", "separate"]
 
 
 class GetDataScope(BaseModel):
-    """The scope override to apply before minting, mirroring the mint route's own `scope` block.
+    """The change of who and when to make before reading.
 
     Each supplied top-level member -- `entities`, `window`, `facets` --
-    REPLACES that whole member on the stored definition; an omitted member
-    leaves the corresponding part of the definition untouched. See
+    REPLACES that whole member of the dataset; an omitted member
+    leaves the corresponding part of it untouched. See
     `get_data`'s own docstring for the replace-whole rule and its worked
     example.
     """
@@ -83,7 +78,7 @@ class GetDataScope(BaseModel):
             "Replaces the whole facets member, keyed by axis -- one of "
             '"provenance", "measurementMethod", "unit". Each value is '
             'exactly {"ref": "..."}, e.g. {"provenance": {"ref": '
-            '"OECD_DAC2A"}}. Omit to leave facets untouched.'
+            '"provenance/OECDCreditorReportingSystem"}}. Omit to leave facets untouched.'
         ),
     )
 
@@ -144,13 +139,3 @@ class Breakdown(BaseModel):
             "crsPurpose, the ten OECD sector groups), 1 the level below it, and so on."
         ),
     )
-
-    def groupby(self) -> dict[str, Any]:
-        """The `options.groupby` apis sums this breakdown with: keep the year and the
-        code axis, roll each code up to its ancestor at `level`, and sum away every other
-        summable code axis and `stat_var`. `by` is sorted, as apis records it."""
-        return {
-            "by": sorted(["time_period", self.code_system]),
-            "op": "sum",
-            "levels": {self.code_system: self.level},
-        }

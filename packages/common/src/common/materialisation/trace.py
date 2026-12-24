@@ -82,6 +82,12 @@ class MaterialisationTrace:
     trace `v2_version` decides whether the frame was read from a `/v2` version; a legacy
     trace cannot say (`common.materialisation.stores.holder.version_of`).
 
+    `derivation` is what a version of a derived dataset states about how it was made, beside
+    its rows: `inputs`, the version of each input the build read by the input's name, and
+    where it states them `resolved_periods`, what the relative periods of its steps resolved
+    to, and `warnings`, which name the members a step left out. `None` on a frame of a
+    base dataset and on one registered with a trace that lacks the member.
+
     `rendered_content_version` is a rendering's own frame-grammar `cv_`
     (`mint_content_version` over the stored frame's `dfo_frame_grammar.frame_sha256`, the hash of its rows), which its pair does
     not hash. data-mcp records it while the frame store checks content versions on read
@@ -97,6 +103,7 @@ class MaterialisationTrace:
     artifact_digest: str | None = None
     dataset_content_version: str | None = None
     rendered_content_version: str | None = None
+    derivation: dict[str, Any] | None = None
     v2_version: bool = False
     format_version: int = TRACE_FORMAT_VERSION
 

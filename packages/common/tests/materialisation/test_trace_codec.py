@@ -83,6 +83,17 @@ def test_materialisation_trace_round_trips_through_the_registry(
     assert decode_trace(record) == trace
 
 
+def test_a_derived_versions_trace_keeps_what_it_was_made_from() -> None:
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id="spec_x",
+        content_version="cv_1",
+        derivation={"inputs": {"data": "cv_2"}},
+    )
+
+    assert decode_trace(encode_trace(trace)) == trace
+
+
 def test_a_trace_stored_without_a_format_version_decodes_as_legacy() -> None:
     """A trace stored before `format_version` was written cannot say whether its frame
     was read from a `/v2` version; one written now says it in `v2_version`."""
