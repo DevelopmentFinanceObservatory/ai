@@ -54,7 +54,9 @@ and takes the unit another fetch of its turn chose. Words
 that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A question about
 prices, a remark on the figures shown, and a denial that leaves no one kind choose none, and a
 denial of one kind chooses the other (`harness.pipeline.evidence.chosen_prices`). Amounts
-compared or added that cannot all be read in the plan's unit are read in current prices. A
+compared or added that cannot all be read in the plan's unit are read in current prices, and so
+are those a join sets side by side in one table, unless one of them has no
+current prices or is in constant ones the user chose (`harness.turn.price_gate._level_tables`). A
 share of money, or a ratio of two amounts of money such as aid over national income, is
 calculated in current prices, for one year, for each of several, and pooled over years,
 whatever prices the user, the conversation, or the plan gives its amounts: the constant prices

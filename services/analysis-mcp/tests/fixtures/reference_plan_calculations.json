@@ -8250,6 +8250,35 @@
  },
  {
   "datasets": {
+   "spec_1f76743949599b74f2ed530d0688fba8": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "ServicingPayment",
+       "interestRateVariability": {
+        "absent": true
+       }
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
    "spec_cb14765ddbb5ea1b4bed2aaa77194132": {
     "definition": {
      "family": "@EconomicActivity|amount|measuredValue|Nominal|",
@@ -8275,40 +8304,6 @@
      }
     },
     "unit": "USDollar"
-   },
-   "spec_f85560871465726e60437f72a57c2b9d": {
-    "definition": {
-     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
-     "identity_version": 2,
-     "roles": {
-      "recipient": [
-       "country/GHA"
-      ]
-     },
-     "shape": {
-      "measure": "amount",
-      "measurement_qualifier": "Nominal",
-      "population_type": "FinancialFlow",
-      "slots": {
-       "financialFlowType": "ServicingPayment",
-       "interestRateVariability": {
-        "absent": true
-       }
-      },
-      "stat_type": "measuredValue"
-     },
-     "unit": {
-      "base_year": 2024,
-      "currency": "USD",
-      "prices": "constant"
-     },
-     "window": {
-      "from": 2015,
-      "kind": "range",
-      "to": 2022
-     }
-    },
-    "unit": "CurrencyUSD"
    }
   },
   "frames": {
@@ -8317,7 +8312,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_f85560871465726e60437f72a57c2b9d",
+    "dataset": "spec_1f76743949599b74f2ed530d0688fba8",
     "stat_vars": null
    },
    "gdp": {

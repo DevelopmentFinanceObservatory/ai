@@ -113,7 +113,7 @@ from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.licence import closed_range
-from harness.plan.terms.operations import RetrieveOperation, Translation
+from harness.plan.terms.operations import JoinOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
 from harness.turn.slots.keys import (
@@ -1670,11 +1670,50 @@ def _joined_keys(sets: Sequence[set[str]]) -> list[set[str]]:
     return merged
 
 
+def _level_tables(
+    tables: Sequence[_Members],
+    grouped: Sequence[set[str]],
+    keyed: Mapping[str, _KeyUnit],
+    barred: _Barred,
+    currencies: HeldCurrencies,
+) -> None:
+    """Move to current prices, each in its own currency, the amounts of each of `tables`, those
+    one table shows side by side, that `_solved` left in different prices, with the amounts
+    `grouped` holds them to and those other tables show beside them. All of these move, or
+    none where one is not served in current prices, or is in constant ones that the user or
+    the plan chose."""
+    unit_of = {
+        key: unit
+        for key, entry in keyed.items()
+        if not entry.share and (unit := entry.unit or entry.searched) is not None
+    }
+    rows = [{key for key, _ in table if key in unit_of} for table in tables]
+    for keys in _joined_keys([*grouped, *(row for row in rows if row)]):
+        shown = [row for row in rows if row <= keys]
+        if all(len({(unit_of[k].prices, unit_of[k].base_year) for k in row}) < 2 for row in shown):
+            continue
+        moved = {
+            key: UnitChoice(currency=unit_of[key].currency, prices=UnitPrices.CURRENT)
+            for key in keys
+            if key in unit_of and unit_of[key].prices is not UnitPrices.CURRENT
+        }
+        if all(
+            not keyed[key].chosen
+            and keyed[key].worded is None
+            and (key, unit.model_dump_json()) not in barred
+            and _offers(keyed[key], unit, currencies)
+            for key, unit in moved.items()
+        ):
+            for key, unit in moved.items():
+                keyed[key].unit, keyed[key].beside = unit, None
+
+
 def _solved(
     groups: Sequence[_Members],
     keyed: Mapping[str, _KeyUnit],
     barred: _Barred,
     *,
+    tables: Sequence[_Members] = (),
     choosing: bool,
     currencies: HeldCurrencies,
     last: Sequence[ShownMoney],
@@ -1692,8 +1731,9 @@ def _solved(
     prices, and leave the plan's unit to the other amounts: constant prices use a price index of
     each provider's or country's own, so a share of them is another share.
 
-    Any other part is read in the plan's unit, else its own, else current prices. `barred`
-    holds the units a part could not be read in. In a conversation whose parts take no default
+    Any other part is read in the plan's unit, else its own, else current prices. Amounts one
+    of `tables` shows side by side that come out in different prices are read in current ones
+    (`_level_tables`). `barred` holds the units a part could not be read in. In a conversation whose parts take no default
     (`choosing` unset) only the parts with a decision and those a share reads take a unit."""
     priced = {
         key: entry
@@ -1753,6 +1793,8 @@ def _solved(
             return served
         for entry in entries:
             entry.unit, entry.beside = served, beside
+    if choosing:
+        _level_tables(tables, grouped, keyed, barred, currencies)
     return _fixed_apart(groups, keyed)
 
 
@@ -2364,6 +2406,12 @@ async def _read_in_units(
         for ratio, (top, bottom) in quotient_sides(operations).items()
         if ratio in ratios
     ]
+    money = {read.requirement.id for read in reads if _of_money(read)}
+    joined = [
+        money_read(operations, operation.id, money=money)
+        for operation in operations.values()
+        if isinstance(operation, JoinOperation)
+    ]
     origins = windowed_origins(state)
     pins = {read.requirement.source_spec_id for read in reads} - {None}
     stated = {origins.get(pin, pin) for pin in pins}
@@ -2378,6 +2426,7 @@ async def _read_in_units(
             together,
             keyed,
             barred,
+            tables=_groups(joined, keyed),
             choosing=choosing,
             currencies=currencies,
             last=last_money(state),
@@ -2426,12 +2475,13 @@ def drafted_units(
     reads: Sequence[DraftedRead],
     *,
     combined: Sequence[Container[str]] = (),
+    tabled: Sequence[Container[str]] = (),
     editing: Plan | None = None,
 ) -> dict[str, tuple[UnitChoice, str | None]]:
     """The unit a plan over `reads` settles each in before Search is asked, by step id, as
     `price_plan_reads` settles them (`_solved`), with Search's words for it where the dataset is
     served in it, which name whose prices deflated it (`unit_label`). `combined` holds the
-    reads each operation holds to one unit, and `editing` is the plan a draft edits. None for a read of no money, or for any where the
+    reads each operation holds to one unit, `tabled` those each join sets side by side, and `editing` is the plan a draft edits. None for a read of no money, or for any where the
     plan is refused."""
     held = {
         **cast("Mapping[str, Any]", state),
@@ -2465,6 +2515,7 @@ def drafted_units(
         _groups(combined, keyed),
         keyed,
         {},
+        tables=_groups(tabled, keyed),
         choosing=may_record(view, decides=True),
         currencies=held_currency_offers(view),
         last=last_money(view),
@@ -2612,10 +2663,12 @@ async def price_plan_reads(
     conversation holds data of the plan in, constant prices before current ones and the
     latest decided first; else the one the last turn that showed money used, where every
     amount offers it; else, as a fetch chooses, constant prices over several years and
-    current prices over one. Two things leave it (`_solved`).
+    current prices over one. Three things leave it (`_solved`).
     Amounts compared or added that cannot all be read in the plan's unit are read in current
     prices. An amount nothing combines that cannot be read in it keeps its own, or is read in
-    current prices where that is not served either. A requirement stating a unit keeps it, and a unit the user chose for a part gives way to
+    current prices where that is not served either. Amounts a join shows side by side in one
+    table that would be in different prices are read in current prices too, where each is served
+    in them and the user chose constant prices for none. A requirement stating a unit keeps it, and a unit the user chose for a part gives way to
     no other: the plan is referred back where it cannot be served.
 
     A share, or a ratio of two amounts of money (`_money_ratios`), is worked out in current
