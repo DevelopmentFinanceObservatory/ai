@@ -56,6 +56,7 @@ from harness.plan.model.plan import (
     split_of,
     unstated_result_scopes,
     with_authored_requirements,
+    with_share_copies,
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -7180,6 +7181,39 @@ def test_requirements_dropping_a_whole_drop_its_sum(decision: DecisionFactory) -
 
     assert rebuilt.whole_sums == ()
     assert rebuilt.evidence_requirements == tuple(restated)
+
+
+def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
+    decision: DecisionFactory,
+) -> None:
+    """G7 aid to Africa by year, beside its share of G7 aid to every recipient. The whole is
+    read for the share alone, so it has no copy, and is the whole of the part's copy."""
+    shown = aggregate_of("by_year", "g7_africa_aid", GroupBy.PERIOD, decision_ids=())
+    plan = _plan(
+        decision(),
+        question="G7 aid to Africa, and its share of its total aid since the earliest year",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[*_g7_africa_share(whole=_G7_WHOLE), shown],
+    )
+
+    split = with_share_copies(plan, ["g7_africa_aid"])
+
+    ((copy_id, origin_id),) = [(c.copy_id, c.origin_id) for c in split.share_copies]
+    assert origin_id == "g7_africa_aid"
+    share, whole = split.requirement("g7_africa_share"), split.requirement("g7_total_aid")
+    assert isinstance(share, ShareOfRequirement) and share.numerator.input_id == copy_id
+    assert isinstance(whole, DatasetRequirement) and whole.whole_of is not None
+    assert whole.whole_of.part == copy_id
+    assert split.requirement("by_year") == shown
+    # A stored plan loads as it is, and gives back the plan the model wrote.
+    assert Plan.model_validate(split.model_dump(mode="json")) == split
+    assert authored(split) == authored(plan)
+    assert with_authored_requirements(split, authored(split).evidence_requirements) == split
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"share_copies": [{"copy_id": copy_id, "origin_id": "g7_total_aid"}]}
+        )
 
 
 def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(

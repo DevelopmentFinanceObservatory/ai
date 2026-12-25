@@ -55,7 +55,14 @@ and takes the unit another fetch of its turn chose. Words
 that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
 money by money is read in current prices unless the user chose a unit or the conversation
 holds both amounts in one, and decides no prices for later reads. Amounts compared or added
-that cannot all be read in the plan's unit are read in current prices. An edit that moves
+that cannot all be read in the plan's unit are read in current prices. A share of money is
+calculated in current prices, for one year, for each of several, and pooled over years,
+whatever prices the user, the conversation, or the plan gives its amounts: the constant prices
+of each donor use that donor's own price index, so a share of them differs. An amount the plan
+also shows keeps its own prices, and the share reads a copy of it
+(`harness.plan.model.plan.Plan.share_copies`). The plan card and the answer say so
+(`harness.agents.planner.translate.asked_prices.share_prices`). Where an amount of the share
+has no current prices, the share follows the plan's rule for amounts it combines. An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
 reader hears why. The model writes the words of a search and the unit of a read, so prices they name count only

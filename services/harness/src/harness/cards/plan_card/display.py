@@ -82,7 +82,7 @@ from harness.cards.plan_card.titles import (
 )
 from harness.pipeline.compilation.unit_pairs import money_read, money_taken
 from harness.pipeline.evidence.spoken import money_agrees, years_agree
-from harness.pipeline.prices import source_unit
+from harness.pipeline.prices import shares_of_money, source_unit
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
 from harness.plan.model.plan import Plan, answering_results, frame_shapes, served_periods
@@ -219,7 +219,8 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
 
     A retrieval's description is Search's account of its source
     (`SelectedSource.sentence`), else the requirement in words; any other
-    step's is its `steps.sentence`. A step whose result answers ends its
+    step's is its `steps.sentence`, and a share of amounts in current prices says so
+    (`harness.pipeline.prices.shares_of_money`). A step whose result answers ends its
     description with how many figures the result gives (`answer_scopes`).
 
     Requires a compiled plan, as `step_rows` does.
@@ -229,6 +230,11 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
     shown = shown_plan(plan)
     labels = _step_labels(plan, shown, _concepts(shown).names)
     answer = _answer_step(plan, shown)
+    in_current = {
+        share
+        for share, units in shares_of_money(plan).items()
+        if all(unit.prices == "current" for unit in units)
+    }
     rows: list[dict[str, object]] = []
     for step, requirement, result in stepped(plan, shown):
         source = selected_source(requirement.id, shown)
@@ -236,6 +242,8 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
             description = full_stop(source.sentence)
         else:
             description = sentence(requirement, shown)
+        if requirement.id in in_current:
+            description += f" Calculated in {CURRENT_PRICES}."
         rows.append(
             {
                 "id": step.id,

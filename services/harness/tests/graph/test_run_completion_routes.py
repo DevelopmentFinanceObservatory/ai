@@ -79,6 +79,8 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     unit = UnitChoice.model_validate({"currency": "USD", "prices": "constant", "base_year": 2022})
     money = PartMoney(Part("part:debt", "spec_debt", None), ShownMoney(unit=unit))
     monkeypatch.setattr(resume_module, "plan_money", lambda *a: [money])
+    shares = "The share is calculated in current prices."
+    monkeypatch.setattr(resume_module, "share_prices", lambda *a: (shares,))
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
     publisher = FlakyPublisher()
@@ -120,7 +122,7 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     (resumed,) = runs["runs"]
     assert (resumed["run_id"], resumed["status"]) == (body["run"]["run_id"], "completed")
     assert [frame["frame"] for frame in resumed["frames"]]
-    assert resumed["totals"] == [total]
+    assert resumed["totals"] == [shares, total]
     # Its figures are shown now, so the default its plan read them in lasts.
     kept = store.current(PRINCIPAL, CONVERSATION).turns[-1]["price_decisions"]
     assert kept["part:debt"]["source"] == "default"

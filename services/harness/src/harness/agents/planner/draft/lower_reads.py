@@ -363,7 +363,9 @@ def _plain(words: str) -> str:
 def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     """Whether the plan is sure to read `step`, a read of a reading, in `unit`: pricing's own
     rule over the readings the draft reads (`Readings.plan_units`) settles it so. A unit in
-    constant prices with no base year is any in its currency. Reads a step combines with it
+    constant prices with no base year is any in its currency, and so is any on a read only
+    shares are worked out from, which is in current prices whatever it states. Reads a step
+    combines with it
     are in one unit where their words agree too, since constant prices differ where their words
     do, as donor prices do from recipient prices. A read of a measure with no reading may bring
     constant prices in, where it states another unit or covers several years."""
@@ -374,6 +376,8 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     if (own := settled.get(step.id)) is None:
         return False
     held = own[0]
+    if _only_for_shares(state, step):
+        return unit.currency == held.currency
     if (unit.currency, unit.prices) != (held.currency, held.prices.value) or unit.base_year not in (
         None,
         held.base_year,
@@ -390,6 +394,31 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     beside = {read for group in combined if step.id in group for read in group}
     words = {settled[read][1] if read in settled else None for read in beside | {step.id}}
     return not constant or len(beside) < 2 or (len(words) == 1 and None not in words)
+
+
+def _only_for_shares(state: Lowering, step: Step) -> bool:
+    """Whether nothing but shares reads `step`, and no ask is answered with it."""
+    pending = [step]
+    seen: set[str] = set()
+    while pending:
+        read = pending.pop()
+        if read.id in seen:
+            continue
+        seen.add(read.id)
+        readers = [
+            each
+            for each in state.draft.steps
+            if read.id in inputs(each) and not (each.op in _SHARES and each.how != "ratio")
+        ]
+        shared = any(
+            read.id in inputs(each)
+            for each in state.draft.steps
+            if each.op in _SHARES and each.how != "ratio"
+        )
+        if read.ask or not (readers or shared):
+            return False
+        pending += readers
+    return True
 
 
 def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
@@ -424,8 +453,11 @@ def _operations(
         other = step.with_ or step.per
         if step.op not in (Op.COMPARE, Op.SHARE_OF) or step.of is None or other is None:
             continue
+        if step.op is Op.SHARE_OF and step.how != "ratio":
+            # A share's amounts are in current prices, apart from the plan's other money.
+            continue
         sides = tuple(frozenset(r.id for r in state.reads_of(side)) for side in (step.of, other))
-        if step.op is Op.SHARE_OF and step.how == "ratio":
+        if step.op is Op.SHARE_OF:
             divided.append((sides[0], sides[1]))
         else:
             combined.append(sides[0] | sides[1])

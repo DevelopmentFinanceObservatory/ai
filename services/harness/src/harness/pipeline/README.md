@@ -472,7 +472,7 @@ not hold the numerator, such as each donor's aid over one donor's total. A `quot
 takes any pair of units, as money over a population needs. A plan's money is read in one
 unit before the compile (`harness.turn.price_gate.price_plan_reads`), but two amounts of
 money divided are read in current prices unless the user chose a unit or the conversation
-holds both in one. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
+holds both in one, and a share's amounts are read in current prices. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
 source declares a unit ref, and analysis-mcp states the result in the unit the two
 compose. A quotient's numerator is keyed by `axis` and its denominator by
 `denominator_axis`, each resolved on that side's own frame, and `denominator_by`
