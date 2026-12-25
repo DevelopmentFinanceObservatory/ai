@@ -5838,6 +5838,9 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     }
     assert surface.tools == ["search"]
     assert load_plan(ctx.state) is None
+    # Another plan may find the total, so the decline is permitted, not required.
+    assert UNSUPPORTED_SLOT.read(ctx.state) == frozenset()
+    assert OPTIONAL_DECLINES_SLOT.read(ctx.state) == {UnsupportedOperation.UNSUPPORTED_ASK}
 
 
 class _WarnedCompiles(BasisCompiles):

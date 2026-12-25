@@ -306,6 +306,11 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     elif not step.per_period and not marked and span is not None and span[0] != span[1]:
         start = end = latest
         bounds = ("latest", "latest")
+    years = (start, end) if start is not None else (span or (None, None))
+    summed = body.get("reduction") == "sum" and not step.per_period and years[0] != years[1]
+    if summed and _holds_shares(state, body["input_id"]):
+        # Yearly shares add up to no share, so a ranking over years takes their mean too.
+        body["reduction"] = "mean"
     if start is not None and end is not None:
         body["window_start"], body["window_end"] = start, end
         if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
@@ -472,8 +477,12 @@ def same_years(state: Lowering, step: Step, left: str, right: str) -> tuple[str,
 
 
 def one_span_when_collapsed(state: Lowering, step: Step) -> None:
-    """Mark `step` one span when either input's years were put to one figure."""
-    if any(ref not in state.periods for ref in inputs(step)):
+    """Mark `step` one span when either input's years were put to one figure, as the program
+    or as lowering wrote it."""
+    lowered = [
+        ref for r in state.requirements if r["id"] == step.id for ref in requirement_inputs(r)
+    ]
+    if any(ref not in state.periods for ref in (*inputs(step), *lowered)):
         one_span(state, step.id)
 
 
@@ -567,6 +576,15 @@ def scope_not_taken(state: Lowering, step: Step) -> None:
 
 def open_upstream(state: Lowering, step: Step, side: str) -> bool:
     return any(side in state.across.get(read.id, ()) for read in state.reads_of(step.id))
+
+
+def _holds_shares(state: Lowering, requirement_id: str) -> bool:
+    """Whether lowered requirement `requirement_id` holds the figures of a share, kept through
+    each filter."""
+    requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
+    if requirement is not None and requirement["kind"] == "filter":
+        return _holds_shares(state, requirement["input_id"])
+    return requirement is not None and requirement["kind"] == "share_of"
 
 
 def _per_unit(state: Lowering, requirement_id: str) -> bool:

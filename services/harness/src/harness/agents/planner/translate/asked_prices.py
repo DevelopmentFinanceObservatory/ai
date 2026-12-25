@@ -60,15 +60,12 @@ def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[U
     return {share: units for share, units in shares_of_money(plan).items() if share in ran}
 
 
-def share_prices(
-    state: SessionState, plan: Plan, stopped: Collection[str] = (), *, only_why: bool = False
-) -> tuple[str, ...]:
+def share_prices(state: SessionState, plan: Plan, stopped: Collection[str] = ()) -> tuple[str, ...]:
     """A sentence on the prices the shares and ratios of money in `plan` are calculated in, less
     those of the answering steps `stopped`: current ones, with why where the user asked for
     constant prices or an amount beside them is in constant ones, else the prices their amounts
     have, with why where pricing found that not all of these have current ones
-    (`harness.plan.model.requirements.MoneyShare`). With `only_why`, nothing where there is no
-    reason to give."""
+    (`harness.plan.model.requirements.MoneyShare`)."""
     shares = _shares_shown(plan, stopped)
     units = {unit for each in shares.values() for unit in each}
     constant = {
@@ -97,8 +94,6 @@ def share_prices(
                 if ratios
                 else "each donor's constant prices use their own price index"
             )
-    if why is None and only_why:
-        return ()
     said = f"{_opening(shares, ratios)} calculated in "
     said += " and ".join(sorted(constant)) or CURRENT_PRICES
     return (f"{said}, because {why}." if why else f"{said}.",)

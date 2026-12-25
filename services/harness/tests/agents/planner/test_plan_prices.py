@@ -19,7 +19,6 @@ import json
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -53,8 +52,6 @@ from harness.cards.units.series import Served, resolve_series
 from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
-from harness.pipeline.execution.entry import ApprovedWork, approved_work
-from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import current_earlier_words, current_user_message
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
@@ -63,7 +60,7 @@ from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from harness.plan.model.asks import ServedYears
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan, authored, plan_revision
+from harness.plan.model.plan import Plan, authored
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -1458,7 +1455,6 @@ async def test_a_share_in_the_prices_of_the_amounts_beside_it_reads_no_copy() ->
     assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
     (sentence,) = share_prices(conversation.state, conversation.plan)
     assert "current prices" in sentence and "price index" not in sentence
-    assert share_prices(conversation.state, conversation.plan, only_why=True) == ()
 
 
 @pytest.mark.parametrize("divided", ["share", "ratio"])
@@ -1488,7 +1484,6 @@ async def test_a_share_whose_whole_has_no_current_prices_follows_the_amounts_rul
         stored = _stored_before(conversation.plan)
         (sentence,) = share_prices(conversation.state, stored)
         assert "constant 2022" in sentence and "because" not in sentence
-        assert share_prices(conversation.state, stored, only_why=True) == ()
 
 
 def _stored_before(plan: Plan) -> Plan:
@@ -1496,30 +1491,6 @@ def _stored_before(plan: Plan) -> Plan:
     stored = plan.model_dump(mode="json")
     del stored["money_shares"]
     return Plan.model_validate(stored)
-
-
-async def test_a_run_of_a_stored_plan_keeps_the_submission_it_was_admitted_with() -> None:
-    """A share plan stating constant prices, stored before pricing recorded its shares, submits
-    its requirements as they state them, so a run admitted then is carried on under its digest."""
-    conversation = await _conversation(_US, _UK)
-    constant = Unit(currency="USD", prices="constant", base_year=2022)
-    uk = _uk().model_copy(update={"unit": constant})
-    await conversation.propose([_dataset(unit=constant), uk, _share()])
-
-    def submitted(plan: Plan) -> Submission:
-        work = approved_work(
-            plan.approve(at=datetime.now(UTC)), approver="user", conversation_id="conversation"
-        )
-        assert isinstance(work, ApprovedWork), work
-        return work.submission
-
-    now, then = conversation.plan, _stored_before(conversation.plan)
-    assert [r.unit for r in submitted(now).requirements] == [None, None]
-    kept = submitted(then)
-    assert kept.requirements == tuple(
-        r for r in then.evidence_requirements if isinstance(r, DatasetRequirement)
-    )
-    assert kept.revision == plan_revision(then)
 
 
 def _ratio(

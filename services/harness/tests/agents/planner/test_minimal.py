@@ -339,7 +339,41 @@ async def test_two_generations_that_call_no_tool_end_the_run() -> None:
     assert len(model.requests) == 2
 
 
-def test_a_translation_refusal_names_the_draft_step_in_draft_words() -> None:
+@pytest.mark.parametrize(
+    ("unfound", "pin", "step"),
+    [("total", None, "share"), ("kenya", None, ""), ("total", "spec_a", "")],
+    ids=["whole", "part", "whole-with-data"],
+)
+def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
+    unfound: str, pin: str | None, step: str
+) -> None:
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "kenya", "spec": "a"}, {"id": "total", "measure": "aid"}],
+            "steps": [
+                {"id": "summed", "op": "aggregate", "of": "total"},
+                {"id": "share", "op": "share_of", "of": "kenya", "per": "summed", "how": "share"},
+            ],
+        }
+    )
+    basis = {"requirement_id": unfound, "spec_id": pin, "step_id": "share", "option_ids": []}
+
+    [problem] = admission_problems(
+        {
+            "code": "operation_unsupported",
+            "detail": {"operation": "unsupported_ask", "basis": basis},
+        },
+        {},
+        ("kenya", "total", "summed", "share"),
+        draft.steps,
+    )
+
+    assert problem["step"] == step
+    assert ("share_of_total" in problem["say"]) is bool(step)
+
+
+@pytest.mark.parametrize("constraint", ["share_axis_required", "share_part_outside_whole"])
+def test_a_translation_refusal_names_the_draft_step_in_draft_words(constraint: str) -> None:
     ids = ("oda", "top")
     unmeetable = translation_problems(
         {
@@ -360,7 +394,7 @@ def test_a_translation_refusal_names_the_draft_step_in_draft_words() -> None:
             "kind": "requirement_needs_repair",
             "requirement_id": "top",
             "reason": "the share divides several members by one total",
-            "constraint": "share_axis_required",
+            "constraint": constraint,
             "repair": "set the share's `axis` to the role it is taken per",
         },
         ids,

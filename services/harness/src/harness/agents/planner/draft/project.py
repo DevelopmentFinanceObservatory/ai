@@ -652,6 +652,15 @@ def _unfiltered(step_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> Mapping
     return requirement
 
 
+def _totalled(ref: str, by_id: Mapping[str, dict[str, Any]], whole: str) -> str:
+    """What the numerator `ref` of a share totals where `whole`, the denominator, is a total of
+    the whole Search derives, else `ref` itself."""
+    top, bottom = by_id.get(ref, {}), by_id.get(whole, {})
+    if bottom.get("kind") != "aggregate" or top.get("kind") != "aggregate":
+        return ref
+    return top["input_id"] if top["reduction"] == bottom["reduction"] else ref
+
+
 def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
     """The requirements lowering writes itself, told by their shape alone: the filter
     after a read of its latest years, a place-level filter alone after a read over every
@@ -674,13 +683,19 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
             if len(users) == 1 and latest_years_kept(users[0]) is not None:
                 # The whole of a read of its latest years, kept to the same years.
                 read, users = users[0]["id"], readers.get(users[0]["id"], [])
+            added = {requirement["id"]}
+            if len(users) == 1 and users[0]["kind"] == "aggregate":
+                # The whole of a total of its part, totalled the same way.
+                added.add(read := users[0]["id"])
+                users = readers.get(read, [])
             share = users[0] if len(users) == 1 else {}
             if (
                 share.get("kind") == "share_of"
                 and share["denominator"]["input_id"] == read
-                and through(share["numerator"]["input_id"]) == requirement["whole_of"]["part"]
+                and through(_totalled(share["numerator"]["input_id"], by_id, read))
+                == requirement["whole_of"]["part"]
             ):
-                folded.add(requirement["id"])
+                folded |= added
             else:
                 raise InexpressibleError(
                     f"{requirement['id']}: a whole read by anything but the share of its part"
@@ -900,9 +915,11 @@ def _share_step(
     step_id = requirement["id"]
     numerator = _side(requirement, "numerator")
     denominator = _side(requirement, "denominator")
-    whole = _unfiltered(denominator, by_id).get("whole_of")
+    divided = by_id.get(denominator, {})
+    under = divided["input_id"] if divided.get("kind") == "aggregate" else denominator
+    whole = _unfiltered(under, by_id).get("whole_of")
     if whole is not None:
-        if whole["part"] != ref(numerator):
+        if whole["part"] != ref(_totalled(numerator, by_id, denominator)):
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=whole["axis"])
     if numerator == denominator:

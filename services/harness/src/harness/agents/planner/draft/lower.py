@@ -32,10 +32,12 @@ from harness.agents.planner.draft.lower_ops import (
 from harness.agents.planner.draft.lower_reads import (
     change_asks,
     collapses_years,
+    divides_money,
     feeds,
     keeps_years,
     lower_read,
     newest_years,
+    rests_on_yearly_share,
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
@@ -313,6 +315,8 @@ def _lower_step(state: Lowering, step: Step) -> None:
 def _lower_aggregate(state: Lowering, step: Step) -> None:
     assert step.of is not None
     collapses = collapses_years(state, step)
+    if collapses and step.how in (None, "sum"):
+        _shares_not_summed(state, step, state.steps[step.of])
     add(
         state,
         step,
@@ -325,6 +329,54 @@ def _lower_aggregate(state: Lowering, step: Step) -> None:
     )
     if collapses:
         one_span(state, step.id)
+
+
+def _shares_not_summed(state: Lowering, step: Step, shares: Step) -> bool:
+    """Whether `step` would add the yearly shares of `shares` into one figure, with the problem:
+    a share over several years is the total of its part over the total of its whole."""
+    if not rests_on_yearly_share(state, shares):
+        return False
+    state.problems.append(
+        Problem(
+            step.id,
+            "of",
+            "shares_not_summed",
+            "yearly shares add up to no share: total each side over the years with aggregate, "
+            "then take the share of the two totals",
+        )
+    )
+    return True
+
+
+def _pools_years(state: Lowering, step: Step, *sides: str) -> bool:
+    """Whether share `step` puts its years to one figure, by dividing the totals of its
+    `sides`, as lowered, over the years: every ask it answers is marked across years, no step
+    reads its yearly shares, and the user picked no average of them. A side held member by
+    member keeps its years, since a total sums the members away."""
+    return (
+        state.marked(step.ask)
+        and not state.consumers.get(step.id)
+        and (step.picked is None or step.picked.years != "mean")
+        and all((span := state.periods.get(side)) and span[0] != span[1] for side in sides)
+        and not any(_member_sides(state, side) for side in sides)
+        and divides_money(state, step)
+    )
+
+
+def _years_total(state: Lowering, step: Step, side: str, group_by: Sequence[str] = ()) -> str:
+    """Add the total of `side`, as lowered, over its years for share `step`; its id."""
+    if step.picked is not None and step.picked.years is not None:
+        state.used.add((step.id, "years"))
+    total = free_id(state, f"{side}_years")
+    body = {
+        "kind": "aggregate",
+        "input_id": side,
+        "reduction": "sum",
+        "group_by": list(group_by),
+    }
+    add(state, step, body, id_=total)
+    one_span(state, total)
+    return total
 
 
 def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
@@ -412,6 +464,8 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
         return
     reads = state.reads_of(step.id)
     if not kept and any(state.across.get(read.id) for read in reads):
+        return
+    if picked != "mean" and summed and _shares_not_summed(state, step, step):
         return
     total = free_id(state, f"{step.id}_total")
     if stated is not None:
@@ -718,24 +772,36 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
     if open_upstream(state, part, step.over):
         add_pooled_share(state, step, of, of, axis=step.over)
         return
+    # The read the whole is counted from, and the total of it that `of` may name.
+    total = None
+    if part.op is Op.AGGREGATE and part.of is not None and part.how in (None, "sum"):
+        total = next((r for r in state.requirements if r["id"] == part.id), None)
+        if total is not None and (
+            "entity" not in total["group_by"] or _one_party_per_side(state, part.of)
+        ):
+            part = state.steps[part.of]
     if part.op is not Op.READ:
         state.problems.append(
             Problem(
                 step.id,
                 "of",
                 "whole_needs_read",
-                "share_of_total takes a read, or an aggregate by sector over sector; "
+                "share_of_total takes a read or a total of one, or an aggregate by sector over "
+                "sector; "
                 "for a share of another step's total, use share_of with how=share",
             )
         )
         return
     # The read itself, which `of` may name through the filters after it.
-    lowered = next((r for r in state.requirements if r["id"] == step.of), None)
+    lowered = next((r for r in state.requirements if r["id"] == part.id), None)
     if lowered is None:
         # The read did not lower; its own problem says why.
         return
     scope_not_taken(state, step)
-    whole_id = free_id(state, f"{step.of}_whole")
+    group_by = None if total is None else [c for c in total["group_by"] if c == "period"]
+    if total is None and _pools_years(state, step, of):
+        of, group_by = _years_total(state, step, of), []
+    whole_id = free_id(state, f"{part.id}_whole")
     add(
         state,
         step,
@@ -744,13 +810,19 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             "measure": lowered["measure"],
             "period": dict(lowered["period"]),
             **({"period_end_open": True} if lowered.get("period_end_open") else {}),
-            "whole_of": {"part": step.of, "axis": step.over},
+            "whole_of": {"part": part.id, "axis": step.over},
         },
         id_=whole_id,
     )
     # The whole is read over the part's own years, so both sides move together.
-    if (last := state.counted.get(of)) is not None:
-        whole_id = keep_latest_years(state, step, whole_id, last, latest=state.latest[of])
+    read_id = input_id(state, part.id)
+    if (last := state.counted.get(read_id)) is not None:
+        whole_id = keep_latest_years(state, step, whole_id, last, latest=state.latest[read_id])
+    if group_by is not None:
+        span = state.periods.get(of)
+        whole_id = _years_total(state, step, whole_id, group_by)
+        if span is not None:
+            state.periods[whole_id] = span
     add(
         state,
         step,
@@ -760,6 +832,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             "denominator": {"input_id": whole_id},
         },
     )
+    one_span_when_collapsed(state, step)
 
 
 def _lower_share_of(state: Lowering, step: Step) -> None:
@@ -783,6 +856,9 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
     numerator, denominator = same_years(
         state, step, input_id(state, step.of), input_id(state, step.per)
     )
+    if _pools_years(state, step, numerator, denominator):
+        numerator = _years_total(state, step, numerator)
+        denominator = _years_total(state, step, denominator)
     top, bottom = _member_sides(state, numerator), _member_sides(state, denominator)
     # A share of a read in itself, or of a result resting on that read, is each member's
     # share of the read's one total.

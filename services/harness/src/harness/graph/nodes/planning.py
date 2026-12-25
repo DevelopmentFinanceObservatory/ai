@@ -12,7 +12,7 @@ from typing import Any, cast
 from harness.agents.host import switch_outcome
 from harness.agents.host.events import GraphEvent, PlannerStarted
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
-from harness.agents.planner.translate.asked_prices import prices_not_as_asked, share_prices
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import switch as switch_module
@@ -303,10 +303,8 @@ async def _draft(
         ORCHESTRATOR_RETRY_NOTE_SLOT.write(ctx.state, None)
     if pick is None:
         # The user reads what the plan could not put in the prices they asked for before
-        # approving it, and why a share is in other prices. Its row on the card says which.
-        state = cast(SessionState, ctx.state)
-        notes += prices_not_as_asked(state, planner_plan)
-        notes += share_prices(state, planner_plan, only_why=True)
+        # approving it. The row of a share on the card says its prices, and the answer why.
+        notes += prices_not_as_asked(cast(SessionState, ctx.state), planner_plan)
     return Next(
         "ok",
         plan_card(
