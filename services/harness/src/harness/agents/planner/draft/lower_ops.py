@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from common.reading.figures import unit_reading
 from common.reading.lists import joined
 
 from harness.agents.planner.draft.model import (
@@ -308,8 +309,8 @@ def lower_top_n(state: Lowering, step: Step) -> None:
         bounds = ("latest", "latest")
     years = (start, end) if start is not None else (span or (None, None))
     summed = body.get("reduction") == "sum" and not step.per_period and years[0] != years[1]
-    if summed and _holds_shares(state, body["input_id"]):
-        # Yearly shares add up to no share, so a ranking over years takes their mean too.
+    if summed and holds_rates(state, body["input_id"]):
+        # Yearly shares and rates add up to none, so a ranking over years takes their mean too.
         body["reduction"] = "mean"
     if start is not None and end is not None:
         body["window_start"], body["window_end"] = start, end
@@ -578,13 +579,28 @@ def open_upstream(state: Lowering, step: Step, side: str) -> bool:
     return any(side in state.across.get(read.id, ()) for read in state.reads_of(step.id))
 
 
-def _holds_shares(state: Lowering, requirement_id: str) -> bool:
-    """Whether lowered requirement `requirement_id` holds the figures of a share, kept through
-    each filter."""
+def holds_rates(state: Lowering, requirement_id: str) -> bool:
+    """Whether lowered requirement `requirement_id` holds figures no sum over years keeps the
+    unit of: a share's, a quotient's (`_per_unit`), or those of a read whose reading is
+    published as a per cent or a rate, kept through each filter and aggregate."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
-    if requirement is not None and requirement["kind"] == "filter":
-        return _holds_shares(state, requirement["input_id"])
-    return requirement is not None and requirement["kind"] == "share_of"
+    if requirement is None:
+        return False
+    match requirement["kind"]:
+        case "share_of":
+            return True
+        case "dataset":
+            reading = state.readings.readings.get(str(requirement.get("source_spec_id")))
+            source = reading.source if reading is not None else None
+            return (
+                source is not None
+                and source.unit_ref is not None
+                and unit_reading(source.unit_ref, label=source.unit_label).kind
+                in ("percent", "rate")
+            )
+        case "filter" | "aggregate":
+            return holds_rates(state, requirement["input_id"])
+    return _per_unit(state, requirement_id)
 
 
 def _per_unit(state: Lowering, requirement_id: str) -> bool:

@@ -4540,6 +4540,38 @@ def test_yearly_shares_are_not_added_over_years(after: dict[str, Any]) -> None:
     assert [(p.step, p.code) for p in raised.value.problems] == [("sum", "shares_not_summed")]
 
 
+@pytest.mark.parametrize("unit", ["Percent", "CurrencyUSD"])
+def test_yearly_rates_are_averaged_and_yearly_amounts_added(
+    source: Callable[..., SelectedSource], unit: str
+) -> None:
+    """A series published as a per cent, ranked, totalled, and put to one figure by the server."""
+    base = _across_years()
+    [spec] = base.readings
+    held = source(unit_ref=unit, unit_label=unit)
+    readings = dataclasses.replace(
+        base,
+        asks=base.asks * 3,
+        readings={spec: dataclasses.replace(base.readings[spec], source=held)},
+    )
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {**_DEBT, "spec": spec},
+                {"id": "total", "op": "aggregate", "of": "debt", "over": "years", "ask": [1]},
+                {"id": "top", "op": "top_n", "of": "debt", "by": "debtor", "ask": [2]},
+            ]
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    reductions = {r["id"]: r.get("reduction") for r in lowered.evidence_requirements}
+    how = "mean" if unit == "Percent" else "sum"
+    assert reductions == {"debt": None, "total": how, "top": how, "debt_total": how}
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
 def test_a_ranking_of_yearly_shares_takes_their_mean() -> None:
     draft = Draft.model_validate(
         {

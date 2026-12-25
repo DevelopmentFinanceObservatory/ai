@@ -1339,6 +1339,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         # The second is a series inside the first.
         filled_pair="Adding years of {one} counts the same money again",
     ),
+    "composed_unit_sum_unsupported": FailureText(
+        "The percentages or rates of several years do not add up to one",
+        "so ask for their average, or one figure for the whole period",
+    ),
     # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
     "share_part_outside": FailureText(
         PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],

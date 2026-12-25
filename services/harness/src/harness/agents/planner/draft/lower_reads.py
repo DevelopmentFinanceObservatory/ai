@@ -408,7 +408,7 @@ def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
         {read.spec for read in state.reads_of(side) if read.id in money}
         for side in (step.of, step.per)
     )
-    return bool(top and bottom) and len(top | bottom) > 1
+    return bool(top and bottom) and top != bottom
 
 
 def divides_money(state: Lowering, step: Step) -> bool:

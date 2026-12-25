@@ -526,7 +526,7 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
     system's fault, whatever its own class says, and offers no second plan."""
     models = _planned("It could not be computed.")
     advice = "Ask about one sector."
-    surface = RefusingGetDataSurface("composed_unit_sum_unsupported", {"remedy": advice})
+    surface = RefusingGetDataSurface("operation_uncovered", {"remedy": advice})
     driver = _driver(pg_engine, models, tool_surface=surface)
 
     ran = await approve_turn(driver, _QUESTION)
@@ -535,7 +535,7 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
     assert not ran.cursor.state[ORCHESTRATOR_CALLS_KEY].get("plan_given_back")
     after_plan = agent_read(models.orchestrator.requests[-1])
     assert failure_sentence("internal_error") in after_plan
-    assert failure_sentence("composed_unit_sum_unsupported") not in after_plan
+    assert failure_sentence("operation_uncovered") not in after_plan
     # The tool's remedy is for a question at fault, and none is.
     assert advice not in after_plan
 
@@ -546,7 +546,8 @@ async def test_a_system_fault_ends_the_turn_worded_as_the_systems_fault(
         ("member_not_resolvable", {}),
         # The user is told data-mcp's remedy only once no new plan is left.
         ("member_not_resolvable", {"remedy": "Ask about one sector."}),
-        # Another facet is a plan the model can draft.
+        # Another facet, or an average in place of a sum of rates, is a plan the model can draft.
+        ("composed_unit_sum_unsupported", {}),
         ("facet_not_available", {}),
     ],
 )
