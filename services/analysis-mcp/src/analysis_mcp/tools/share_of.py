@@ -78,8 +78,8 @@ async def share_of(
         Literal["share", "quotient"],
         Field(
             description=(
-                "share (the default): the numerator as a per cent of its whole, in one unit. "
-                "quotient: one measure per unit of another in two different units, such as GDP "
+                "share (the default): a per cent of a total that contains the numerator. "
+                "quotient: any other division, such as one donor's aid over another's, or GDP "
                 "per person."
             )
         ),
@@ -88,9 +88,10 @@ async def share_of(
     """Divide a numerator by a denominator, per matched (key, period).
 
     `operation` picks the form. `share` (the default) gives the numerator's
-    share of its whole in per cent, unit `Percent` (5.3 means 5.3%), the unit
-    a published "% of GDP" series carries. `quotient` divides one measure by
-    another in different units, such as GDP by population; the result's unit
+    share of a total that contains it in per cent, unit `Percent` (5.3 means
+    5.3%), the unit a published "% of GDP" series carries. `quotient` is any
+    other division, in one unit or two, such as one donor's aid by another's
+    or GDP by population; the result's unit
     is "<numerator's unit> per <denominator's unit>", and a side that is a
     share, a growth rate or a quotient already refuses
     (`quotient_of_side_unit_unsupported`). Either way the result is one series
