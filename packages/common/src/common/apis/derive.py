@@ -366,6 +366,16 @@ def derived_version(
         raise AnswerUnusable("the version facts are outside the contract") from exc
 
 
+def derivation_of(facts: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the version `facts` states of a calculation says of how it was made, for its
+    frame's trace (`common.materialisation.trace.MaterialisationTrace.derivation`). `None`
+    for a version of a base dataset, which names no inputs."""
+    if not facts.get("inputs"):
+        return None
+    stated = ("inputs", "data_built_at", "resolved_periods", "warnings")
+    return {name: facts[name] for name in stated if facts.get(name)}
+
+
 def _version(
     facts: Mapping[str, Any], *, datasets: Mapping[str, str], read: Mapping[str, str]
 ) -> DerivedVersion:

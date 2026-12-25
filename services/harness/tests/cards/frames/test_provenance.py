@@ -11,7 +11,9 @@ which folds the version results of a lineage into the one dict the wire shapes r
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
+from typing import Any
 
 import pytest
 from harness.cards.frames.provenance import (
@@ -438,11 +440,28 @@ def test_a_stored_version_naming_its_dataset_by_a_bare_id_reads_as_a_reference()
     assert bare["version"]["dataset"] == _SPEC_A
 
 
-def test_the_retrieval_date_is_the_oldest_versions_build_date() -> None:
-    recent = _stated(_SPEC_A, source="A", built_at="2024-03-09T10:00:00Z")
-    stale = _stated(_SPEC_B, source="B", built_at="2019-05-01T00:00:00Z")
+_CALCULATED = {"inputs": {"data": "cv_" + "2" * 32}}
+_DATED = {"data_built_at": "2019-05-01T00:00:00Z"}
 
-    assert lineage_retrieval_date((recent, stale)) == date(2019, 5, 1)
+
+@pytest.mark.parametrize(
+    ("built_at", "stated", "dated"),
+    [
+        pytest.param("2019-05-01T00:00:00Z", {}, date(2019, 5, 1), id="stored"),
+        pytest.param(BUILT_AT, _CALCULATED | _DATED, date(2019, 5, 1), id="calculated"),
+        pytest.param("2019-05-01T00:00:00Z", _CALCULATED, None, id="calculated-of-unknown-age"),
+    ],
+)
+def test_the_retrieval_date_is_that_of_the_oldest_data(
+    built_at: str, stated: dict[str, Any], dated: date | None
+) -> None:
+    """The day a calculation was run is no date of its data."""
+    recent = _stated(_SPEC_A, source="A", built_at="2024-03-09T10:00:00Z")
+    stale = _stated(_SPEC_B, source="B", built_at=built_at)
+    version = {**stale.manifest["version"], **stated}
+    stale = replace(stale, manifest={**stale.manifest, "version": version})
+
+    assert lineage_retrieval_date((recent, stale)) == dated
 
 
 def test_merging_tags_each_warning_with_its_retrievals_spec_id() -> None:

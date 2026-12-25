@@ -25,6 +25,7 @@ from common.apis.derive import (
     DerivedVersion,
     DerivedWarning,
     build_derived,
+    derivation_of,
     derived_rows,
 )
 from common.apis.errors import ApisCallError
@@ -297,11 +298,7 @@ async def _store(version: DerivedVersion, rows: DerivedRows, *, timeout_s: float
         options={},
         dataset_content_version=ref.content_version,
         v2_version=True,
-        derivation={
-            name: version.facts[name]
-            for name in ("inputs", "resolved_periods", "warnings")
-            if version.facts.get(name)
-        },
+        derivation=derivation_of(version.facts),
         rendered_content_version=mint_content_version(
             frame_sha256=str(version.facts["rows_sha256"])
         ),

@@ -306,6 +306,20 @@ def _asked_of(recorded: dict[str, Any]) -> str:
     return recorded["result"]["derived"]["inputs"][0]["dataset_id"]
 
 
+def _recipient_of(recorded: dict[str, Any]) -> str:
+    """The recipient whose aid the `recorded` calculation adds up."""
+    return recorded.get("recipient") or recorded["definition"]["roles"]["recipient"][0]
+
+
+def _naming(recorded: dict[str, Any], *roles: str) -> dict[str, Any]:
+    """`recorded` over a dataset whose definition names `roles` alone."""
+    named = {"provider": ["country/FRA"], "recipient": [_recipient_of(recorded)]}
+    definition = {key: value for key, value in recorded["definition"].items() if key != "roles"}
+    if roles:
+        definition["roles"] = {role: named[role] for role in roles}
+    return recorded | {"definition": definition, "recipient": _recipient_of(recorded)}
+
+
 @pytest.fixture
 def aid_plan(
     decision: Callable[..., Decision],
@@ -323,7 +337,7 @@ def aid_plan(
     ) -> Plan:
         spec_id, definition = _asked_of(recorded), recorded["definition"]
         first, last = definition["window"]["from"], definition["window"]["to"]
-        ((place,),) = definition["roles"].values()
+        place = _recipient_of(recorded)
         aid = source(
             spec_id=spec_id,
             served_count=3,
@@ -402,7 +416,7 @@ def run_over(
         result = copy.deepcopy(recorded["result"])
         result["derived"] |= derived
         version, ref = result["version"], result["frame_ref"]
-        ((place,),) = recorded["definition"]["roles"].values()
+        place = _recipient_of(recorded)
         codes = recorded.get("codes", [None])
         _stats_by_manifest[ref["spec_id"], ref["content_version"]] = [
             {
@@ -438,11 +452,37 @@ def run_over(
     return run
 
 
+_OTHER = {"dataset_id": "spec_" + "9" * 32}
+_CRS_SECTOR = {"role": "crsPurpose", "level": 0}
+(_SUM,) = _NEPAL["result"]["derived"]["steps"]
+_ROLELESS, _ROLELESS_SECTORS = _naming(_NEPAL), _naming(_KENYA)
+_BETWEEN = _naming(_NEPAL, "provider", "recipient")
+
+
+def _by(*columns: Any) -> dict[str, Any]:
+    """A calculation of one step that adds a dataset up by `columns`."""
+    return {"steps": [_SUM | {"by": list(columns)}]}
+
+
+def _sectors(**column: Any) -> dict[str, Any]:
+    """The recorded breakdown's step, its code column changed by `column`."""
+    return _by(_CRS_SECTOR | column, "recipient")
+
+
 @pytest.mark.parametrize(
-    ("recorded", "breakdown", "steps"),
+    ("recorded", "breakdown", "derived"),
     [
-        pytest.param(_NEPAL, None, ["aid", "yearly", "change"], id="a-sum-and-its-growth"),
-        pytest.param(_KENYA, _BY_SECTOR, ["aid"], id="a-breakdown"),
+        pytest.param(_NEPAL, None, {}, id="a-sum-and-its-growth"),
+        pytest.param(_KENYA, _BY_SECTOR, {}, id="a-breakdown"),
+        pytest.param(_BETWEEN, None, _by("provider", "recipient"), id="a-provider-and-recipient"),
+        pytest.param(_ROLELESS, None, _by("place"), id="no-role-by-place"),
+        pytest.param(_ROLELESS, None, _by("period"), id="no-role-and-no-place"),
+        pytest.param(
+            _ROLELESS_SECTORS, _BY_SECTOR, _by("place", _CRS_SECTOR), id="no-role-broken-down"
+        ),
+        pytest.param(
+            _ROLELESS_SECTORS, _BY_SECTOR, _by(_CRS_SECTOR), id="no-role-and-no-place-broken-down"
+        ),
     ],
 )
 async def test_the_calculation_the_plan_asked_of_the_approved_dataset_runs(
@@ -450,27 +490,18 @@ async def test_the_calculation_the_plan_asked_of_the_approved_dataset_runs(
     run_over: Callable[..., Awaitable[Any]],
     recorded: dict[str, Any],
     breakdown: Breakdown | None,
-    steps: list[str],
+    derived: dict[str, Any],
 ) -> None:
     """dfo-apis stores a calculation as a dataset of its own, so the version read names
     another id than the approved one. Its evidence, its pin and the run's sealed inputs all
     take it."""
-    outcome = await run_over(aid_plan(recorded, breakdown=breakdown), recorded)
+    outcome = await run_over(aid_plan(recorded, breakdown=breakdown), recorded, **derived)
 
     assert isinstance(outcome, Accepted), outcome
+    steps = ["aid"] if breakdown else ["aid", "yearly", "change"]
     assert [step.step_id for step in outcome.steps] == steps
     (evidence,) = outcome.evidence
     assert evidence.citation == "OECD Creditor Reporting System (CRS)"
-
-
-_OTHER = {"dataset_id": "spec_" + "9" * 32}
-(_SUM,) = _NEPAL["result"]["derived"]["steps"]
-(_SECTORS,) = _KENYA["result"]["derived"]["steps"]
-
-
-def _sectors(**column: Any) -> dict[str, Any]:
-    """The recorded breakdown's step, its code column changed by `column`."""
-    return _SECTORS | {"by": [{"role": "crsPurpose", "level": 0} | column, "recipient"]}
 
 
 @pytest.mark.parametrize(
@@ -485,28 +516,25 @@ def _sectors(**column: Any) -> dict[str, Any]:
         ),
         pytest.param(_NEPAL, {}, {"steps": [_SUM | {"operation": "mean"}]}, id="another-operation"),
         pytest.param(_NEPAL, {}, {"steps": [_SUM, _SUM]}, id="a-second-step"),
-        pytest.param(_NEPAL, {}, {"steps": [_SUM | {"by": ["period"]}]}, id="recipients-pooled"),
+        pytest.param(_NEPAL, {}, _by("period"), id="recipients-pooled"),
+        pytest.param(_BETWEEN, {}, _by("recipient"), id="providers-pooled"),
+        pytest.param(_BETWEEN, {}, _by("provider"), id="recipients-of-a-provider-pooled"),
+        pytest.param(_ROLELESS, {}, _by("recipient"), id="no-role-by-a-recipient"),
         pytest.param(_NEPAL, {}, {"steps": [_SUM | {"where": []}]}, id="a-filter"),
         pytest.param(_NEPAL, {}, {"steps": []}, id="no-operation-stated"),
         pytest.param(
             _NEPAL, {"reading": StatVarReading.SEPARATE}, {}, id="a-sum-the-plan-did-not-ask-for"
         ),
-        pytest.param(
-            _NEPAL, {}, {"steps": [_sectors()]}, id="a-breakdown-the-plan-did-not-ask-for"
-        ),
+        pytest.param(_NEPAL, {}, _sectors(), id="a-breakdown-the-plan-did-not-ask-for"),
         pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, {"inputs": [_OTHER]}, id="its-dataset"),
-        pytest.param(
-            _KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_sectors(level=1)]}, id="another-level"
-        ),
+        pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, _sectors(level=1), id="another-level"),
         pytest.param(
             _KENYA,
             {"breakdown": _BY_SECTOR},
-            {"steps": [_sectors(role="crsChannel")]},
+            _sectors(role="crsChannel"),
             id="another-code-system",
         ),
-        pytest.param(
-            _KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_sectors(only=[])]}, id="kept-codes"
-        ),
+        pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, _sectors(only=[]), id="kept-codes"),
         pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_SUM]}, id="not-broken-down"),
     ],
 )

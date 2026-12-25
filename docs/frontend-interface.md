@@ -661,14 +661,12 @@ it, so its raw frame is not served. The card's own points are in `payload.compon
   one input. A card built from several (a join, a compare, a share of two
   datasets) lists its frame first, then each retrieval it rests on.
   `sources[]` then holds one entry per distinct source, `citation` joins
-  the distinct citations with "; ", `freshness.last_refreshed` is the
-  oldest input's date, `freshness.data_through` is the earliest input's end
-  year, and each warning carries the `spec_id` of the retrieval it came
-  from. `last_refreshed` is `""` when any input's creation date is missing
-  or unreadable, and `data_through` is `""` when any input's end year is
-  missing or not a whole number. A card built from one retrieval with no
-  creation date gets today's date (`YYYY-MM-DD`) as `last_refreshed`, and
-  its `data_through` is `""` when that retrieval has no end year. A card
+  the distinct citations with "; ", `freshness.last_refreshed` is the date
+  of the oldest stored data the card rests on, through any calculation,
+  `freshness.data_through` is the earliest input's end year, and each
+  warning carries the `spec_id` of the retrieval it came from.
+  `last_refreshed` is `""` when that date is not known, and `data_through`
+  is `""` when any input's end year is missing or not a whole number. A card
   whose retrievals cannot all be identified is withheld.
 - `elicitation.request.questions[]` holds one to three questions, each
   `{id, question, input, options[]?, allow_free_text, skippable, rationale?}`.

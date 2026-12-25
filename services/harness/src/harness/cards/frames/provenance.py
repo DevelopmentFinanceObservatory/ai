@@ -751,15 +751,14 @@ def _carried_stat_var_count(
     )
 
 
-def retrieval_date(result: Mapping[str, Any]) -> date:
-    """The day the version a `get_data` result read was built (`version.built_at`, read
-    through `harness.pipeline.surface.retrieved.Retrieved`): the date its data was
-    retrieved.
+def retrieval_date(result: Mapping[str, Any]) -> date | None:
+    """The date the data of a `get_data` result was retrieved, `None` where it is not known
+    (`harness.pipeline.surface.retrieved.Retrieved.data_date`).
 
     Raises:
         RetrievedError: If `result` is not a version result.
     """
-    return parse_retrieved(result).version.built_at.date()
+    return parse_retrieved(result).data_date
 
 
 def retrieval_stat_var_count(lineage: Lineage) -> int | None:
@@ -774,14 +773,17 @@ def retrieval_stat_var_count(lineage: Lineage) -> int | None:
     return parse_retrieved(lineage[0].manifest).stat_var_count
 
 
-def lineage_retrieval_date(lineage: Lineage) -> date:
+def lineage_retrieval_date(lineage: Lineage) -> date | None:
     """The oldest `retrieval_date` of the retrievals `lineage` rests on, since a frame
-    derived from several is only as fresh as its stalest input.
+    derived from several is only as fresh as its stalest input. `None` where that of any
+    of them is not known.
 
     Raises:
         RetrievedError: If a member's manifest is not a version result.
     """
-    return min(retrieval_date(member.manifest) for member in lineage)
+    dates = [retrieval_date(member.manifest) for member in lineage]
+    known = [day for day in dates if day is not None]
+    return min(known) if len(known) == len(dates) else None
 
 
 __all__ = [

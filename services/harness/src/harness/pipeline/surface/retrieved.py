@@ -9,7 +9,7 @@ retrieval reads it through `parse_retrieved`:
 - the columns the frame names, each with its flow axis, come from `version.dimensions`;
 - the dataset the version belongs to is `version.dataset.id`, which the evidence check
   compares with the approved dataset id;
-- the date the data was retrieved is `version.built_at`;
+- the date the data was retrieved is `version.data_built_at` (`Retrieved.data_date`);
 - the citation is `version.citation`, and the sources behind it are `version.trace.sources`;
 - the calculation the version was built by, where it is one, is `derived`. A derived version's
   facts state no citation or dimensions, so the result's `derived` states them, from the
@@ -26,7 +26,7 @@ shape.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from common.apis.held_back import held_back_runs_of
@@ -102,11 +102,15 @@ class RetrievedDataset(_Read):
 
 class RetrievedVersion(_Read):
     """The facts of the version `get_data` read (`VersionFacts` in dfo-apis' `/v2`
-    contract), as far as the harness reads them."""
+    contract), as far as the harness reads them. `inputs` names the version of each input
+    of a calculation, and is empty for a stored dataset. `data_built_at` is the oldest build
+    time of the stored data the version rests on, `None` where dfo-apis states none."""
 
     id: str
     dataset: RetrievedDataset
     built_at: datetime
+    data_built_at: datetime | None = None
+    inputs: Mapping[str, str] = Field(default_factory=dict)
     sentence: str | None = None
     coverage: RetrievedCoverage = RetrievedCoverage()
     series_total: int | None = None
@@ -204,6 +208,15 @@ class Retrieved(_Read):
             if derived.get(key) and not version.get(key)
         }
         return {**body, "version": {**version, **stated}}
+
+    @property
+    def data_date(self) -> date | None:
+        """The day the data was retrieved: that of the oldest stored data the version rests
+        on. A stored dataset that states none is as old as its version. `None` for a
+        calculation that states none, whose own `built_at` is the day it was run."""
+        version = self.version
+        built = version.data_built_at or (None if version.inputs else version.built_at)
+        return None if built is None else built.date()
 
     @property
     def version_ref(self) -> FrameRef:

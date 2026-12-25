@@ -1320,11 +1320,11 @@ async def test_a_derived_dataset_states_the_warnings_of_its_version() -> None:
     await store.put(ref, frame=rows, trace=trace, writer="")
     set_frame_store(store)
     try:
-        warnings = await summaries.derived_frame_warnings(ref.model_dump())
+        calculated = await summaries.calculated_frame(ref.model_dump())
     finally:
         set_frame_store(None)
 
-    assert warnings == [{**stated, "message": "Units differ."}]
+    assert calculated.warnings == [{**stated, "message": "Units differ."}]
 
 
 async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
@@ -1955,10 +1955,11 @@ async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_
         dataset_content_version=derived["content_version"],
         v2_version=True,
         derivation={
+            "data_built_at": "2019-05-01T00:00:00Z",
             "warnings": [
                 {**left_out, "detail": "The step step1 leaves out 3 members of in0."},
                 {"code": "unit_per_series", "severity": "warn", "detail": "Units differ."},
-            ]
+            ],
         },
     )
     store = InMemoryMaterialisationStore()
@@ -1978,6 +1979,7 @@ async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_
         set_frame_store(None)
 
     assert component is not None
+    assert component["provenance"]["freshness"]["last_refreshed"] == "2019-05-01"
     assert [warning["message"] for warning in component["provenance"]["warnings"]] == [
         of_retrieval["message"],
         "Units differ.",

@@ -6,7 +6,7 @@ import dataclasses
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread
@@ -510,11 +510,21 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     return str(min(last_actual, window_year) if window_year is not None else last_actual)
 
 
-async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The warnings dfo-apis serves for the calculated frame `frame_ref`, one read per card:
-    those the version of a derived `/v2` dataset states with a `detail`, from the trace the
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class CalculatedFrame:
+    """What dfo-apis states of a calculated frame: its warnings, and the day of the oldest
+    stored data under it (`data_date`), `None` where it states none."""
+
+    warnings: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    data_date: date | None = None
+
+
+async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
+    """What dfo-apis states of the calculated frame `frame_ref`, one read per card. Its
+    `data_date` is the `data_built_at` that the version of a derived `/v2` dataset states,
+    and its warnings are those the version states with a `detail`, both from the trace the
     store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
-    and those of a derived (`ops_`) frame's manifest
+    or those of a derived (`ops_`) frame's manifest
     (`harness.cards.frames.derived.derived_warnings`). Empty for a retrieval's frame or a
     pair that is not complete.
 
@@ -524,16 +534,21 @@ async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str,
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
     if not (isinstance(spec_id, str) and isinstance(content_version, str) and content_version):
-        return []
+        return CalculatedFrame()
     if not spec_id.startswith(_DERIVED_PREFIX):
         derivation = await stored_derivation(spec_id, content_version, logger=logger)
-        return [
-            {**warning, "message": warning["detail"]}
-            for warning in derivation.get("warnings") or ()
-            if warning.get("detail")
-        ]
+        built = derivation.get("data_built_at")
+        return CalculatedFrame(
+            warnings=[
+                {**warning, "message": warning["detail"]}
+                for warning in derivation.get("warnings") or ()
+                if warning.get("detail")
+            ],
+            data_date=None if built is None else datetime.fromisoformat(built).date(),
+        )
     try:
-        return await derived_warnings(FrameRef(spec_id=spec_id, content_version=content_version))
+        ref = FrameRef(spec_id=spec_id, content_version=content_version)
+        return CalculatedFrame(warnings=await derived_warnings(ref))
     except DerivedUnread as exc:
         logger.warning(
             "card over derived frame spec_id=%r content_version=%r states no frame "
@@ -543,7 +558,7 @@ async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str,
             exc.code,
             exc.detail,
         )
-        return []
+        return CalculatedFrame()
 
 
 def _wire_warnings(
@@ -581,6 +596,7 @@ def wire_provenance(
     partial_period: bool = False,
     drawn: Mapping[str, Any] | None = None,
     frame_warnings: Sequence[Mapping[str, Any]] = (),
+    data_date: date | None = None,
 ) -> dict[str, Any]:
     """Wire provenance built from the version results linked to `frame_ref`.
 
@@ -590,8 +606,9 @@ def wire_provenance(
 
     A frame resting on one retrieval lists itself as the one input. A frame
     resting on several lists itself first, then each retrieval it rests on.
-    `last_refreshed` is the date the retrievals' data was retrieved, the oldest
-    version's `built_at` (`lineage_retrieval_date`).
+    `last_refreshed` is the date of the oldest data the card rests on: `data_date`, which
+    dfo-apis states for a calculated frame (`CalculatedFrame.data_date`), else that of the
+    retrievals (`lineage_retrieval_date`), and empty where neither is known.
 
     `sources` and `citation` are the cited sources and citation text of the versions
     the lineage read (`merged_manifest`). Each source's `licence` is the licence its
@@ -630,7 +647,7 @@ def wire_provenance(
                 inputs.append(member_ref)
     citation = manifest.get("citation") or {}
     held = _held_periods(lineage, drawn=drawn or {})
-    last_refreshed = lineage_retrieval_date(lineage).isoformat()
+    refreshed = data_date or lineage_retrieval_date(lineage)
     return {
         "inputs": inputs,
         "sources": [
@@ -643,7 +660,7 @@ def wire_provenance(
         ],
         "freshness": {
             "data_through": _data_through(manifest, lineage),
-            "last_refreshed": last_refreshed,
+            "last_refreshed": "" if refreshed is None else refreshed.isoformat(),
             "partial_period": partial_period
             or any(entry["served"] and entry["status"] == "partial" for entry in held),
             "held": held,
