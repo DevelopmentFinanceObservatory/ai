@@ -6,7 +6,7 @@ import unicodedata
 
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_source
-from harness.pipeline.evidence.source_checks import reads_approved
+from harness.pipeline.evidence.source_checks import reads_as_asked
 from harness.pipeline.evidence.units import CAMEL_BOUNDARY, COMBINING_CATEGORIES, WORD_CHAR
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_constraint_matches
@@ -168,11 +168,11 @@ def source_issues(
     """`SOURCE_PIN_MISMATCH` when the evidence is not the definition the requirement pins.
 
     A pin names one exact definition, so a differing `spec_id` is an error. A retrieval that
-    read the `approved` source (`reads_approved`), summed where the plan sums it, is held to
+    read the `approved` source (`reads_as_asked`), summed or broken down where the plan asks it, is held to
     the pin by the approved id.
     """
     issues: list[EvidenceIssue] = []
-    as_approved = approved is not None and reads_approved(evidence, approved)
+    as_approved = approved is not None and reads_as_asked(requirement, evidence, approved)
     read = approved.spec_id if approved is not None and as_approved else evidence.spec_id
     if requirement.source_spec_id is not None and read != requirement.source_spec_id:
         issues.append(

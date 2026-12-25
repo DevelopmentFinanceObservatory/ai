@@ -39,6 +39,7 @@
         "href": "/v2/datasets/spec_3b77c3fbf3405f555378fc34b5e42c6f"
       },
       "built_at": "2026-12-25T01:05:25Z",
+      "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
       "series": [
         {
           "unit": "US dollars",
@@ -117,7 +118,9 @@
       "party_totals_left_out": [],
       "inputs": {
         "data": "cv_c4f607f08bc9b7180d8322f419799ac1"
-      }
+      },
+      "retention": "temporary",
+      "expires_at": "2027-01-24T00:40:25Z"
     },
     "frame_ref": {
       "spec_id": "spec_3b77c3fbf3405f555378fc34b5e42c6f",
@@ -154,15 +157,36 @@
       ],
       "citation": [
         {
-          "source": "OECD Creditor Reporting System (CRS)"
+          "url": "https://data-explorer.oecd.org/vis?tm=crs&pg=0&snb=30&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_CRS%40DF_CRS&df[ag]=OECD.DCD.FSD&df[vs]=1.6&isAvailabilityDisabled=false&page=0",
+          "source": "OECD Creditor Reporting System (CRS)",
+          "licence": "OECD Terms and Conditions"
         }
       ],
       "dimensions": [
         {
+          "axis": "destination",
           "name": "financingRecipient",
-          "axis": "destination"
+          "noun": {
+            "plural": "recipients",
+            "singular": "recipient"
+          },
+          "count": 1
         }
       ]
     }
+  },
+  "aggregate": {
+    "spec_id": "spec_94eff54f4a7497ba9581f5574073b5a9",
+    "content_version": "cv_e3763fafea9453e45d3367ec8d4ee140",
+    "rows": 1,
+    "role_keys": [],
+    "stat_var_count": 1
+  },
+  "growth": {
+    "spec_id": "spec_992006f99ac327dd33ebf6e844f1426f",
+    "content_version": "cv_431274b68cdb686eac3bfd7674e095aa",
+    "rows": 1,
+    "role_keys": [],
+    "stat_var_count": 1
   }
 }

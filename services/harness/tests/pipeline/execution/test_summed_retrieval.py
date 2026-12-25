@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,8 @@ from harness.plan.terms.operations import (
     Translation,
 )
 from harness.plan.terms.records import (
+    Breakdown,
+    BreakdownDimension,
     EvidenceIssueCode,
     GroupBy,
     Period,
@@ -285,176 +287,237 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     assert [[warning["code"] for warning in link["warnings"]] for link in linked] == [codes]
 
 
-# Aid to Nepal for three purposes, 2015 to 2022: the definition dfo-apis stores for the
-# dataset, and `get_data`'s result for the sum of it, from the facts and the definition
-# dfo-apis served for the calculation.
-_NEPAL = json.loads(
-    (
-        Path(__file__).parents[2]
-        / "fixtures/pipeline/version_results/nepal_health_education_sum.json"
-    ).read_text()
-)
-_NEPAL_AID = _NEPAL["result"]["derived"]["inputs"][0]["dataset_id"]
+def _recorded(name: str) -> dict[str, Any]:
+    path = Path(__file__).parents[2] / "fixtures/pipeline/version_results" / f"{name}.json"
+    return json.loads(path.read_text())
 
 
-def _growth_of_the_sum(
-    schemas: list[ToolSchema],
-    *,
+# Aid as dfo-apis served it: the stored `definition` of a dataset, and the facts and stored
+# steps of a calculation over it, as `get_data`'s `result`. Nepal's three purposes, 2015 to
+# 2022, are added up, with the answers of an aggregate and a growth. Kenya's aid in 2022 is
+# broken down by sector, with the code of each series in `codes`.
+_NEPAL = _recorded("nepal_health_education_sum")
+_KENYA = _recorded("kenya_sectors_breakdown")
+_BY_SECTOR = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
+
+
+def _asked_of(recorded: dict[str, Any]) -> str:
+    """The dataset the `recorded` calculation reads."""
+    return recorded["result"]["derived"]["inputs"][0]["dataset_id"]
+
+
+@pytest.fixture
+def aid_plan(
     decision: Callable[..., Decision],
     source: Callable[..., SelectedSource],
-    reading: StatVarReading,
-) -> Plan:
-    """The change in aid to Nepal from 2015 to 2022, approved: a retrieval that reads its
-    three purposes by `reading`, the total of each year, and the growth of that."""
-    aid = source(
-        spec_id=_NEPAL_AID,
-        sentence="aid to Nepal for three purposes, 2015 to 2022",
-        served_count=3,
-        shape_member_count=3,
-        shape_member_digest=member_digest(["Aid_110", "Aid_120", "Aid_130"]),
-        open_axes=(OpenAxis(property="crsPurpose", summable=True),),
-        entities=(ResolvedEntity(role="recipient", ref="country/NPL", label="Nepal"),),
-        unit_ref="CurrencyUSD",
-        coverage_window=Period(start=2015, end=2022),
-        identity=_NEPAL["definition"],
-    )
-    years: dict[str, Any] = {"window_start": 2015, "window_end": 2022}
-    draft = Plan(
-        question="How did aid to Nepal change from 2015 to 2022?",
-        decisions=[decision()],
-        evidence_requirements=[
+    real_schemas: list[ToolSchema],
+) -> Callable[..., Plan]:
+    """A factory of the approved plan over the dataset of a recorded calculation: a retrieval
+    that reads it by `reading` or `breakdown`, and over several years the total of each and
+    the growth of that."""
+
+    def plan(
+        recorded: dict[str, Any],
+        reading: StatVarReading = StatVarReading.SUM,
+        breakdown: Breakdown | None = None,
+    ) -> Plan:
+        spec_id, definition = _asked_of(recorded), recorded["definition"]
+        first, last = definition["window"]["from"], definition["window"]["to"]
+        ((place,),) = definition["roles"].values()
+        aid = source(
+            spec_id=spec_id,
+            served_count=3,
+            shape_member_count=3,
+            shape_member_digest=member_digest(["Aid_110", "Aid_120", "Aid_130"]),
+            open_axes=(OpenAxis(property="crsPurpose", summable=True),),
+            entities=(ResolvedEntity(role="recipient", ref=place, label="The recipient"),),
+            unit_ref="CurrencyUSD",
+            coverage_window=Period(start=first, end=last),
+            identity=definition,
+            code_paths={
+                code: ("CRSPurposeCode100", code)
+                for code in definition["shape"]["slots"].get("crsPurpose", {}).get("set", ())
+            },
+        )
+        requirements: list[Any] = [
             DatasetRequirement(
                 id="aid",
                 decision_ids=["measure"],
                 measure="aid",
-                entities=[Entity(name="Nepal", role="recipient")],
-                period=Period(start=2015, end=2022),
+                entities=[Entity(name="The recipient", role="recipient")],
+                period=Period(start=first, end=last),
                 unit=Unit(currency="USD", prices="current"),
-                stat_vars=reading,
-                source_spec_id=_NEPAL_AID,
-            ),
-            aggregate_of("yearly", "aid", GroupBy.PERIOD),
-            GrowthRequirement(id="change", decision_ids=["measure"], input_id="yearly", **years),
-        ],
-        status=PlanStatus.DRAFT,
-    )
-    translation = Translation(
-        operations=[
-            RetrieveOperation(id="aid", requirement_id="aid", spec_id=_NEPAL_AID),
-            AggregateOperation(
-                id="yearly",
-                requirement_id="yearly",
-                input="aid",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
-            ),
-            GrowthOperation(id="change", requirement_id="change", input="yearly", **years),
-        ],
-        terminal=["change"],
-    )
-    compiled = compile_plan(
-        plan=draft,
-        translation=translation,
-        schemas={schema.name: schema for schema in schemas},
-        discovered={"aid": aid},
-    )
-    assert compiled.workflow is not None, compiled.issues
-    return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
-        at=datetime.now(UTC)
-    )
+                stat_vars=reading if breakdown is None else StatVarReading.SEPARATE,
+                breakdown=breakdown,
+                source_spec_id=spec_id,
+            )
+        ]
+        operations: list[Any] = [RetrieveOperation(id="aid", requirement_id="aid", spec_id=spec_id)]
+        if last > first:
+            years: dict[str, Any] = {"window_start": first, "window_end": last}
+            requirements += [
+                aggregate_of("yearly", "aid", GroupBy.PERIOD),
+                GrowthRequirement(
+                    id="change", decision_ids=["measure"], input_id="yearly", **years
+                ),
+            ]
+            operations += [
+                AggregateOperation(
+                    id="yearly",
+                    requirement_id="yearly",
+                    input="aid",
+                    reduction=Reduction.SUM,
+                    group_by=(GroupBy.PERIOD,),
+                ),
+                GrowthOperation(id="change", requirement_id="change", input="yearly", **years),
+            ]
+        draft = Plan(
+            question="How much aid did the recipient receive?",
+            decisions=[decision()],
+            evidence_requirements=requirements,
+            status=PlanStatus.DRAFT,
+        )
+        translation = Translation(operations=operations, terminal=[operations[-1].id])
+        compiled = compile_plan(
+            plan=draft,
+            translation=translation,
+            schemas={schema.name: schema for schema in real_schemas},
+            discovered={"aid": aid},
+        )
+        assert compiled.workflow is not None, compiled.issues
+        return draft.with_translation(translation=translation, workflow=compiled.workflow).approve(
+            at=datetime.now(UTC)
+        )
+
+    return plan
 
 
-async def _run_over(
-    plan: Plan, derived: dict[str, Any], schemas: list[ToolSchema], stats: dict[Any, Any]
-) -> Any:
-    """`plan` run over the recorded sum, whose calculation is as `derived` changes it."""
-    result = copy.deepcopy(_NEPAL["result"])
-    result["derived"] |= derived
-    ref, rows = result["frame_ref"], result["version"]["series"][0]
-    stats[ref["spec_id"], ref["content_version"]] = [
-        {
-            "stat_var": f"dcid:{_NEPAL_AID}",
-            "entities": [{"role": "financingRecipient", "ref": "country/NPL"}],
-            "facet": {"unit": "CurrencyUSD"},
-            "observations": 8,
-            "first": rows["first"],
-            "latest": rows["latest"],
-            "minimum": rows["lowest"],
-            "maximum": rows["highest"],
-        }
-    ]
-    surface = ScriptedSurface(
-        schemas=schemas,
-        responses={
-            "get_data": [ok(result)],
-            "aggregate": [ok(RESULT_FRAME)],
-            "growth": [ok(RESULT_FRAME | {"spec_id": "ops_" + "4" * 32})],
-        },
-    )
-    _finished, outcome = await execute_approved_plan(
-        plan, surface=surface, ledger=InMemoryRunLedger()
-    )
-    return outcome
+@pytest.fixture
+def run_over(
+    real_schemas: list[ToolSchema], _stats_by_manifest: dict[Any, Any]
+) -> Callable[..., Awaitable[Any]]:
+    """Runs a plan over a recorded calculation, its `derived` changed by the keywords given."""
+
+    async def run(plan: Plan, recorded: dict[str, Any], **derived: Any) -> Any:
+        result = copy.deepcopy(recorded["result"])
+        result["derived"] |= derived
+        version, ref = result["version"], result["frame_ref"]
+        ((place,),) = recorded["definition"]["roles"].values()
+        codes = recorded.get("codes", [None])
+        _stats_by_manifest[ref["spec_id"], ref["content_version"]] = [
+            {
+                "stat_var": f"dcid:{_asked_of(recorded)}",
+                "entities": [
+                    {"role": "financingRecipient", "ref": place},
+                    *([{"role": "stat_var_crsPurpose", "ref": code}] if code else []),
+                ],
+                "facet": {"unit": "CurrencyUSD"},
+                "observations": version["coverage"]["rows"] // len(codes),
+                "first": series["first"],
+                "latest": series["latest"],
+                "minimum": series["lowest"],
+                "maximum": series["highest"],
+            }
+            for code, series in zip(codes, version["series"], strict=True)
+        ]
+        surface = ScriptedSurface(
+            schemas=real_schemas,
+            responses={
+                "get_data": [ok(result)],
+                **{
+                    verb: [ok(recorded[verb])]
+                    for verb in ("aggregate", "growth")
+                    if verb in recorded
+                },
+            },
+        )
+        ledger = InMemoryRunLedger()
+        _finished, outcome = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+        return outcome
+
+    return run
 
 
-async def test_the_sum_of_the_approved_dataset_runs_through_to_its_growth(
-    decision: Callable[..., Decision],
-    source: Callable[..., SelectedSource],
-    real_schemas: list[ToolSchema],
-    _stats_by_manifest: dict[Any, Any],
+@pytest.mark.parametrize(
+    ("recorded", "breakdown", "steps"),
+    [
+        pytest.param(_NEPAL, None, ["aid", "yearly", "change"], id="a-sum-and-its-growth"),
+        pytest.param(_KENYA, _BY_SECTOR, ["aid"], id="a-breakdown"),
+    ],
+)
+async def test_the_calculation_the_plan_asked_of_the_approved_dataset_runs(
+    aid_plan: Callable[..., Plan],
+    run_over: Callable[..., Awaitable[Any]],
+    recorded: dict[str, Any],
+    breakdown: Breakdown | None,
+    steps: list[str],
 ) -> None:
-    """dfo-apis stores the sum as a dataset of its own, so the version read names another id
-    than the approved one. Its evidence, its pin and the run's sealed inputs all take it."""
-    plan = _growth_of_the_sum(
-        real_schemas, decision=decision, source=source, reading=StatVarReading.SUM
-    )
-
-    outcome = await _run_over(plan, {}, real_schemas, _stats_by_manifest)
+    """dfo-apis stores a calculation as a dataset of its own, so the version read names
+    another id than the approved one. Its evidence, its pin and the run's sealed inputs all
+    take it."""
+    outcome = await run_over(aid_plan(recorded, breakdown=breakdown), recorded)
 
     assert isinstance(outcome, Accepted), outcome
-    assert [step.step_id for step in outcome.steps] == ["aid", "yearly", "change"]
+    assert [step.step_id for step in outcome.steps] == steps
     (evidence,) = outcome.evidence
     assert evidence.citation == "OECD Creditor Reporting System (CRS)"
 
 
-_STEP = _NEPAL["result"]["derived"]["steps"][0]
+_OTHER = {"dataset_id": "spec_" + "9" * 32}
+(_SUM,) = _NEPAL["result"]["derived"]["steps"]
+(_SECTORS,) = _KENYA["result"]["derived"]["steps"]
+
+
+def _sectors(**column: Any) -> dict[str, Any]:
+    """The recorded breakdown's step, its code column changed by `column`."""
+    return _SECTORS | {"by": [{"role": "crsPurpose", "level": 0} | column, "recipient"]}
 
 
 @pytest.mark.parametrize(
-    ("reading", "derived"),
+    ("recorded", "asked", "derived"),
     [
-        pytest.param("sum", {"inputs": [{"dataset_id": "spec_" + "9" * 32}]}, id="another-dataset"),
+        pytest.param(_NEPAL, {}, {"inputs": [_OTHER]}, id="another-dataset"),
         pytest.param(
-            "sum",
-            {"inputs": [{"dataset_id": _NEPAL_AID}, {"dataset_id": "spec_" + "9" * 32}]},
+            _NEPAL,
+            {},
+            {"inputs": [{"dataset_id": _asked_of(_NEPAL)}, _OTHER]},
             id="a-second-dataset",
         ),
-        pytest.param("sum", {"steps": [_STEP | {"operation": "mean"}]}, id="another-operation"),
-        pytest.param("sum", {"steps": [_STEP, _STEP]}, id="a-second-step"),
-        pytest.param("sum", {"steps": [_STEP | {"by": ["period"]}]}, id="recipients-pooled"),
+        pytest.param(_NEPAL, {}, {"steps": [_SUM | {"operation": "mean"}]}, id="another-operation"),
+        pytest.param(_NEPAL, {}, {"steps": [_SUM, _SUM]}, id="a-second-step"),
+        pytest.param(_NEPAL, {}, {"steps": [_SUM | {"by": ["period"]}]}, id="recipients-pooled"),
+        pytest.param(_NEPAL, {}, {"steps": [_SUM | {"where": []}]}, id="a-filter"),
+        pytest.param(_NEPAL, {}, {"steps": []}, id="no-operation-stated"),
         pytest.param(
-            "sum",
-            {"steps": [_STEP | {"by": ["recipient", {"role": "crsPurpose", "level": 0}]}]},
-            id="a-breakdown",
+            _NEPAL, {"reading": StatVarReading.SEPARATE}, {}, id="a-sum-the-plan-did-not-ask-for"
         ),
-        pytest.param("sum", {"steps": [_STEP | {"where": []}]}, id="a-member-no-sum-states"),
-        pytest.param("sum", {"steps": []}, id="no-operation-stated"),
-        pytest.param("separate", {}, id="a-sum-the-plan-did-not-ask-for"),
+        pytest.param(
+            _NEPAL, {}, {"steps": [_sectors()]}, id="a-breakdown-the-plan-did-not-ask-for"
+        ),
+        pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, {"inputs": [_OTHER]}, id="its-dataset"),
+        pytest.param(
+            _KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_sectors(level=1)]}, id="another-level"
+        ),
+        pytest.param(
+            _KENYA,
+            {"breakdown": _BY_SECTOR},
+            {"steps": [_sectors(role="crsChannel")]},
+            id="another-code-system",
+        ),
+        pytest.param(
+            _KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_sectors(only=[])]}, id="kept-codes"
+        ),
+        pytest.param(_KENYA, {"breakdown": _BY_SECTOR}, {"steps": [_SUM]}, id="not-broken-down"),
     ],
 )
 async def test_any_other_calculation_is_source_drift(
-    decision: Callable[..., Decision],
-    source: Callable[..., SelectedSource],
-    real_schemas: list[ToolSchema],
-    _stats_by_manifest: dict[Any, Any],
-    reading: str,
+    aid_plan: Callable[..., Plan],
+    run_over: Callable[..., Awaitable[Any]],
+    recorded: dict[str, Any],
+    asked: dict[str, Any],
     derived: dict[str, Any],
 ) -> None:
-    plan = _growth_of_the_sum(
-        real_schemas, decision=decision, source=source, reading=StatVarReading(reading)
-    )
-
-    outcome = await _run_over(plan, derived, real_schemas, _stats_by_manifest)
+    outcome = await run_over(aid_plan(recorded, **asked), recorded, **derived)
 
     assert isinstance(outcome, Refused), outcome
     assert (outcome.refusal, outcome.step_id) == (RefusalKind.REQUIREMENT_UNMET, "aid")

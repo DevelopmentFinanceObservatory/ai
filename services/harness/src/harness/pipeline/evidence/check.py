@@ -17,8 +17,8 @@ returned.
 it is the dataset id, which this module holds stable through `SOURCE_DRIFT`. A
 `/v2` dataset id is minted from the canonical form of its definition, which states
 the StatVar or family it binds, so the version's dataset equal to the approved one
-proves the binding too, as does a plain sum of the approved one where the plan reads it
-summed (`drift_issues`).
+proves the binding too, as does the sum or breakdown of the approved one that the plan
+asked for (`drift_issues`).
 The stat_vars a retrieval's per-series statistics name are coverage rather
 than binding: a series absent from them may simply hold no data for the
 entities and years asked, which is sparsity, not drift.

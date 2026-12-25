@@ -116,7 +116,7 @@ class RetrievedVersion(_Read):
     warnings: tuple[Mapping[str, Any], ...] = ()
 
 
-# The members of an `aggregate` step that a plain sum states. Any other member changes what
+# The members of the `aggregate` step that `get_data` posts for a sum or a breakdown. Any other member changes what
 # the step computes.
 _SUM_MEMBERS = frozenset({"as", "op", "operation", "input", "by", "allow_sparse"})
 
@@ -128,11 +128,13 @@ class RetrievedInput(_Read):
 
 
 class SummedDataset(_Read):
-    """A dataset added up by one step: its id, and the roles the sum keeps apart (`by`),
-    `period` alone where it keeps none."""
+    """A dataset added up by one step: its id, the roles the sum keeps apart (`by`), and
+    each code system it is broken down by with the level its codes roll up to
+    (`breakdowns`). A sum that keeps nothing apart names `period` in `by`."""
 
     spec_id: str
-    by: tuple[str, ...]
+    by: frozenset[str]
+    breakdowns: frozenset[tuple[str, int]] = frozenset()
 
 
 class RetrievedCalculation(_Read):
@@ -143,10 +145,11 @@ class RetrievedCalculation(_Read):
     steps: tuple[Mapping[str, Any], ...] = ()
 
     @property
-    def plain_sum(self) -> SummedDataset | None:
-        """The one dataset this calculation adds up, `None` for any other calculation: one
-        with several inputs or steps, another operation, a step that breaks the sum down by
-        a code system, or a step with a member a plain sum does not state."""
+    def summed(self) -> SummedDataset | None:
+        """The one dataset this calculation adds up, whole or within each code of a
+        breakdown, as `get_data` asks for a sum and for a `breakdown`. `None` for any other
+        calculation: one with several inputs or steps, another operation, or a step with a
+        member neither states, such as a filter or a period."""
         if len(self.inputs) != 1 or len(self.steps) != 1:
             return None
         (source,), (step,) = self.inputs, self.steps
@@ -155,10 +158,21 @@ class RetrievedCalculation(_Read):
             (step.get("op"), step.get("operation")) != ("aggregate", "sum")
             or not step.keys() <= _SUM_MEMBERS
             or not isinstance(by, list | tuple)
-            or not all(isinstance(role, str) for role in by)
         ):
             return None
-        return SummedDataset(spec_id=source.dataset_id, by=tuple(sorted(by)))
+        roles: set[str] = set()
+        breakdowns: set[tuple[str, int]] = set()
+        for column in by:
+            match column:
+                case str():
+                    roles.add(column)
+                case {"role": str(system), "level": int(level), **rest} if not rest:
+                    breakdowns.add((system, level))
+                case _:
+                    return None
+        return SummedDataset(
+            spec_id=source.dataset_id, by=frozenset(roles), breakdowns=frozenset(breakdowns)
+        )
 
 
 class Retrieved(_Read):

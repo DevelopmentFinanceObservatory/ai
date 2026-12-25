@@ -12,7 +12,6 @@ from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from pydantic import ValidationError
 
-from harness.pipeline.compilation.shapes import BREAKDOWN_CODE_SYSTEMS
 from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.translation.discovery.log import (
     DiscoveryLog,
@@ -22,6 +21,7 @@ from harness.pipeline.translation.discovery.log import (
     save_log,
 )
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
 from harness.plan.search.families import UnreadSlotBindingError, bound_codes
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
@@ -243,7 +243,7 @@ async def fetch_code_paths(
     """Read the hierarchy above the codes each breakdown's source names, one pair per source.
 
     A requirement stating a breakdown reads the level its source's named
-    codes set (`harness.pipeline.compilation.shapes.breakdown_level`), which needs each named
+    codes set (`harness.plan.search.breakdowns.breakdown_level`), which needs each named
     code's path to its root. The codes are those the source's identity
     binds on the breakdown's code system (`harness.plan.search.families.bound_codes`);
     every source's codes are read together, through the graph's node door

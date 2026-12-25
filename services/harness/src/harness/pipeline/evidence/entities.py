@@ -66,7 +66,7 @@ class RetrievalEvidence(StrictModel):
     its rows, so only discovery leaves `has_data` unknown.
 
     `summed` is the dataset the retrieval added up, from the definition of the
-    calculation it read (`RetrievedCalculation.plain_sum`), whose own id is `spec_id`.
+    calculation it read (`RetrievedCalculation.summed`), whose own id is `spec_id`.
     `None` for a stored dataset read as it stands and for any other calculation.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics

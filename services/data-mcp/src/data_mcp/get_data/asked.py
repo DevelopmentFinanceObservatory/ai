@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from common.apis import versions
+from common.apis.definition_roles import ROLE_WORDS, axis_of, kept_apart, word_of
 from common.apis.derive import (
     DerivedVersion,
     InputVersion,
@@ -45,15 +46,11 @@ from fastmcp.tools import ToolResult
 from data_mcp.get_data.code_levels import code_level
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.get_data.scope import (
-    ROLE_WORDS,
     WINDOWS,
     BaseDataset,
-    axis_of,
     base_dataset,
     invalid,
-    kept_apart,
     sets_a_member,
-    word_of,
 )
 from data_mcp.get_data.version_path import (
     Refused,

@@ -289,7 +289,7 @@ class Attempt:
 @dataclass(frozen=True)
 class Seal:
     """Seal the retrieved inputs. Each must be a source the authorisation
-    names, or the plain sum of one (`_authorised`); resealing the same inputs is a no-op, and sealing other inputs, as
+    names, or the sum or breakdown of one (`_authorised`); resealing the same inputs is a no-op, and sealing other inputs, as
     a run carried on after its seal does, replaces them. `retrievals` are the
     `get_data` results the inputs were read from, which the ledger stores
     with each seal that changes the inputs, apart from the record
@@ -580,9 +580,11 @@ def _require_status(run: RunRecord, change: RunChange, *allowed: RunStatus) -> N
 
 
 def _authorised(policy: SourcePolicy, retrievals: tuple[JsonValue, ...]) -> set[str]:
-    """The datasets `policy` lets a run read: the sources it names, and the plain sum of one
-    (`RetrievedCalculation.plain_sum`) that `retrievals` holds the result of, since dfo-apis
-    stores a sum as a dataset of its own."""
+    """The datasets `policy` lets a run read: the sources it names, and the sum or breakdown of
+    one (`RetrievedCalculation.summed`) that `retrievals` holds the result of, since dfo-apis
+    stores each as a dataset of its own. Whether the plan asked for that sum is the evidence
+    check's to say (`harness.pipeline.evidence.source_checks.reads_as_asked`), which every
+    retrieval passes before its run seals its inputs."""
     named = set(policy.sources)
     sums: set[str] = set()
     for result in retrievals:
@@ -592,7 +594,7 @@ def _authorised(policy: SourcePolicy, retrievals: tuple[JsonValue, ...]) -> set[
             continue
         if read is None or read.derived is None:
             continue
-        summed = read.derived.plain_sum
+        summed = read.derived.summed
         if summed is not None and summed.spec_id in named:
             sums.add(read.version.dataset.id)
     return named | sums
