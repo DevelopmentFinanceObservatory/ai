@@ -227,8 +227,7 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             {"code": "share_of_key_unknown", "retry_mode": "correct_and_retry"},
             Disposition.STOP,
         ),
-        # The planner refuses a sum over a quotient, so the engine's refusal
-        # of one stops as a compiler-provable code does.
+        # An average in place of a sum of yearly rates is a different plan.
         (
             {"code": "composed_unit_sum_unsupported", "retry_mode": "correct_and_retry"},
             Disposition.STOP,

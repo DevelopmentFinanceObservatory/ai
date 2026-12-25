@@ -2222,7 +2222,8 @@ def _targets(
     or whose own source's unit cannot be read (`_own_unit`), keeps its form
     and links no reads. In a component (`_components`) of two or more
     reads with a unit, holding one unit, every member is read in one form:
-    by ref where each is already in the unit by ref, so none moves;
+    by ref where each is already in the unit by one ref, so none moves (two sources can name
+    one unit by two refs, as `CurrencyUSD` and `USDollar`, which no operation pairs);
     otherwise by request, each not already read by request in the unit
     moving onto the series requesting it, a stated read included, into the
     unit it states. A component holding two units moves no read by form;
@@ -2284,7 +2285,9 @@ def _targets(
             for read, unit in held
         }
         formed.update(at)
-        if all(in_unit and not by_request for in_unit, by_request in at.values()):
+        refs = {read.source.unit_ref for read, _ in held}
+        by_ref = all(in_unit and not by_request for in_unit, by_request in at.values())
+        if by_ref and len(refs) == 1:
             continue
         # The members that make the component read by request: those read so,
         # then those moving in from another unit.
@@ -2509,15 +2512,15 @@ def _of_money(read: _PlanRead) -> bool:
 
 def _money_ratios(translation: Translation, reads: Sequence[_PlanRead]) -> frozenset[str]:
     """The ratios of `translation` that divide money by money, which follow the rule of a
-    share. One of money per person, or per any other count, does not, and neither does one of a
-    part by itself, as aid in one year over the same aid in another: that is a change over time,
-    and its sides share the part's one unit."""
+    share. One of money per person, or per any other count, does not, and neither does one of the
+    same parts on both sides, as aid in one year over the same aid in another: that is a change
+    over time."""
     parts = {read.requirement.id: read.part.key for read in reads if _of_money(read)}
     operations = {operation.id: operation for operation in translation.operations}
     ratios = set()
     for ratio, sides in quotient_sides(operations).items():
         top, bottom = ({parts[each] for each in side if each in parts} for side in sides)
-        if top and bottom and len(top | bottom) > 1:
+        if top and bottom and top != bottom:
             ratios.add(ratio)
     return frozenset(ratios)
 

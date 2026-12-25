@@ -59,13 +59,7 @@ stop bucket by omission:
   does `place_levels_mixed`: `harness.plan.shapes.rules.rejects` refuses a rank, a
   total or a share over a requirement that names no place until a
   place-level filter keeps one level, and only that filter's retrieval asks
-  `get_data` for place types. And `composed_unit_sum_unsupported`:
-  `harness.plan.shapes.rules` refuses a sum over a quotient (`_rejects_summed_rate`,
-  `_rejects_sum_of`, `_rejects_pooled_rate`), and the compiler refuses a
-  `share_of` side holding several named entities un-keyed
-  (`entity_required`, `share_axis_required`), so a summing `aggregate`,
-  `rank` or `sum_of` reading a composed unit, or a `share_of` side summing
-  several rows of one, is a plan the door let through.
+  `get_data` for place types.
 - `STOP_CODES`: genuine dead ends. Either the tool says `do_not_retry`, or
   the correction it asks for is one the executor may not make and the user
   could not pick from offered candidates -- a different entity, frame,
@@ -209,7 +203,6 @@ COMPILER_PROVABLE_CODES = frozenset(
         "filter_predicate_type_mismatch",
         "share_of_key_unknown",
         "place_levels_mixed",
-        "composed_unit_sum_unsupported",
         # The executor resolves one anchor record over one set of populations
         # and states it on every rolling step of a run.
         "rolling_populations_differ",
@@ -293,6 +286,9 @@ STOP_CODES = frozenset(
         # part. Each way past it is a different plan, and none is a candidate in `fix`.
         "series_counted_twice",
         "stock_added_over_years",
+        # The plan reads no unit of a series a search finds for it at submission, so a sum
+        # of its yearly rates is first seen by dfo-apis. Their mean is a different plan.
+        "composed_unit_sum_unsupported",
         "share_part_outside",
         "internal_error",
         # dfo-apis' analysis runner, past what analysis-mcp writes again in its

@@ -1530,13 +1530,15 @@ async def test_a_ratio_of_money_is_in_current_prices_as_a_share_is(
         id="grown", input_id="ratio", window_start=_TREND_YEARS.start, window_end=_TREND_YEARS.end
     )
 
-    await conversation.propose([_dataset(), _fr(french), _ratio(), grown])
+    with user_message("US aid over French aid in constant prices" if top is _BY_USER else None):
+        await conversation.propose([_dataset(), _fr(french), _ratio(), grown])
+        (sentence,) = share_prices(conversation.state, conversation.plan)
 
     assert _read_units(conversation, "us_oda", "fr_oda") == [_SERVED_CURRENT] * 2
     # What the conversation decided for a part stands for its next read.
     assert _decision_of(conversation.state, _US) == top
-    (sentence,) = share_prices(conversation.state, conversation.plan)
     assert "The ratio" in sentence and "current prices" in sentence
+    assert ("price index of their own" in sentence) is (top is _BY_USER)
     rows = {str(row["id"]): str(row["description"]) for row in card_rows(conversation.plan)}
     assert "current prices" in rows["ratio"]
 
@@ -3049,6 +3051,29 @@ async def test_a_sum_under_a_ratio_is_read_in_the_ratios_prices() -> None:
         assert _unit_requested(conversation.identity(conversation.retrieved(name))) is None, name
 
 
+async def test_a_sum_over_the_same_sum_in_other_years_keeps_the_held_unit() -> None:
+    conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
+    before = [
+        _dataset(requirement_id="us_before", period=_OTHER_YEARS),
+        _uk().model_copy(update={"id": "uk_before", "period": _OTHER_YEARS}),
+        _sum("before", "uk_before", "us_before"),
+    ]
+
+    await conversation.propose(
+        [
+            _dataset(),
+            _uk(),
+            _sum("both", "us_oda", "uk_oda"),
+            *before,
+            _ratio("times", top="both", under="before"),
+        ]
+    )
+
+    for name in ("us_oda", "uk_oda", "us_before", "uk_before"):
+        read = conversation.identity(conversation.retrieved(name))
+        assert _unit_requested(read) == _CONSTANT_2024, name
+
+
 async def test_a_division_by_no_money_or_by_the_part_itself_keeps_the_held_unit() -> None:
     people = _unitless(_FR)
     conversation = await _conversation(_US, people, fetches={_US_TOTAL_ID: _TREND})
@@ -4274,6 +4299,18 @@ async def test_a_chain_of_comparisons_is_read_in_one_form() -> None:
 
     current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
     for requirement_id in ("us_oda", "uk_oda", "fr_oda"):
+        assert _requested(conversation, requirement_id) == current, requirement_id
+
+
+async def test_a_share_of_one_unit_under_two_refs_is_read_by_request() -> None:
+    """Two sources name current US dollars by two refs, which the API does not pair."""
+    total = _restated(_FR, _FR.id, _FR.definition, unit_ref="USDollar")
+    conversation = await _conversation(_US, total)
+
+    await conversation.propose([_dataset(), _fr(total), _share(under="fr_oda")])
+
+    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
+    for requirement_id in ("us_oda", "fr_oda"):
         assert _requested(conversation, requirement_id) == current, requirement_id
 
 

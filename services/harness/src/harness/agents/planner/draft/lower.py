@@ -15,6 +15,7 @@ from harness.agents.planner.draft.lower_ops import (
     default_decision,
     derived_breakdown,
     free_id,
+    holds_rates,
     input_id,
     keep_latest_years,
     lower_change_over,
@@ -315,15 +316,22 @@ def _lower_step(state: Lowering, step: Step) -> None:
 def _lower_aggregate(state: Lowering, step: Step) -> None:
     assert step.of is not None
     collapses = collapses_years(state, step)
-    if collapses and step.how in (None, "sum"):
-        _shares_not_summed(state, step, state.steps[step.of])
+    reduction = step.how or "sum"
+    if (
+        collapses
+        and reduction == "sum"
+        and not _shares_not_summed(state, step, state.steps[step.of])
+        and holds_rates(state, input_id(state, step.of))
+    ):
+        # Yearly rates add up to no rate, so their years are averaged.
+        reduction = "mean"
     add(
         state,
         step,
         {
             "kind": "aggregate",
             "input_id": input_id(state, step.of),
-            "reduction": step.how or "sum",
+            "reduction": reduction,
             "group_by": _group_by(state, step, collapses=collapses),
         },
     )
@@ -490,15 +498,18 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
         named = all(state.parties.get(read.id) for read in reads) and _keeps_roles(state, step.id)
         group_by = ["entity"] if named else []
     slot = f"{total}_years"
-    if picked is not None:
+    # Yearly rates add up to no rate, so their mean is the one way to put them to one figure.
+    rates = holds_rates(state, step.id)
+    if picked is not None and (picked == "mean" or not rates):
         state.used.add((step.id, "years"))
-    state.sites[slot] = Site("years", (step.id,))
-    reduction = picked or "sum"
+    reduction = "mean" if rates else picked or "sum"
+    if not rates:
+        state.sites[slot] = Site("years", (step.id,))
     state.decisions.append(
         default_decision(
             slot,
             description="How the years are put to one figure.",
-            options=["sum", "mean"],
+            options=["mean"] if rates else ["sum", "mean"],
             chosen=reduction,
             picked=picked,
             rationale="The ask puts several years to one figure and names no way.",
