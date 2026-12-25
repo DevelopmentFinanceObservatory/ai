@@ -738,8 +738,14 @@ class PricedPlan:
             )
         if self.found:
             save_read_sources(state, self.found)
+        copies = {copy.spec_id for copy in self.copies}
         for served in self.series:
-            _keep_series(state, served, lambda spec_id: own_block(state, spec_id))
+            _keep_series(
+                state,
+                served,
+                lambda spec_id: own_block(state, spec_id),
+                copied=served.spec_id in copies,
+            )
 
 
 # Why a plan read of a part known only by the source Search stated, with no
@@ -1863,6 +1869,7 @@ async def _series_source(
             )
         kept = scope_unread(resolved)
         on_record = own_block(state, source.spec_id) is not None
+    on_record = on_record and not _held_as_copy(state, source.spec_id)
     link = _wanted_link(read.part.spec_id, None, unit)
     return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
 
@@ -1870,7 +1877,8 @@ async def _series_source(
 class _SeriesRead(NamedTuple):
     """A plan read moved to a series (`_series_source`): the series' `source`, the
     `served` series to keep, with the route 5 edit that stores it (`Served.edit`), and
-    whether it is a dataset `on_record`."""
+    whether it is a dataset `on_record` in its own right, which a copy an earlier round of
+    the plan stored is not (`_held_as_copy`)."""
 
     source: SelectedSource
     served: Served
@@ -2409,18 +2417,34 @@ def _held_series(
     return None
 
 
-def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None:
+def _held_as_copy(state: SessionState, spec_id: str) -> bool:
+    """Whether the turn holds the series `spec_id` as a copy a plan's pricing pinned
+    (`_keep_series`)."""
+    return any(
+        entry is not None and entry["spec_id"] == spec_id and entry.get("copied", False)
+        for by_link in PRICE_SERIES_SLOT.read(state).values()
+        for entry in (by_link or {}).values()
+    )
+
+
+def _keep_series(
+    state: SessionState, served: Served, block_of: BlockOf, *, copied: bool = False
+) -> None:
     """Keep `served` for the turn (`PRICE_SERIES_KEY`), under its part and
     what it was resolved with (`_link_key`), beside the route 5 edit that
     stores it (`Served.edit`, read by `_held_for_edit`), where known; its block with the turn's
     (`ORCHESTRATOR_SPECS_KEY`), read through `block_of` for a series reused
     by its link, since a card drawn on it reads its changes from it; and its
-    link with the conversation's (`record_unit_default`)."""
+    link with the conversation's (`record_unit_default`). `copied` says a plan pins the
+    series as a copy of its part, so a later round of the plan pins it as one again
+    (`_held_as_copy`)."""
     part = served.link["part"]
     series = PRICE_SERIES_SLOT.read(state)
     kept: dict[str, Any] = {"spec_id": served.spec_id, "link": dict(served.link)}
     if served.edit is not None:
         kept["edit"] = _edit_key(served.edit)
+    if copied:
+        kept["copied"] = True
     PRICE_SERIES_SLOT.write(
         state,
         {
