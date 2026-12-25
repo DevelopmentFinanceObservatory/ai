@@ -146,11 +146,12 @@ def _labellable(cell: Cell, entity_columns: Collection[str]) -> bool:
     return breakdown_axis(column) is not None or column in entity_columns
 
 
-def code_label(node: Mapping[str, Any], *, axis: str) -> str | None:
+def code_label(node: Mapping[str, Any], *, axis: str, stated: str | None = None) -> str | None:
     """The label of `node`, a `/api/graph/nodes` entry, when it is a code of `axis`, without
-    the ` (<code system>)` the graph adds after it, or None for any other node."""
+    the ` (<code system>)` the graph adds after it, or None for any other node. `stated`,
+    the label a dataset's own rows give the code, stands in place of the node's."""
     code = node.get("code")
-    label = node.get("label")
+    label = node.get("label") if stated is None else stated
     if node.get("kind") != "code" or not isinstance(code, Mapping) or not isinstance(label, str):
         return None
     if code.get("property") != axis:

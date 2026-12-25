@@ -277,6 +277,7 @@ ignore_imports = [
     "harness.** -> data_mcp.upstream.holder",
     "harness.** -> data_mcp.upstream.nodes",
     "harness.** -> data_mcp.upstream.resolution",
+    "harness.** -> data_mcp.upstream.row_labels",
     "harness.** -> presentation_mcp.assembler.contract",
     "harness.** -> presentation_mcp.assembler.holder",
     "harness.** -> presentation_mcp.assembler.refusals",

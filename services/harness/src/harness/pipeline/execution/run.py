@@ -281,6 +281,7 @@ from harness.pipeline.surface.frame_columns import (
     bound_stat_var_count,
     entity_narrowings,
 )
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -349,8 +350,10 @@ def _first_year_kept(bound: RollingBound) -> int | None:
     return None if past is None else int(bound.period) + past
 
 
-async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The names `label_refs` gives `cells`, or none where it fails or outruns its deadline.
+async def _series_labels(
+    label_refs: LabelRefs, retrieved: Retrieved, cells: Sequence[Cell]
+) -> Mapping[Cell, str]:
+    """The names `label_refs` gives `cells` of `retrieved`, or none where it fails or outruns its deadline.
 
     A name labels a series in an answer's notes and nothing else, so the
     step goes on without it, and its series are counted. The deadline is
@@ -366,7 +369,7 @@ async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mappin
     # Whatever an injected dependency raises, only the names go unread, so the catch is broad.
     try:
         async with asyncio.timeout(allowance_s):
-            return await label_refs(cells)
+            return await label_refs(retrieved, cells)
     except Exception as exc:
         logger.warning("executor: could not read names for %d entity refs: %r", len(cells), exc)
         return {}
@@ -2086,7 +2089,9 @@ class Run:
                 spec_id=self.evidence_bindings[step.id].spec_id,
             )
         if cells := unlabelled_series_cells(findings, limit=LABELLED_REFS):
-            findings = with_series_labels(findings, await _series_labels(self.label_refs, cells))
+            findings = with_series_labels(
+                findings, await _series_labels(self.label_refs, retrieved, cells)
+            )
         self.left_out[step.id] = {
             (entity.role, entity.ref): issue
             for entity, issue in left_out_entities(requirement, evidence, approved).items()

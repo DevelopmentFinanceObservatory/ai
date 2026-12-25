@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -22,6 +22,7 @@ from typing import Any, override
 import harness.pipeline.execution.run as executor_run
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from common.apis.versions import FileUnread
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
@@ -71,11 +72,13 @@ from harness.pipeline.execution.run import _series_labels
 from harness.pipeline.execution.statistics import (
     StatisticsUnreachableError,
     default_fetch_series_stats,
+    default_label_refs,
 )
 from harness.pipeline.execution.statistics import (
     frame_series_statistics as _frame_series_statistics,
 )
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -1756,7 +1759,10 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
             "donor/XYZ": NotHeldEntry(ref="donor/XYZ", status="not_held"),
         }
 
-    async def injected(cells: Sequence[tuple[str, str]]) -> Mapping[tuple[str, str], str]:
+    async def injected(
+        retrieved: Retrieved, cells: Sequence[tuple[str, str]]
+    ) -> Mapping[tuple[str, str], str]:
+        del retrieved
         asked.append([dcid for _, dcid in cells])
         if lookup == "raises":
             raise RuntimeError("a lookup's own defect")
@@ -1849,16 +1855,61 @@ async def test_a_series_breakdown_cell_is_named_by_the_graph_only_as_a_code_of_i
     assert named[cell] == label
 
 
-async def test_a_name_lookup_needs_more_step_budget_left_than_its_margin() -> None:
-    called: list[Sequence[str]] = []
+_ITSELF = "peace-building, not split further"
+_WHOLE = "civilian peace-building, conflict prevention and resolution"
 
-    async def names(refs: Sequence[str]) -> Mapping[str, str]:
-        called.append(refs)
-        return {"donor/DEU": "Germany"}
+
+@pytest.mark.parametrize(
+    ("calculation", "readable", "label"),
+    [
+        pytest.param(True, True, _ITSELF, id="calculation"),
+        pytest.param(True, False, _WHOLE, id="calculation-with-unreadable-rows"),
+        # The code of a stored dataset's row is never read beside the codes below it.
+        pytest.param(False, True, _WHOLE, id="stored-dataset"),
+    ],
+)
+async def test_a_code_is_named_as_the_rows_of_a_calculation_name_it(
+    manifest: ManifestFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    calculation: bool,
+    readable: bool,
+    label: str,
+) -> None:
+    async def describe(dcids: list[str]) -> dict[str, Any]:
+        return dict.fromkeys(dcids, _CODE_NODE)
+
+    async def row_labels(
+        _version: object, *, columns: Collection[str], **_: Any
+    ) -> dict[tuple[str, str], str]:
+        if not readable:
+            raise FileUnread("no file")
+        return {(column, _CODE_NODE.ref): f"{_ITSELF} (CRS Purpose)" for column in columns}
+
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.read_row_labels", row_labels)
+    body = manifest()
+    if calculation:
+        body["derived"] = {"inputs": [{"dataset_id": SPEC_KENYA}]}
+    cell = ("stat_var_crsPurpose", _CODE_NODE.ref)
+
+    assert await default_label_refs(read_retrieval(body), [cell]) == {cell: label}
+
+
+async def test_a_name_lookup_needs_more_step_budget_left_than_its_margin(
+    manifest: ManifestFactory,
+) -> None:
+    called: list[list[str]] = []
+
+    async def names(
+        retrieved: Retrieved, cells: Sequence[tuple[str, str]]
+    ) -> Mapping[tuple[str, str], str]:
+        del retrieved
+        called.append([dcid for _, dcid in cells])
+        return {("donor", "donor/DEU"): "Germany"}
 
     token = current_step_deadline.set(CallDeadline.after(0.5))
     try:
-        labels = await _series_labels(names, ["donor/DEU"])
+        labels = await _series_labels(names, read_retrieval(manifest()), [("donor", "donor/DEU")])
     finally:
         current_step_deadline.reset(token)
 

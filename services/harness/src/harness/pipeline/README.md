@@ -654,7 +654,8 @@ series short of its period, or missing years, keeps its entities and its
 largest absolute value on the finding; the entities the approved source names none
 for, such as the donors of an open population, are named through
 `LabelRefs` (`harness.pipeline.execution.statistics.default_label_refs`, the graph's node batch
-route), at most `LABELLED_REFS` refs a check, the largest series' first. A
+route, and before it the label a calculation's own rows give a code, which says when the row
+holds only the amounts recorded on the code itself), at most `LABELLED_REFS` refs a check, the largest series' first. A
 lookup that fails or outruns `LABEL_ALLOWANCE_S` leaves them unnamed. A
 statistics fetch that times out or fails in transit (`StatisticsUnreachableError`)
 stops the run as `transport_failed`, and an artifact the run cannot trust or
