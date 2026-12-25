@@ -17,7 +17,7 @@ each side of a division, for `harness.turn.price_gate.price_plan_reads`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import cast
@@ -27,6 +27,7 @@ from harness.plan.terms.operations import (
     CompareOperation,
     FilterOperation,
     GrowthOperation,
+    JoinOperation,
     Operation,
     QuotientOfOperation,
     RankOperation,
@@ -184,6 +185,30 @@ def unit_groups(operations: Mapping[str, Operation]) -> tuple[frozenset[str], ..
         )
         groups.extend(group for group in parts if len(group) > 1)
     return tuple(groups)
+
+
+def money_read(
+    operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
+) -> frozenset[str]:
+    """The requirements of `money`, those whose retrieved unit is one of money, in whose unit
+    the figures at `op_id` are: those the frame carries (`unit_shape`), or both sides' of a
+    comparison or a join. A quotient's figures are in its numerator's unit where nothing below
+    is money, as aid per person, and in none where both are. A share has none."""
+    operation = operations.get(op_id)
+    if isinstance(operation, CompareOperation):
+        sides = (operation.left.input, operation.right.input)
+    elif isinstance(operation, JoinOperation):
+        sides = (operation.left, operation.right)
+    else:
+        shape = unit_shape(operations, op_id)
+        if shape is None:
+            return frozenset()
+        if isinstance(shape, ComposedShape):
+            if any(each in money for each in shape.denominator):
+                return frozenset()
+            shape = shape.numerator
+        return frozenset(each for each in shape if each in money)
+    return frozenset().union(*(money_read(operations, side, money=money) for side in sides))
 
 
 def quotient_sides(

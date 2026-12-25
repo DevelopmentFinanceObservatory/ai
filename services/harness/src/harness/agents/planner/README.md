@@ -33,11 +33,27 @@ ops, the side an op runs over, years only where the question names them, and the
 ask each step answers. `harness.agents.planner.draft.lower` writes the rest of the plan from the
 draft and the turn's readings: its decisions, each pin's parties and period, the
 unit of a pin whose prices the user chose, the place-level filter before a step
-over every country, and the like. Any other pin states no unit, so the plan reads
-its part in the one unit the conversation serves it in, and reads both amounts of a
-division of money by money in current prices, or in the unit the user chose or the
-conversation holds both in
-(`harness.turn.price_gate.price_plan_reads`).
+over every country, and the like. Any other pin states no unit, and the plan reads
+all its money in one (`harness.turn.price_gate.price_plan_reads`): the unit the user
+chose, else the one the plan being edited reads, else the one the conversation holds data
+of the plan in, else the one the last turn that showed money used, where every amount of
+the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
+over several years and current prices over one. Current prices that were only the default
+for a single year bind no later plan over several. An answer in other prices than the last
+one says so (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
+default give way to current ones over years they are not served for. A plan's default lasts
+the conversation once an answer has shown its figures (`harness.turn.slots.units.show_money`).
+A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
+and takes the unit another fetch of its turn chose. Words
+that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
+money by money is read in current prices unless the user chose a unit or the conversation
+holds both amounts in one, and decides no prices for later reads. Amounts compared or added
+that cannot all be read in the plan's unit are read in current prices. An edit that moves
+figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
+user chose gives way to no other: the plan is refused with the reason and a way on, and the
+reader hears why. The words of a later search replace it only where the user's own message names
+prices (`harness.turn.slots.units.prices_in_words`). A read of a reading that states a unit, measure, code or source goes back
+only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,
 the name every proposal is stored and admitted under

@@ -42,6 +42,7 @@ from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentences import failure_cause
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
+from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.execute import (
     _failed_step,
     _log_stop,
@@ -101,7 +102,7 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.state.held_plan import save_decision_pick
-from harness.plan.state.plan_slots import ASKS_STATE_KEY
+from harness.plan.state.plan_slots import ASKS_STATE_KEY, PRICES_MOVED_SLOT
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -127,6 +128,7 @@ from harness.plan.terms.workflow import (
 )
 from harness.turn.events import NodeDone, Paused, TurnEvent
 from harness.turn.node import Next
+from harness.turn.price_gate import plan_money
 from harness.turn.slots.frames import frame_id_for, frame_store_ref
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
@@ -134,11 +136,13 @@ from harness.turn.slots.keys import (
     FRAME_PLAN_STEP,
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
+    ORCHESTRATOR_MONEY_SHOWN_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PICK_REPLAN_KEY,
 )
 from harness.turn.slots.searches import UNREADABLE_PLAN_NOTE, UNREADABLE_PLAN_UNPLANNED_NOTE
+from harness.turn.slots.units import with_money
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -1926,6 +1930,14 @@ async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     assert frames[frame_id_for(_REF_GROWTH)]["change_of"] == frame_id_for(REF_A)
     assert "change_of" not in frames[frame_id_for(REF_A)]
+    # The value's unit is the money the turn showed.
+    money = plan_money(ctx.state, _VALUE_AND_GROWTH, ())
+    assert ctx.state[ORCHESTRATOR_MONEY_SHOWN_KEY] == with_money((), [each.shown for each in money])
+
+    # A run that stopped before its answers showed none.
+    stopped = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
+    await plan_done.run(stopped, {"frame_refs": [], "frame_ref_steps": []})
+    assert not stopped.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY)
 
 
 def test_a_report_names_an_added_sum_by_the_whole_it_sums(
@@ -1955,26 +1967,43 @@ def test_a_report_names_an_added_sum_by_the_whole_it_sums(
     }
 
 
+@pytest.mark.parametrize("edited", [True, False], ids=["edited", "since-the-last-answer"])
 async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    edited: bool,
 ) -> None:
-    """`execute` hands `plan_done` the notes `answer_notes` writes,
-    and `plan_done` gives each to the agent under `totals`."""
+    """`execute` hands `plan_done` the notes `answer_notes` writes, after what is said of figures
+    in other prices than an edited plan's or the last answer's, and `plan_done` gives each to the agent under
+    `totals`."""
+    moved = (
+        "The change to the plan moved the figures from constant 2024 US dollars to current ones."
+    )
     sentence = (
         'By default, the figures for "OECD Creditor Reporting System (CRS)" are the '
         "sum of 74 indicators."
     )
     monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [sentence])
+    if not edited:
+        monkeypatch.setattr(execute_module, "moved_prices", lambda *a: (moved,))
     plan = _planner_plan(schemas=real_schemas)
-    planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
+
+    class _Repricing(_Planner):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            if edited:
+                PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved])
+            return await super().__call__(**kwargs)
+
+    planner = _Repricing([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     runner, model = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
     await start_graph(runner)
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
-    assert output_of(events, "execute")["stat_var_totals"] == [sentence]
+    assert output_of(events, "execute")["stat_var_totals"] == [moved, sentence]
     _, body = handed_back(model)
-    assert body["totals"] == [sentence]
+    assert body["totals"] == [moved, sentence]
 
 
 async def test_a_none_tool_surface_refuses_loudly_rather_than_executing_nothing(

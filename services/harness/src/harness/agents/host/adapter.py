@@ -180,6 +180,7 @@ from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    EDITED_PRICES_SLOT,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PLAN_ROUNDS_SLOT,
     current_discovery_time_left,
@@ -188,6 +189,7 @@ from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import plan_prices
 
 logger = logging.getLogger(__name__)
 
@@ -700,6 +702,7 @@ class PlannerAdapter:
         state = cast(SessionState, ctx.state)
         prior = Plan.model_validate(prior_plan)
         save_plan(state, prior)
+        EDITED_PRICES_SLOT.write(state, plan_prices(state, prior))
         PLAN_ROUNDS_SLOT.write(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
         view = RevisionSession(

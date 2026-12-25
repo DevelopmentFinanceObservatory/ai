@@ -32,11 +32,10 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from functools import partial
-from typing import Any, Final, Literal, NamedTuple, cast
+from typing import Any, Final, Literal, cast
 
 from common.apis.identity_view import engine_view, identity_window
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -53,7 +52,6 @@ from harness.agents.planner.submit.held import held_units
 from harness.agents.planner.submit.pins import statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
-from harness.cards.units.offer import served_unit
 from harness.pipeline.contracts import chosen_part
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
@@ -61,7 +59,6 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.alternatives import held_scope
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.part_reads import unit_label
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -77,8 +74,9 @@ from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES
 from harness.plan.terms.records import MIN_ROLLING_OFFSET
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
+from harness.turn.price_gate import DraftedRead, drafted_units
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
-from harness.turn.slots.units import definitions_on_record, spec_price_decision
+from harness.turn.slots.units import definitions_on_record
 from harness.wire.units import UnitChoice
 
 __all__ = [
@@ -489,12 +487,17 @@ def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> Searc
     )
 
 
-class UnitRead(NamedTuple):
-    """The unit a plan reads a reading in, and the words of the unit it is served in, which
-    say whose prices deflated it; `None` where the plan reads it in another unit."""
-
-    unit: Unit
-    words: str | None
+# The unit a plan settles each drafted read in, with Search's words for it
+# (`harness.turn.price_gate.drafted_units`), over the reads, those an operation holds to one
+# unit, and those on each side of a ratio.
+type PlanUnits = Callable[
+    [
+        Sequence[DraftedRead],
+        Sequence[Container[str]],
+        Sequence[tuple[Container[str], Container[str]]],
+    ],
+    Mapping[str, tuple[UnitChoice, str | None]],
+]
 
 
 @dataclass(frozen=True)
@@ -519,9 +522,8 @@ class Readings:
     # The unit each part the user chose prices for is read in, by spec id
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    # The unit a plan reads a reading in, by spec id (`_unit_read`), looked up only for a
-    # read that states one.
-    unit_read: Callable[[str], UnitRead | None] = lambda _: None
+    # The unit the plan would settle each read in, asked only for a read that states one.
+    plan_units: PlanUnits = lambda _reads, _combined, _divided: {}
     # Why Search gave no series for a read, by each ask that rests on it
     # (`READ_GAPS_SLOT`), and the codes an `unsupported` answer earned in the entry.
     gaps: Mapping[int, str] = field(default_factory=dict)
@@ -595,7 +597,9 @@ class Readings:
             uncompiled=frozenset(stated_uncompiled(session)),
             candidates=frozenset(candidates - set(found)),
             units=user_units(state, plan),
-            unit_read=partial(_unit_read, session, blocks),
+            plan_units=lambda reads, combined, divided: drafted_units(
+                session, reads, combined=combined, divided=divided, editing=plan
+            ),
             gaps=READ_GAPS_SLOT.read(state),
             earned=UNSUPPORTED_SLOT.read(state),
             declines={
@@ -609,27 +613,6 @@ class Readings:
 
 # The party words for each side of a flow, by the kind of flow a spec block reads.
 _AID_WORDS = {"origin": "donor", "destination": "recipient"}
-
-
-def _unit_read(
-    state: dict[str, Any], blocks: Mapping[str, Mapping[str, Any]], spec_id: str
-) -> UnitRead | None:
-    """The unit a plan reads the reading `spec_id` in where no operation pairs it with
-    another, as `harness.turn.price_gate.price_plan_reads` reads its part: the one the
-    conversation decided, else the one its block of `blocks` is served in. `None` where
-    neither is known."""
-    if (block := blocks.get(spec_id)) is None:
-        return None
-    served = served_unit(block)
-    decision = spec_price_decision(state, spec_id) or {}
-    decided = decision.get("unit") if decision.get("source") in ("default", "user") else None
-    unit = UnitChoice.model_validate(decided) if decided else served
-    if unit is None:
-        return None
-    return UnitRead(
-        Unit.model_validate(unit.model_dump(mode="json")),
-        unit_label(block) if unit == served else None,
-    )
 
 
 _DEBT_WORDS = {"origin": "creditor", "destination": "debtor"}

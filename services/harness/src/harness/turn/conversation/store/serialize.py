@@ -90,6 +90,7 @@ KEY_TURN_CHARTED = "turn_charted"
 KEY_TURN_SKILLS = "turn_skills"
 KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
 KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
+KEY_TURN_MONEY_SHOWN = "turn_money_shown"
 KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
 KEY_TURN_CARD_CHANGE = "turn_card_change"
 KEY_TURN_IDENTITIES = "turn_identities"
@@ -1100,6 +1101,7 @@ _DURABLE: tuple[_Durable, ...] = (
     _draft_field(
         KEY_TURN_UNIT_DEFAULTS, "unit_defaults", load=lambda value: merged_links(value or {})
     ),
+    _draft_field(KEY_TURN_MONEY_SHOWN, "money_shown", load=lambda value: list(value or ())),
     _draft_field(
         KEY_TURN_APPLIED_CHOICE,
         "applied_choice",

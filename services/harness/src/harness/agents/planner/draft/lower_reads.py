@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import logging
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from common.reading.lists import joined
@@ -32,6 +33,10 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.pipeline.evidence.matching import names_source
+from harness.turn.price_gate import DraftedRead
+from harness.wire.units import UnitChoice
+
+logger = logging.getLogger(__name__)
 
 _SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
 
@@ -221,8 +226,9 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> lis
       declines the asks that need them.
     - `unit_not_in_reading`: a unit the plan would not read the reading in (`_reads_in`).
     - `split_not_in_reading`: a split by sector that no step over the read makes.
-    - `measure_not_in_reading`, `code_not_in_reading` and `source_not_in_reading`: a value
-      the reading does not confirm, by differing from it or by having nothing to compare."""
+    - `measure_not_in_reading`, `code_not_in_reading`, `source_not_in_reading`, and a side or a
+      role under the codes above: a value that says something else than the reading
+      (`_contradicted`). One nothing known matches is settled with the rest, and logged."""
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
@@ -247,9 +253,9 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> lis
     if step.unit is not None and not _reads_in(state, step, step.unit):
         told(
             "unit",
-            f"the plan reads {step.spec} in the prices the search or the user settled, and "
-            "states no others: leave unit out, or, where an ask names other prices, read a "
-            "reading in them or decline the ask",
+            f"the plan settles the prices of {step.spec} from the user's choice, the "
+            "conversation and the years it reads: leave unit out, or, where an ask names other "
+            "prices, read a reading in them or decline the ask",
         )
     if SECTOR in step.across and derived_breakdown(state, fixed) is None:
         told(
@@ -258,13 +264,20 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> lis
             "reading states no across",
             what="split",
         )
-    for name in _unconfirmed(step, reading):
-        told(
-            name,
-            f"{step.spec} does not confirm this {name}: leave {name} out if the reading is what "
-            "the ask needs, else read the measure with no spec, or decline the ask",
-        )
-    return problems or [_same_as_reading(step, stated, fix)]
+    seen = {each.field for each in problems}
+    for name, what in _contradicted(state, step, reading).items():
+        if name not in seen:
+            told(
+                name,
+                f"{step.spec} holds another {name} than this read states: leave {name} out if "
+                "the reading is what the ask needs, else read another reading, read the measure "
+                "with no spec, or decline the ask",
+                what=what,
+            )
+    if not problems:
+        logger.info("a read of %s takes its %s from the reading", step.spec, ", ".join(stated))
+        problems.append(_same_as_reading(step, stated, fix))
+    return problems
 
 
 def _same_as_reading(
@@ -274,25 +287,70 @@ def _same_as_reading(
     return Problem(step.id, stated[0], "field_not_taken", say, fix=fix)
 
 
-def _unconfirmed(step: Step, reading: Reading) -> list[str]:
-    """Those of the measure, code and source `step` states that `reading` does not confirm:
-    a measure under none of its names, a code its source is not exactly, and a source
-    Search did not resolve to its own or name it by."""
+def _contradicted(state: Lowering, step: Step, reading: Reading) -> dict[str, str]:
+    """Those of the measure, code, source, sides and roles `step` states that say something
+    else than `reading`, each with the problem's code. A value contradicts where another
+    reading of the conversation is known by it or open on it, where the dataset's own exact
+    code differs, or where the reading holds a party in another role. One nothing
+    known matches does not: "World Bank" says no other thing than "World Development
+    Indicators"."""
     source = reading.source
-    found: list[str] = []
+    others = [
+        other for other in state.readings.readings.values() if other.spec_id != reading.spec_id
+    ]
+    found: dict[str, str] = {}
     if step.measure is not None:
-        names = [reading.spec_id, reading.text]
-        if source is not None:
-            names += [source.measure_label, source.concept_label, source.searched_as]
-        if _plain(step.measure) not in {_plain(name) for name in names if name}:
-            found.append("measure")
-    if step.code is not None and (
-        source is None or step.code.strip().upper() not in source.exact_codes
+        stated = _plain(step.measure)
+        if stated not in _measures(reading) and any(stated in _measures(o) for o in others):
+            found["measure"] = "measure"
+    if step.code is not None:
+        code = step.code.strip().upper()
+        own = _codes(reading)
+        if code not in own and (own or any(code in _codes(other) for other in others)):
+            found["code"] = "code"
+    if step.source is not None and not (source is not None and names_source(source, step.source)):
+        stated = _plain(step.source)
+        if any(stated in _publishers(other) for other in others):
+            found["source"] = "source"
+    if any(
+        side != SECTOR
+        and side not in reading.across
+        and any(side in other.across for other in others)
+        for side in step.across
     ):
-        found.append("code")
-    if step.source is not None and (source is None or not names_source(source, step.source)):
-        found.append("source")
+        found["across"] = "split"
+    roles = {party.name: party.role for party in reading.parties if party.role is not None}
+    if any(
+        party.role is not None
+        and party.name in roles
+        and _SIDES.get(party.role, party.role) != _SIDES.get(str(roles[party.name]))
+        for party in step.who
+    ):
+        found["who"] = "party"
     return found
+
+
+# A debt's sides as the sides of aid, whose word a read may state for either.
+_SIDES = {"donor": "donor", "creditor": "donor", "recipient": "recipient", "debtor": "recipient"}
+
+
+def _measures(reading: Reading) -> set[str]:
+    """The names `reading`'s measure goes by."""
+    names = [reading.spec_id, reading.text]
+    if (source := reading.source) is not None:
+        names += [source.measure_label, source.concept_label, source.searched_as]
+    return {_plain(name) for name in names if name}
+
+
+def _codes(reading: Reading) -> set[str]:
+    return {code.upper() for code in reading.source.exact_codes} if reading.source else set()
+
+
+def _publishers(reading: Reading) -> set[str]:
+    """The names `reading`'s source goes by."""
+    if (source := reading.source) is None:
+        return set()
+    return {_plain(name) for name in (source.provenance_ref, source.provenance_label) if name}
 
 
 def _plain(words: str) -> str:
@@ -300,27 +358,91 @@ def _plain(words: str) -> str:
 
 
 def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
-    """Whether the plan reads `step`, a read of a reading, in `unit`: the unit the user chose
-    for the reading, else the one a plan reads it in alone (`Readings.unit_read`), where every
-    read a step combines it with is read in that unit too. Pricing can move reads that
-    differ (`harness.turn.price_gate.price_plan_reads`), and constant prices differ where
-    their words do, as donor prices do from recipient prices."""
-    spec = str(step.spec)
-    if (chosen := state.readings.units.get(spec)) is not None:
-        return unit.model_dump(mode="json", exclude_none=True) == chosen
-    beside = {
-        read.spec
-        for other in state.draft.steps
-        if other.op is not Op.READ and len(reads := state.reads_of(other.id)) > 1 and step in reads
-        for read in reads
-    } | {spec}
-    if any(str(each) in state.readings.units for each in beside):
+    """Whether the plan is sure to read `step`, a read of a reading, in `unit`: pricing's own
+    rule over the readings the draft reads (`Readings.plan_units`) settles it so. A unit in
+    constant prices with no base year is any in its currency. Reads a step combines with it
+    are in one unit where their words agree too, since constant prices differ where their words
+    do, as donor prices do from recipient prices. A read of a measure with no reading may bring
+    constant prices in, where it states another unit or covers several years."""
+    drafted = [each for each in state.draft.steps if each.op is Op.READ]
+    pinned = {each.id: each for each in drafted if each.spec is not None}
+    combined, divided = _operations(state)
+    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined, divided)
+    if (own := settled.get(step.id)) is None:
         return False
-    reads = [state.readings.unit_read(str(each)) for each in beside]
-    if any(read is None or read.unit != unit for read in reads):
+    held = own[0]
+    if (unit.currency, unit.prices) != (held.currency, held.prices.value) or unit.base_year not in (
+        None,
+        held.base_year,
+    ):
         return False
-    words = {read.words for read in reads if read is not None}
-    return len(reads) == 1 or unit.prices == "current" or (len(words) == 1 and None not in words)
+    constant = unit.prices == "constant"
+    if any(
+        each.unit not in (None, unit) or not (constant or _one_year(each))
+        for each in drafted
+        if each.id not in pinned
+    ):
+        return False
+    beside = {read for group in combined if step.id in group for read in group}
+    words = {settled[read][1] if read in settled else None for read in beside | {step.id}}
+    return not constant or len(beside) < 2 or (len(words) == 1 and None not in words)
+
+
+def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
+    """`steps`, reads of readings, as pricing reads them."""
+    reads: list[DraftedRead] = []
+    for step in steps:
+        spec = str(step.spec)
+        reading = state.readings.readings.get(spec)
+        if reading is None or reading.source is None:
+            continue
+        picked = state.readings.units.get(spec)
+        reads.append(
+            DraftedRead(
+                step.id,
+                spec,
+                reading.source,
+                _years(step, reading),
+                UnitChoice.model_validate(picked) if picked is not None else None,
+            )
+        )
+    return reads
+
+
+def _operations(
+    state: Lowering,
+) -> tuple[list[frozenset[str]], list[tuple[frozenset[str], frozenset[str]]]]:
+    """The reads each step of the draft holds to one unit, and those on each side of each
+    ratio, as the plan's operations do (`harness.pipeline.compilation.unit_pairs`)."""
+    combined: list[frozenset[str]] = []
+    divided: list[tuple[frozenset[str], frozenset[str]]] = []
+    for step in state.draft.steps:
+        other = step.with_ or step.per
+        if step.op not in (Op.COMPARE, Op.SHARE_OF) or step.of is None or other is None:
+            continue
+        sides = tuple(frozenset(r.id for r in state.reads_of(side)) for side in (step.of, other))
+        if step.op is Op.SHARE_OF and step.how == "ratio":
+            divided.append((sides[0], sides[1]))
+        else:
+            combined.append(sides[0] | sides[1])
+    return combined, divided
+
+
+def _years(step: Step, reading: Reading) -> tuple[int, int] | None:
+    """The first and last years a read of `reading` covers, where known."""
+    window = reading.window or _stated_years(step)
+    if window is None:
+        return None
+    if (last := counted_last(step, reading)) is not None:
+        return window[1] - last + 1, window[1]
+    start = year_of(step.from_, latest=window[1]) if step.from_ is not None else window[0]
+    end = year_of(step.to, latest=window[1]) if step.to is not None else window[1]
+    return (start, end) if start is not None and end is not None else None
+
+
+def _one_year(step: Step) -> bool:
+    """Whether `step`, a read of a measure, covers one year."""
+    return step.last is None and step.from_ is not None and step.from_ == step.to
 
 
 def _stated_option(state: Lowering, step: Step, reading: Reading) -> str | None:

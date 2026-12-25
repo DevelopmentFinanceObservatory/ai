@@ -397,6 +397,17 @@ class StalePin(StrictModel):
         return self
 
 
+class UnitRefused(StrictModel):
+    """Why a read cannot be served in the unit its plan needs, apart from the referral's
+    `reason`, which can be longer than the planner is shown: `cause`, in dfo-apis' words where
+    it gives any; `way_on`, what the planner can do; and `gap`, the reason a decline of the ask
+    keeps for the reader (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`)."""
+
+    cause: str = Field(min_length=1)
+    way_on: str = Field(min_length=1)
+    gap: str = Field(min_length=1)
+
+
 class Referral(StrictModel):
     """One reason the plan goes back to the planner, and what it is about."""
 
@@ -427,6 +438,8 @@ class Referral(StrictModel):
     # The requirement of the operation whose two sides no unit reconciles, on the
     # `requirement_unmeetable` referral of its pinned side. A join shows the two apart.
     unreconciled: Identifier | None = Field(default=None, exclude_if=lambda found: found is None)
+    # What a `unit_not_served` referral tells the planner and, in a decline, the reader.
+    unit_refused: UnitRefused | None = Field(default=None, exclude_if=lambda found: found is None)
 
     @property
     def outcome(self) -> Outcome:

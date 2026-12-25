@@ -145,8 +145,7 @@ def _by_ask_stored(texts: Mapping[int, str]) -> dict[str, str]:
 
 
 # The session-state slot holding why Search gave no series for a read of the entry's
-# last draft, a `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNSPLIT_SECTOR_REASON` or
-# `UNITS_APART_REASON`, by the number of each ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
+# last draft, as `DECLINE_REASONS_SLOT` words it, by the number of each ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
 READ_GAPS_STATE_KEY = "planner:read_gaps"
 READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
     READ_GAPS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
@@ -163,17 +162,38 @@ UNSPLIT_SECTOR_REASON = "unsplit_sector"
 # What it holds where the reads the ask rests on cannot be had in one unit
 # (`HarnessCode.UNIT_NOT_SERVED`), as a ratio's two amounts in constant prices.
 UNITS_APART_REASON = "units_apart"
+# What it holds where they cannot be had in one unit in current prices either.
+NO_SHARED_UNIT_REASON = "no_shared_unit"
+# What it opens with where dfo-apis says why it cannot serve the unit the user chose; its
+# reason follows.
+UNIT_REFUSED_REASON = "unit_refused: "
 
 # The session-state slot holding why the recorded plan declines an ask, by the ask's
 # number, where `UnsupportedOperation` has no code for it: a
 # `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNSPLIT_SECTOR_REASON`,
-# `UNITS_APART_REASON` or `UNSTATED_REASON`. The plan states
+# `UNITS_APART_REASON`, `NO_SHARED_UNIT_REASON`, a reason opening with
+# `UNIT_REFUSED_REASON`, or `UNSTATED_REASON`. The plan states
 # `unsupported_ask` for such a decline. The reason sits beside the plan because a release rejects a stored plan
 # that holds a code or a field it does not know (`harness.plan.model.plan.stored_plan`),
 # and reads past a state key it does not know. Cleared with the plan (`clear_plan`).
 DECLINE_REASONS_STATE_KEY = "planner:decline_reasons"
 DECLINE_REASONS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
     DECLINE_REASONS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
+)
+
+# The session-state slot holding the unit the plan being edited reads each part of money in, as
+# `UnitChoice` JSON, by the part's key and spec_ids (`harness.turn.price_gate.plan_prices`): an
+# edit keeps them (`harness.turn.price_gate.price_plan_reads`). Written as an entry edits a plan,
+# and cleared with the plan (`clear_plan`).
+EDITED_PRICES_STATE_KEY = "planner:edited_prices"
+EDITED_PRICES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    EDITED_PRICES_STATE_KEY, load=view_of_dict
+)
+# The session-state slot holding, for the reader, a sentence on each unit the recorded plan
+# moved figures of the plan it edits out of. Cleared with the plan (`clear_plan`).
+PRICES_MOVED_STATE_KEY = "planner:prices_moved"
+PRICES_MOVED_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    PRICES_MOVED_STATE_KEY, load=tuple_of_list
 )
 
 # The asks a `period_reduction_unstated` refusal named in the planner's
@@ -1075,12 +1095,15 @@ def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:
     """Clear the plan `state` holds and remove the alignments that belong to it
-    (`ALIGNMENTS_STATE_KEY`) and the reasons of its declines
-    (`DECLINE_REASONS_STATE_KEY`), so the next plan reads none of them. A state with
-    neither holds no such key."""
+    (`ALIGNMENTS_STATE_KEY`), the reasons of its declines
+    (`DECLINE_REASONS_STATE_KEY`) and what it kept of an edited plan's prices
+    (`EDITED_PRICES_STATE_KEY`, `PRICES_MOVED_STATE_KEY`), so the next plan reads none of
+    them. A state with none holds no such key."""
     PLAN_SLOT.write(state, None)
     state.pop(ALIGNMENTS_STATE_KEY, None)
     state.pop(DECLINE_REASONS_STATE_KEY, None)
+    state.pop(EDITED_PRICES_STATE_KEY, None)
+    state.pop(PRICES_MOVED_STATE_KEY, None)
 
 
 class NewQuestionSource(TitlelessEnum):

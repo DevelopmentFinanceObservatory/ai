@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx2
 import pyarrow as pa
@@ -133,6 +133,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.conversation.store.convert import converted
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
@@ -150,7 +151,9 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
+    ShownMoney,
     decide_price,
+    last_money,
     open_parts,
     price_decision,
     spec_price_decision,
@@ -9363,8 +9366,8 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
 async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_the_default():
     """The user answered current prices for US total ODA in turn 1. A typed
     turn 2 fetching it over several years serves it in current prices, with
-    no unit named, while US bilateral ODA, which the user set no unit for,
-    still defaults to constant prices."""
+    no unit named, and so is US bilateral ODA, which the user set no unit for and the same
+    answer shows."""
     search = _UnitSearch()
     bilateral = _hold_us_bilateral(search)
     tools, first, executor = await _searched_us_total(search, bilateral)
@@ -9375,11 +9378,9 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     other = await tools["fetch"](bilateral, second, edit=_edit(_TREND))
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
-    (posted,) = _unit_requests(search)
-    assert posted["base"] == bilateral
-    assert other["spec_id"] == bilateral
-    assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, *stored_copies(search)]
+    assert (other["spec_id"], "unit_served" in other) == (bilateral, False)
+    assert _unit_requests(search) == []
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, bilateral]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
@@ -9489,8 +9490,8 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     the same part (`harness.cards.units.price_decisions.part_identity`): a fetch over
     several years serves it in the unit the pick left it in, current US
     dollars as searched, or constant 2024 US dollars through its series,
-    with no default named. US bilateral ODA, searched beside it, still
-    defaults."""
+    with no default named. US bilateral ODA, searched beside it, is read in
+    the same unit."""
     search = _UnitSearch()
     other, definition = over_window(US_TOTAL_DEFINITION, (2000, 2009))
     search.hold(oda_dataset(other, definition, years=(2000, 2009)))
@@ -9508,7 +9509,7 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     assert found["spec_id"] == other
     assert "unit_served" not in found
     assert (_fetched_ids(executor, search)[fetched] != other) is constant
-    assert defaulted["unit_served"]["source"] == "default"
+    assert ("unit_served" in defaulted) is constant
 
 
 @pytest.mark.parametrize(
@@ -9894,6 +9895,61 @@ class _NamingExecutor(FakeExecutor):
         return data
 
 
+async def test_a_later_turn_reads_the_unit_of_the_last_turn_that_showed_money() -> None:
+    """A fetch served a trend in constant prices; the turn after it showed no money."""
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [{"money_shown": [{"unit": _CURRENT_USD}], "price_decisions": {}}]
+    for state in (ctx.state, {}):
+        keep_turn_records(conversation, state)
+        stored = ConversationState(conversation_id="c1")
+        apply_delta(stored, serialize_durable(conversation))
+        conversation = stored
+        conversation.close_turn(final_text="Here it is.")
+        conversation.begin_turn()
+
+    later = _next_turn(conversation, {}, 4)
+
+    assert last_money(later.state) == [ShownMoney(unit=UnitChoice.model_validate(_CONSTANT_2024))]
+
+
+@pytest.mark.parametrize("together", [False, True])
+async def test_the_fetches_of_one_turn_show_one_unit(together: bool) -> None:
+    """A year fetched after a trend, or beside it before Search has served the trend."""
+    search = _UnitSearch()
+    bilateral = _hold_us_bilateral(search)
+    tools, ctx, _ = await _searched_us_total(search, bilateral)
+    reads = [(_US_TOTAL_ID, _TREND), (bilateral, _ONE_YEAR)]
+    if together:
+        calls = _sibling_calls(ctx.state, 2)
+        found = await asyncio.gather(
+            *(
+                tools["fetch"](spec_id, call, edit=_edit(scope))
+                for (spec_id, scope), call in zip(reads, calls, strict=True)
+            )
+        )
+    else:
+        found = [await tools["fetch"](one, ctx, edit=_edit(scope)) for one, scope in reads]
+
+    assert [each["unit_served"]["unit"] for each in found] == [_CONSTANT_2024] * 2
+    assert not any("prices_note" in each for each in found)
+
+
+async def test_a_trend_fetched_after_a_year_in_current_prices_says_they_changed() -> None:
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    last = {"unit": _CURRENT_USD, "by_default": True}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert found["unit_served"]["unit"] == _CONSTANT_2024
+    now, before = found["prices_note"].split(", while ")
+    assert "constant 2024" in now and "current" in before
+
+
 async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     """A fetch served US total ODA in constant prices by default, through a
     series whose summary and frame view name it. Every surface the model
@@ -10136,14 +10192,18 @@ class _SeriesSwitch(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this_turn() -> None:
-    """US total ODA was served in constant prices. A fetch over other facets
-    whose series Search refuses is refused, typed, with no data served as
-    searched, and a later fetch over the first facets is still served in
-    constant prices: one unit for the part all turn."""
+@pytest.mark.parametrize("source", ["default", "user"])
+async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_unless_chosen(
+    source: Literal["default", "user"],
+) -> None:
+    """US total ODA was served in constant prices. Search refuses them over other facets: a
+    default gives way there to current prices, saying why, and a unit the user chose is
+    refused. A later fetch over the first facets is still served in constant prices."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    if source == "user":
+        user_prices(ctx.state, [_US_TOTAL_ID], first["unit_served"]["unit"])
     search.refusal = {"code": "requested_option_unavailable"}
 
     other = await tools["fetch"](
@@ -10152,10 +10212,16 @@ async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this
     search.refusal = None
     later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
-    assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
-    assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
-    assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    assert later["frames"] and _fetched_ids(executor, search)[-1] == _served_series(
+        ctx.state, first
+    )
+    if source == "user":
+        assert other["code"] == HarnessCode.UNIT_NOT_SERVED.value
+        assert "frames" not in other
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert other["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
+        assert other["unit_served"]["reason"] and other["prices_note"]
 
 
 @pytest.mark.parametrize(
@@ -10751,17 +10817,17 @@ _PROVENANCE_SCOPE = {**_TREND, "facets": {"provenance": {"ref": "provenance/OECD
         ("first-fails", 1, 2, "default_refused"),
         ("later-headline", 0, 1, "default"),
         ("later-new-facets", 1, 1, "default"),
-        ("later-fails", 1, 1, None),
+        ("later-fails", 1, 2, "default_refused"),
         ("later-turn", 0, 1, "default"),
     ],
 )
 async def test_each_fetch_path_makes_the_calls_the_design_counts(
-    path: str, resolves: int, fetched: int, source: str | None
+    path: str, resolves: int, fetched: int, source: str
 ) -> None:
     """The Search resolves and `get_data` calls of the fetch each path ends
     on: a first trend fetch, one whose series fails, and after a trend
     fetch served in constant prices a headline over the same facets, a fetch
-    over new facets, one whose series fails, which is refused, and a later
+    over new facets, one whose series fails, read as searched, and a later
     turn's first fetch over the same facets, served through the series the
     earlier turn resolved."""
     search = _UnitSearch()
@@ -10783,10 +10849,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
         resolves,
         fetched,
     )
-    if source is None:
-        assert found["code"] == HarnessCode.UNIT_NOT_SERVED.value
-    else:
-        assert found["unit_served"]["source"] == source
+    assert found["unit_served"]["source"] == source
 
 
 class _UndescribedExecutor(_NamingExecutor):

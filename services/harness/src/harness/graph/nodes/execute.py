@@ -7,8 +7,10 @@ from __future__ import annotations
 import logging
 from collections.abc import (
     Collection,
+    Container,
     Iterable,
     Mapping,
+    Sequence,
 )
 from dataclasses import dataclass
 from typing import Any, cast
@@ -68,9 +70,15 @@ from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
-from harness.plan.state.plan_slots import DECLINE_REASONS_SLOT, windowed_origins
+from harness.plan.state.plan_slots import (
+    DECLINE_REASONS_SLOT,
+    PRICES_MOVED_SLOT,
+    windowed_origins,
+)
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Severity
 from harness.turn.node import Next, Node, NodeCtx
+from harness.turn.price_gate import moved_prices, plan_money
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
@@ -274,6 +282,17 @@ def _computed_asks(plan: PlannerPlan, answers: Collection[str]) -> list[int]:
     ]
 
 
+def _moved_prices(state: SessionState, plan: PlannerPlan, answers: Container[str]) -> list[str]:
+    """What the reader is told of prices that changed: what pricing said of an edited plan
+    (`PRICES_MOVED_SLOT`), else that the money `answers`, the answering steps of `plan` that ran,
+    show is in another unit than the money shown last (`moved_prices`)."""
+    if said := PRICES_MOVED_SLOT.read(state):
+        return list(said)
+    terminal = plan.translation.terminal if plan.translation is not None else ()
+    stopped = [step for step in terminal if step not in answers]
+    return list(moved_prices(state, plan_money(state, plan, stopped)))
+
+
 def _kept_asks(
     kept: Mapping[str, Any] | None,
     tool_surface: ToolSurface | None,
@@ -282,11 +301,13 @@ def _kept_asks(
     plan: PlannerPlan,
     revision: str,
     reasons: Mapping[int, str],
+    moved: Sequence[str] = (),
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
     executed (`plan_revision`), whose steps the step ids name, per answering
-    step its id, tool, frame ref, store ref, digest and list lines, the notes on how
+    step its id, tool, frame ref, store ref, digest and list lines, the sentences on prices
+    the plan `moved` (`PRICES_MOVED_SLOT`) and the notes on how
     those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
     its reason (`reasons`, `ask_rows`), as `_ask_status` reports it. A plan call's asks are fixed
@@ -314,7 +335,10 @@ def _kept_asks(
                 }
                 for step in steps
             ],
-            "totals": answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            "totals": [
+                *moved,
+                *answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            ],
         }
         if row["declined"] is not None:
             kept[str(number)]["not_computed"] = {
@@ -655,9 +679,10 @@ def execute_node(
                         for step in presentable_steps(outcome, published=published)
                         if step.digest
                     ],
-                    "stat_var_totals": answer_notes(
-                        tool_surface, outcome, plan=finished, terminals=answers
-                    ),
+                    "stat_var_totals": [
+                        *_moved_prices(ctx.state, finished, answers),
+                        *answer_notes(tool_surface, outcome, plan=finished, terminals=answers),
+                    ],
                     **({"run": run_hand_back(run)} if run is not None else {}),
                 },
             )
@@ -680,6 +705,7 @@ def execute_node(
         replannable = not _is_dead_end(outcome) and remedy(failed_step(outcome)) is Remedy.REPLAN
         answers = answer_frames(outcome)
         link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow)
+        moved = _moved_prices(ctx.state, finished, answers)
         if finished.asks:
             ORCHESTRATOR_KEPT_ASKS_SLOT.write(
                 ctx.state,
@@ -690,6 +716,7 @@ def execute_node(
                     plan=finished,
                     revision=revision,
                     reasons=DECLINE_REASONS_SLOT.read(ctx.state),
+                    moved=moved,
                 ),
             )
         replans = int(ctx.state.get("replans", 0))
@@ -729,7 +756,10 @@ def execute_node(
                 "step_summaries": [
                     StepSummary.of_record(step)._asdict() for step in presentable if step.digest
                 ],
-                "stat_var_totals": answer_notes(tool_surface, outcome, plan=finished),
+                "stat_var_totals": [
+                    *moved,
+                    *answer_notes(tool_surface, outcome, plan=finished),
+                ],
                 "failed_step": _failed_step(outcome),
             },
         )

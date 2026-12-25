@@ -56,6 +56,8 @@ from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.units.offer import served_unit
+from harness.cards.units.price_decisions import decided
 from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
@@ -78,6 +80,7 @@ from harness.tools.search import Resolver
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.units import decide_price, price_keys
 from testkit.stub_transport import StubTransport
 
 from evals.planner_entry.house_policy import plan_sources, workflow_spec_ids
@@ -541,8 +544,23 @@ class _NoExecutor:
         raise AssertionError(f"the eval runs no plan step: {kwargs.get('tool')}")
 
 
+def _hold_served_prices(state: dict[str, Any]) -> None:
+    """Hold each part `state` found in the unit it is served in, as a turn that fetched one
+    year of it does. A recording answers no edit reading a part in other prices, which a
+    plan over several years asks for where nothing holds its prices
+    (`harness.turn.price_gate.price_plan_reads`)."""
+    for spec_id, block in (state.get(ORCHESTRATOR_SPECS_KEY) or {}).items():
+        if (unit := served_unit(block)) is None:
+            continue
+        for key in price_keys(state, [spec_id]):
+            decide_price(
+                state, key, decided(unit, source="default_refused", reason="Recorded as served.")
+            )
+
+
 async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
-    """The session state the orchestrator's `search` and `plan` calls leave for `task`.
+    """The session state the orchestrator's `search` and `plan` calls leave for `task`,
+    each part it found held in its served prices (`_hold_served_prices`).
 
     Raises:
         TaskStateError: If a search answers an error or `plan` hands nothing off.
@@ -564,6 +582,7 @@ async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
     handed = tools["plan"](brief=task.brief, asks=list(task.asks), call=call)
     if handed.get(HANDED_OFF) != "plan":
         raise TaskStateError(f"{task.id}: plan answered {handed}")
+    _hold_served_prices(state)
     return state
 
 

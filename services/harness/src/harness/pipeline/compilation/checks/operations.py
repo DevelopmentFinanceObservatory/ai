@@ -19,8 +19,9 @@ from harness.pipeline.compilation.readings import (
 from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
+from harness.pipeline.evidence.series import source_stated_unit
 from harness.plan.model.plan import stated_names, unknown_names
-from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import FamilyOverlap, entity_scopes_disjoint, family_overlap
 from harness.plan.shapes.roles import window_outside
 from harness.plan.shapes.rules import ValueKind, role_named
@@ -174,10 +175,10 @@ class OperationChecks(BuildBase):
         apart (`harness.plan.search.families.family_overlap`). Whether two
         distinct sources are additive is a methodological fact the plan's
         decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
-        dataset requirements behind the sum do not all state the same unit,
-        including one stating a unit and another not: the currency and price
-        basis sit in the StatVar's identity, where analysis-mcp's own unit
-        check does not see them.
+        dataset requirements behind the sum are not all in the unit one of them
+        states, one stating none being in its source's (`source_stated_unit`): the
+        currency and price basis sit in the StatVar's identity, where analysis-mcp's
+        own unit check does not see them.
         """
         left_roots = self._root_requirement_ids(operation.left.input)
         right_roots = self._root_requirement_ids(operation.right.input)
@@ -211,7 +212,8 @@ class OperationChecks(BuildBase):
             for requirement_id in sorted({*left_roots, *right_roots})
             if isinstance(requirement := self.requirements.get(requirement_id), DatasetRequirement)
         ]
-        if len({requirement.unit for requirement in roots}) > 1:
+        units = {requirement.unit or self._served_unit(requirement.id) for requirement in roots}
+        if len(units) > 1 and any(requirement.unit is not None for requirement in roots):
             stated = ", ".join(
                 f"requirement {requirement.id!r} ({_unit_words(requirement)})"
                 for requirement in roots
@@ -222,6 +224,11 @@ class OperationChecks(BuildBase):
                 "currency and price basis",
                 operation_id=operation.id,
             )
+
+    def _served_unit(self, requirement_id: str) -> Unit | None:
+        """The unit the source selected for `requirement_id` states."""
+        source = self._source_of(requirement_id)
+        return source_stated_unit(source) if source is not None else None
 
     def _sources_overlap(self, left_id: str, right_id: str) -> tuple[CompileIssueCode, str] | None:
         """What the sources two requirements' retrievals selected read in common, if anything.

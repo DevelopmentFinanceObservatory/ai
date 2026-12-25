@@ -38,6 +38,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_SLOT,
     ASKS_STATE_KEY,
+    PRICES_MOVED_SLOT,
 )
 from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
@@ -1404,13 +1405,22 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
+    moved = "The change to the plan moved the figures to current US dollars."
+
+    class _Repricing(_RefusingReplanner):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            found = await super().__call__(**kwargs)
+            PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved] if "plan" in found else [])
+            return found
+
     model, planner = await _approved_two_asks(
-        pg_engine, _EmptyAggregateSurface(), _RefusingReplanner(declined)
+        pg_engine, _EmptyAggregateSurface(), _Repricing(declined)
     )
 
     text, body = handed_back(model)
     (series,) = (frame["frame"] for frame in body["frames"])
     not_computed, charted = _first_ask(declined)
+    assert body["totals"] == [moved]
     assert planner.refusals[-1] is not None
     assert body["asks"] == [
         {

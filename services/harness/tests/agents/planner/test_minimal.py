@@ -86,7 +86,7 @@ from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.translation.referral import ReferralKind, UnitRefused
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
@@ -96,6 +96,7 @@ from harness.plan.state.plan_slots import (
     ONE_SECTOR_REASON,
     PLAN_STATE_KEY,
     READ_GAPS_SLOT,
+    UNITS_APART_REASON,
     UNSPLIT_SECTOR_REASON,
     current_earlier_blocks,
 )
@@ -1241,7 +1242,8 @@ async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_tha
     program = await base_program(task_id)
 
     async def price_plan_reads(*_: Any, plan: Plan, **__: Any) -> UnitNotServed:
-        return UnitNotServed(plan.evidence_requirements[0].id, "no series serves it in them")
+        told = UnitRefused(cause="no series", way_on="Decline the ask", gap=UNITS_APART_REASON)
+        return UnitNotServed(plan.evidence_requirements[0].id, "no series serves it", told=told)
 
     monkeypatch.setattr(translate_core, "price_plan_reads", price_plan_reads)
     declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}

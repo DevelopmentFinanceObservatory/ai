@@ -514,20 +514,21 @@ def not_compiled(
 
 
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
-    """The problem for a retrieval that cannot be read in its part's one
-    unit (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
+    """The problem for a retrieval that cannot be read in the unit its plan needs
+    it in (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
     plan back with `unit_not_served` as `stop_code`. A resolve the planner
     entry had no time left to issue is `surface_unavailable` referred as
     `discovery_unavailable` marked `not_issued`, as discovery refers one
     (`harness.pipeline.translation.discovery.discover_source._unavailable`); one Search or data-mcp could not
     answer is `surface_unavailable`. Neither is a compile failure, so the
     repeat guard (`harness.pipeline.translation.mechanical._seen_before`) never counts them.
-    Any other is `requirement_unmeetable` on the requirement, since the part
-    is read in that unit or not at all."""
+    Any other is `requirement_unmeetable` on the requirement."""
     code = HarnessCode.UNIT_NOT_SERVED.value
     arguments: dict[str, JsonValue] = {"reason": refused.reason, "stop_code": code}
     if refused.partners:
         arguments["partners"] = list(refused.partners)
+    if refused.told is not None:
+        arguments["unit_refused"] = refused.told.model_dump(mode="json")
     problem_code = ProblemCode.SURFACE_UNAVAILABLE
     if refused.not_issued:
         arguments["kind"] = ReferralKind.DISCOVERY_UNAVAILABLE.value

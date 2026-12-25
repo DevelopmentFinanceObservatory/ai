@@ -64,6 +64,7 @@ from harness.pipeline.translation.referral import (
     Referral,
     ReferralKind,
     StalePin,
+    UnitRefused,
     WithheldSource,
     load_referral,
     save_referral,
@@ -480,6 +481,7 @@ def build_translator_core(
         stop_code: str | None = None,
         partners: Sequence[str] = (),
         unreconciled: str | None = None,
+        unit_refused: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
         """Save a referral of the draft back to the planner and answer with it.
 
@@ -600,6 +602,9 @@ def build_translator_core(
                 withheld=withheld,
                 partners=tuple(partners),
                 unreconciled=unreconciled,
+                unit_refused=(
+                    UnitRefused.model_validate(unit_refused) if unit_refused is not None else None
+                ),
             )
         except ValidationError as exc:
             return problem(

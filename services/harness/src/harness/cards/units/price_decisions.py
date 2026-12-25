@@ -10,8 +10,9 @@ served it in `unit`, the unit it is searched in or its scope named (`None`
 when the harness reads none), for `reason`, a sentence; or `user`, the user
 picked `unit`. A `default` or `user` decision always names its unit, so a
 writer that reads none writes no decision. A `default` lasts the
-conversation and is written once; a `default_refused` lasts the turn; a
-`user` decision replaces any other. A stored decision may also hold a `sibling`
+conversation and is written once; a `default_refused` lasts the turn, or until a
+plan reads the part in another unit and records it as `default`; a `user` decision
+replaces any other. A stored decision may also hold a `sibling`
 member, a constant reading Search offered as a dataset of its own, which no reader
 reads. These helpers import no graph state, so the conversation state
 (`harness.turn.conversation.state`) can read them.
@@ -272,16 +273,25 @@ def decided(
     }
 
 
+def replaces(decision: Mapping[str, Any], held: Mapping[str, Any]) -> bool:
+    """Whether `decision` replaces `held` on one part: a `user` decision replaces any, and a
+    `default` one a `default_refused`, which lasts the turn only."""
+    source = decision.get("source")
+    return source == "user" or (source == "default" and held.get("source") == "default_refused")
+
+
 def merged_decisions(*held: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The decisions over each of `held` in order: a `user` decision replaces
-    any held, any other is kept only where none is held."""
+    """The decisions over each of `held` in the order they were made, one that `replaces`
+    another held on its part taking its own place in it."""
     merged: dict[str, dict[str, Any]] = {}
     for decisions in held:
         for part, decision in decisions.items():
             if not isinstance(decision, Mapping):
                 continue
-            if part not in merged or decision.get("source") == "user":
-                merged[part] = dict(decision)
+            if part in merged and not replaces(decision, merged[part]):
+                continue
+            merged.pop(part, None)
+            merged[part] = dict(decision)
     return merged
 
 
