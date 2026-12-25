@@ -731,7 +731,10 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
         return _ranked_value(plan.requirement(requirement.input_id), plan)
     if isinstance(requirement, (AggregateRequirement, RankRequirement)):
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
-        if requirement.reduction is None:
+        # A total of totals is one total.
+        if requirement.reduction is None or (
+            requirement.reduction is Reduction.SUM and upstream.startswith("the total of ")
+        ):
             return upstream
         if (
             isinstance(requirement, RankRequirement)
@@ -1233,13 +1236,18 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
 
 
 def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
-    """The share in words, which say where it is one of two totals over the years: the average of
-    each year's share, which a ranking can order by (`_ranked_value`), is another figure."""
+    """The share in words, which say where it is one of two totals over the years, each a total or
+    a ranking that sums them: the average of each year's share, which a ranking can order by
+    (`_ranked_value`), is another figure."""
     sides = [plan.requirement(s.input_id) for s in (requirement.numerator, requirement.denominator)]
     totals = all(
-        isinstance(side, AggregateRequirement)
+        isinstance(side, AggregateRequirement | RankRequirement)
         and side.reduction is Reduction.SUM
-        and GroupBy.PERIOD not in side.group_by
+        and not (
+            GroupBy.PERIOD in side.group_by
+            if isinstance(side, AggregateRequirement)
+            else side.per_period
+        )
         and any(read.period.start != read.period.end for read in datasets_of(side, plan))
         for side in sides
     )

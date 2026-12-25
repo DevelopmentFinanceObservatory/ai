@@ -75,6 +75,8 @@ class Lowering:
     used: set[tuple[str, str]] = field(default_factory=set)
     # The share steps lowered as a share of one total, which hold no picked scope.
     one_total: set[str] = field(default_factory=set)
+    # The share steps lowered as one figure a member, over the years the ranking after them reads.
+    ranked: set[str] = field(default_factory=set)
 
     @classmethod
     def of(cls, draft: Draft, readings: Readings) -> Lowering:
@@ -296,6 +298,9 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     # they stay the years they resolve to.
     start = end = None
     bounds: tuple[str | None, str | None] = (None, None)
+    if step.of in state.ranked:
+        add(state, step, {name: held for name, held in body.items() if name != "reduction"})
+        return
     if step.last is not None:
         bounds = (before_latest(step.last - 1), "latest")
         start = state.year(bounds[0], step, "last", latest=latest)
@@ -314,7 +319,7 @@ def lower_top_n(state: Lowering, step: Step) -> None:
         body["reduction"] = "mean"
     if start is not None and end is not None:
         body["window_start"], body["window_end"] = start, end
-        if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
+        if rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
             body["rolling"] = rolling
     add(state, step, body)
     if step.last is not None and latest is not None:
@@ -340,7 +345,7 @@ def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
     return sides.pop()
 
 
-def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
+def rests_on_open_reads(state: Lowering, step_id: str) -> bool:
     """Whether every read under `step_id` runs to the newest data, with no filter to a fixed
     last year after it."""
     if step_id in state.capped:
@@ -348,7 +353,7 @@ def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
     step = state.steps[step_id]
     if step.op is Op.READ:
         return step_id in state.open_reads
-    return all(_rests_on_open_reads(state, ref) for ref in inputs(step))
+    return all(rests_on_open_reads(state, ref) for ref in inputs(step))
 
 
 def _rolling(start: str | None, end: str | None) -> dict[str, Any] | None:
@@ -392,7 +397,7 @@ def lower_change_over(state: Lowering, step: Step) -> None:
     # Over reads running to the newest data, an end left out, the span's own end, is
     # the newest year and follows it, as a ranking's does.
     if (
-        _rests_on_open_reads(state, step.of)
+        rests_on_open_reads(state, step.of)
         and (rolling := _rolling(from_, step.to or "latest")) is not None
     ):
         body["rolling"] = rolling

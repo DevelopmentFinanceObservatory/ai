@@ -68,7 +68,9 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
 
 def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -> Draft:
     """`proposal` as a draft (`project`), the requirements `totals` folded into their input."""
-    requirements = _sides_unnarrowed([dict(r) for r in proposal.evidence_requirements], readings)
+    requirements = _yearly_shares(
+        _sides_unnarrowed([dict(r) for r in proposal.evidence_requirements], readings)
+    )
     by_id = {r["id"]: r for r in requirements}
     asks: dict[str, list[int]] = {}
     for answer in proposal.answered:
@@ -659,6 +661,38 @@ def _totalled(ref: str, by_id: Mapping[str, dict[str, Any]], whole: str) -> str:
     if bottom.get("kind") != "aggregate" or top.get("kind") != "aggregate":
         return ref
     return top["input_id"] if top["reduction"] == bottom["reduction"] else ref
+
+
+# The bound of a ranking's window each threshold of a filter on the years states.
+_WINDOW = {"gte": "window_start", "lte": "window_end"}
+
+
+def _yearly_shares(requirements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`requirements` with each share a ranking alone reads, of every member's total over the
+    years in the one total over them, stated as lowering takes it: the share of the sides it
+    totals, ranked over the years those keep."""
+    by_id = {r["id"]: dict(r) for r in requirements}
+    folded: set[str] = set()
+    for top in by_id.values():
+        share = by_id.get(top.get("input_id") or "", {}) if top["kind"] == "rank" else {}
+        if share.get("kind") != "share_of" or top.get("reduction") is not None:
+            continue
+        each, total = (by_id[share[side]["input_id"]] for side in ("numerator", "denominator"))
+        if each["kind"] != "rank" or total["kind"] != "aggregate" or total["group_by"]:
+            continue
+        for side, source in (("numerator", each), ("denominator", total)):
+            folded.add(source["id"])
+            kept = by_id[source["input_id"]]
+            predicates = kept.get("predicates") or ()
+            if predicates and kept["id"] == f"{kept['input_id']}_years":
+                folded.add(kept["id"])
+                bounds = {_WINDOW[p["op"]]: p for p in predicates}
+                top |= {name: p["year"] for name, p in bounds.items()}
+                if rolling := {n: p["rolling"] for n, p in bounds.items() if p.get("rolling")}:
+                    top["rolling"] = rolling
+                kept = by_id[kept["input_id"]]
+            share[side] = {"input_id": kept["id"]}
+    return [r for id_, r in by_id.items() if id_ not in folded]
 
 
 def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:

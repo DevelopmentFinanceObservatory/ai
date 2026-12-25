@@ -60,7 +60,7 @@ from harness.agents.planner.prompt.refusals import (
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION, sets_read_whole
-from harness.cards.plan_card.steps import step_label
+from harness.cards.plan_card.steps import requirement_rows, step_label
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
@@ -4711,18 +4711,72 @@ def test_yearly_rates_are_averaged_and_yearly_amounts_added(
     assert again.evidence_requirements == lowered.evidence_requirements
 
 
-def test_a_ranking_of_yearly_shares_takes_their_mean() -> None:
-    draft = Draft.model_validate(
-        {
-            "steps": [
-                _ODA,
-                {"id": "shares", "op": "share_of_total", "of": "oda", "over": "donor"},
-                {**_TOP, "of": "shares", "from": "2018", "to": "2022"},
-            ]
-        }
-    )
+_YEARS_RANKED = {"from": "2018", "to": "2022"}
+_DONOR_SHARE = {"id": "shares", "op": "share_of_total", "of": "oda", "over": "donor"}
+_SECTOR_SHARE = {"id": "shares", "op": "share_of_total", "of": "oda", "over": "sector"}
 
-    assert _requirement(lower(draft, _oda_readings()), "rank")["reduction"] == "mean"
+
+@pytest.mark.parametrize(
+    ("steps", "years"),
+    [
+        ([_DONOR_SHARE, {**_TOP, "of": "shares", **_YEARS_RANKED}], (2018, 2022)),
+        ([_DONOR_SHARE, {**_TOP, "of": "shares", "last": 3}], (2022, 2024)),
+        ([_DONOR_SHARE, {**_TOP, "of": "shares", "from": "2015", "to": "2024"}], (2015, 2024)),
+        ([_SECTOR_SHARE, {**_TOP, "of": "shares", "by": "sector", **_YEARS_RANKED}], (2018, 2022)),
+        (
+            [
+                {**_BY_SECTOR, "of": "oda"},
+                {**_SECTOR_SHARE, "of": "oda_by_sector"},
+                {**_TOP, "of": "shares", "by": "sector", **_YEARS_RANKED},
+            ],
+            (2018, 2022),
+        ),
+    ],
+    ids=["donors", "latest-donors", "every-year", "sectors", "sectors-totalled"],
+)
+def test_a_ranking_of_shares_over_years_divides_each_members_total(
+    steps: list[dict[str, Any]], years: tuple[int, int]
+) -> None:
+    readings = _sector_readings() if steps[-1]["by"] == "sector" else _oda_readings()
+    draft = Draft.model_validate({"steps": [_ODA, *steps]})
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    share, top = by_id["shares"], by_id["top"]
+    each, whole = (by_id[share[side]["input_id"]] for side in ("numerator", "denominator"))
+    assert (each["kind"], each["reduction"], each.get("limit")) == ("rank", "sum", None)
+    assert (whole["kind"], whole["reduction"], whole["group_by"]) == ("aggregate", "sum", [])
+    for side in (each, whole):
+        held = by_id[side["input_id"]].get("predicates") or ()
+        assert [p["year"] for p in held] == list(years)
+    assert top["limit"] == 10
+    assert not {"reduction", "window_start", "window_end"} & top.keys()
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+    plan = _admitted(lowered, "q")
+    said = {row["id"]: str(row["sentence"]) for row in requirement_rows(plan)}
+    assert "added up over the years first" in said["shares"]
+    assert not any("total of the total" in sentence for sentence in said.values())
+
+
+@pytest.mark.parametrize(
+    ("share", "top"),
+    [
+        ({"picked": {"scope": "per_axis"}}, _YEARS_RANKED),
+        ({"ask": [1]}, _YEARS_RANKED),
+        ({}, {"from": "4 years before latest", "to": "2023"}),
+    ],
+    ids=["own-whole", "shown-by-year", "counted-back"],
+)
+def test_a_ranking_of_shares_kept_by_year_takes_their_mean(
+    share: dict[str, Any], top: dict[str, str]
+) -> None:
+    steps = [_ODA, _DONOR_SHARE | share, {**_TOP, "of": "shares", **top}]
+
+    lowered = lower(Draft.model_validate({"steps": steps}), _oda_readings())
+
+    assert _requirement(lowered, "rank")["reduction"] == "mean"
 
 
 def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:
