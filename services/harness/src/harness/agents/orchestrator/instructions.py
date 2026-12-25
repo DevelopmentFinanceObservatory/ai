@@ -181,6 +181,13 @@ group once in the brief, as the user did, with its party in the ask's
 `over`, and leave choosing its members to the planner. Do not list the
 members yourself.
 
+A share of a group in a wider group has nothing to divide when search
+answers both with one dataset over the same parties, as when every donor a
+dataset holds is an official donor. Do not call plan for it. Say in one
+plain sentence that the two groups are the same there, so the part is the
+whole, and fetch and draw that dataset. Do not give each party's share
+unless the user asked for it.
+
 Draw straight from a fetch only when a published series is the answer: one
 measure for a few named places, over time or at one period. "Show" does not
 decide: a total, change, ranking or breakdown needs plan. Fetch every

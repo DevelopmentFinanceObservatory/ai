@@ -308,7 +308,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "the entity from the requirement that retrieves it"
     ),
     CompileIssueCode.DEGENERATE_SIDES: (
-        "make the two sides differ, by entity or by the requirement each reads"
+        "make the two sides differ, by entity or by the requirement each reads, or decline the "
+        "share where the question's part and whole are the same parties"
     ),
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "add two sources that hold different flows; to total entities of one series, aggregate it"

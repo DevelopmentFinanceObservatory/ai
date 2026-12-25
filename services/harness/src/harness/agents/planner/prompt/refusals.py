@@ -99,6 +99,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_MEMBERS_UNSTATED: (
         "show the two figures apart, and decline the total and any share of it"
     ),
+    CompileIssueCode.DEGENERATE_SIDES: (
+        "read the part and the whole apart; where they are the same parties, the part is the "
+        "whole, so decline the share"
+    ),
     CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
     CompileIssueCode.MEMBERS_NOT_READ: (
         "name the members the question needs in the read's who; where the name stands for "
@@ -291,8 +295,9 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "The provider the user's words name cannot be counted on this reading. Decline the ask."
     ),
     ProblemCode.SHARE_OF_ITSELF: (
-        "A share_of divides a figure by itself. Read the part and the whole apart, or "
-        "use share_of_total."
+        "A share_of divides a figure by itself. Read the part and the whole apart. Where "
+        "they are the same parties, the part is the whole: put the ask in declined and say "
+        "so as why. Use share_of_total only for an ask of each member's share."
     ),
     ProblemCode.MEASURE_FIXED_BY_PIN: (
         "A read of a reading states its own measure. Read the reading by spec alone."
