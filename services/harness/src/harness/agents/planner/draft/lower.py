@@ -360,7 +360,8 @@ def _pools_years(state: Lowering, step: Step, *sides: str) -> bool:
     """Whether share `step` puts its years to one figure, by dividing the totals of its
     `sides`, as lowered, over the years: every ask it answers is marked across years, no step
     reads its yearly shares, and the user picked no average of them. A side held member by
-    member keeps its years, since a total sums the members away."""
+    member keeps its years, since a total sums the members away, and so do sides whose named
+    parties one key cannot hold apart (`_several_named`)."""
     return (
         state.marked(step.ask)
         and not state.consumers.get(step.id)
@@ -368,7 +369,45 @@ def _pools_years(state: Lowering, step: Step, *sides: str) -> bool:
         and all((span := state.periods.get(side)) and span[0] != span[1] for side in sides)
         and not any(_member_sides(state, side) for side in sides)
         and divides_money(state, step)
+        and len(_several_named(state, step, sides[0])) <= (step.how != "ratio")
     )
+
+
+def _several_named(state: Lowering, step: Step, side: str) -> list[str]:
+    """The roles that `side`, as lowered, names several parties of, each with a share of its
+    own: every one but that share_of `step` states it totals across."""
+    summed = step.over if step.op is Op.SHARE_OF else None
+    named = _named_parties(state, side)
+    return [role for role, names in named.items() if len(names) > 1 and role != summed]
+
+
+def _totals_years(state: Lowering, side: str) -> bool:
+    """Whether `side`, as lowered, is a total over its years."""
+    return any(
+        r["id"] == side and r["kind"] == "aggregate" and "period" not in r["group_by"]
+        for r in state.requirements
+    )
+
+
+def _add_share_each(
+    state: Lowering, step: Step, numerator: str, denominator: str, *, axis: str, apart: bool
+) -> None:
+    """Add share `step` of two totals over the years with a share for each party of role `axis`
+    that the numerator names: of its own total where the denominator holds the parties
+    `apart`, else of the one total."""
+    if apart:
+        body = {
+            "kind": "share_of",
+            "numerator": {"input_id": numerator},
+            "denominator": {"input_id": denominator},
+            "axis": axis,
+            "denominator_scope": "per_axis",
+        }
+        add(state, step, body | (share_over(step) if step.op is Op.SHARE_OF else {}))
+    else:
+        over = share_over(step) if step.op is Op.SHARE_OF else None
+        add_pooled_share(state, step, numerator, denominator, axis=axis, over=over)
+    one_span(state, step.id)
 
 
 def _years_total(state: Lowering, step: Step, side: str, group_by: Sequence[str] = ()) -> str:
@@ -398,7 +437,11 @@ def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
         reader.op is Op.JOIN for reader in state.consumers.get(step.id, ())
     )
     if (step.by is not None and step.by != SECTOR) or (
-        step.by is None and labelled and _one_party_per_side(state, step.of)
+        step.by is None
+        and (
+            (labelled and _one_party_per_side(state, step.of))
+            or (collapses and _shared_apart(state, step))
+        )
     ):
         group_by.append("entity")
     if not collapses:
@@ -406,6 +449,16 @@ def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
     if step.by == SECTOR:
         group_by.append("breakdown")
     return group_by
+
+
+def _shared_apart(state: Lowering, step: Step) -> bool:
+    """Whether a share reads the total `step` of a result that names several parties, each with
+    a share of its own (`_several_named`). A total over the years alone keeps them apart."""
+    return step.over == "years" and any(
+        _several_named(state, reader, input_id(state, step.of or ""))
+        for reader in state.consumers.get(step.id, ())
+        if reader.op in (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
+    )
 
 
 def _one_party_per_side(state: Lowering, step_id: str) -> bool:
@@ -787,8 +840,14 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
     total = None
     if part.op is Op.AGGREGATE and part.of is not None and part.how in (None, "sum"):
         total = next((r for r in state.requirements if r["id"] == part.id), None)
-        if total is not None and (
-            "entity" not in total["group_by"] or _one_party_per_side(state, part.of)
+        if (
+            total is not None
+            and "breakdown" not in total["group_by"]
+            and (
+                "entity" not in total["group_by"]
+                or _one_party_per_side(state, part.of)
+                or (_totals_years(state, of) and len(_several_named(state, step, of)) == 1)
+            )
         ):
             part = state.steps[part.of]
     if part.op is not Op.READ:
@@ -810,8 +869,13 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
         return
     scope_not_taken(state, step)
     group_by = None if total is None else [c for c in total["group_by"] if c == "period"]
+    axis = next(iter(_several_named(state, step, of)), None)
     if total is None and _pools_years(state, step, of):
-        of, group_by = _years_total(state, step, of), []
+        of, group_by = _years_total(state, step, of, ["entity"] if axis else []), []
+    if not _totals_years(state, of) or _several_named(state, step, of) != [axis]:
+        axis = None
+    if axis not in (None, step.over):
+        group_by = ["entity"]
     whole_id = free_id(state, f"{part.id}_whole")
     add(
         state,
@@ -834,6 +898,9 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
         whole_id = _years_total(state, step, whole_id, group_by)
         if span is not None:
             state.periods[whole_id] = span
+    if axis is not None:
+        _add_share_each(state, step, of, whole_id, axis=axis, apart=axis != step.over)
+        return
     add(
         state,
         step,
@@ -868,8 +935,19 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         state, step, input_id(state, step.of), input_id(state, step.per)
     )
     if _pools_years(state, step, numerator, denominator):
-        numerator = _years_total(state, step, numerator)
-        denominator = _years_total(state, step, denominator)
+        axis = next(iter(_several_named(state, step, numerator)), None)
+        shared = _shared_role(state, step, numerator, denominator)
+        numerator = _years_total(state, step, numerator, ["entity"] if axis else [])
+        denominator = _years_total(state, step, denominator, ["entity"] if shared else [])
+    if (
+        step.how == "share"
+        and not feeds(state, step, Op.AGGREGATE)
+        and all(_totals_years(state, side) for side in (numerator, denominator))
+        and len(several := _several_named(state, step, numerator)) == 1
+    ):
+        apart = _shared_role(state, step, numerator, denominator) is not None
+        _add_share_each(state, step, numerator, denominator, axis=several[0], apart=apart)
+        return
     top, bottom = _member_sides(state, numerator), _member_sides(state, denominator)
     # A share of a read in itself, or of a result resting on that read, is each member's
     # share of the read's one total.

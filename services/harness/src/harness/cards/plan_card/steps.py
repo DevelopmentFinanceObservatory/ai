@@ -733,6 +733,16 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         if requirement.reduction is None:
             return upstream
+        if (
+            isinstance(requirement, RankRequirement)
+            and requirement.reduction is Reduction.MEAN
+            and not requirement.per_period
+            and (
+                requirement.window_start is None
+                or requirement.window_start != requirement.window_end
+            )
+        ):
+            upstream = f"each year's {upstream.removeprefix('the ')}"
         return f"the {reduced_name(requirement.reduction, upstream, joined=' of ')}"
     if isinstance(requirement, GrowthRequirement):
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
@@ -1223,6 +1233,21 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
 
 
 def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
+    """The share in words, which say where it is one of two totals over the years: the average of
+    each year's share, which a ranking can order by (`_ranked_value`), is another figure."""
+    sides = [plan.requirement(s.input_id) for s in (requirement.numerator, requirement.denominator)]
+    totals = all(
+        isinstance(side, AggregateRequirement)
+        and side.reduction is Reduction.SUM
+        and GroupBy.PERIOD not in side.group_by
+        and any(read.period.start != read.period.end for read in datasets_of(side, plan))
+        for side in sides
+    )
+    added = " Each side is added up over the years first." if totals else ""
+    return f"{_share_words(requirement, plan)}{added}"
+
+
+def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
     numerator = plan.requirement(requirement.numerator.input_id)
     measure = measure_of(numerator, plan)
     denominator = plan.requirement(requirement.denominator.input_id)
