@@ -637,11 +637,14 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
 
     for requirement in requirements:
         if requirement["kind"] == "dataset" and requirement.get("whole_of"):
-            users = readers.get(requirement["id"], [])
+            read, users = requirement["id"], readers.get(requirement["id"], [])
+            if len(users) == 1 and latest_years_kept(users[0]) is not None:
+                # The whole of a read of its latest years, kept to the same years.
+                read, users = users[0]["id"], readers.get(users[0]["id"], [])
             share = users[0] if len(users) == 1 else {}
             if (
                 share.get("kind") == "share_of"
-                and share["denominator"]["input_id"] == requirement["id"]
+                and share["denominator"]["input_id"] == read
                 and through(share["numerator"]["input_id"]) == requirement["whole_of"]["part"]
             ):
                 folded.add(requirement["id"])
@@ -862,7 +865,7 @@ def _share_step(
     step_id = requirement["id"]
     numerator = _side(requirement, "numerator")
     denominator = _side(requirement, "denominator")
-    whole = by_id.get(denominator, {}).get("whole_of")
+    whole = _unfiltered(denominator, by_id).get("whole_of")
     if whole is not None:
         if whole["part"] != ref(numerator):
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")

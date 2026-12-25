@@ -12,6 +12,7 @@ from harness.agents.planner.draft.lower_ops import (
     add,
     derived_breakdown,
     free_id,
+    keep_latest_years,
     latest_years,
     place_level,
     year_of,
@@ -113,18 +114,19 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         return
     latest = window[1]
     start, end = window
-    open_end = reading.open_end
+    open_end = _runs_to_newest(step, reading)
     if step.from_ is not None:
         start = state.year(step.from_, step, "from", latest=latest)
     if step.to is not None:
         end = state.year(step.to, step, "to", latest=latest)
-        open_end = step.to == "latest"
     if start is None or end is None:
         return
     # A read from the newest year on is its one latest year, as `last` counts them.
     last = step.last or (1 if open_end and step.from_ == "latest" else None)
+    if open_end:
+        latest = state.newest.get(step.id, latest)
     if last is not None:
-        start, end, open_end = latest - last + 1, latest, True
+        start, end = latest - last + 1, latest
     body: dict[str, Any] = {
         "kind": "dataset",
         "measure": reading.text or step.spec,
@@ -156,6 +158,35 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     state.latest[step.id] = latest
     if open_end:
         state.open_reads.add(step.id)
+
+
+def _runs_to_newest(step: Step, reading: Reading) -> bool:
+    """Whether a read of `reading` runs to the newest data: it counts its latest years, ends
+    at `latest`, or states no end over a reading that has none."""
+    if step.last is not None:
+        return True
+    return step.to == "latest" if step.to is not None else reading.open_end
+
+
+def newest_years(state: Lowering) -> dict[str, int]:
+    """The newest year each read running to the newest data counts from. Reads one step
+    rests on count from one year, the earliest of their newest, since a run finds one newest
+    year for them all (`harness.plan.model.requirements.check_rolling_years_agree`); reads no
+    step brings together each count from their own."""
+    newest: dict[str, int] = {}
+    for step in state.draft.steps:
+        reading = state.readings.readings.get(str(step.spec)) if step.spec is not None else None
+        if step.op is Op.READ and reading is not None and _runs_to_newest(step, reading):
+            window = reading.window or _stated_years(step)
+            if window is not None:
+                newest[step.id] = window[1]
+    together = {read: {read} for read in newest}
+    for step in state.draft.steps:
+        reads = [read.id for read in state.reads_of(step.id) if read.id in newest]
+        merged = set().union(*(together[read] for read in reads))
+        for read in merged:
+            together[read] = merged
+    return {read: min(newest[other] for other in group) for read, group in together.items()}
 
 
 def _stated_years(step: Step) -> tuple[int, int] | None:
@@ -249,13 +280,7 @@ def _finish_read(
     state.periods[step.id] = span
     state.latest[step.id] = span[1]
     if last is not None:
-        years = free_id(state, f"{step.id}_years")
-        predicates = latest_years(last, latest=span[1])
-        body = {"kind": "filter", "input_id": step.id, "predicates": predicates}
-        add(state, step, body, id_=years)
-        state.years[step.id] = years
-        state.periods[years] = span
-        state.latest[years] = span[1]
+        state.years[step.id] = keep_latest_years(state, step, step.id, last, latest=span[1])
     if "country" in across and not _country_filter_follows(state, step):
         countries = free_id(state, f"{step.id}_countries")
         add(
@@ -271,6 +296,8 @@ def _finish_read(
         state.countries[step.id] = countries
         state.periods[countries] = span
         state.latest[countries] = span[1]
+        if last is not None:
+            state.counted[countries] = last
 
 
 def _country_filter_follows(state: Lowering, read: Step) -> bool:

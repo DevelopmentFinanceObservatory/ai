@@ -16,6 +16,7 @@ from harness.agents.planner.draft.lower_ops import (
     derived_breakdown,
     free_id,
     input_id,
+    keep_latest_years,
     lower_change_over,
     lower_filter,
     lower_top_n,
@@ -34,6 +35,7 @@ from harness.agents.planner.draft.lower_reads import (
     feeds,
     keeps_years,
     lower_read,
+    newest_years,
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
@@ -164,6 +166,7 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
             consumers.setdefault(ref, []).append(step)
     state = Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
     state.problems += uncovered
+    state.newest = newest_years(state)
     for step in draft.steps:
         _lower_step(state, step)
     for step in draft.steps:
@@ -650,10 +653,14 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             "kind": "dataset",
             "measure": lowered["measure"],
             "period": dict(lowered["period"]),
+            **({"period_end_open": True} if lowered.get("period_end_open") else {}),
             "whole_of": {"part": step.of, "axis": step.over},
         },
         id_=whole_id,
     )
+    # The whole is read over the part's own years, so both sides move together.
+    if (last := state.counted.get(of)) is not None:
+        whole_id = keep_latest_years(state, step, whole_id, last, latest=state.latest[of])
     add(
         state,
         step,
@@ -835,6 +842,8 @@ def _period_total(state: Lowering, step: Step, requirement_id: str) -> str:
     if requirement_id in state.periods:
         state.periods[total] = state.periods[requirement_id]
         state.latest[total] = state.latest[requirement_id]
+    if requirement_id in state.counted:
+        state.counted[total] = state.counted[requirement_id]
     return total
 
 

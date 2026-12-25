@@ -296,6 +296,37 @@ def test_a_headline_states_why_its_change_is_dropped(
         assert decided.change["basis"] == list(window.values())
 
 
+@pytest.mark.parametrize("periods", [1, 5])
+@pytest.mark.parametrize(
+    ("type_", "select", "period"),
+    [
+        ("stat_card", _HEADLINE_SELECT, "latest year"),
+        ("bar_chart", {**_HEADLINE_SELECT, "financingProvider": ["a", "b"]}, "latest year"),
+        ("line_chart", _HEADLINE_SELECT, None),
+    ],
+)
+def test_a_card_of_one_value_states_its_one_year_over_a_window_of_several(
+    type_: Any, select: dict[str, Any], period: str | None, periods: int
+) -> None:
+    """A stat card and a bar per member hold the latest year's value, so neither is titled
+    by the count of years in its window, as a line of them is."""
+    view = {
+        "dimensions": [
+            {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
+        ],
+        "coverage": ["2015", "2022"],
+        "period_grain": "year",
+    }
+    request = ChartRequest(type=type_, select=select, window=latest_window(periods))
+
+    decided = decide(request, view, ChartFacts(rolls=False), Placement(), limits=LIMITS)
+
+    assert isinstance(decided, ChartIntent), decided
+    several = "latest year" if periods == 1 else f"last {periods} years"
+    assert decided.period == (period or several)
+    assert decided.window == latest_window(periods)
+
+
 _COMPOSED = '{"denominator":{"stat_var":"dcid:Count_Person"},"numerator":"USDollar"}'
 
 

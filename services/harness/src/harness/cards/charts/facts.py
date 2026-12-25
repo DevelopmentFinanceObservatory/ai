@@ -379,13 +379,20 @@ def stated_period(
     window), whatever span the window names, so its title and its value agree;
     a cut one is pinned at the cut's period, which its suffix states, as
     `card_period` pins it, so its bars are drawn at the period they were
-    ranked at. Any other card states the window's periods (`_stated_text`),
-    and is written with the window as stated."""
+    ranked at. One drawn at one period inside a window counted from the latest
+    states the latest period, however many the window counts, since its value is
+    that period's and moves with the data. Any other card states the window's
+    periods (`_stated_text`), and is written with the window as stated."""
     assert request.window is not None
-    at_one = drawn_at_one(request.type, select) and not request.relative
-    if at_one and cut is not None:
-        return None, {"start": cut.period, "end": cut.period}
-    return (drawn if at_one else _stated_text(request, view)), dict(request.window)
+    at_one = drawn_at_one(request.type, select)
+    if at_one and not request.relative:
+        if cut is not None:
+            return None, {"start": cut.period, "end": cut.period}
+        return drawn, dict(request.window)
+    text = _stated_text(request, view)
+    if at_one and text is not None:
+        text = _latest_text(1, view)
+    return text, dict(request.window)
 
 
 def card_period(

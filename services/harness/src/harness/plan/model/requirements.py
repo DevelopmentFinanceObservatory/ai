@@ -68,6 +68,7 @@ from harness.plan.terms.records import (
     Identifier,
     OpenPeriodFault,
     Period,
+    PeriodIn,
     PeriodThreshold,
     PlaceLevel,
     Predicate,
@@ -1178,9 +1179,9 @@ def side_entities(
     """The entities a calculation's `side` names, its requirements looked up in `requirements_by_id`.
 
     A side names the entities of the dataset requirement it reads, directly
-    or through aggregates; narrowed to one `entity`, it names the entities
-    of that name alone, or that name with no role when it reads no dataset
-    requirement naming it. A side reading through any other kind names none.
+    or through aggregates and filters keeping years alone; narrowed to one
+    `entity`, it names the entities of that name alone, or that name with no
+    role when it reads no dataset requirement naming it. A side reading through any other kind names none.
     """
     dataset = side_dataset(requirements_by_id, side.input_id)
     entities = () if dataset is None else dataset.entities
@@ -1194,9 +1195,13 @@ def side_entities(
 def side_dataset(
     requirements_by_id: Mapping[str, EvidenceRequirement], input_id: str
 ) -> DatasetRequirement | None:
-    """The dataset requirement `input_id` reads, directly or through aggregates, or `None` through any other kind."""
+    """The dataset requirement `input_id` reads, directly or through aggregates and filters keeping
+    years alone, which leave its parties as they are; `None` through any other kind."""
     item = requirements_by_id[input_id]
-    while isinstance(item, AggregateRequirement):
+    while isinstance(item, AggregateRequirement) or (
+        isinstance(item, FilterRequirement)
+        and all(isinstance(p, PeriodThreshold | PeriodIn) for p in item.predicates)
+    ):
         item = requirements_by_id[item.input_id]
     return item if isinstance(item, DatasetRequirement) else None
 

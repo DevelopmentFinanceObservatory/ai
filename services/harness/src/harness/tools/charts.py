@@ -403,23 +403,24 @@ def _unchanged_intent(intent: Mapping[str, Any], decided: ChartIntent) -> dict[s
 
 
 def _latest_periods(chart: Chart, select: Mapping[str, Any], held: int | None) -> int | None:
-    """How many latest periods `chart` draws: the `held` latest years its plan counts, where
-    it draws every period of the frame, whatever number the chart states; else the chart's
-    own. A chart that draws one period (`drawn_at_one`), and a bar chart whose select is
+    """How many latest periods `chart` draws: the number it states where that is within the
+    `held` latest years its plan counts, as a reader who asks for the last three of five
+    gets three, and the plan's where it states none or a larger one. A chart that draws one period (`drawn_at_one`), and a bar chart whose select is
     yet to be written, take none from the plan, since the period they state is one year."""
     if held is None or not isinstance(select, Mapping):
         return chart.latest_periods
     unwritten = chart.type == "bar_chart" and not select
     if unwritten or drawn_at_one(chart.type, select):
         return chart.latest_periods
-    if chart.latest_periods != held:
+    if chart.latest_periods is None or chart.latest_periods > held:
         logger.info(
             "make_charts: drew the plan's %d latest years on a %s that asked for %s",
             held,
             chart.type,
             chart.latest_periods,
         )
-    return held
+        return held
+    return chart.latest_periods
 
 
 def _chart_request(
