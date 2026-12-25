@@ -170,8 +170,8 @@ def _chart(*, revision: int = 1) -> dict[str, Any]:
 
 
 def _created(*, status: int = 201) -> httpx2.Response:
-    """What a chart create answers: `_chart` with its ETag, and its link when new."""
-    headers = {"ETag": _ETAG, **({"Location": _COMPONENT_PATH} if status == 201 else {})}
+    """What a chart create answers, new or repeated: `_chart` with its ETag and its link."""
+    headers = {"ETag": _ETAG, "Location": _COMPONENT_PATH}
     return httpx2.Response(status, json=_chart(), headers=headers)
 
 
@@ -628,7 +628,7 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
             assert request.headers["authorization"] == f"Bearer {visitor}"
             assert "x-dfo-service-token" not in request.headers
             assert "x-dfo-principal" not in request.headers
-            return httpx2.Response(200, json=_chart(), headers={"ETag": _ETAG})
+            return _created(status=200)
         assert request.headers["x-dfo-service-token"] == invoker
         assert "authorization" not in request.headers
         if request.url.path == _COMPONENTS_ROUTE:
@@ -1079,9 +1079,9 @@ _RETRY_MODES = {
 
 @pytest.mark.parametrize("code", sorted(route_codes("POST", "/v2/components")))
 async def test_every_problem_of_a_create_reaches_the_caller_with_its_action(code: str) -> None:
-    # Only a 429 and a 503 carry Retry-After.
+    # Only a 429, a 500 and a 503 carry Retry-After.
     status = problem_codes()[code][0]
-    waits = {"Retry-After": "9"} if status in (429, 503) else {}
+    waits = {"Retry-After": "9"} if status in (429, 500, 503) else {}
     answered = problem_response(code, detail="The detail.", pointer="/select", headers=waits)
     async with _client(lambda _request: answered) as client:
         client._max_attempts = 1

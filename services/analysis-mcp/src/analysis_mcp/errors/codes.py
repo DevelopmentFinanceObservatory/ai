@@ -27,6 +27,10 @@ class ToolErrorCode(StrEnum):
     COMPARISON_PERIODS_DISJOINT = "comparison_periods_disjoint"
     GROWTH_GAP_YEAR = "growth_gap_year"
     PERIOD_ENDS_BEFORE_IT_STARTS = "period_ends_before_it_starts"
+    # The figure would count amounts twice, or be a share of a total without the part.
+    SERIES_COUNTED_TWICE = "series_counted_twice"
+    STOCK_ADDED_OVER_YEARS = "stock_added_over_years"
+    SHARE_PART_OUTSIDE = "share_part_outside"
     CROSS_FRAME_UNIT_MISMATCH = "cross_frame_unit_mismatch"
     CROSS_FRAME_UNIT_UNBOUND = "cross_frame_unit_unbound"
     CROSS_FRAME_FACET_MISMATCH = "cross_frame_facet_mismatch"
@@ -105,6 +109,9 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.COMPARISON_PERIODS_DISJOINT: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.GROWTH_GAP_YEAR: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SERIES_COUNTED_TWICE: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.STOCK_ADDED_OVER_YEARS: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SHARE_PART_OUTSIDE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_MISMATCH: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_UNIT_UNBOUND: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.CROSS_FRAME_FACET_MISMATCH: RetryMode.CORRECT_AND_RETRY,

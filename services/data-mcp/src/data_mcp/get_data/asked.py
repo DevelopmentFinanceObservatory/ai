@@ -36,7 +36,7 @@ from common.apis.derive import (
     reporters_summed,
 )
 from common.apis.v2_problem import V2Problem
-from common.mcp.refusal import fenced_detail
+from common.mcp.refusal import SERIES_COUNTED_TWICE, fenced_detail
 from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from dfo_analysis_engine.vocabulary.place_type import enrichment_role
@@ -353,15 +353,22 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in stated if isinstance(entry, dict)]
 
 
+def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
+    """The roles of the base `made_from` states that a total by `by` does not keep apart."""
+    return [
+        entry
+        for entry in _dimensions(made_from)
+        if axis_of(role := str(entry.get("name"))) is not None and word_of(role) not in by
+    ]
+
+
 def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
     """The roles of the base `made_from` states that a total by `by` adds up: those outside
     `by` with several members or with no count."""
     return [
         entry
-        for entry in _dimensions(made_from)
-        if axis_of(role := str(entry.get("name"))) is not None
-        and word_of(role) not in by
-        and not (type(count := entry.get("count")) is int and count <= 1)
+        for entry in _left_out(made_from, by)
+        if not (type(count := entry.get("count")) is int and count <= 1)
     ]
 
 
@@ -482,7 +489,9 @@ def _calculated(
     notes: Sequence[str],
 ) -> ToolResult:
     """The result of a calculation. Its version states no sentence, citation or dimensions, so
-    the digest takes them from the version of the base it was built from."""
+    the digest takes them from the version of the base it was built from. `derived.added_up`
+    states the roles the total does not keep apart as that version does, each with the count of
+    its members, since no row of the total names them."""
     if doubled := reporters_summed(base.definition):
         warned: dict[str, Any] = {"warnings": [*(facts.get("warnings") or ()), *doubled]}
         facts = {**facts, **warned}
@@ -528,6 +537,7 @@ def _calculated(
             "sentence": told["sentence"],
             "citation": told["citation"],
             "dimensions": kept,
+            "added_up": _left_out(made_from, calculation.by),
         },
     )
 
@@ -707,7 +717,12 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
     )
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
         if (fault := _NO_TOTAL.get(problem.cause or "")) is None:
-            return ToolRefusal.rollup_not_summable(axes=[], detail=None, trace_id=problem.trace_id)
+            return ToolRefusal.rollup_not_summable(
+                axes=[],
+                detail=None,
+                counted_twice=problem.cause == SERIES_COUNTED_TWICE,
+                trace_id=problem.trace_id,
+            )
         at, reason, edit = fault
         return ToolRefusal.request_invalid(
             tool=_TOOL,

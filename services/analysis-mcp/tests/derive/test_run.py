@@ -988,6 +988,114 @@ async def test_each_cause_of_a_refused_step_is_answered_under_its_own_code(
     assert (refusal["code"], refusal["retry_mode"]) == (cause, "correct_and_retry")
 
 
+_DEBT = {"id": "Amount_FinancialPosition_AmountOutstanding_Nominal", "label": "Debt stocks"}
+# Each fault as dfo-apis answers it.
+_COUNTED_TWICE = {
+    "cause": "series_counted_twice",
+    "detail": '"Debt" includes "Long-term debt", so adding the two counts the same amounts twice. '
+    'Use "Debt" alone, or send operation "difference" to compare them. The fault is in the step '
+    "both, which reads a and b.",
+    "pointer": "/derive/steps/1",
+    "params": {
+        "step": "both",
+        "inputs": ["a", "b"],
+        "members": [
+            _DEBT,
+            {
+                "id": "Amount_FinancialPosition_AmountOutstanding_LongTermMaturity_"
+                "WithoutIMFCredit_Nominal",
+                "label": "Long-term debt",
+            },
+        ],
+        "amounts": ['"Debt"', '"Long-term debt"'],
+        "period": "2020",
+    },
+}
+_YEARS_ADDED = {
+    "cause": "stock_added_over_years",
+    "detail": '"Debt stocks" is an amount at one date, such as a debt owed at the end of a year, '
+    'so adding years counts the same money again. Use the latest year, or send operation "mean". '
+    "The fault is in the step total, which reads a.",
+    "pointer": "/derive/steps/0",
+    "params": {
+        "step": "total",
+        "inputs": ["a"],
+        "members": [_DEBT],
+        "amounts": ['"Debt stocks"'],
+        "periods": ["2020", "2021"],
+    },
+}
+_PART_OUTSIDE = {
+    "cause": "share_part_outside",
+    "detail": '"Debt stocks" in Kenya is not part of "Debt stocks" in Nigeria, so it cannot be a '
+    "share of that total. To divide one by the other as a ratio, send operation "
+    '"quotient". The fault is in the step part, which reads a and b.',
+    "pointer": "/derive/steps/0",
+    "params": {
+        "step": "part",
+        "inputs": ["a", "b"],
+        "members": [_DEBT, _DEBT],
+        "amounts": ['"Debt stocks" in Kenya', '"Debt stocks" in Nigeria'],
+        "period": "2021",
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("verb", "call", "fault", "told", "untold"),
+    [
+        pytest.param(
+            "aggregate",
+            _AGGREGATE,
+            _COUNTED_TWICE,
+            ["call compare", "ask the user"],
+            ["operation"],
+            id="series",
+        ),
+        pytest.param(
+            "aggregate",
+            _AGGREGATE,
+            _YEARS_ADDED,
+            ['aggregation to "mean"', "growth", "ask the user"],
+            ["operation"],
+            id="stock",
+        ),
+        pytest.param(
+            "share_of",
+            _SHARE,
+            _PART_OUTSIDE,
+            ["denominator_frame_ref", 'operation "quotient"'],
+            ["ask the user"],
+            id="share",
+        ),
+    ],
+)
+@pytest.mark.parametrize("named", [True, False], ids=["named", "nameless"])
+async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
+    apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    verb: str,
+    call: dict[str, Any],
+    fault: dict[str, Any],
+    told: list[str],
+    untold: list[str],
+    named: bool,
+) -> None:
+    """The amounts are those the problem states, and no reading of its text."""
+    amounts = fault["params"]["amounts"]
+    kept = {key: value for key, value in fault["params"].items() if named or key != "amounts"}
+    apis.answer_next(
+        "POST", _VERSIONS, problem_response("derive_step_invalid", **{**fault, "params": kept})
+    )
+
+    refusal = _refused(await getattr(verbs, verb)(**call))
+
+    assert refusal["code"] == fault["cause"]
+    assert refusal["fix"].get("amounts") == ([f"«{each}»" for each in amounts] if named else None)
+    assert all(each in refusal["message"] for each in told), refusal["message"]
+    assert not any(each in refusal["message"] for each in untold), refusal["message"]
+
+
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:

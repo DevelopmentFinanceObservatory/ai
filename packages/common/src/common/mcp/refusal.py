@@ -196,6 +196,9 @@ SPEC_NOT_REGISTERED = "spec_not_registered"
 # back wrong, and a narrower scope mints another. Any other stored frame that fails its
 # check is the store's fault.
 MINTED_FRAME = "minted_frame"
+# On `rollup_not_summable`: two of the series share amounts, so their total surely counts
+# those twice. It is the cause dfo-apis states for any calculation that does.
+SERIES_COUNTED_TWICE = "series_counted_twice"
 
 # The codes a request sent once more, unchanged, can get past.
 # `upstream_version_changed` comes from a read of a source's newest version whose upstream

@@ -190,6 +190,15 @@ _GONE_VERSIONS: dict[str, str | Row] = {
         "Search again for another source of the data."
     ),
 }
+# Each way past a figure that counts amounts twice answers another question.
+_ASK_WHICH = "When the question does not say which it wants, ask the user."
+
+
+def _wrong_figure(template: str) -> Row:
+    """The row of a calculation that is well formed and whose figure would be wrong."""
+    return Row(template=template, sends="op_spec_invalid", retry_mode=RetryMode.CORRECT_AND_RETRY)
+
+
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
 _UNVOUCHED = Row(
     template=(
@@ -515,6 +524,22 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         ),
         sends="op_spec_invalid",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    # The code registry defines none of these three for a caller of a tool.
+    "series_counted_twice": _wrong_figure(
+        "Some of the series {name} would add cover the same amounts, so the figure would count "
+        "them twice. Use the series that includes the others alone, or the ones inside it "
+        f"without it. {_ASK_WHICH}"
+    ),
+    "stock_added_over_years": _wrong_figure(
+        "The values are amounts at one date, such as a debt owed at the end of a year, so "
+        "adding years counts the same money again. Read one year, or call growth for the "
+        f"change between two. {_ASK_WHICH}"
+    ),
+    "share_part_outside": _wrong_figure(
+        "The whole {name} divides by does not include the part, so the result would be no "
+        "share. Pass a whole that includes the part, or ask share_of for the ratio of the two "
+        'with operation "quotient".'
     ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."

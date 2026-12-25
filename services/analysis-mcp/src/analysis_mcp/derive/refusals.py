@@ -169,8 +169,17 @@ class CallWords:
         text = _COLUMN_LIST.sub(
             lambda found: re.sub(r"\bperiod\b", TIME_PERIOD_COLUMN, found[0]), text
         )
+        for operation, argument in _OPERATIONS.items():
+            text = text.replace(operation, argument)
         return re.sub(rf"(?P<lead>\b[Tt]he step )?(?<!\w)(?P<name>{pattern})(?!\w)", named, text)
 
+
+# The `operation` dfo-apis tells a caller to send that is another argument here, or another
+# tool.
+_OPERATIONS: Mapping[str, str] = {
+    'send operation "mean"': 'set aggregation to "mean"',
+    'send operation "difference"': "call compare",
+}
 
 # The columns a text names after the word, where `period` is one and no common noun.
 _COLUMN_LIST = re.compile(r"\bcolumns?:? \w+(?:, \w+)*")
@@ -190,6 +199,7 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     the code where this service has it, since the runner refuses under the same codes. With
     `words` it names the call's argument, and its text and columns are the call's."""
     argument = None
+    amounts = _amounts_named(problem)
     if words is not None:
         argument = words.argument(problem.pointer)
         problem = replace(problem, detail=problem.detail and words.text(problem.detail))
@@ -206,6 +216,7 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         **({"parameter": argument} if argument is not None else {}),
         **({"cause": problem.cause} if problem.cause is not None else {}),
         **({"alternatives": list(problem.alternatives)} if problem.alternatives else {}),
+        **({"amounts": amounts} if amounts else {}),
     }
     if problem.action == "fix" and problem.cause in _CODES:
         code = ToolErrorCode(problem.cause)
@@ -236,6 +247,14 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     )
 
 
+def _amounts_named(problem: V2Problem) -> list[str]:
+    """The amounts `problem` names (`params.amounts`), in dfo-apis' own words for them, for the
+    sentence a reader is told (`fix.amounts`). Empty where it names none."""
+    stated = problem.params.get("amounts")
+    amounts = stated if isinstance(stated, list) else []
+    return [fenced_detail(each) for each in amounts if isinstance(each, str) and each]
+
+
 _CODES = frozenset(ToolErrorCode)
 
 # The problems of a version dfo-apis no longer serves.
@@ -255,21 +274,41 @@ _READ_AGAIN = (
 # The verbs whose tools take `place_level`.
 _LEVELLED = frozenset({Verb.AGGREGATE, Verb.RANK, Verb.SHARE_OF})
 
+# Each way past a figure that counts amounts twice answers another question.
+_ASK_WHICH = "When the question does not say which it wants, ask the user."
+
+# The change that mends a step refused under each code, where it is the same for every call.
+_EDITS: Mapping[ToolErrorCode, str] = {
+    ToolErrorCode.COVERAGE_INSUFFICIENT: (
+        "Filter the frame to the members or years that have data, then pass that result's "
+        "frame_ref."
+    ),
+    ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS: (
+        "Change window_start or window_end, then call again."
+    ),
+    ToolErrorCode.SERIES_COUNTED_TWICE: (
+        "Give the series that includes the others alone, or the ones inside it without it. "
+        f"{_ASK_WHICH}"
+    ),
+    ToolErrorCode.STOCK_ADDED_OVER_YEARS: (
+        f"Read one year, or call growth for the change between two. {_ASK_WHICH}"
+    ),
+    ToolErrorCode.SHARE_PART_OUTSIDE: (
+        "Pass as denominator_frame_ref data that includes the numerator, for the same places "
+        "and years, then call again."
+    ),
+}
+
 
 def _edit(code: ToolErrorCode, argument: str | None, *, words: CallWords | None) -> str:
     """The change that mends a step refused under `code`. A derive has no step that picks a
     unit, so the data is read again in one."""
     if code is ToolErrorCode.PLACE_LEVELS_MIXED:
         return _one_level_edit(words)
-    if code is ToolErrorCode.COVERAGE_INSUFFICIENT:
-        return (
-            "Filter the frame to the members or years that have data, then pass that result's "
-            "frame_ref."
-        )
+    if code in _EDITS:
+        return _EDITS[code]
     if code is ToolErrorCode.DERIVED_INPUT_ORDINAL and words is not None:
         return _amounts_edit(words.op_spec.verb)
-    if code is ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS:
-        return "Change window_start or window_end, then call again."
     if code is ToolErrorCode.UNIT_HETEROGENEOUS:
         return _searched("with one unit")
     if argument is None and words is not None and code is ToolErrorCode.ROLE_AMBIGUOUS:

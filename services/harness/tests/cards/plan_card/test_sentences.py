@@ -13,7 +13,7 @@ from typing import get_args
 import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import SERIES_COUNTED_TWICE, RetryMode
 from common.mcp.search_gap import GAP_MENDS, Gap
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
@@ -65,7 +65,7 @@ from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.tools.build import TOOL_NAMES
 from harness.wire.base import ErrorCode
-from testkit.v2_contract import problem_codes
+from testkit.v2_contract import contract, problem_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 
@@ -397,7 +397,9 @@ def test_a_failure_code_sits_in_one_class_and_in_no_other_table() -> None:
 
 def test_a_code_with_a_sentence_of_its_own_is_a_classed_code() -> None:
     assert set(CODE_SENTENCES) <= set(FAILURE_CLASS)
-    assert set(_FILL_KEYS) == {code for code, text in CODE_SENTENCES.items() if text.filled}
+    assert set(_FILL_KEYS) == {
+        code for code, text in CODE_SENTENCES.items() if text.filled or text.filled_pair
+    }
     assert all(text.filled is None for text in FAILURE_SENTENCES.values())
 
 
@@ -446,6 +448,83 @@ def test_a_calculation_the_deployment_cannot_run_is_not_blamed_on_the_data() -> 
     assert failure_cause("derived_dataset_unavailable") != failure_cause("rollup_not_summable")
 
 
+def test_a_total_that_counts_twice_reads_alike_from_a_retrieval_and_a_calculation() -> None:
+    kind = {"kind": SERIES_COUNTED_TWICE}
+
+    assert failure_cause("rollup_not_summable", kind) == failure_cause(SERIES_COUNTED_TWICE)
+    assert failure_cause("rollup_not_summable", kind) != failure_cause("rollup_not_summable")
+
+
+def test_a_share_without_its_part_reads_as_the_compilers_check_of_it() -> None:
+    compiled = COMPILE_REASONS[CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE]
+
+    assert failure_cause("share_part_outside").casefold() == f"{compiled}.".casefold()
+
+
+@pytest.mark.parametrize(
+    ("code", "amounts", "said"),
+    [
+        (
+            SERIES_COUNTED_TWICE,
+            ['«"Debt"»', '«"Long-term debt"»'],
+            '"Debt" and "Long-term debt" share amounts',
+        ),
+        (SERIES_COUNTED_TWICE, ['«"Debt" in Kenya»'], 'has "Debt" in Kenya in it twice'),
+        ("stock_added_over_years", ['«"Debt stocks"»'], 'years of "Debt stocks" counts'),
+        (
+            "stock_added_over_years",
+            ['«"Debt stocks"»', '«"Long-term debt"»'],
+            'years of "Debt stocks" counts',
+        ),
+        (
+            "share_part_outside",
+            ['«"Debt stocks" in Kenya»', '«"Debt stocks" in Nigeria»'],
+            '"Debt stocks" in Kenya is no part of "Debt stocks" in Nigeria',
+        ),
+    ],
+)
+def test_the_amounts_of_a_wrong_figure_are_named_without_their_fence(
+    code: str, amounts: list[str], said: str
+) -> None:
+    for mode in _MODES:
+        sentence = failure_sentence(code, mode, {"amounts": amounts})
+        _assert_fits_the_activity_log(sentence)
+        assert said in sentence
+
+
+@pytest.mark.parametrize(
+    "code", [SERIES_COUNTED_TWICE, "stock_added_over_years", "share_part_outside"]
+)
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        [],
+        ["«the numerator»", "«the denominator»"],
+        ['«"Debt"»', "«the denominator in Kenya»"],
+        ['«"Debt"»', '«"Debt"»'],
+        ['«"Debt"»', None],
+        ['«"Debt"»', '«"Loans"»', '«"Bonds"»'],
+        ['«"Debt"»', "«Amount_DebtStocks»"],
+        [f'«"{"x" * MAX_SENTENCE_CHARS}"»', f'«"{"y" * MAX_SENTENCE_CHARS}"»'],
+    ],
+)
+def test_amounts_a_sentence_cannot_name_leave_the_general_words(
+    code: str, amounts: list[object]
+) -> None:
+    assert failure_sentence(code, None, {"amounts": amounts}) == failure_sentence(code)
+
+
+@pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
+def test_each_cause_of_a_refused_calculation_has_words_of_its_kind(cause: str) -> None:
+    """A cause the contract gains is placed by the executor and told to the user, and none
+    reads as a service that did not answer."""
+    placed = METHOD_CHOICE_CODES | REDISCOVERY_CODES | COMPILER_PROVABLE_CODES | STOP_CODES
+
+    assert cause in placed
+    assert failure_cause(cause) != failure_cause(DataCode.UPSTREAM_ERROR)
+    assert FAILURE_CLASS[cause] not in (FailureClass.TRANSIENT, FailureClass.STEP_FAILED)
+
+
 def test_the_retry_mode_advises_where_the_text_does_not() -> None:
     unadvised = next(code for code, text in _TEXTS.items() if text.advice is None)
 
@@ -459,7 +538,7 @@ def _fills(code: str) -> list[Mapping[str, object] | None]:
     """No fix, then fixes whose fill-in fits, overruns the sentence by one
     character or more, or holds what the Activity log cuts at or an identifier."""
     key = _FILL_KEYS.get(code)
-    if key is None:
+    if key is None or CODE_SENTENCES[code].filled is None:
         return [None]
     values: list[object] = ["Kenya", 2023, True, None, "Kenya. Uganda", "a\nb", "country/KEN"]
     values += ["stat_var", "0a1b2c3d4e5f", *("x" * size for size in range(1, MAX_SENTENCE_CHARS))]

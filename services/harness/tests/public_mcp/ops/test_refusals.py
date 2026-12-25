@@ -101,7 +101,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
-from testkit.v2_contract import route_codes
+from testkit.v2_contract import contract, route_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
@@ -1048,6 +1048,9 @@ _REPLACED = {
     ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
     ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
     ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
+    ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
+    ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
     ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
     ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),
@@ -1055,6 +1058,13 @@ _REPLACED = {
     ("chart_window", "snapshot_not_found"): ("frame_not_held", _CALLERS),
     ("chart_window", "spec_not_found"): ("frame_not_held", _CALLERS),
 }
+
+
+@pytest.mark.parametrize("verb", VERBS)
+def test_each_cause_of_a_refused_calculation_has_a_row_of_every_verb(verb: str) -> None:
+    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
+
+    assert [cause for cause in causes if (verb, cause) not in PUBLIC_REFUSALS] == []
 
 
 @pytest.mark.parametrize(("tool", "code"), sorted(_REPLACED))

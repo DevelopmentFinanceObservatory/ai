@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
+from common.apis.definition_roles import word_of
 from common.apis.held_back import held_back_runs_of
 from common.materialisation.frame_ref import FrameRef
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -47,13 +48,15 @@ class _Read(BaseModel):
 
 class RetrievedDimension(_Read):
     """One dimension a version names (`dimensions[]`): the frame column `name`, the flow
-    `axis` it sits on (`origin` or `destination`, `None` off a flow), and the `noun` a
-    role's places are called by, `{singular, plural}`. `noun` is kept as served:
+    `axis` it sits on (`origin` or `destination`, `None` off a flow), the `count` of its
+    distinct values, `None` where unstated, and the `noun` a role's places are called by,
+    `{singular, plural}`. `noun` is kept as served:
     `harness.cards.units.card.role_nouns` reads the forms it states and passes over
     anything else."""
 
     name: str
     axis: str | None = None
+    count: int | None = None
     noun: object = None
 
 
@@ -134,19 +137,24 @@ class RetrievedInput(_Read):
 class SummedDataset(_Read):
     """A dataset added up by one step: its id, the roles the sum keeps apart (`by`), and
     each code system it is broken down by with the level its codes roll up to
-    (`breakdowns`). A sum that keeps nothing apart names `period` in `by`."""
+    (`breakdowns`). A sum that keeps nothing apart names `period` in `by`. `added_up` counts
+    the members the sum adds up on each role outside `by`, by the role's word, for the roles
+    whose count the result states."""
 
     spec_id: str
     by: frozenset[str]
     breakdowns: frozenset[tuple[str, int]] = frozenset()
+    added_up: Mapping[str, int] = Field(default_factory=dict)
 
 
 class RetrievedCalculation(_Read):
-    """The calculation a version was built by (`derived`): the datasets it reads, and the
-    steps its stored definition states. A result that states no steps shows no operation."""
+    """The calculation a version was built by (`derived`): the datasets it reads, the steps
+    its stored definition states, and the roles of the dataset a sum does not keep apart
+    (`added_up`). A result that states no steps shows no operation."""
 
     inputs: tuple[RetrievedInput, ...] = ()
     steps: tuple[Mapping[str, Any], ...] = ()
+    added_up: tuple[RetrievedDimension, ...] = ()
 
     @property
     def summed(self) -> SummedDataset | None:
@@ -175,7 +183,12 @@ class RetrievedCalculation(_Read):
                 case _:
                     return None
         return SummedDataset(
-            spec_id=source.dataset_id, by=frozenset(roles), breakdowns=frozenset(breakdowns)
+            spec_id=source.dataset_id,
+            by=frozenset(roles),
+            breakdowns=frozenset(breakdowns),
+            added_up={
+                word_of(role.name): role.count for role in self.added_up if role.count is not None
+            },
         )
 
 

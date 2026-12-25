@@ -90,6 +90,9 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.INTERNAL_FAILURE: "a fault inside the system stopped the plan",
 }
 
+# What the compiler's check and dfo-apis' (`share_part_outside`) both tell the user.
+PART_OUTSIDE_WHOLE = "a share divides by a total that does not include the part it is a share of"
+
 COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.DUPLICATE_ID: _PLAN_FAULT,
     CompileIssueCode.REQUIREMENT_UNKNOWN: _PLAN_FAULT,
@@ -165,9 +168,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.SUM_UNITS_DIFFER: "the parts of a sum are in different units",
     CompileIssueCode.SHARE_UNITS_DIFFER: "a share sets figures in different units against each other",
-    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
-        "a share divides by a total that does not include the part it is a share of"
-    ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: PART_OUTSIDE_WHOLE,
     CompileIssueCode.WHOLE_SUM_UNMATCHED: (
         "a total was planned for another dataset than the one it is read from"
     ),
@@ -769,6 +770,8 @@ class FailureText:
     advice: str | None = None
     # `cause` with a `{fill}` slot for the code's `_FILL_KEYS` value.
     filled: str | None = None
+    # `cause` with a slot for `{one}` and `{other}`, for a fill-in of two values.
+    filled_pair: str | None = None
 
 
 # The longest sentence Studio's Activity log shows whole. It cuts a step's
@@ -957,6 +960,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "share_of_zero_denominator",
             "quotient_of_zero_denominator",
             "rollup_not_summable",
+            "series_counted_twice",
+            "stock_added_over_years",
+            "share_part_outside",
             "mixed_time_grain",
             "rolling_grain_unsupported",
             "operation_uncovered",
@@ -1257,6 +1263,26 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "period_ends_before_it_starts": FailureText(
         "The period asked for starts after the latest year the data holds",
         "so ask for an earlier start",
+    ),
+    "series_counted_twice": FailureText(
+        "Some of the figures added here cover the same amounts, and a sum counts them twice",
+        "so ask for the total alone or the parts alone",
+        filled="The sum has {fill} in it twice",
+        # Whether one includes the other or they overlap, they share amounts.
+        filled_pair="{one} and {other} share amounts, and a sum counts those twice",
+    ),
+    "stock_added_over_years": FailureText(
+        "Adding years of a debt or another amount at one date counts the same money again",
+        "so ask for one year or the change between years",
+        filled="Adding years of {fill} counts the same money again",
+        # The second is a series inside the first.
+        filled_pair="Adding years of {one} counts the same money again",
+    ),
+    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
+    "share_part_outside": FailureText(
+        PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
+        "so ask for a share of a total that includes it",
+        filled_pair="{one} is no part of {other}",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"

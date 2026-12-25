@@ -99,7 +99,7 @@ _READ_HEADERS = ("location", "retry-after", "etag", "vary")
 _LOCATED = frozenset({302, 303, 307, 308})
 # The statuses every route may answer with `Retry-After` (`ProblemRetry`), on a route that
 # reaches them through its `default` response.
-_RETRIED = frozenset({429, 503})
+_RETRIED = frozenset({429, 500, 503})
 
 
 @cache
@@ -402,8 +402,8 @@ def problem_response(
     code: str, *, headers: Mapping[str, str] | None = None, **members: Any
 ) -> httpx2.Response:
     """`problem(code, **members)` as the response dfo-apis sends, with the `Retry-After` the
-    contract requires of a 429 and a 503: `headers`' own, else the body's `retry_after`,
-    else one second."""
+    contract requires of a 429, a 500 and a 503: `headers`' own, else the body's
+    `retry_after`, else one second."""
     document = problem(code, **members)
     sent = httpx2.Headers({"content-type": "application/problem+json"})
     if document["status"] in _RETRIED:

@@ -286,6 +286,11 @@ STOP_CODES = frozenset(
         "rolling_grain_unsupported",
         # The period asked for starts after the latest year the data holds.
         "period_ends_before_it_starts",
+        # The figure would count the same amounts twice, or divide by a total without the
+        # part. Each way past it is a different plan, and none is a candidate in `fix`.
+        "series_counted_twice",
+        "stock_added_over_years",
+        "share_part_outside",
         "internal_error",
         # dfo-apis' analysis runner, past what analysis-mcp writes again in its
         # own words. A root it cannot read stands for frames that are gone, as

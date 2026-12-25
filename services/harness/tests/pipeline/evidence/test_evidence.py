@@ -36,7 +36,7 @@ from harness.pipeline.evidence.series import (
     with_series_labels,
 )
 from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
-from harness.pipeline.surface.retrieved import Retrieved
+from harness.pipeline.surface.retrieved import Retrieved, SummedDataset
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
 from harness.plan.search.envelope import source_from_spec_block
@@ -3284,6 +3284,46 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
     issues = check_evidence(_kenya_from_every_donor(requirement), evidence, approved=approved)
 
     assert [issue.code for issue in errors(issues)] == [EvidenceIssueCode.OPEN_AXIS_UNRESOLVED]
+
+
+@pytest.mark.parametrize("breakdowns", [frozenset(), frozenset({("crsPurpose", 0)})])
+@pytest.mark.parametrize(
+    ("added_up", "donors", "unresolved"),
+    [
+        pytest.param({"provider": 2}, (), False, id="added-up-enough"),
+        pytest.param({"provider": 1}, (), True, id="added-up-too-few"),
+        # The dataset was approved with 55 donors, and the sum is of that dataset.
+        pytest.param({}, (), False, id="added-up-uncounted"),
+        pytest.param({"recipient": 1}, (), False, id="another-side-counted"),
+        pytest.param(None, ("country/FRA", "country/DEU"), False, id="kept-enough"),
+        pytest.param(None, ("country/FRA",), True, id="kept-too-few"),
+        pytest.param(None, (), True, id="kept-none"),
+    ],
+)
+def test_a_population_a_sum_adds_up_is_judged_by_its_members_and_one_kept_open_by_its_rows(
+    requirement: RequirementFactory,
+    breakdowns: frozenset[tuple[str, int]],
+    added_up: dict[str, int] | None,
+    donors: tuple[str, ...],
+    unresolved: bool,
+) -> None:
+    approved, manifest = _summed_donor_family()
+    by = {"recipient"} if added_up is not None else {"provider", "recipient"}
+    evidence = evidence_from_manifest(manifest, series_stats=_summed_series(*donors)).model_copy(
+        update={
+            "summed": SummedDataset(
+                spec_id=approved.spec_id,
+                by=frozenset(by),
+                breakdowns=breakdowns,
+                added_up=added_up or {},
+            )
+        }
+    )
+
+    issues = check_evidence(_kenya_from_every_donor(requirement), evidence, approved=approved)
+
+    found = [issue.code for issue in errors(issues)]
+    assert (EvidenceIssueCode.OPEN_AXIS_UNRESOLVED in found) is unresolved
 
 
 # --- Member digests and drift ------------------------------------------------------

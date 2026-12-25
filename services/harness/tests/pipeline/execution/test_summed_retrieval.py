@@ -49,9 +49,10 @@ from harness.plan.terms.records import (
     GroupBy,
     Period,
     Reduction,
+    Severity,
     StatVarReading,
 )
-from harness.plan.terms.workflow import OpenAxis, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 
 from ...support.plan.requirement_builders import aggregate_of
 from .conftest import RESULT_FRAME, ScriptedSurface, ok
@@ -328,12 +329,15 @@ def aid_plan(
 ) -> Callable[..., Plan]:
     """A factory of the approved plan over the dataset of a recorded calculation: a retrieval
     that reads it by `reading` or `breakdown`, and over several years the total of each and
-    the growth of that."""
+    the growth of that. With `donors` the retrieval reads every donor, that many of them at
+    approval, and `grouped` is what the total keeps apart."""
 
     def plan(
         recorded: dict[str, Any],
         reading: StatVarReading = StatVarReading.SUM,
         breakdown: Breakdown | None = None,
+        donors: int | None = None,
+        grouped: GroupBy = GroupBy.PERIOD,
     ) -> Plan:
         spec_id, definition = _asked_of(recorded), recorded["definition"]
         first, last = definition["window"]["from"], definition["window"]["to"]
@@ -345,6 +349,9 @@ def aid_plan(
             shape_member_digest=member_digest(["Aid_110", "Aid_120", "Aid_130"]),
             open_axes=(OpenAxis(property="crsPurpose", summable=True),),
             entities=(ResolvedEntity(role="recipient", ref=place, label="The recipient"),),
+            open_entity_axes=()
+            if donors is None
+            else (OpenEntityAxis(column="origin", member_count=donors),),
             unit_ref="CurrencyUSD",
             coverage_window=Period(start=first, end=last),
             identity=definition,
@@ -359,6 +366,7 @@ def aid_plan(
                 decision_ids=["measure"],
                 measure="aid",
                 entities=[Entity(name="The recipient", role="recipient")],
+                across=() if donors is None else ("donor",),
                 period=Period(start=first, end=last),
                 unit=Unit(currency="USD", prices="current"),
                 stat_vars=reading if breakdown is None else StatVarReading.SEPARATE,
@@ -367,7 +375,18 @@ def aid_plan(
             )
         ]
         operations: list[Any] = [RetrieveOperation(id="aid", requirement_id="aid", spec_id=spec_id)]
-        if last > first:
+        if grouped is not GroupBy.PERIOD:
+            requirements.append(aggregate_of("each", "aid", grouped))
+            operations.append(
+                AggregateOperation(
+                    id="each",
+                    requirement_id="each",
+                    input="aid",
+                    reduction=Reduction.SUM,
+                    group_by=(grouped,),
+                )
+            )
+        elif last > first:
             years: dict[str, Any] = {"window_start": first, "window_end": last}
             requirements += [
                 aggregate_of("yearly", "aid", GroupBy.PERIOD),
@@ -550,3 +569,40 @@ async def test_any_other_calculation_is_source_drift(
     assert isinstance(outcome, Refused), outcome
     assert (outcome.refusal, outcome.step_id) == (RefusalKind.REQUIREMENT_UNMET, "aid")
     assert EvidenceIssueCode.SOURCE_DRIFT in [issue.code for issue in outcome.issues]
+
+
+def _donors_added_up(count: int) -> dict[str, Any]:
+    return {"added_up": [{"name": "financingProvider", "axis": "origin", "count": count}]}
+
+
+async def test_a_sum_over_every_donor_answers_a_plan_across_donors(
+    aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
+) -> None:
+    """The dataset names Nepal alone, so the sum adds its 51 donors up and no row names one."""
+    outcome = await run_over(aid_plan(_NEPAL, donors=51), _NEPAL, **_donors_added_up(51))
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [step.step_id for step in outcome.steps] == ["aid", "yearly", "change"]
+
+
+async def test_a_sum_over_one_donor_does_not_answer_a_plan_across_donors(
+    aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
+) -> None:
+    outcome = await run_over(aid_plan(_NEPAL, donors=51), _NEPAL, **_donors_added_up(1))
+
+    assert isinstance(outcome, Refused), outcome
+    assert [issue.code for issue in outcome.issues if issue.severity is Severity.ERROR] == [
+        EvidenceIssueCode.OPEN_AXIS_UNRESOLVED
+    ]
+
+
+async def test_a_step_that_reads_each_donor_of_a_sum_over_them_is_refused(
+    aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
+) -> None:
+    """The sum holds the whole population, and no column to tell its donors apart by."""
+    plan = aid_plan(_NEPAL, donors=51, grouped=GroupBy.ENTITY)
+
+    outcome = await run_over(plan, _NEPAL, **_donors_added_up(51))
+
+    assert isinstance(outcome, Refused), outcome
+    assert outcome.step_id == "each"
