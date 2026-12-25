@@ -129,7 +129,7 @@ def source(block: Mapping[str, object]) -> SelectedSource:
             shape_member_count=count(shape.get("member_count")),
             shape_member_digest=text(shape.get("member_digest")),
             entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
-            groups=_groups(mapping(resolved.get("entity_groups"))),
+            groups=_groups(resolved),
             bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
             open_entity_axes=_open_entity_axes(resolved),
             provider_counted=_provider_counted(resolved),
@@ -184,16 +184,22 @@ def _entity(entity: Mapping[str, object]) -> ResolvedEntity:
     return ResolvedEntity(role=role, ref=ref, label=text(entity.get("label")) or ref)
 
 
-def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
+def _groups(resolved: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     """The named sets `resolved.entity_groups` states, each keyed by the role column it
-    fills; a set stating no label is left out.
+    fills; a set stating no label is left out. The members of a set read as its members
+    are the entities on its column, since version 1 states such a set only where the role
+    binds exactly those.
 
     Raises:
         pydantic.ValidationError: When a set names a class of party outside `PartyClass`.
     """
     found = []
-    for role, raw in groups.items():
+    entities = [_entity(entity) for entity in sequence(resolved.get("entities"))]
+    for role, raw in mapping(resolved.get("entity_groups")).items():
         group = mapping(raw)
+        members = tuple(strings(group.get("members")))
+        if not members and text(group.get("total")) is None:
+            members = tuple(entity.ref for entity in entities if entity.role == role)
         if (label := text(group.get("label"))) is not None:
             found.append(
                 ResolvedGroup(
@@ -204,7 +210,7 @@ def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
                     total=text(group.get("total")),
                     whole_of=_PARTY_CLASSES.validate_python(strings(group.get("whole_of"))),
                     side_classes=_PARTY_CLASSES.validate_python(strings(group.get("side_classes"))),
-                    members=tuple(strings(group.get("members"))),
+                    members=members,
                     left_out=tuple(strings(group.get("left_out"))),
                     sum_differs=flag(group.get("sum_differs")) is True,
                     holds_multilaterals=flag(group.get("holds_multilaterals")),

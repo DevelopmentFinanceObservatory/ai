@@ -20,12 +20,17 @@ from harness.pipeline.translation.discovery.log import (
     load_log,
     save_log,
 )
-from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    EvidenceRequirement,
+    SumOfRequirement,
+)
 from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
-from harness.plan.search.families import UnreadSlotBindingError, bound_codes
+from harness.plan.search.families import UnreadSlotBindingError, bound_codes, bound_total
+from harness.plan.search.groups import is_country
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +56,7 @@ DescribedPair = tuple[DiscoveryRecord, tuple[SelectedSource, ...]]
 
 
 async def apply_definitions(state: SessionState, pairs: Sequence[DescribedPair]) -> DiscoveryLog:
-    """Reload the log fresh, apply every pair `resolve_entity_refs` or
+    """Reload the log fresh, apply every pair `resolve_entity_refs`, `read_outsiders` or
     `fetch_code_paths` returned, and save it.
 
     `propose_operations` runs it under `discovery_lock`: reloading here rather
@@ -181,6 +186,114 @@ async def resolve_entity_refs(
         updated = source.model_copy(update={"entity_refs": {**source.entity_refs, **found}})
         pairs.append((record, (updated,)))
     return tuple(pairs)
+
+
+# The graph's membership door as `read_outsiders` calls it: set ids to the countries of each.
+type ListCountries = Callable[[Sequence[str]], Awaitable[Mapping[str, frozenset[str]]]]
+
+# The set whose countries every region's list is drawn from. A country it holds that a
+# region does not list is outside the region; a territory or a state it does not hold is
+# on no list, which shows nothing.
+_ALL_LISTED = "groups/UN"
+
+
+async def graph_countries(nodes: Sequence[str]) -> Mapping[str, frozenset[str]]:
+    """`data_mcp.upstream.resolution.list_countries`, the door the served translation reads
+    memberships through.
+
+    Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
+    """
+    return await resolution.list_countries(nodes)
+
+
+async def read_outsiders(
+    *,
+    revision: str,
+    requirements: Sequence[EvidenceRequirement],
+    requirement_keys: Mapping[str, str],
+    sources: Mapping[str, SelectedSource],
+    list_countries: ListCountries = graph_countries,
+) -> tuple[DescribedPair, ...]:
+    """Read which countries a plan's sources name are outside the totals its other sources
+    bind, one pair per source binding such a total.
+
+    Only a plan that sums two results reads this, since only a sum has to show that its
+    sides hold no flow in common (`harness.plan.search.families.entity_scopes_disjoint`).
+    Search names the set a total stands for and lists no members, so German aid to Africa
+    and German aid to India look alike to compile until the graph lists Africa's countries
+    (`list_countries`, `graph_countries` when served). The countries found outside
+    or inside are recorded on the total's set (`ResolvedGroup.outside`, `inside`), which a
+    later call does not ask for again.
+
+    A read that fails, or finds no time left in the planner entry
+    (`harness.plan.state.plan_slots.discovery_time_left`), is logged, records the attempt as
+    `transport_failed`, and records no country, so compile refuses the sum as before.
+    """
+    if not any(isinstance(requirement, SumOfRequirement) for requirement in requirements):
+        return ()
+    pending: list[tuple[str, SelectedSource, ResolvedGroup, str, frozenset[str]]] = []
+    for id_, source in sources.items():
+        for role in dict.fromkeys(entity.role for entity in source.entities):
+            group = bound_total(source, role)
+            node = (group.ref or group.group_id) if group is not None else None
+            if group is None or node is None or id_ not in requirement_keys:
+                continue
+            named = {
+                entity.ref
+                for other in sources.values()
+                for entity in other.entities
+                if entity.role == role and is_country(entity.ref)
+            }
+            if unread := named - {*group.outside, *group.inside}:
+                pending.append((id_, source, group, node, frozenset(unread)))
+    if not pending:
+        return ()
+    asked = list(dict.fromkeys([_ALL_LISTED, *(node for _, _, _, node, _ in pending)]))
+    failure: str | None = None
+    listed: Mapping[str, frozenset[str]] = {}
+    time_left = discovery_time_left()
+    try:
+        if time_left is not None and time_left <= 0:
+            failure = "the membership door was not read: the planner entry has no time left for it"
+        else:
+            async with asyncio.timeout(time_left):
+                listed = await list_countries(asked)
+    except TimeoutError:
+        failure = "the membership door did not answer in the time the planner entry had left"
+    except (UpstreamError, ValueError) as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+    if failure is not None:
+        logger.warning("the countries of %s were unread: %s", asked, failure)
+    known = listed.get(_ALL_LISTED, frozenset())
+    updated = dict(sources)
+    for id_, _, group, node, unread in pending:
+        # An empty list shows nothing.
+        if not (held := listed.get(node)) or not (found := unread & (known | held)):
+            continue
+        shown = group.model_copy(
+            update={
+                "outside": tuple(sorted({*group.outside, *(found - held)})),
+                "inside": tuple(sorted({*group.inside, *(found & held)})),
+            }
+        )
+        updated[id_] = updated[id_].model_copy(
+            update={"groups": tuple(shown if g == group else g for g in updated[id_].groups)}
+        )
+    return tuple(
+        (
+            DiscoveryRecord(
+                revision=revision,
+                tool="outsiders",
+                requirement_id=id_,
+                requirement_key=requirement_keys[id_],
+                spec_ids=(sources[id_].spec_id,),
+                detail=failure,
+                transport_failed=failure is not None,
+            ),
+            () if updated[id_] is sources[id_] else (updated[id_],),
+        )
+        for id_ in dict.fromkeys(id_ for id_, *_ in pending)
+    )
 
 
 # The graph's node door as `fetch_code_paths` calls it: dcids to node envelopes.

@@ -466,22 +466,53 @@ def test_a_total_dropping_a_side_its_ask_lists_is_offered_the_step_that_keeps_it
 
 
 @pytest.mark.parametrize(
-    ("side", "each"),
+    ("output", "side", "total_asks", "each"),
     [
-        ("sector", {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"}),
-        ("donor", {"id": "oda_ranked", "op": "top_n", "of": "oda", "by": "donor", "n": 0}),
+        (
+            "oda",
+            "sector",
+            {"ask": [0]},
+            {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector", "ask": [0]},
+        ),
+        (
+            "oda",
+            "donor",
+            {"ask": [0]},
+            {"id": "oda_ranked", "op": "top_n", "of": "oda", "by": "donor", "n": 0, "ask": [0]},
+        ),
+        (
+            "growth",
+            "sector",
+            {},
+            {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"},
+        ),
+        (
+            "growth",
+            "donor",
+            {},
+            {
+                "id": "growth_ranked",
+                "op": "top_n",
+                "of": "growth",
+                "by": "donor",
+                "n": 0,
+                "ask": [0],
+            },
+        ),
     ],
 )
 def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
-    side: str, each: dict[str, Any]
+    output: str, side: str, total_asks: dict[str, Any], each: dict[str, Any]
 ) -> None:
-    detail = {
-        "gaps": [{"requirement_id": "oda", "ask": 0, "role": side, "dataset_requirement_id": "oda"}]
-    }
+    """Whichever step ends the calculation holds the ask, as the rule reads the step an
+    ask is on, and the whole of the words reaches the planner."""
+    gap = {"requirement_id": output, "ask": 0, "role": side, "dataset_requirement_id": "oda"}
     [problem] = admission_problems(
-        {"code": "result_scope_unstated", "detail": detail}, {}, ("oda",)
+        {"code": "result_scope_unstated", "detail": {"gaps": [gap]}}, {}, ("oda", "growth")
     )
-    assert problem["fix"] == [{"id": "oda_total", "op": "aggregate", "of": "oda"}, each]
+    total = {"id": "oda_total", "op": "aggregate", "of": "oda"} | total_asks
+    assert problem["fix"] == [total, each]
+    assert problem["say"].endswith(".")
 
 
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -1802,6 +1833,8 @@ _REPAIRED = {
     "sector_unsplit",
     "share_axis_required",
     "share_key_unknown",
+    "sum_members_unstated",
+    "sum_sides_overlap",
     "window_outside_period",
 }
 

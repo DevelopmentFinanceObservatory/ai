@@ -319,7 +319,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "ElectedMeasure": _fields("label", alternatives="[MeasureAlternative]"),
         "ResolvedEntity": _fields("role ref label"),
         "ResolvedGroup": _fields(
-            "role label ref group_id total whole_of side_classes members left_out sum_differs holds_multilaterals"
+            "role label ref group_id total whole_of side_classes members outside inside left_out sum_differs holds_multilaterals"
         ),
         "BoundEntity": _fields("identity text role refs"),
         "OpenEntityAxis": _fields("column member_count"),
@@ -454,6 +454,8 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("ResolvedGroup", "whole_of"): [],
         ("ResolvedGroup", "side_classes"): [],
         ("ResolvedGroup", "members"): [],
+        ("ResolvedGroup", "outside"): [],
+        ("ResolvedGroup", "inside"): [],
         ("ResolvedGroup", "left_out"): [],
         ("ResolvedGroup", "sum_differs"): False,
         ("ResolvedGroup", "holds_multilaterals"): None,

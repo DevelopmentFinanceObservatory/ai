@@ -88,8 +88,13 @@ class ResolvedGroup(StrictModel):
     `side_classes` names the classes of party, totals aside, the source publishes
     on the side such a set is read on, so a reading can say what the population
     leaves out; empty for any other set and on a search answer without it.
-    `members` are the parties a bound total holds where Search lists them
-    (DAC countries' total lists the DAC members); empty where it lists none.
+    `members` are the parties of the set, as the source states them: each party the
+    role binds for a set read as its members, and for a bound total the parties it
+    holds where Search lists them (DAC countries' total lists the DAC members), empty
+    where it lists none.
+    `outside` and `inside` are the countries the graph shows a bound total does not hold
+    and holds, of those the plan's other sources name
+    (`harness.pipeline.translation.discovery.definitions.read_outsiders`).
     For a set read as its members, `left_out` labels the residuals the set's
     published total counts that the members leave out ("Africa, unallocated
     by country (DAC)"). It is empty where Search names none, as for a set whose
@@ -126,6 +131,12 @@ class ResolvedGroup(StrictModel):
     )
     members: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda members: not members
+    )
+    outside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
+    )
+    inside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
     )
     left_out: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda labels: not labels

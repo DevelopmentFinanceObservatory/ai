@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from harness.agents.planner.submit.alignment.bases import _Flows
 from harness.agents.planner.submit.alignment.pins import NARROWING_SLOTS
-from harness.pipeline.evidence.entities import named_members, resolve_group
+from harness.pipeline.evidence.entities import named_members, own_parties, resolve_group
 from harness.plan.model.requirements import Entity
 from harness.plan.search.answer import (
     _entities,
@@ -662,6 +662,8 @@ def test_a_switched_dataset_keeps_the_names_its_origins_parties_had(
     for block in (once, twice):
         source = source_from_spec_block(block)
         assert tuple(one.ref for one in named_members(entity, source)) == named
+        if source.groups and not source.groups[0].reads_total:
+            assert tuple(one.ref for one in own_parties(entity, source)) == named
 
 
 # A recorded flow to Africa and to developing countries, each read as its published total.

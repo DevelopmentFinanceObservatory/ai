@@ -22,7 +22,12 @@ from harness.pipeline.compilation.unit_pairs import paired_sides
 from harness.pipeline.evidence.series import source_stated_unit
 from harness.plan.model.plan import stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement, Unit
-from harness.plan.search.families import FamilyOverlap, entity_scopes_disjoint, family_overlap
+from harness.plan.search.families import (
+    FamilyOverlap,
+    entity_scopes_disjoint,
+    family_overlap,
+    unlisted_beside,
+)
 from harness.plan.shapes.roles import window_outside
 from harness.plan.shapes.rules import ValueKind, role_named
 from harness.plan.terms.operations import (
@@ -174,7 +179,8 @@ class OperationChecks(BuildBase):
         lists no members and the two identities cannot show the families
         apart (`harness.plan.search.families.family_overlap`). Whether two
         distinct sources are additive is a methodological fact the plan's
-        decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
+        decisions state, not one code can check. `SUM_MEMBERS_UNSTATED` when only the members of a set would
+        show the sides apart, and nothing lists them. `SUM_UNITS_DIFFER` when the
         dataset requirements behind the sum are not all in the unit one of them
         states, one stating none being in its source's (`source_stated_unit`): the
         currency and price basis sit in the StatVar's identity, where analysis-mcp's
@@ -205,6 +211,15 @@ class OperationChecks(BuildBase):
                 f"operation {operation.id!r} adds {'; '.join(undecided)}, and the search "
                 "results cannot rule out a StatVar both families hold, so the sum could count "
                 "those values twice",
+                operation_id=operation.id,
+            )
+        if unlisted := sorted(
+            what for code, what in found if code is CompileIssueCode.SUM_MEMBERS_UNSTATED
+        ):
+            self._issue(
+                CompileIssueCode.SUM_MEMBERS_UNSTATED,
+                f"nothing shows whether {'; '.join(unlisted)}, so the sum could count one "
+                "flow twice",
                 operation_id=operation.id,
             )
         roots = [
@@ -240,7 +255,10 @@ class OperationChecks(BuildBase):
         or one family holds the other, decided from the
         two identities (`harness.plan.search.families.family_overlap`):
         `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
-        show the families apart.
+        show the families apart. `SUM_MEMBERS_UNSTATED` stands in for either where the
+        sides may still be apart: one binds a set's total whose members nothing lists,
+        the other a party that may be outside it
+        (`harness.plan.search.families.unlisted_beside`).
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
@@ -248,7 +266,10 @@ class OperationChecks(BuildBase):
             return None
         if left.spec_id == right.spec_id:
             return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        return _family_overlap_issue(left, right)
+        issue = _family_overlap_issue(left, right)
+        if issue is not None and (unlisted := unlisted_beside(left, right)) is not None:
+            return CompileIssueCode.SUM_MEMBERS_UNSTATED, unlisted
+        return issue
 
     def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)

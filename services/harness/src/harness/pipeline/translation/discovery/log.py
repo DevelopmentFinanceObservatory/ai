@@ -170,6 +170,12 @@ class DiscoveryRecord(StrictModel):
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
 
+    `tool == "outsiders"` records the read of which countries the plan names are
+    outside the total its one `spec_ids` source binds (`read_outsiders`), which
+    spends no budget either; the countries found are on that source's set
+    (`ResolvedGroup.outside`, `inside`), and a failed read is `transport_failed` with the
+    error as its `detail`.
+
     `rows` holds, by spec_id, the wording of each source this call recorded
     (`RecordedRows`, `DiscoveryLog.with_record`): a `search` record's answer,
     the source a `pin` record honoured, or a `resolve` record's refs beside the
@@ -183,7 +189,7 @@ class DiscoveryRecord(StrictModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     sequence: int = 0
     revision: str
-    tool: Literal["search", "describe", "pin", "resolve", "code_paths"]
+    tool: Literal["search", "describe", "pin", "resolve", "code_paths", "outsiders"]
     requirement_id: Identifier | None = None
     requirement_key: str | None = None
     status: DiscoveryStatus | None = None

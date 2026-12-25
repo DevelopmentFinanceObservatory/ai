@@ -70,6 +70,8 @@ class CompileIssueCode(StrEnum):
     DEGENERATE_SIDES = "degenerate_sides"
     SUM_SIDES_OVERLAP = "sum_sides_overlap"
     SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
+    # A set's total added to a party that nothing shows is inside or outside the set.
+    SUM_MEMBERS_UNSTATED = "sum_members_unstated"
     FAMILY_UNSUMMABLE = "family_unsummable"
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"

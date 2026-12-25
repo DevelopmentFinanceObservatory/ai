@@ -92,7 +92,8 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     label of the part's name for that node, else the node. A name stating `total_of`
     is the total the dataset publishes for the group that node names, which may be
     the name's own node; it is the set's `total`, and it makes the set even where no
-    member names it. A group the graph holds no node for states no `total_of` and no
+    member names it. The nodes of the names whose `member_of` is that node are its
+    `members`. A group the graph holds no node for states no `total_of` and no
     `member_of`, and is no set here.
     """
     names = [name for name in sequence(part.get("names")) if isinstance(name, Mapping)]
@@ -112,6 +113,8 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
         )
         if total_of is not None:
             group = group.model_copy(update={"total": text(name.get("node"))})
+        elif (member := text(name.get("node"))) is not None and member not in group.members:
+            group = group.model_copy(update={"members": (*group.members, member)})
         found[column, node] = group
     return tuple(found.values())
 

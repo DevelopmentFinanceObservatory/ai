@@ -4981,7 +4981,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     spec_id = block["spec_id"]
     part = described(block)
     for name in part["names"]:
-        if name["kind"] == "place":
+        if name["kind"] == "place" and name["node"] != "africa":
             name["member_of"] = "africa"
     part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "origin": "asked"})
     source = source_from_spec_block(
@@ -4989,7 +4989,10 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     )
     plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
-    assert source["groups"] == [{"role": "observationAbout", "label": "Africa", "ref": "africa"}]
+    [group] = source["groups"]
+    assert (group["role"], group["label"], group["ref"]) == ("observationAbout", "Africa", "africa")
+    assert "country/KEN" in group["members"]
+    assert "africa" not in group["members"]
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.plans = [plan_json]
 

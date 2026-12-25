@@ -24,6 +24,7 @@ from data_mcp.upstream.resolution import (
     NotHeld,
     ResolvedEntity,
     ResolvedRegion,
+    list_countries,
     resolve_entities,
 )
 from testkit.stub_transport import StubTransport, off_contract
@@ -232,6 +233,29 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
     assert found["party"]["Typo"] == NotFound(near_matches=[NearMatch(name="Kenya")])
     assert found["party"]["Later"] == NotFound(near_matches=[])
     assert found["party"]["Kosovo"] == NotHeld(name="Kosovo")
+
+
+async def test_the_countries_of_each_set_are_read_to_the_last_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listings = {"africa": ["country/KEN", "country/NGA"], "groups/UN": ["country/IND"]}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        assert request.url.path == "/v2/graph/node/members"
+        assert (params["relation"], params["projection"]) == ("includes", "countries")
+        members, at = listings[params["id"]], int(params.get("page_token", 0))
+        more = {"next_page_token": str(at + 1)} if at + 1 < len(members) else {}
+        items = [{"id": members[at], "label": members[at]}]
+        return httpx2.Response(200, json={"items": items, **more})
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        listed = await list_countries(["africa", "groups/UN"])
+
+    assert listed == {node: frozenset(members) for node, members in listings.items()}
 
 
 async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:

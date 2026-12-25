@@ -877,6 +877,24 @@ async def test_the_draft_a_dropped_side_advises_is_admitted(
     assert set(answer["outputs"]) == (answering or {steps[-1]["id"]})
 
 
+@pytest.mark.parametrize("fix", [0, 1], ids=["one-total", "each-donor"])
+async def test_the_draft_a_result_scope_refusal_advises_is_admitted(fix: int) -> None:
+    """A read of every donor answers an ask that names no donor, and its refusal's advice
+    is followed to the word: the ask goes to the step added."""
+    task_id, spec = _MALAWI_AID
+    read = {"id": "aid", "op": "read", "spec": spec}
+    ask = AskedOutput(text="the aid given to Malawi", over=["donor"])
+    refused, arguments_, drafted = await _proposed(task_id, [read | {"ask": [0]}], ask)
+    assert refused["code"] == "result_scope_unstated"
+
+    [problem] = admission_problems(refused, arguments_, tuple(step.id for step in drafted), drafted)
+    taken, sent, _ = await _proposed(task_id, [read, problem["fix"][fix]], ask)
+
+    assert taken["outcome"] == "ok", taken
+    [answer] = sent["answered"]
+    assert answer["outputs"] == [problem["fix"][fix]["id"]]
+
+
 async def test_a_difference_of_one_agencys_totals_answers_an_ask_by_donor() -> None:
     """An agency is no set: its own figure is the whole list, so the comparison needs no word."""
     task_id, spec = _IDA_AID
@@ -1907,26 +1925,56 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
 
 
+_FRANCE_GIVES = ResolvedEntity(role="origin", ref="country/FRA", label="France")
+_SAUDI_ARABIA_GIVES = ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia")
+
+
 @pytest.mark.parametrize(
-    ("entities", "parties"),
+    ("entities", "total", "parties"),
     [
-        ((), [Party(name="DAC countries", role="donor")]),
+        ((), "DAC", [Party(name="DAC countries", role="donor")]),
         (
             (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            "DAC",
             [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
         ),
+        (
+            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            "DAC",
+            [
+                Party(name="DAC countries", role="donor"),
+                Party(name="Saudi Arabia", role="donor"),
+            ],
+        ),
+        (
+            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            None,
+            [
+                Party(name="DAC countries", role="donor", members=True),
+                Party(name="Saudi Arabia", role="donor"),
+            ],
+        ),
     ],
-    ids=["total-alone", "total-beside-an-entity"],
+    ids=[
+        "total-alone",
+        "total-beside-an-entity",
+        "total-beside-another-donor",
+        "members-beside-another-donor",
+    ],
 )
-def test_a_published_group_total_is_a_party_of_its_reading(
+def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
     source: Callable[..., SelectedSource],
     entities: tuple[ResolvedEntity, ...],
+    total: str | None,
     parties: list[Party],
 ) -> None:
     """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
     the source binds the set's total and no entity on its column. The reading names
-    the set as its one party there, so a read of it names a party."""
-    dac = ResolvedGroup(role="origin", label="DAC countries", ref="DAC", total="DAC")
+    the set once, by its total or for its members, and every party that is none of its
+    members, so a read of the whole dataset names all it holds."""
+    dac = ResolvedGroup(
+        role="origin", label="DAC countries", ref="DAC", total=total, members=("country/FRA",)
+    )
     held = source(entities=entities, groups=(dac,))
     assert (
         list(draft_module._source_parties(held, {"origin": "donor", "destination": "recipient"}))

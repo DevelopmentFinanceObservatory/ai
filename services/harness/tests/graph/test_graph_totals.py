@@ -470,7 +470,14 @@ async def test_a_retrieval_of_a_named_group_states_how_it_reads_the_group(
             ),
             # Search names no residual for the G7, which has no published total
             # its members leave anything out of.
-            "groups": (ResolvedGroup(role="origin", label="G7", total=total),),
+            "groups": (
+                ResolvedGroup(
+                    role="origin",
+                    label="G7",
+                    total=total,
+                    members=() if total else tuple(ref for ref, _ in donors),
+                ),
+            ),
         }
     )
     oda = _dataset(

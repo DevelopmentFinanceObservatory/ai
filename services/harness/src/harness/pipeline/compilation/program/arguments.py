@@ -18,7 +18,7 @@ from harness.pipeline.compilation.shapes import (
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import own_parties, unproven_parties
+from harness.pipeline.evidence.entities import own_parties
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
@@ -561,18 +561,7 @@ class ArgumentWriter(BuildBase):
                 operation_id=op_id,
                 requirement_id=requirement.id,
             )
-        if unproven := unproven_parties(candidates[0], source, requirement.entities):
-            apart = [one.label for one in unproven]
-            return CompileIssue(
-                code=CompileIssueCode.ENTITY_UNRESOLVED,
-                reason=f"operation {op_id!r} names the set {name!r}, which source "
-                f"{source.spec_id} reads by its members, and nothing says whether "
-                f"{apart!r} belong to it; read {name!r} and the parties beside it in "
-                "separate dataset requirements",
-                operation_id=op_id,
-                requirement_id=requirement.id,
-            )
-        members = own_parties(candidates[0], source, requirement.entities)
+        members = own_parties(candidates[0], source)
         if not members:
             return CompileIssue(
                 code=CompileIssueCode.ENTITY_UNRESOLVED,

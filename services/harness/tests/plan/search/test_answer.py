@@ -583,3 +583,31 @@ def test_each_member_of_a_named_set_binds_in_its_own_name(
     rows = bound_rows(part, sent=sent)
 
     assert {row.identity: row.text for row in rows} == words
+
+
+@pytest.mark.parametrize(
+    ("fixture", "ref", "count"),
+    [
+        (
+            "rank--rank-bottom-five-african-oda-2021--recording.searches_0_envelope.json",
+            "africa",
+            54,
+        ),
+        (
+            "rank--rank-dac-humanitarian-2023--recording.searches_0_envelope.json",
+            "groups/OECD.DAC",
+            32,
+        ),
+    ],
+)
+def test_a_set_read_as_its_members_holds_each_party_of_its_column(
+    fixture: str, ref: str, count: int
+) -> None:
+    """dfo-apis states a set where a side binds exactly the set's members."""
+    (part, *_) = json.loads((_FIXTURES / fixture).read_text())["parts"]
+
+    source = source_of_answer(part)
+
+    (group,) = source.groups
+    held = {one.ref for one in source.entities if one.role == group.role}
+    assert (group.ref, len(group.members), set(group.members)) == (ref, count, held)

@@ -93,6 +93,12 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.INPUT_SHAPE_UNSUPPORTED: (
         "compute from a step whose result has the shape this op takes"
     ),
+    CompileIssueCode.SUM_SIDES_OVERLAP: (
+        "leave out the side the other holds, as the larger one is already their total"
+    ),
+    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
+        "show the two figures apart, and decline the total and any share of it"
+    ),
     CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
     CompileIssueCode.MEMBERS_NOT_READ: (
         "name the members the question needs in the read's who; where the name stands for "
@@ -622,7 +628,11 @@ def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[
     """A `result_scope_unstated` refusal in the draft's words: for each result kept
     per member of a side nobody named, the two programs that settle it, a total of
     the read, or one figure per member, by sector through an aggregate and by party
-    through a whole ranking."""
+    through a whole ranking.
+
+    The rule reads the step an ask is on, so a step added beside a read or a result that
+    keeps its ask leaves the draft refused. Each fix that ends the calculation holds the
+    ask, and the words say which step gives it up."""
     problems = []
     for gap in detail.get("gaps") or ():
         if not isinstance(gap, Mapping):
@@ -630,21 +640,35 @@ def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[
         output = draft_step(str(gap.get("requirement_id") or ""), ids)
         read = draft_step(str(gap.get("dataset_requirement_id") or ""), ids)
         side = str(gap.get("role") or "")
-        each = (
+        asks = {"ask": [gap["ask"]]} if gap.get("ask") is not None else {}
+        total: dict[str, Any] = {"id": f"{read}_total", "op": "aggregate", "of": read}
+        each: dict[str, Any] = (
             {"id": f"{read}_by_{side}", "op": "aggregate", "of": read, "by": side}
             if side == "sector"
             else {"id": f"{output}_ranked", "op": "top_n", "of": output, "by": side, "n": 0}
         )
-        problems.append(
-            problem(
-                output,
-                "",
-                ProblemCode.RESULT_SCOPE_UNSTATED.value,
-                f"{output} gives one figure per {side}, since {read} reads every {side} and "
-                f"no step totals them. For one total, aggregate {read} and compute from "
-                f"that; for a figure per {side}, add the second fix's step.",
-                [{"id": f"{read}_total", "op": "aggregate", "of": read}, each],
+        kept = f"{output} gives one figure per {side}, since {read} reads every {side}."
+        if output == read:
+            total |= asks
+            each |= asks
+            say = (
+                f"{kept} Take the ask off {read} and add one step that holds it: {total['id']} "
+                f"for one total, or {each['id']} for a figure per {side}."
             )
+        elif side == "sector":
+            say = (
+                f"{kept} Add one step and have {output} compute from it: {total['id']} for one "
+                f"total, or {each['id']} for a figure per {side}."
+            )
+        else:
+            each |= asks
+            say = (
+                f"{kept} For one total, add {total['id']} and have {output} compute from it. "
+                f"For a figure per {side}, take the ask off {output} and add {each['id']}, "
+                "which holds it."
+            )
+        problems.append(
+            problem(output, "", ProblemCode.RESULT_SCOPE_UNSTATED.value, say, [total, each])
         )
     return problems
 

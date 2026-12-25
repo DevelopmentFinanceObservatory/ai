@@ -38,11 +38,14 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.pipeline.translation.discovery.definitions import (
     DescribeNodes,
+    ListCountries,
     ResolveEntities,
     apply_definitions,
     fetch_code_paths,
+    graph_countries,
     graph_describe,
     graph_resolve,
+    read_outsiders,
     resolve_entity_refs,
 )
 from harness.pipeline.translation.discovery.describe import (
@@ -244,6 +247,7 @@ def build_translator_core(
     resolve_entities: ResolveEntities = graph_resolve,
     anchor_read: AnchorReader = read_within_entry,
     describe_nodes: DescribeNodes = graph_describe,
+    list_countries: ListCountries = graph_countries,
 ) -> TranslatorCore:
     """Build the translator's three core functions, for `build_translate` or a test to drive.
 
@@ -252,10 +256,11 @@ def build_translator_core(
     exercise `propose_operations`'s and `return_to_planner`'s own logic
     without going through `build_translate`. `resolve_entities` is the
     graph's resolve door `resolve_entity_refs` asks, `anchor_read` the
-    newest-year read of a workflow's rolling steps, and `describe_nodes`
+    newest-year read of a workflow's rolling steps, `describe_nodes`
     the graph's node door `fetch_code_paths` climbs a breakdown's named
-    codes through; the served translation takes the defaults, and
-    `evals.planner_entry` replays all three.
+    codes through, and `list_countries` the graph's membership door
+    `read_outsiders` asks; the served translation takes the defaults, and
+    `evals.planner_entry` replays the first three.
     """
 
     async def stated_from_the_data(
@@ -371,6 +376,16 @@ def build_translator_core(
         )
         if resolved:
             log = await apply_definitions(state, resolved)
+            discovered = settled(log)
+        outsiders = await read_outsiders(
+            revision=plan_revision(plan),
+            requirements=plan.evidence_requirements,
+            requirement_keys=requirement_keys,
+            sources=discovered,
+            list_countries=list_countries,
+        )
+        if outsiders:
+            log = await apply_definitions(state, outsiders)
             discovered = settled(log)
         climbed = await fetch_code_paths(
             revision=plan_revision(plan),

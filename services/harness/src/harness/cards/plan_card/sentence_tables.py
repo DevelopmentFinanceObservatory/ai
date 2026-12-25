@@ -69,7 +69,9 @@ UNITS_APART = (
 )
 # Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
 NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
-_OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
+# A draft that calculates over a comparison or a join. Another draft can calculate from the
+# figures behind either, so this states what the plan lacks and no limit of the system.
+_OVER_COMBINED = "the plan drafted for this has no step that works it out"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
 )
@@ -188,6 +190,10 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
         "it is not known whether the parts of a sum overlap, so adding them could count "
         "values twice"
+    ),
+    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
+        "the source does not list which countries a group or region in the sum holds, so "
+        "adding the parts could count some aid twice"
     ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"

@@ -451,7 +451,7 @@ def _names_on_column(
         for entity in requirement.entities
         if any(
             member.role == column and member.label.casefold() in kept
-            for member in own_parties(entity, source, requirement.entities)
+            for member in own_parties(entity, source)
         )
     ]
 

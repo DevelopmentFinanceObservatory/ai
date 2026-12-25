@@ -1128,8 +1128,13 @@ def _g7_to_africa(source: SourceFactory) -> SelectedSource:
     return source(
         entities=(*_G7_DONORS, *_AFRICAN_RECIPIENTS),
         groups=(
-            ResolvedGroup(role="origin", label="G7"),
-            ResolvedGroup(role="destination", label="Africa", ref="africa"),
+            ResolvedGroup(role="origin", label="G7", members=("country/USA", "country/FRA")),
+            ResolvedGroup(
+                role="destination",
+                label="Africa",
+                ref="africa",
+                members=("country/KEN", "country/GHA"),
+            ),
         ),
     )
 
@@ -1245,7 +1250,14 @@ _AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
         _to("country/NGA", "Nigeria"),
         _to("country/IND", "India"),
     ),
-    "groups": (ResolvedGroup(role="destination", label="Africa", ref="africa"),),
+    "groups": (
+        ResolvedGroup(
+            role="destination",
+            label="Africa",
+            ref="africa",
+            members=("country/KEN", "country/NGA"),
+        ),
+    ),
     "bound_refs": (
         _bound("Africa", "africa", "country/KEN", "country/NGA"),
         _bound("India", "country/IND"),
@@ -1318,7 +1330,25 @@ def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
             ("Africa",),
             "destination",
             ["country/KEN", "country/NGA"],
-            id="set-and-a-member-its-row-states",
+            id="set-and-one-of-its-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-by-its-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA | {"bound_refs": ()},
+            ("Africa",),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-by-its-members-in-a-search-with-no-rows",
         ),
         pytest.param(
             _AFRICA_AS_TOTAL_AND_INDIA,
@@ -1392,43 +1422,6 @@ def test_a_filter_naming_a_set_keeps_no_party_beside_it(
     assert filtered.args["predicates"] == [
         {"kind": "category_match", "column": column, "values": refs}
     ]
-
-
-@pytest.mark.parametrize(
-    ("rows", "unproven"),
-    [
-        pytest.param(_AFRICA_BY_MEMBER_AND_INDIA["bound_refs"], ["India"], id="another-name"),
-        pytest.param(
-            (_bound("India", "country/IND"),),
-            ["Kenya", "Nigeria", "India"],
-            id="no-row-for-the-set",
-        ),
-        pytest.param(
-            (_bound("Africa", "africa", "country/KEN"), _bound("India", "country/IND")),
-            ["Nigeria", "India"],
-            id="a-party-no-row-binds",
-        ),
-    ],
-)
-def test_a_filter_naming_a_set_beside_a_party_its_row_leaves_out_is_refused(
-    build: Callable[..., CompileResult],
-    source: SourceFactory,
-    rows: tuple[BoundEntity, ...],
-    unproven: list[str],
-) -> None:
-    """A party the set's row leaves out may belong to it, so the filter is refused and names
-    each such party."""
-    read = source(**_AFRICA_BY_MEMBER_AND_INDIA | {"bound_refs": rows})
-
-    result = _compile_total(
-        build,
-        _reads_names(("Africa", "India"), "recipient"),
-        read,
-        kept=EntityIn(names=("Africa",), role="recipient"),
-    )
-
-    assert _codes(result) == [Code.ENTITY_UNRESOLVED]
-    assert str(unproven) in result.issues[0].reason
 
 
 @pytest.mark.parametrize("named", ["official donors", "Saudi Arabia"])
@@ -4775,6 +4768,23 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
 
 _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
+
+
+def _east_africa(*outside: str, inside: tuple[str, ...] = ()) -> tuple[ResolvedGroup, ...]:
+    """East Africa read as its published total, the graph showing `outside` are not in it and
+    `inside` are."""
+    return (
+        ResolvedGroup(
+            role="destination",
+            label="East Africa",
+            ref="eastafrica",
+            total="EastAfrica",
+            outside=outside,
+            inside=inside,
+        ),
+    )
+
+
 # One family, read from its `/v2` definition, that both sides of a sum select.
 _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 
@@ -4782,6 +4792,30 @@ _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 @pytest.mark.parametrize(
     ("right_entities", "shared", "code"),
     [
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
+            None,
+            id="a-region-shown-not-to-hold-it",
+        ),
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa("country/IND")},
+            Code.SUM_MEMBERS_UNSTATED,
+            id="a-region-shown-not-to-hold-another",
+        ),
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa(inside=("country/KEN",))},
+            Code.SUM_SIDES_OVERLAP,
+            id="a-region-shown-to-hold-it",
+        ),
+        pytest.param(
+            (_EAST_AFRICA, _UGANDA),
+            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
+            Code.SUM_SIDES_OVERLAP,
+            id="a-region-beside-a-party",
+        ),
         pytest.param((_UGANDA,), _ONE_FAMILY, None, id="other-recipient"),
         pytest.param(
             (_UGANDA,),
@@ -4818,7 +4852,11 @@ def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
         },
     )
 
-    overlap = {Code.SUM_SIDES_OVERLAP, Code.SUM_OVERLAP_UNDECIDED} & set(_codes(result))
+    overlap = {
+        Code.SUM_SIDES_OVERLAP,
+        Code.SUM_OVERLAP_UNDECIDED,
+        Code.SUM_MEMBERS_UNSTATED,
+    } & set(_codes(result))
     assert overlap == ({code} if code is not None else set())
 
 
@@ -9851,6 +9889,7 @@ def _flow_source(
                         role="destination",
                         label="developing countries (DAC)",
                         ref="groups/OECD.DAC",
+                        members=("country/USA", "country/DEU"),
                     )
                 ],
             ),
@@ -9870,6 +9909,7 @@ def _flow_source(
                         role="destination",
                         label="developing countries (DAC)",
                         ref="groups/OECD.DAC",
+                        members=("country/USA", "country/DEU"),
                     )
                 ],
             ),

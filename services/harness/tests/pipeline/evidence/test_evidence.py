@@ -3539,8 +3539,12 @@ _G7_MEMBERS = {
     "USA": "United States of America",
 }
 _G7_GROUPS = (
-    ResolvedGroup(role="destination", label="Africa", ref="africa"),
-    ResolvedGroup(role="origin", label="G7"),
+    ResolvedGroup(
+        role="destination", label="Africa", ref="africa", members=("country/GHA", "country/KEN")
+    ),
+    ResolvedGroup(
+        role="origin", label="G7", members=tuple(f"country/{code}" for code in _G7_MEMBERS)
+    ),
 )
 
 

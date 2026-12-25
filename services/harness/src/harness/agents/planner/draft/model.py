@@ -738,7 +738,9 @@ def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> 
     it binds the set's members rather than its total, else each entity by label. A
     set read as its published total (`ResolvedGroup.total`) is a party even where
     the source binds no entity on its column, as a `/v2` part names a total
-    (`Name.total_of`) as no entity. A column holding several sets, such as official
+    (`Name.total_of`) as no entity. A party beside the set, neither the set's own node
+    nor one of its members, is a party of its own ("Africa (DAC)" and India). A column
+    holding several sets, such as official
     and private donors' totals beside Saudi Arabia for "all donors", binds each set and
     each entity as a party of its own, since no one set's members are its entities. A
     place a measure is about takes no role."""
@@ -756,7 +758,8 @@ def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> 
             if entity.role not in grouped:
                 grouped.add(entity.role)
                 parties.append(Party(name=group.label, role=role, members=group.total is None))
-            continue
+            if entity.ref in {group.ref, group.total, group.group_id, *group.members}:
+                continue
         parties.append(Party(name=entity.label, role=role))
     parties.extend(
         Party(name=group.label, role=words.get(group.role))

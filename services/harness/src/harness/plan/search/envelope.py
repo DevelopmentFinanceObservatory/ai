@@ -410,8 +410,9 @@ def _switched_set(
     group: ResolvedGroup, origin: SelectedSource, switched: SelectedSource
 ) -> ResolvedGroup:
     """`group`, a set `origin` states, as `switched` binds it. Over the same parties it is
-    the same set. Over others it keeps its identity alone, since what Search said of its
-    members and total was said of `origin`'s parties. Its label may count those parties
+    the same set. Over others it keeps its identity, since what Search said of its
+    members and total was said of `origin`'s parties, and its members are the parties
+    `switched` binds. Its label may count those parties
     ("the 54 countries in Africa"), so it is then labelled by the words of the row that
     names it ("Africa"), where there is one. The one party `switched` binds is the set's
     published total, unless it is a member `origin` read the set as."""
@@ -425,7 +426,12 @@ def _switched_set(
         (row.text for row in origin.bound_refs if _names_set(row, group, origin)), group.label
     )
     return ResolvedGroup(
-        role=group.role, label=label, ref=group.ref, group_id=group.group_id, total=total
+        role=group.role,
+        label=label,
+        ref=group.ref,
+        group_id=group.group_id,
+        total=total,
+        members=now if total is None else (),
     )
 
 

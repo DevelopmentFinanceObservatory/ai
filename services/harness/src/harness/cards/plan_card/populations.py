@@ -252,7 +252,7 @@ def _set_beside_others(
     names = [
         entity
         for entity in dataset.entities
-        if any(one.role == column for one in own_parties(entity, source, dataset.entities))
+        if any(one.role == column for one in own_parties(entity, source))
     ]
     if len(names) < 2:
         return None
