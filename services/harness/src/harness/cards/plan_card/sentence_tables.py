@@ -1353,7 +1353,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The figures being compared share no period", "so name a period both cover"
     ),
     "binding_invalid": FailureText(
-        "The data behind this card does not hold a value it was asked to show",
+        "The data behind this card cannot be shown the way it was asked",
         filled="The data behind this card holds no figures for {fill}",
     ),
     ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET: FailureText(
