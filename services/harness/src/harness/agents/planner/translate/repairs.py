@@ -379,7 +379,8 @@ def _referral_action(
     whose stated source the source found does not name is marked
     `source_mismatch`, so the referral offers the sources discovery found.
     An unmeetable issue that also earns a decline (`_DECLINES_EARNED`) says
-    so in its reason, which the planner reads to decline the ask.
+    so in its reason, which the planner reads to decline the ask, and names the
+    requirement of the operation that paired the two sides (`unreconciled`).
     """
     about = requirement_of.get(issue.operation_id or "") or issue.requirement_id
     if resolution is IssueResolution.UNMEETABLE and issue.requirement_id is not None:
@@ -394,6 +395,8 @@ def _referral_action(
         }
         if issue.finding is EvidenceIssueCode.SOURCE_MISMATCH:
             arguments["source_mismatch"] = True
+        if earned is not None and (paired := requirement_of.get(issue.operation_id or "")):
+            arguments["unreconciled"] = paired
     elif resolution is IssueResolution.UNSUPPORTED and about is not None:
         arguments = {
             "kind": ReferralKind.NO_OPERATION_COVERS.value,

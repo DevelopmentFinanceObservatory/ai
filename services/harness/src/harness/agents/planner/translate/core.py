@@ -479,6 +479,7 @@ def build_translator_core(
         source_mismatch: bool = False,
         stop_code: str | None = None,
         partners: Sequence[str] = (),
+        unreconciled: str | None = None,
     ) -> dict[str, object]:
         """Save a referral of the draft back to the planner and answer with it.
 
@@ -598,6 +599,7 @@ def build_translator_core(
                 stale_pins=stale_pins,
                 withheld=withheld,
                 partners=tuple(partners),
+                unreconciled=unreconciled,
             )
         except ValidationError as exc:
             return problem(

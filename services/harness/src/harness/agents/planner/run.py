@@ -1046,7 +1046,9 @@ class _Run:
             # The plan compiled, and the execution gate held it back.
             return self._answer(admission_problems(gate, arguments, self.draft_ids))
         return self._answer(
-            translation_problems(translation, self.draft_ids)
+            translation_problems(
+                translation, self.draft_ids, self.draft.steps if self.draft is not None else ()
+            )
             or admission_problems(answer, arguments, self.draft_ids)
         )
 

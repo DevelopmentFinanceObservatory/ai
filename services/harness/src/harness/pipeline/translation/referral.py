@@ -424,6 +424,9 @@ class Referral(StrictModel):
     # The requirements whose units a `unit_not_served` referral's requirement
     # was paired with (`harness.turn.price_gate.UnitNotServed.partners`).
     partners: tuple[Identifier, ...] = Field(default=(), exclude_if=lambda partners: not partners)
+    # The requirement of the operation whose two sides no unit reconciles, on the
+    # `requirement_unmeetable` referral of its pinned side. A join shows the two apart.
+    unreconciled: Identifier | None = Field(default=None, exclude_if=lambda found: found is None)
 
     @property
     def outcome(self) -> Outcome:
@@ -525,6 +528,8 @@ class Referral(StrictModel):
                 "a requirement_unmeetable referral carries candidates only for a stated "
                 "source the sources found do not name"
             )
+        if self.unreconciled and self.kind is not ReferralKind.REQUIREMENT_UNMEETABLE:
+            raise ValueError(f"a {self.kind.value} referral names no unreconciled operation")
         if self.kind is not ReferralKind.NO_DATA and (
             self.no_data_reason is not None or self.gap is not None
         ):

@@ -355,6 +355,46 @@ def test_a_translation_refusal_names_the_draft_step_in_draft_words() -> None:
 
 
 @pytest.mark.parametrize(
+    "paired",
+    [
+        {"op": "compare", "of": "domestic", "with": "oda_total", "how": "difference"},
+        {"op": "share_of", "of": "domestic", "per": "oda_total", "how": "ratio", "over": "none"},
+    ],
+    ids=["compare", "ratio"],
+)
+def test_two_results_no_unit_reconciles_are_offered_side_by_side(paired: dict[str, Any]) -> None:
+    """A step computing between two results in prices no operation puts in one unit is
+    refused with a join of the two in its place, which answers the same ask."""
+    reads = [{"id": "domestic", "spec": "spec_a"}, {"id": "oda", "spec": "spec_b"}]
+    total = {"id": "oda_total", "op": "aggregate", "of": "oda"}
+    program = Draft.model_validate(
+        {"reads": reads, "steps": [total, {"id": "gap", "ask": [0], **paired}]}
+    )
+    ids = tuple(step.id for step in program.steps)
+
+    [problem] = translation_problems(
+        {
+            "outcome": "invalid_input",
+            "kind": "requirement_unmeetable",
+            "requirement_id": "domestic",
+            "reason": "operation 'gap' pairs requirement 'domestic' with another. " * 6,
+            "unreconciled": "gap",
+        },
+        ids,
+        program.steps,
+    )
+
+    assert (problem["step"], problem["code"]) == ("gap", "requirement_unmeetable")
+    assert problem["fix"] == [
+        {"id": "gap", "op": "join", "of": "domestic", "with": "oda_total", "ask": [0]}
+    ]
+    assert problem["say"].endswith(".")
+    # The fix is a step the program takes in the refused one's place.
+    mended = Draft.model_validate({"reads": reads, "steps": [total, *problem["fix"]]})
+    assert mended.steps[-1].op == "join"
+
+
+@pytest.mark.parametrize(
     ("side", "each"),
     [
         ("sector", {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"}),

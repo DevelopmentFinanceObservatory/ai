@@ -332,9 +332,13 @@ def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
     (`collapses`) and where it keeps them."""
     assert step.of is not None
     group_by: list[str] = []
-    # A total over the years that answers an ask keeps its parties' labels.
+    # A total over the years that answers an ask keeps its parties' labels, and so does a
+    # total a join reads, which matches its two sides' rows on them.
+    labelled = (collapses and step.ask) or any(
+        reader.op is Op.JOIN for reader in state.consumers.get(step.id, ())
+    )
     if (step.by is not None and step.by != SECTOR) or (
-        step.by is None and collapses and step.ask and _one_party_per_side(state, step.of)
+        step.by is None and labelled and _one_party_per_side(state, step.of)
     ):
         group_by.append("entity")
     if not collapses:

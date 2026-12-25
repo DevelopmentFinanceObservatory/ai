@@ -14,7 +14,9 @@ Refusals with a shape of their own carry their own text:
   with the requirement id, the field path and admission's own message;
 - a refusal of rolling years says what the draft can change for the rule it names
   (`ROLLING_WORDS`), whole, with none of admission's message;
-- a `requirement_unmeetable` translation offers each candidate as a read;
+- a `requirement_unmeetable` translation offers each candidate as a read, or, where a
+  step pairs two results no unit reconciles, the join that shows them side by side
+  (`_apart_problem`);
 - a `requirement_needs_repair` translation says what the step can change for the
   compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
   reason before it to keep within `SAY_CHARS`;
@@ -33,7 +35,7 @@ outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from common.mcp.search_gap import GAP_MENDS, Gap, Mend, gap_clause
 
@@ -44,6 +46,9 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
 from harness.plan.terms.records import RollingIssue
 from harness.plan.texts import ASK_USER_NAME
+
+if TYPE_CHECKING:
+    from harness.agents.planner.draft.model import Step
 
 # The longest a problem's `say` runs.
 SAY_CHARS = 300
@@ -484,11 +489,30 @@ def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[
     return problems
 
 
+def _apart_problem(step: Step, code: str) -> dict[str, Any] | None:
+    """The problem of a `step` pairing two results whose prices or currencies no operation
+    states in one unit: its fix is a join of the two, which shows both by year and
+    computes nothing between them. None for a step that pairs no two results."""
+    other = step.with_ or step.per
+    if step.of is None or other is None:
+        return None
+    return problem(
+        step.id,
+        "",
+        code,
+        f"{step.id} computes between {step.of} and {other}, whose figures no operation can state "
+        "in one unit. Send the fix's join in its place: it shows both side by side, year by "
+        "year, with no calculation between them.",
+        [{"id": step.id, "op": "join", "of": step.of, "with": other, "ask": list(step.ask)}],
+    )
+
+
 def translation_problems(
-    translation: Mapping[str, Any], ids: Sequence[str] = ()
+    translation: Mapping[str, Any], ids: Sequence[str] = (), steps: Sequence[Step] = ()
 ) -> list[dict[str, Any]]:
     """A translation that did not compile, as one problem; none for one that did.
-    An unmeetable read offers the candidates as reads, a step needing repair says
+    An unmeetable read offers the candidates as reads, a step among the draft's `steps`
+    that pairs two results no unit reconciles the join of the two, a step needing repair says
     what the step can change, a choice that is the user's passes on the
     translator's reason and repair; any other opens with its `WORDS` and the reason."""
     if translation.get("outcome") == Outcome.OK.value:
@@ -502,12 +526,16 @@ def translation_problems(
         if isinstance(c, Mapping) and c.get("spec_id")
     ]
     if kind == ReferralKind.REQUIREMENT_UNMEETABLE:
+        paired = draft_step(str(translation.get("unreconciled") or ""), ids)
+        apart = next(
+            (_apart_problem(drafted, kind) for drafted in steps if drafted.id == paired), None
+        )
         say = (
             f"{step} cannot be served as written: {reason}. Read a listed reading that "
             "holds what the ask needs, or decline the ask."
         )
         fix = [{"id": step, "op": "read", "spec": c["spec"]} for c in candidates]
-        return [problem(step, "", kind, say, fix)]
+        return [apart or problem(step, "", kind, say, fix)]
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR:
         # The reason is cut so the repair reaches the draft whole, however long the
         # compile issue's reason runs.

@@ -3596,6 +3596,45 @@ def test_a_join_of_reads_over_every_country_reads_their_country_filters() -> Non
     assert project(lowered, _country_readings()).steps == draft.steps
 
 
+@pytest.mark.parametrize(
+    ("answer", "group_by"),
+    [
+        ({"op": "join", "of": "spending", "with": "total"}, ["entity", "period"]),
+        ({"op": "join", "of": "total", "with": "spending"}, ["entity", "period"]),
+        ({"op": "compare", "of": "spending", "with": "total"}, ["period"]),
+    ],
+    ids=["join-right", "join-left", "compare"],
+)
+def test_a_total_a_join_reads_keeps_the_party_the_join_matches_on(
+    answer: dict[str, Any], group_by: list[str]
+) -> None:
+    """Kenya's own spending beside the total of every donor's ODA to Kenya: the join
+    matches Kenya on each side, so the total keeps it. A comparison matches the years."""
+    readings = _oda_readings()
+    [oda] = readings.readings.values()
+    spending = Reading(
+        spec_id=_WORLD_SPEC, text="Spending", window=(2015, 2024), parties=(Party(name="Kenya"),)
+    )
+    readings = dataclasses.replace(
+        readings, readings={oda.spec_id: oda, spending.spec_id: spending}
+    )
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "spending", "op": "read", "spec": spending.spec_id},
+                {"id": "oda", "op": "read", "spec": oda.spec_id},
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": [1]},
+                {"id": "both", "ask": [0], **answer},
+            ]
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    assert _requirement(lowered, "aggregate")["group_by"] == group_by
+    assert project(lowered, readings).steps == draft.steps
+
+
 @pytest.mark.parametrize("across", [("country",), ("country", "donor")], ids=["place", "side"])
 def test_a_filter_keeping_countries_over_every_country_keeps_the_level_once(
     across: tuple[str, ...],

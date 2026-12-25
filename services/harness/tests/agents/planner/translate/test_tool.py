@@ -1120,7 +1120,7 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
         CompileIssue(
             code=CompileIssueCode.SOURCE_UNUSABLE, reason="r", requirement_id="multilateral"
         ),
-        CompileIssue(code=code, reason="r", operation_id="total", requirement_id=about),
+        CompileIssue(code=code, reason="r", operation_id="totals", requirement_id=about),
     )
     monkeypatch.setattr(
         core_,
@@ -1142,6 +1142,10 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     assert {
         operation for operation in UnsupportedOperation if operation.value in reason
     } == recorded
+    # The pair is named by the requirement its operation carries out.
+    assert result["action"]["arguments"].get("unreconciled") == (
+        "annual_totals" if recorded else None
+    )
 
 
 def test_a_source_issue_is_tried_before_an_unmeetable_one() -> None:
