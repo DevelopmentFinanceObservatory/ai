@@ -417,8 +417,7 @@ def france_kenya_converted() -> dict[str, Any]:
                     "noun": "US dollars",
                     "current_years": {"start_year": 2000, "end_year": 2023},
                     "constant_years": {"start_year": 2000, "end_year": 2023},
-                    "base_year_min": 2000,
-                    "base_year_max": 2023,
+                    "base_years": [{"from": 2000, "to": 2023}],
                 }
             ],
             "default_base_year": 2023,

@@ -6053,6 +6053,7 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
 
 _AFRICA = Entity(name="Africa")
 _AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
+_IDA = Entity(name="IDA", role="creditor")
 
 
 @pytest.mark.parametrize(
@@ -6078,6 +6079,27 @@ _AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
             (GroupBy.PERIOD,),
             ("country",),
             id="places-summed-away",
+        ),
+        pytest.param(
+            ("creditor",), (_IDA,), (), None, (GroupBy.PERIOD,), (), id="one-creditor-totalled"
+        ),
+        pytest.param(
+            ("creditor",),
+            (_IDA, Entity(name="China", role="creditor")),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="two-creditors-totalled",
+        ),
+        pytest.param(
+            ("creditor",),
+            (Entity(name="DAC members", role="creditor", members=True),),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="a-groups-creditors-totalled",
         ),
         pytest.param(("country",), (), ("donor",), None, None, ("country",), id="donors-alone"),
         pytest.param(

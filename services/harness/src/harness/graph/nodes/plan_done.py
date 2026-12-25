@@ -21,7 +21,7 @@ from harness.agents.host.events import GraphEvent
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import decline_reason
+from harness.cards.plan_card.sentence_tables import StopCode, decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord, PlanSeries
 from harness.cards.records.text import AlignedBasis, aligned_basis
@@ -983,12 +983,46 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     return bases
 
 
+# The bounds of a turn's budget a planner can end on.
+_TIME_SPENT = frozenset(
+    {
+        StopCode.TURN_MODEL_TIME_SPENT,
+        StopCode.TURN_MODEL_CALLS_SPENT,
+        StopCode.TURN_WALL_TIME_SPENT,
+    }
+)
+
+# What each refusal of a draft's own form says was wrong with it, for the orchestrator. A
+# refusal under another code may judge the data, as one over units or bases does.
+_DRAFT_FAULTS: Mapping[str, str] = {
+    ProblemCode.ASK_ROLE_DROPPED: "its steps kept no figure per member of a party an ask lists",
+    ProblemCode.ASKS_UNACCOUNTED: "its steps left an ask without an answer or gave it two",
+    ProblemCode.RESULT_SCOPE_UNSTATED: "a step kept one figure per member of a party no ask names",
+    ProblemCode.PERIOD_REDUCTION_UNSTATED: "a step put several years into one for an ask by year",
+}
+
+
+def _no_plan(code: object, last: object) -> str:
+    """Why a planner that ended on `code` made no plan, its last draft refused on `last`. Where
+    the draft's own form or the turn's budget is what failed, no figure was judged, and the
+    text says so. Empty for a refusal with a cause of its own, which its sentence gives."""
+    if code not in _TIME_SPENT and (code != StopCode.PLAN_NOT_READY or not isinstance(last, str)):
+        return ""
+    fault = _DRAFT_FAULTS.get(last) if isinstance(last, str) else None
+    if isinstance(last, str) and fault is None:
+        return f"No plan was made: the last draft was refused on `{last}`. "
+    why = f"the last draft was refused because {fault}" if fault else "the turn's budget ran out"
+    return (
+        f"No plan was made: {why}. Nothing was calculated, and this says nothing about "
+        "whether the figures can be compared or combined, so do not say they cannot. "
+    )
+
+
 def _refusal_step() -> str:
     """What the orchestrator does after the planner refused."""
     return (
         "Fetch the series the question rests on, by the spec_ids search returned, and "
-        "chart them labelled as what they are; then say which calculation could not be "
-        "made."
+        "chart them labelled as what they are; then say which calculation was not made."
     )
 
 
@@ -1017,8 +1051,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         A planner refusal the planner did not mark final gives the plan call
         back, unless it refused to replan past a stop
         (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan. A
-        planner that spent its drafts names, under `last_refusal`, the code its
-        last draft was refused on, so the agent can say why.
+        planner that ended without a plan names, under `last_refusal`, the code its
+        last draft was refused on, and the lead says why in words (`_no_plan`).
         A stopped run gives the plan call back (`_give_plan_back`) only when
         a new plan is its remedy (`harness.pipeline.execution.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
@@ -1164,7 +1198,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     **({"fix": {"because": because}} if because else {}),
                 },
                 text="The planner could not make a plan: "
-                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
+                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}"
+                f"{_no_plan(node_input.get('code'), node_input.get('last_refusal'))}"
+                f"{_refusal_step()}{after}",
                 body={
                     **listing,
                     **amendments,

@@ -33,6 +33,7 @@ class FrameEntry(TypedDict, total=False):
     view: dict[str, Any]
     store_ref: dict[str, Any]
     fetch_args: dict[str, Any]
+    part: str
     whole: str
     change_of: str
     plan_step: str
@@ -75,6 +76,14 @@ ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_
 ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 ORCHESTRATOR_SEARCHES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_SEARCHES_KEY, load=tuple_of
+)
+# Each chart this turn asked `make_charts` for on a fetched frame, and each card of an
+# earlier call it read back, once each: `{"component_id", "reads"}`, the card read back,
+# else None, and the spec_id its frame was fetched by, none for a plan's frame.
+# `harness.turn.conversation.store.writes.keep_turn_records` keeps them as `turn.charted`.
+ORCHESTRATOR_CHARTED_KEY = "orchestrator:charted"
+ORCHESTRATOR_CHARTED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_CHARTED_KEY, load=tuple_of
 )
 # Every plan this turn ran, oldest first, as `PlanRecord` JSON, written by
 # `plan_done`; `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record.

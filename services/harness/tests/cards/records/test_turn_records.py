@@ -1829,7 +1829,7 @@ def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict
                 },
                 "constant": {
                     "coverage": coverage,
-                    "base_years": {"from": 1960, "to": high},
+                    "base_years": [{"from": 1960, "to": high}],
                     "base_year": base_year,
                     "edit": {"base": spec_id, "set": {"unit": unit}},
                 },

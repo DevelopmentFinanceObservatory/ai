@@ -371,8 +371,8 @@ class SearchStub:
                     parameter="currency",
                 )
             )
-        years = (held.get("constant") or {}).get("base_years") or {}
-        span = range(years["from"], years["to"] + 1) if years else range(0)
+        spans = (held.get("constant") or {}).get("base_years") or []
+        years = [year for span in spans for year in range(span["from"], span["to"] + 1)]
         return _option_page(
             [
                 {
@@ -391,7 +391,7 @@ class SearchStub:
                         },
                     },
                 }
-                for year in span
+                for year in years
             ]
         )
 

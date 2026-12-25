@@ -9,6 +9,11 @@ stored beside it, awaiting approval (`plan_without_program.json`). Both hold ver
 as its recorded answer does, and closes the open turn `abandoned`: its pause is
 dropped, so neither the ask nor the plan card can be answered, and the turn's
 readings are kept on the `/v2` datasets their blocks import to. No network.
+
+`fixtures/turn/unit_pauses.json` holds the `turn_state` rows of two pauses that offer units, as the
+version 1 release stores them, each currency's base years as `base_year_min` and
+`base_year_max`: a unit question (`unit_question`) and a plan card with a unit row
+(`plan_card_with_a_unit_row`).
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ from harness.turn.conversation.store.serialize import (
     stored_in,
 )
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.wire.frames import ElicitationRequest, PlanProposed
+from harness.wire.units import BaseYearSpan
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "old_planner_state"
@@ -115,3 +122,49 @@ async def test_a_turn_the_old_planner_left_open_closes_abandoned_at_load(
     (closed,) = conversation.turns
     assert closed["error"] == "abandoned"
     assert [reading["spec_id"] for reading in closed["readings"]] == [moved]
+
+
+@pytest.mark.parametrize("pause", ["unit_question", "plan_card_with_a_unit_row"])
+async def test_a_pause_that_offers_units_by_first_and_last_base_year_loads_and_closes(
+    pause: str,
+) -> None:
+    """The conversation converts, its open turn closed `abandoned`, and each offer of
+    the pause loads with its base years as one span and is stored again in that form
+    alone."""
+    turn_state = json.loads((FIXTURES.parent / "turn" / "unit_pauses.json").read_text())[pause]
+    assert '"base_year_min": 1970, "base_year_max": 2024' in json.dumps(turn_state["pending"])
+    held = _stored("paused_on_ask.json", PendingInterrupt(adk_id="ask", kind="elicitation"))
+    values = StoredValues(turn_state=turn_state, open_turn=held.open_turn)
+
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert conversion.abandoned
+    conversation = _loaded(conversion.values)
+    assert conversation.pending == {}
+    assert conversation.turns[-1]["error"] == "abandoned"
+
+    loaded = _loaded(values)
+    (open_pause,) = loaded.pending.values()
+    (frame,) = open_pause.frames
+    if pause == "unit_question":
+        assert isinstance(frame, ElicitationRequest)
+        offers = [open_pause.questions[0].unit, frame.questions[0].unit]
+    else:
+        assert isinstance(frame, PlanProposed)
+        assert open_pause.card is not None
+        offers = [
+            next(decision.unit for decision in card.decisions if decision.unit is not None)
+            for card in (open_pause.card, frame)
+        ]
+    for offer in offers:
+        assert offer is not None
+        assert {currency.code: currency.base_years for currency in offer.currencies} == {
+            "USD": [BaseYearSpan.model_validate({"from": 1970, "to": 2024})],
+            "EUR": [BaseYearSpan.model_validate({"from": 1970, "to": 2024})],
+            "KES": None,
+        }
+    stored = json.dumps(serialize_durable(loaded))
+    assert '"base_years": [{"from": 1970, "to": 2024}]' in stored
+    assert "base_year_m" not in stored

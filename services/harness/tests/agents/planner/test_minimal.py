@@ -402,6 +402,62 @@ def test_two_results_no_unit_reconciles_are_offered_side_by_side(paired: dict[st
 
 
 @pytest.mark.parametrize(
+    ("side", "held", "asks", "fix"),
+    [
+        (
+            "donor",
+            {"across": ["donor"]},
+            [1],
+            [{"id": "oda", "op": "read", "spec": "a", "ask": [1]}],
+        ),
+        (
+            "donor",
+            {"across": ["donor"]},
+            [0, 1],
+            [
+                {"id": "oda", "op": "read", "spec": "a", "ask": [1]},
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": [0]},
+            ],
+        ),
+        (
+            "recipient",
+            {
+                "entities": [
+                    {"name": "Kenya", "role": "recipient"},
+                    {"name": "Ghana", "role": "recipient"},
+                ]
+            },
+            [1],
+            [{"id": "total", "op": "aggregate", "of": "oda", "by": "recipient", "ask": [1]}],
+        ),
+        ("donor", {"across": ["recipient"]}, [1], None),
+    ],
+    ids=["open-side", "total-answers-another", "named-members", "side-not-held"],
+)
+def test_a_total_dropping_a_side_its_ask_lists_is_offered_the_step_that_keeps_it(
+    side: str, held: dict[str, Any], asks: list[int], fix: list[dict[str, Any]] | None
+) -> None:
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": "a"}],
+            "steps": [{"id": "total", "op": "aggregate", "of": "oda", "ask": asks}],
+        }
+    )
+
+    [problem] = admission_problems(
+        {"code": "ask_role_dropped", "detail": {"dropped": [{"ask": 1, "by": [side]}]}},
+        {"evidence_requirements": [{"id": "oda", "kind": "dataset", **held}]},
+        ("oda", "total"),
+        draft.steps,
+    )
+
+    assert problem["code"] == "ask_role_dropped"
+    assert problem.get("fix") == fix
+    if fix is not None:
+        assert problem["step"] == "total"
+
+
+@pytest.mark.parametrize(
     ("side", "each"),
     [
         ("sector", {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"}),
@@ -466,6 +522,18 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
     assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+
+
+async def test_a_run_that_goes_silent_after_a_refused_draft_names_its_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ends = _ends(monkeypatch)
+    unknown = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
+
+    run, _ = await run_minimal([[("plan", unknown)], [], []])
+
+    assert run.stop_reason == "no_call"
+    assert ends[-1].not_ready["detail"] == {"last_refusal": "unknown_spec"}
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:

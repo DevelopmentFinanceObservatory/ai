@@ -1080,6 +1080,7 @@ class Translator:
                         card_lineage=record.card_lineage,
                         unit_card=card,
                         plan=plan,
+                        part=record.part,
                     )
                 )
         if releases:
@@ -1166,6 +1167,7 @@ class Translator:
         card_lineage: CardLineage | None = None,
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
+        part: str | None = None,
     ) -> list[Any]:
         """Frames for `component`, which passed the `component.created` wire
         contract (`created` is the frame `_record_frames` built from it).
@@ -1182,7 +1184,8 @@ class Translator:
         itself, also only `component.created`, and writes the card's entry
         with no block. The card's `write_token` is kept with it, in its
         write, and its `card_lineage` commits in that write, as does its
-        `unit_card` and `plan` with its entry. A card that does not land keeps its token
+        `unit_card` and `plan` with its entry, and its turn line names the datasets
+        it draws, by `part` or its lineage (`harness.turn.conversation.digest.card_reads`). A card that does not land keeps its token
         in the conversation for the closing write, and stores no lineage."""
         created.seq = self._conversation.next_seq()
         if not land:
@@ -1196,6 +1199,7 @@ class Translator:
             card_lineage=card_lineage,
             unit_card=unit_card,
             plan=plan,
+            part=part,
         )
         if landed != "created":
             return [created]
@@ -1211,6 +1215,7 @@ class Translator:
         card_lineage: CardLineage | None = None,
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
+        part: str | None = None,
     ) -> Literal["created", "held"]:
         """`harness.turn.conversation.state.land_component` on the current
         conversation, inside the store's card write
@@ -1235,6 +1240,7 @@ class Translator:
                 unit_card=unit_card.as_json() if unit_card is not None else None,
                 lineage=card_lineage,
                 plan=plan,
+                part=part,
             )
 
         return await self._recorder.store.change_canvas(

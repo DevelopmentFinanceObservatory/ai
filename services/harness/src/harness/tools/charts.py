@@ -68,9 +68,10 @@ from harness.cards.charts.rows import (
     reads_kinds,
 )
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
+from harness.cards.records.text import TURN_CARD_READS
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.plan.state.slot import Slot, view_of_dict
+from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.tools.budgets import (
     _TurnTimeSpent,
     charts_spent,
@@ -94,7 +95,7 @@ from harness.turn.slots.frames import (
     frame_store_ref,
     value_as_held,
 )
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
+from harness.turn.slots.keys import ORCHESTRATOR_CHARTED_SLOT, ORCHESTRATOR_FRAMES_SLOT
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -147,6 +148,21 @@ def cut_cards(state: Mapping[str, Any]) -> frozenset[str]:
         for card in (held.get("drawn") or {}).values()
         if isinstance(card, Mapping) and card.get("cut") and card.get("component_id")
     )
+
+
+def _note_charted(
+    state: SessionState, frame: Mapping[str, Any], *, component_id: str | None = None
+) -> None:
+    """Add to the turn's charts (`ORCHESTRATOR_CHARTED_KEY`) one asked for on `frame`, or
+    the card `component_id` read back for it. A chart asked for on a plan's frame adds
+    nothing: the plan's record names its sources."""
+    part = frame.get("part")
+    if part is None and component_id is None:
+        return
+    entry = {"component_id": component_id, TURN_CARD_READS: [part] if part is not None else []}
+    charted = ORCHESTRATOR_CHARTED_SLOT.read(state)
+    if entry not in charted:
+        ORCHESTRATOR_CHARTED_SLOT.write(state, [*charted, entry])
 
 
 # The most periods a chart counts back from the latest data.
@@ -1005,6 +1021,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             # A card revised since it was drawn no longer draws this intent.
             if held is not None and stored is not None and stored["revision"] == held["revision"]:
                 read = True
+                _note_charted(call.state, frame, component_id=held["component_id"])
                 entry = await _card_entry(
                     chart,
                     stored,
@@ -1084,7 +1101,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     return failed, False
                 land = getattr(executor, "land_component", None)
                 if land is not None:
-                    land(component, plan_step=frame_plan_ref(frame))
+                    land(component, plan_step=frame_plan_ref(frame), part=frame.get("part"))
             except Exception as error:
                 # Charts already drawn stay on the canvas and in the result.
                 # A write that timed out may still have stored this chart,
@@ -1141,6 +1158,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                         )
                     )
                     continue
+                _note_charted(call.state, frame)
                 chart = chart.model_copy(
                     update={"state_values_for": value_as_held(chart.state_values_for, frame)}
                 )

@@ -27,6 +27,7 @@ from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.discovery.search import requirement_open_roles
 from harness.pipeline.translation.referral import Referral, ReferralKind
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     Decision,
     ResolvedBy,
@@ -47,6 +48,7 @@ from harness.plan.model.requirements import (
     MAX_GROUP_BY,
     AggregateRequirement,
     AlignedInput,
+    AskAnswer,
     DatasetRequirement,
     Decline,
     Entity,
@@ -62,6 +64,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.answer import block_source, pin_block_held_back
 from harness.plan.search.envelope import PROVIDER_ACCOUNT
+from harness.plan.search.groups import is_country
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -88,6 +91,7 @@ from harness.plan.terms.parties import (
     flow_word,
     party_among,
     party_role,
+    same_party,
 )
 from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey, GroupBy
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
@@ -331,6 +335,61 @@ class _PinHolding:
     open: tuple[str, ...]
     named: tuple[str, ...]
     to_state: tuple[tuple[str, str | None], ...]
+
+
+def breakdowns_to_keep(
+    breakdowns: Sequence[AskBreakdown],
+    answered: Sequence[AskAnswer],
+    requirements: Sequence[EvidenceRequirement],
+    sources: Mapping[str, PinSource],
+) -> list[AskBreakdown]:
+    """`breakdowns` without the word for the side receiving the flow, `country` among them, of
+    each ask its answer reads one country for (`_one_country`): that country's figure is the
+    whole list, whether a dataset names it as the recipient or as the place it is about. A
+    plan names a country and a region alike, so the pinned source tells them apart. A lone
+    region keeps the word, since it has countries the answer leaves out."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    outputs = {answer.ask: answer.outputs for answer in answered}
+    kept: list[AskBreakdown] = []
+    for breakdown in breakdowns:
+        roots = [
+            root
+            for output in outputs.get(breakdown.ask, ())
+            if output in by_id
+            for root_id in sorted(dataset_roots(by_id, output))
+            if isinstance(root := by_id[root_id], DatasetRequirement)
+        ]
+        by = breakdown.by
+        if _one_country(roots, sources):
+            side = flow_word(COUNTRY)
+            by = tuple(word for word in by if not same_party(side, flow_word(word)))
+        if by or breakdown.over:
+            kept.append(breakdown.model_copy(update={"by": by}))
+    return kept
+
+
+def _one_country(roots: Sequence[DatasetRequirement], sources: Mapping[str, PinSource]) -> bool:
+    """Whether every one of `roots` names one and the same country, as a place or as the
+    party receiving the flow, on the source it pins, and holds neither open."""
+    side = flow_word(COUNTRY)
+    refs: set[str] = set()
+    for root in roots:
+        named = [e for e in root.entities if e.role is None or same_party(side, e.role)]
+        opened = any(
+            across_party(held) == "place" or same_party(side, held) for held in root.across
+        )
+        pinned = sources.get(root.source_spec_id or "")
+        if opened or len(named) != 1 or named[0].members or pinned is None:
+            return False
+        try:
+            source = block_source(pinned.block or {}, definition=pinned.definition)
+        except ValueError:
+            return False
+        members = named_members(named[0], source)
+        if len(members) != 1 or not is_country(members[0].ref):
+            return False
+        refs.add(members[0].ref)
+    return len(refs) == 1
 
 
 def _answer_pin_holding(

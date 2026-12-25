@@ -8940,7 +8940,7 @@ def _converted_search() -> UnitSearch:
         ({"currency": "EUR", "prices": "current"}, "currency 'EUR' is not offered"),
         (
             {"currency": "USD", "prices": "constant", "base_year": 1990},
-            "base year 1990 is outside 2000 to 2023 for USD",
+            "base year 1990 is not offered for USD, and the nearest that works is 2000",
         ),
         ({"currency": "USD", "prices": "constant", "base_year": 2023}, None),
     ],

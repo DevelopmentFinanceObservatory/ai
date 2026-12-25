@@ -3274,7 +3274,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
     state = _unit_state(plan, parts=(FK_GROSS,))
     (usd,) = state[ORCHESTRATOR_CURRENCIES_KEY][_READ_RECENT]
-    usd["constant"] |= {"base_years": {"from": 2000, "to": 2020}, "base_year": 2020}
+    usd["constant"] |= {"base_years": [{"from": 2000, "to": 2020}], "base_year": 2020}
     plan_with_2020 = plan.model_copy(
         update={
             "evidence_requirements": tuple(
@@ -3286,7 +3286,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
 
     (currency,) = unit_row_offers(cast(Any, state), plan_with_2020)[_UNIT_SLOT].currencies
 
-    assert (currency.code, currency.base_year_max) == ("USD", 2020)
+    assert (currency.code, currency.base_years[-1].last) == ("USD", 2020)
 
 
 async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_to() -> None:
@@ -3713,7 +3713,7 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
 
     unit = card_unit_offers(ctx.state, card.payload["revision"])[row].model_dump(mode="json")
     (currency,) = unit["currencies"]
-    assert (currency["code"], currency["base_year_max"]) == ("USD", 2020)
+    assert (currency["code"], currency["base_years"][-1]["to"]) == ("USD", 2020)
     assert unit["start"] == {**_USD, "base_year": None}
     # The stored pause is the plan card alone, which a release reading no
     # unit rows still reads back as a plan.

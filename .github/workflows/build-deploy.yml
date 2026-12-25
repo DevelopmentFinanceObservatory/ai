@@ -103,6 +103,19 @@ jobs:
           # The cache is an optimisation, so an export failure warns and the build continues.
           cache-to: type=gha,mode=max,scope=dfo-ai,ignore-error=true
 
+      # infra's one-off conversation tools run the serving release's code.
+      # vars.JOBS_HARNESS_MAINTENANCE names their jobs, and an Environment
+      # without it moves none. After a rollback by hand the jobs keep the image
+      # this step gave them. See .github/scripts/move_maintenance_jobs.sh.
+      - name: Point the maintenance jobs at the new image
+        if: steps.order.outputs.deploy == 'true'
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          JOBS: ${{ vars.JOBS_HARNESS_MAINTENANCE }}
+        run: .github/scripts/move_maintenance_jobs.sh
+
       # Image-only update against the service infra already defined.
       # Deliberately not `gcloud run services replace` -- that takes a full
       # manifest and would fight infra for ownership of scaling, secrets,

@@ -571,6 +571,8 @@ def loose_match_notes(
     *,
     specs: Mapping[str, Mapping[str, Any]],
     plans: Sequence[Mapping[str, Any]],
+    drawn: Collection[str] | None = None,
+    charted: Sequence[Mapping[str, Any]] = (),
 ) -> list[str]:
     """One sentence for each spec_id the turn used as a loose match, on what its series covers and lacks.
 
@@ -590,17 +592,48 @@ def loose_match_notes(
 
     A reading with no block gets no clause.
 
+    Where `drawn` is given, a part no card draws keeps its note where the reply may speak
+    of its data. A fetch hands the model no figure; `make_charts` alone does. So a part
+    keeps its note once a chart of it was asked for, whether that card was taken off or
+    refused, and a part only fetched has none. A plan's parts keep theirs, since the reply
+    answers every ask of the plan.
+
     Args:
         readings: The turn's search readings, as `SearchReading` JSON.
         specs: The spec blocks the turn's searches returned, by spec_id.
         plans: The turn's plan records, as `PlanRecord` JSON.
+        drawn: The datasets the turn's cards draw (`drawn_datasets`).
+        charted: The charts the turn asked for (`TurnDraft.charted`).
     """
+    statable: set[str] | None = None
+    if drawn is not None:
+        asked = {spec_id for chart in charted for spec_id in chart[TURN_CARD_READS]}
+        statable = {*drawn, *asked, *_planned(plans, stated=True)}
     notes: dict[str, str] = {}
     for reading in used_readings(readings, plans=plans, stated=True):
         assert reading.spec_id is not None
+        if statable is not None and reading.spec_id not in statable:
+            continue
         if reading.spec_id not in notes and _loose(reading):
             notes[reading.spec_id] = _loose_match_note(reading, specs.get(reading.spec_id))
     return list(notes.values())
+
+
+def _planned(plans: Sequence[Mapping[str, Any]], *, stated: bool) -> set[str]:
+    """The spec_ids `plans` name as a source, as `used_readings` reads them."""
+    return {
+        spec_id
+        for plan in plans
+        for source in plan.get("sources") or ()
+        if isinstance(source, Mapping)
+        for spec_id in (
+            source.get("spec_id"),
+            source.get("windowed_from"),
+            source.get("series_of"),
+            *(source.get("aligned_from") or () if stated else ()),
+        )
+        if spec_id is not None
+    }
 
 
 def used_readings(
@@ -622,19 +655,7 @@ def used_readings(
         plans: The turn's plan records, as `PlanRecord` JSON.
         stated: Whether the stated pins of aligned inputs count as used.
     """
-    planned = {
-        spec_id
-        for plan in plans
-        for source in plan.get("sources") or ()
-        if isinstance(source, Mapping)
-        for spec_id in (
-            source.get("spec_id"),
-            source.get("windowed_from"),
-            source.get("series_of"),
-            *(source.get("aligned_from") or () if stated else ()),
-        )
-        if spec_id is not None
-    }
+    planned = _planned(plans, stated=stated)
     return [
         reading
         for reading in (SearchReading.model_validate(r) for r in readings)
@@ -696,15 +717,21 @@ def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasi
 
 
 def aligned_bases(
-    plans: Sequence[Mapping[str, Any]], *, read: Collection[str | None]
+    plans: Sequence[Mapping[str, Any]],
+    *,
+    read: Collection[str | None],
+    drawn: Collection[str] | None = None,
 ) -> list[AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
     `read` names, the newest plan's for each, in the order the plans first
-    name them. A windowed copy of a compile is that compile."""
+    name them, and only those `drawn` names where it is given. A windowed copy of
+    a compile is that compile."""
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():
             if not isinstance(source, Mapping) or not source.get("aligned_basis"):
+                continue
+            if drawn is not None and source["spec_id"] not in drawn:
                 continue
             compiled = str(
                 source.get("windowed_from") or source.get("series_of") or source["spec_id"]
@@ -728,6 +755,35 @@ CLAUSE_JOIN = " · "
 TURN_CARD_RUNS = "runs"
 TURN_CARD_PROJECTED = "projected"
 TURN_CARD_SPECS = "specs"
+# The key of a `turn.components` entry listing the datasets the card draws, each by the
+# spec_id a fetch or a plan's record names it by (`harness.turn.conversation.digest.card_reads`).
+TURN_CARD_READS = "reads"
+
+
+def drawn_datasets(
+    cards: Sequence[Mapping[str, Any]],
+    readings: Sequence[Mapping[str, Any]],
+    *,
+    plans: Sequence[Mapping[str, Any]],
+) -> frozenset[str] | None:
+    """The spec_ids `cards` draw (`TURN_CARD_READS`): each dataset read, and for a plan's
+    source the part it was read for (`PlanSource.windowed_from`, `PlanSource.series_of`).
+    `None` when there is no card, or one of them reads a dataset neither `readings` nor
+    `plans` name, whose part is then unknown."""
+    parts: dict[str, set[str]] = {
+        str(reading["spec_id"]): set() for reading in readings if reading.get("spec_id")
+    }
+    for plan in plans:
+        for source in plan.get("sources") or ():
+            read_for = (source.get("windowed_from"), source.get("series_of"))
+            parts.setdefault(source["spec_id"], set()).update(p for p in read_for if p)
+    drawn: set[str] = set()
+    for card in cards:
+        reads = card.get(TURN_CARD_READS) or ()
+        if not reads or any(spec_id not in parts for spec_id in reads):
+            return None
+        drawn.update(reads, *(parts[spec_id] for spec_id in reads))
+    return frozenset(drawn) if cards else None
 
 
 def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool) -> str | None:

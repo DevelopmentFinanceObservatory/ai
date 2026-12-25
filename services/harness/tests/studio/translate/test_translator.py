@@ -966,8 +966,7 @@ _EUR = UnitCurrency(
     code="EUR",
     name="euros",
     prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
-    base_year_min=2015,
-    base_year_max=2023,
+    base_years=[{"from": 2015, "to": 2023}],
 )
 _USD = _EUR.model_copy(update={"code": "USD", "name": "US dollars"})
 _XOF = UnitCurrency(code="XOF", name="CFA francs", prices=[UnitPrices.CURRENT])
@@ -3134,11 +3133,13 @@ def test_land_component_stamps_land_on_the_matching_record() -> None:
         )
     )
 
-    recorder.land_component(component, plan_step=PlanStepRef("rev_a", "sum"))
+    recorder.land_component(component, plan_step=PlanStepRef("rev_a", "sum"), part="spec_a")
 
-    assert (recorder._records.items[0].land, recorder._records.items[0].plan_step) == (
+    [record] = recorder._records.items
+    assert (record.land, record.plan_step, record.part) == (
         True,
         PlanStepRef("rev_a", "sum"),
+        "spec_a",
     )
 
 
@@ -4816,6 +4817,125 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
         choice_id=chip.choice_id, option_id=chip.option_id, turn=chip.turn, spec_id=chip.spec_id
     )
     assert isinstance(_chip_label(conversation, pick), str)
+
+
+@pytest.mark.parametrize(
+    ("drawn", "stated"),
+    [
+        pytest.param("fetched", ["Kenya"], id="fetched"),
+        pytest.param("planned", ["Ghana"], id="planned"),
+        pytest.param("scoped", ["Ghana"], id="planned-and-served-under-another-id"),
+        pytest.param("unplaced", ["Kenya", "Ghana"], id="data-of-no-part"),
+        pytest.param("removed", ["Kenya", "Ghana"], id="card-taken-off"),
+        pytest.param(None, ["Kenya", "Ghana"], id="no-card"),
+    ],
+)
+async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
+    drawn: str | None, stated: list[str]
+) -> None:
+    """Aid to Kenya and to Ghana were both read, on different counts, and one card is drawn:
+    on the fetch of Kenya's, or on a plan's copy of Ghana's (`PlanSource.windowed_from`), which `get_data` may serve
+    under a spec_id of its own.
+    With no card, or one whose data no part names, the line speaks for both."""
+    bases = {"Kenya": "measure_basis:gross", "Ghana": "measure_basis:net"}
+    parts = {
+        place: {**example_part(place, measure_basis=basis), "spec_id": f"spec_{place}"}
+        for place, basis in bases.items()
+    }
+    current_conversation_id.set("c1")
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn.user_message = "aid to Kenya and Ghana"
+    conversation.turn.readings = [fetched_part(part) for part in parts.values()]
+    conversation.turn.plans = [
+        {"sources": [{"spec_id": f"spec_{7:032x}", "windowed_from": "spec_Ghana"}], "steps": []}
+    ]
+    if drawn is not None:
+        number = 7 if drawn == "planned" else 8
+        lineage = _held_lineage(number, [])
+        if drawn == "scoped":
+            [member] = lineage.lineage
+            asked_for = replace(member, requested_spec_id=f"spec_{7:032x}")
+            lineage = replace(lineage, lineage=(asked_for,))
+        land_component(
+            conversation,
+            _held_card(number, []),
+            lineage=lineage,
+            part="spec_Kenya" if drawn in ("fetched", "removed") else None,
+        )
+    if drawn == "removed":
+        conversation.composition = None
+    translator._final_text += "Aid rose."
+
+    frames = await translator.finish()
+
+    text = next(f for f in frames if isinstance(f, MessageComplete)).text
+    label = {"Kenya": "gross disbursements", "Ghana": "net disbursements"}
+    assert [place for place in bases if label[place] in text] == stated
+    digest = conversation.conversation_digest_state()
+    assert "spec_" not in json.dumps(digest)
+
+
+@pytest.mark.parametrize(
+    ("ghana", "noted", "described"),
+    [
+        pytest.param("fetched", False, False, id="only-fetched"),
+        pytest.param("charted", True, False, id="chart-refused-or-taken-off"),
+        pytest.param("planned", True, False, id="read-by-a-plan"),
+        pytest.param("read-back", True, True, id="earlier-card-read-back"),
+        pytest.param("read-back-of-a-plan", True, True, id="read-back-of-a-plans-frame"),
+        pytest.param("off-canvas", True, False, id="earlier-card-since-taken-off"),
+        pytest.param("no-card", True, True, id="no-card"),
+    ],
+)
+async def test_every_closing_line_speaks_for_the_data_the_reply_shows_or_states(
+    ghana: str, noted: bool, described: bool
+) -> None:
+    """Aid to Kenya is drawn, and aid to Ghana, a loose match, was fetched beside it. The
+    basis line and the chips take Ghana in where a card on the canvas draws it. Its
+    loose-match note stays too where the reply may state its figures with no card: a chart
+    of it was asked for, or a plan read it."""
+    kenya, other = (
+        {
+            **example_part(place, measure_basis=basis),
+            "spec_id": f"spec_{place}",
+            "choice_base": f"spec_{place}",
+        }
+        for place, basis in (("Kenya", "measure_basis:gross"), ("Ghana", "measure_basis:net"))
+    )
+    current_conversation_id.set("c1")
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn.user_message = "aid to Kenya and Ghana"
+    loose = {"departures": [{"code": "closest_match", "text": "This shows Ghana."}]}
+    conversation.turn.readings = [fetched_part(kenya), {**fetched_part(other), **loose}]
+    if ghana == "planned":
+        conversation.turn.plans = [{"sources": [{"spec_id": "spec_Ghana"}], "steps": []}]
+    held = _held_card(7, [])
+    if ghana.startswith("read-back"):
+        land_component(conversation, held, lineage=_held_lineage(7, []), part="spec_Ghana")
+        conversation.turn.components = []
+    if ghana != "no-card":
+        land_component(
+            conversation, _held_card(8, []), lineage=_held_lineage(8, []), part="spec_Kenya"
+        )
+    asked = {"component_id": None, "reads": ["spec_Ghana"]}
+    conversation.turn.charted = {
+        "charted": [asked],
+        "off-canvas": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back-of-a-plan": [{"component_id": held["component_id"], "reads": []}],
+    }.get(ghana, [])
+    translator._final_text += "Aid rose."
+
+    frames = await translator.finish()
+
+    text = next(f for f in frames if isinstance(f, MessageComplete)).text
+    chips = next(f for f in frames if isinstance(f, Suggestions)).items
+    assert "gross disbursements" in text
+    assert ("is a loose match" in text) is noted
+    assert ("net disbursements" in text) is described
+    assert ("spec_Ghana" in {chip.choice_id.split(":")[0] for chip in chips}) is described
 
 
 async def test_an_answer_using_no_part_with_scope_choices_states_no_basis_line() -> None:

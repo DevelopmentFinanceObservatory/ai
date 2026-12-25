@@ -48,6 +48,10 @@ class TurnDraft:
     # line (`harness.cards.records.text.held_back_line`).
     projection_asked: bool = False
     readings: list[dict[str, Any]] = field(default_factory=list)
+    # The charts the turn asked for on fetched frames and the cards of earlier calls it
+    # read back (`harness.turn.slots.keys.ORCHESTRATOR_CHARTED_KEY`), read only by the
+    # turn's closing lines (`harness.studio.translate.closing`).
+    charted: list[dict[str, Any]] = field(default_factory=list)
     # The description of each skill the turn's searches named, by skill id
     # (`harness.turn.slots.keys.ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`).
     # `ConversationState.close_turn` keeps those its readings name under `skills`.

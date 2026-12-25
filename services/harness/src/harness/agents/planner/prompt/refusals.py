@@ -44,6 +44,14 @@ from harness.agents.planner.translate.repairs import IssueResolution, issue_reso
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
+from harness.plan.model.requirements import reached
+from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
+    across_party,
+    flow_word,
+    same_party,
+)
 from harness.plan.terms.records import RollingIssue
 from harness.plan.texts import ASK_USER_NAME
 
@@ -186,8 +194,9 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "Each ask needs a step marked with its number, or a decline, and only one of each."
     ),
     ProblemCode.ASK_ROLE_DROPPED: (
-        "An ask lists or totals a side the step answering it no longer holds. Keep "
-        "that side: by on the step, or across on the read."
+        "An ask lists a side the step answering it no longer holds. Answer it with a "
+        "read holding that side open, since a total sums an open side away, or keep the "
+        "step and put the ask in declined with breakdown_not_kept as why."
     ),
     ProblemCode.WHOLE_IS_ITS_MEMBER: (
         "A share_of_total's whole is one of its own members. Take the share over the "
@@ -422,15 +431,23 @@ def _listed(detail: Mapping[str, Any]) -> str:
 
 
 def admission_problems(
-    answer: Mapping[str, Any], arguments: Mapping[str, Any], ids: Sequence[str] = ()
+    answer: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str] = (),
+    steps: Sequence[Step] = (),
 ) -> list[dict[str, Any]]:
-    """Admission's refusal `answer` of the lowered `arguments` as problems: one per
-    gap of a `result_scope_unstated` refusal (`_scope_problems`), else one per
+    """Admission's refusal `answer` of the lowered `arguments` of a draft of `steps` as
+    problems: one per ask of an `ask_role_dropped` refusal (`_dropped_side_problems`), one
+    per gap of a `result_scope_unstated` refusal (`_scope_problems`), else one per
     validation error its `detail` lists, else one in `WORDS`."""
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (scoped := _scope_problems(detail, ids)):
         return scoped
+    if code == ProblemCode.ASK_ROLE_DROPPED and (
+        sides := _dropped_side_problems(detail, arguments, steps)
+    ):
+        return sides
     errors = detail.get("errors")
     if isinstance(errors, list) and errors:
         return [_validation_problem(error, code, arguments, ids) for error in errors]
@@ -460,6 +477,109 @@ def _validation_problem(
         step = draft_step(str(requirements[loc[1]].get("id") or ""), ids)
     named = [str(element) for element in loc[2:] if isinstance(element, str)]
     return problem(step, ".".join(named), code, str(error.get("msg") or ""))
+
+
+def _dropped_side_problems(
+    detail: Mapping[str, Any], arguments: Mapping[str, Any], steps: Sequence[Step]
+) -> list[dict[str, Any]]:
+    """An `ask_role_dropped` refusal in the draft's words: for each ask whose total, or whose
+    comparison of two results, loses a side the ask lists, the ask, the step and the side. The
+    fix has the ask answered by the steps that keep the side (`_keeping`), beside the
+    comparison, which holds no side whatever it compares, or in place of the total. Where no
+    read holds a side it drops, the ask keeps its step and declines the breakdown."""
+    drafted = {step.id: step for step in steps}
+    reads = {
+        step.id: [ref for ref in (step.of, step.with_, step.per) if ref is not None]
+        for step in steps
+    }
+    lowered = {str(r.get("id")): r for r in arguments.get("evidence_requirements") or ()}
+    problems = []
+    for dropped in detail.get("dropped") or ():
+        ask, sides = dropped["ask"], list(dropped["by"])
+        answering = [s for s in steps if ask in s.ask]
+        under = {id_ for step in answering for id_ in reached(step.id, reads)} & lowered.keys()
+        if answering and not any(_holds(lowered[id_], side) for id_ in under for side in sides):
+            say = (
+                f"Ask {ask} lists each {' and '.join(sides)}, and no read holds that side. Keep "
+                f"{answering[0].id} answering ask {ask}, and add "
+                f'{{"ask": {ask}, "why": "breakdown_not_kept"}} to declined.'
+            )
+            problems.append(problem(answering[0].id, "", ProblemCode.ASK_ROLE_DROPPED.value, say))
+            continue
+        step = next((s for s in answering if s.op in ("aggregate", "compare")), None)
+        if step is None or len(sides) != 1 or "together" in dropped:
+            continue
+        [side] = sides
+        compares = step.op == "compare"
+        read_from = (step.of, step.with_) if compares else (step.id,)
+        keeping = [_keeping(id_, side, ask, drafted, lowered) for id_ in read_from]
+        fix = [_sent(kept) for kept in keeping if kept is not None]
+        if len(fix) != len(read_from):
+            continue
+        ids = " and ".join(kept["id"] for kept in fix)
+        if compares:
+            say = f"Ask {ask} lists each {side}, and {step.id} compares two results with no {side}."
+            say += f" Send the fix, which has {ids} answer ask {ask} too, and keep {step.id}."
+        else:
+            say = f"Ask {ask} lists each {side}, and {step.id} sums every {side} into one figure."
+            say += f" Send the fix, which has {ids} answer ask {ask} with one figure per {side}"
+            if fix[0]["id"] == step.id:
+                say += "."
+            else:
+                say += f"; leave {step.id} out unless a step reads it."
+                if rest := tuple(number for number in step.ask if number != ask):
+                    fix.append(_sent(step.model_copy(update={"ask": rest})))
+        problems.append(problem(step.id, "", ProblemCode.ASK_ROLE_DROPPED.value, say, fix))
+    return problems
+
+
+def _names(read: Mapping[str, Any], side: BreakdownWord) -> bool:
+    """Whether the lowered `read` names several members of `side`, or a set for its members.
+    `country` is also the side of a place named with no role."""
+    named = [
+        entity
+        for entity in read.get("entities") or ()
+        if same_party(flow_word(side), entity.get("role") or "")
+        or (side == COUNTRY and entity.get("role") is None)
+    ]
+    return len(named) > 1 or any(entity.get("members") for entity in named)
+
+
+def _holds(read: Mapping[str, Any], side: BreakdownWord) -> bool:
+    """Whether the lowered `read` names members of `side` or holds it open."""
+    return _names(read, side) or any(
+        same_party(flow_word(side), party) or (side == COUNTRY and across_party(party) == "place")
+        for party in read.get("across") or ()
+    )
+
+
+def _keeping(
+    id_: str | None,
+    side: BreakdownWord,
+    ask: int,
+    drafted: Mapping[str, Step],
+    lowered: Mapping[str, Mapping[str, Any]],
+) -> Step | None:
+    """The step answering `ask` with one figure per `side` where the step `id_` is a read or a
+    total of one: the total by that side where the read names its members, else the read, where
+    it holds the side open, since a total sums an open side away. `None` where neither does."""
+    step = drafted.get(id_ or "")
+    read = drafted.get(step.of or "") if step is not None and step.op == "aggregate" else step
+    if step is None or read is None or read.op != "read" or read.id not in lowered:
+        return None
+    held = lowered[read.id]
+    if _names(held, side):
+        kept = step if step is read else step.model_copy(update={"by": side})
+    elif _holds(held, side):
+        kept = read
+    else:
+        return None
+    return kept.model_copy(update={"ask": tuple(sorted({*kept.ask, ask}))})
+
+
+def _sent(step: Step) -> dict[str, Any]:
+    """`step` as the `plan` tool takes it, holding the fields it states."""
+    return step.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
 
 def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[str, Any]]:

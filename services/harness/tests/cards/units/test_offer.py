@@ -10,7 +10,14 @@ from typing import Any
 import pytest
 from harness.cards.units.card import UnitCard
 from harness.cards.units.changes import card_unit_change
-from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
+from harness.cards.units.offer import (
+    offered_unit_refusal,
+    served_unit,
+    unit_offer,
+    unit_phrase,
+    unit_words,
+    whole_units,
+)
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
@@ -22,13 +29,17 @@ from ...support.cards.v2_units import constant_usd, v2_block
     ("options", "offered"),
     [
         (
-            [constant_usd(2015), constant_usd(2022), constant_usd(2024, available=False)],
+            [
+                constant_usd(2015),
+                constant_usd(2022),
+                constant_usd(2021),
+                constant_usd(2024, available=False),
+            ],
             UnitCurrency(
                 code="USD",
                 name="US dollars",
                 prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
-                base_year_min=2015,
-                base_year_max=2022,
+                base_years=[{"from": 2015, "to": 2015}, {"from": 2021, "to": 2022}],
             ),
         ),
         ([constant_usd(2022, available=False)], None),
@@ -39,8 +50,8 @@ def test_a_v2_part_offers_the_units_its_unit_axis_lists(
     options: list[dict[str, Any]], offered: UnitCurrency | None
 ) -> None:
     """A `/v2` part converts into the units its unit axis lists with a ready edit, beside
-    the unit it is served in: constant prices from the first base year listed to the
-    last, the start on the last."""
+    the unit it is served in: constant prices at the base years listed and at none between
+    them, the start on the last."""
     offer = unit_offer([v2_block(*options)])
 
     if offered is None:
@@ -55,14 +66,14 @@ def _held(
     code: str,
     label: str,
     *,
-    years: tuple[int, int] = (2000, 2023),
+    years: tuple[int, int] | list[tuple[int, int]] = (2000, 2023),
     base_year: int = 2021,
     roles: tuple[str, ...] = (),
     current: bool = True,
 ) -> dict[str, Any]:
     """Route 7's `axis=currency` item for `code` of the dataset `spec_a`: current prices
     stored by an edit where `current`, else listed with neither edit nor active, and
-    constant prices over `years`, completing an unnamed base year to `base_year`."""
+    constant prices over `years`, one span or several, completing an unnamed base year to `base_year`."""
     coverage = {"from": 2010, "to": 2022}
     unit = {"currency": code, "prices": "constant", "base_year": base_year}
     return {
@@ -84,7 +95,10 @@ def _held(
         },
         "constant": {
             "coverage": coverage,
-            "base_years": {"from": years[0], "to": years[1]},
+            "base_years": [
+                {"from": first, "to": last}
+                for first, last in (years if isinstance(years, list) else [years])
+            ],
             "base_year": base_year,
             "edit": {"base": "spec_a", "set": {"unit": unit}},
         },
@@ -122,18 +136,16 @@ def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() ->
                 code="EUR",
                 name="euros",
                 prices=[UnitPrices.CONSTANT],
-                base_year_min=2000,
-                base_year_max=2023,
+                base_years=[{"from": 2000, "to": 2023}],
             ),
             UnitCurrency(
-                code="USD", name="US dollars", prices=both, base_year_min=1990, base_year_max=2023
+                code="USD", name="US dollars", prices=both, base_years=[{"from": 1990, "to": 2023}]
             ),
             UnitCurrency(
                 code="KES",
                 name="Kenyan shillings",
                 prices=both,
-                base_year_min=2000,
-                base_year_max=2023,
+                base_years=[{"from": 2000, "to": 2023}],
             ),
         ],
         presets=["USD", "EUR", "KES"],
@@ -144,19 +156,36 @@ def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() ->
 @pytest.mark.parametrize(
     ("other", "shared"),
     [
-        (_holding(_held("USD", "US dollars", years=(2010, 2020)), spec_id="spec_b"), (2010, 2020)),
+        (
+            _holding(_held("USD", "US dollars", years=(2010, 2020)), spec_id="spec_b"),
+            [(2010, 2020)],
+        ),
+        (
+            _holding(
+                _held("USD", "US dollars", years=[(1990, 2002), (2005, 2010), (2022, 2025)]),
+                spec_id="spec_b",
+            ),
+            [(2000, 2002), (2005, 2010), (2022, 2023)],
+        ),
         (_holding(_held("USD", "US dollars", years=(2024, 2025)), spec_id="spec_b"), None),
         (_holding(_held("EUR", "euros"), spec_id="spec_b"), None),
         (_holding(spec_id="spec_b"), None),
-        (({**v2_block(constant_usd(2015)), "spec_id": "spec_b"}, {}), (2015, 2015)),
+        (({**v2_block(constant_usd(2015)), "spec_id": "spec_b"}, {}), [(2015, 2015)]),
     ],
-    ids=["held-narrower", "held-disjoint", "held-other-currency", "held-none", "unit-axis"],
+    ids=[
+        "held-narrower",
+        "held-gaps",
+        "held-disjoint",
+        "held-other-currency",
+        "held-none",
+        "unit-axis",
+    ],
 )
 def test_parts_holding_currencies_offer_what_every_part_serves(
-    other: tuple[dict[str, Any], HeldCurrencies], shared: tuple[int, int] | None
+    other: tuple[dict[str, Any], HeldCurrencies], shared: list[tuple[int, int]] | None
 ) -> None:
     """Held currencies intersect across parts: a currency is offered over the base years
-    every part's range holds, and parts whose ranges share no year, that convert to no
+    every part serves, and parts that share no year, that convert to no
     common currency, or of which one holds an empty list share no offer. A dataset with
     none held offers its unit axis."""
     first, held = _holding(_held("USD", "US dollars"))
@@ -168,7 +197,7 @@ def test_parts_holding_currencies_offer_what_every_part_serves(
         return
     assert offer is not None
     ((currency),) = offer.currencies
-    assert (currency.base_year_min, currency.base_year_max) == shared
+    assert [(span.first, span.last) for span in currency.base_years or ()] == shared
 
 
 # dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
@@ -190,21 +219,78 @@ def test_a_recorded_v2_part_offers_each_currency_its_unit_options_name() -> None
     assert offer is not None
     both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]
     assert offer.currencies == [
-        UnitCurrency(code=code, name=name, prices=both, base_year_min=2024, base_year_max=2024)
+        UnitCurrency(code=code, name=name, prices=both, base_years=[{"from": 2024, "to": 2024}])
         for code, name in (("USD", "US dollars"), ("NGN", "Nigerian naira"), ("EUR", "euros"))
     ]
     assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2024)
 
 
-def test_a_base_year_completed_past_the_currency_s_range_starts_on_its_last_year() -> None:
-    """Route 7 completes an unnamed US dollar base year to 2030, past the 2000 to 2023 it
-    converts at, so the chips start on 2023."""
-    block, held = _holding(_held("USD", "US dollars", base_year=2030))
+# Saudi riyals: no exchange rate for 2024.
+_GAPPED = [(2000, 2023), (2025, 2025)]
+
+
+@pytest.mark.parametrize(
+    ("years", "completed", "start"),
+    [
+        ((2000, 2023), 2030, 2023),
+        (_GAPPED, 2025, 2025),
+        (_GAPPED, 2024, 2025),
+        (_GAPPED, 2010, 2010),
+    ],
+    ids=["past-the-last", "single-year-span", "in-a-gap", "served"],
+)
+def test_the_chips_start_on_the_base_year_completed_or_the_nearest_served(
+    years: tuple[int, int] | list[tuple[int, int]], completed: int, start: int
+) -> None:
+    block, held = _holding(_held("USD", "US dollars", years=years, base_year=completed))
 
     offer = unit_offer([block], currencies=held)
 
     assert offer is not None
-    assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2023)
+    assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=start)
+
+
+@pytest.mark.parametrize(
+    ("year", "nearest"),
+    [
+        (2024, "the nearest that work are 2023 and 2025"),
+        (1999, "the nearest that works is 2000"),
+        (2026, "the nearest that works is 2025"),
+        (2023, None),
+        (2025, None),
+    ],
+)
+def test_a_base_year_the_currency_does_not_serve_is_refused_with_the_nearest_that_work(
+    year: int, nearest: str | None
+) -> None:
+    block, held = _holding(_held("SAR", "Saudi riyals", years=_GAPPED, base_year=2025))
+    offer = unit_offer([block], currencies=held)
+    assert offer is not None
+
+    refusal = offered_unit_refusal(
+        offer, UnitChoice(currency="SAR", prices=UnitPrices.CONSTANT, base_year=year)
+    )
+
+    if nearest is None:
+        assert refusal is None
+    else:
+        assert refusal is not None and refusal.endswith(nearest)
+
+
+def test_a_currency_with_no_base_years_offers_no_constant_prices() -> None:
+    item = _held("SAR", "Saudi riyals")
+    del item["constant"]
+    block, held = _holding(item, _held("USD", "US dollars"))
+
+    offer = unit_offer([block], currencies=held)
+
+    assert offer is not None
+    riyals = next(currency for currency in offer.currencies if currency.code == "SAR")
+    assert riyals.model_dump(mode="json", exclude_none=True) == {
+        "code": "SAR",
+        "name": "Saudi riyals",
+        "prices": ["current"],
+    }
 
 
 def test_a_preferred_basis_the_currency_serves_is_the_start() -> None:
@@ -269,8 +355,7 @@ _USD_BOTH = UnitCurrency(
     code="USD",
     name="US dollars",
     prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
-    base_year_min=2000,
-    base_year_max=2023,
+    base_years=[{"from": 2000, "to": 2023}],
 )
 _CURRENT_EUR = UnitChoice(currency="EUR", prices=UnitPrices.CURRENT)
 _CONSTANT_2015_USD = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2015)

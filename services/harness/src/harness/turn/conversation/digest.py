@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from common.apis.identity_view import identity_window, is_version_2
@@ -30,7 +30,12 @@ from pydantic import BaseModel, ValidationError
 
 from harness.cards.charts.reply_figures import drawn_series
 from harness.cards.records.plan import PlanRecord, PlanSource, RecordedIdentity
-from harness.cards.records.text import TURN_CARD_PROJECTED, TURN_CARD_RUNS, TURN_CARD_SPECS
+from harness.cards.records.text import (
+    TURN_CARD_PROJECTED,
+    TURN_CARD_READS,
+    TURN_CARD_RUNS,
+    TURN_CARD_SPECS,
+)
 from harness.cards.units.card import CARD_UNIT_KEY
 from harness.pipeline.surface.retrieved import held_coverage, is_version_result
 from harness.plan.model.text import cut_user_text
@@ -234,7 +239,8 @@ def history_turn(
             **{
                 key: value
                 for key, value in card.items()
-                if key not in (TURN_CARD_RUNS, TURN_CARD_PROJECTED, TURN_CARD_SPECS)
+                if key
+                not in (TURN_CARD_RUNS, TURN_CARD_PROJECTED, TURN_CARD_SPECS, TURN_CARD_READS)
             },
             **(
                 {"title": cut_text(card["title"], HISTORY_CARD_TITLE_BYTE_CAP >> shrink)}
@@ -454,10 +460,12 @@ def turn_component_entry(
     action: str,
     window: Any,
     runs: Mapping[str, Any] | None = None,
+    reads: Sequence[str] = (),
 ) -> dict[str, Any]:
     """One `conversation.turn.components` entry, `window` included only when
     the digest entry resolved one (the `time` of `_digest_shows`), and the
-    card's partial and projected runs (`runs`, `card_runs`) where it states any.
+    card's partial and projected runs (`runs`, `card_runs`) and the datasets it draws
+    (`reads`, `card_reads`) where it states any.
     `land_component`'s docstring says what reads it back."""
     entry: dict[str, Any] = {
         "component_id": component_id,
@@ -468,7 +476,25 @@ def turn_component_entry(
     if window:
         entry["window"] = window
     entry.update(runs or {})
+    if reads:
+        entry[TURN_CARD_READS] = list(reads)
     return entry
+
+
+def card_reads(part: str | None, lineage: CardLineage | None) -> list[str]:
+    """The spec_ids of the datasets a card draws, as the turn names them: `part`, the one
+    its frame was fetched by, whatever series served it, else each retrieval behind a plan
+    step's frame (`lineage`), by the spec_id its `get_data` call asked for, which the
+    plan's record names as a source, or the one it was served under where the call's is
+    unknown (`ProvenanceInput.requested_spec_id`). Empty when neither is known."""
+    if part is not None:
+        return [part]
+    asked = [
+        member.requested_spec_id or member.served_ref["spec_id"]
+        for member in (lineage.lineage if lineage is not None else ())
+        if is_version_result(member.manifest)
+    ]
+    return list(dict.fromkeys(spec_id for spec_id in asked if spec_id))
 
 
 def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
