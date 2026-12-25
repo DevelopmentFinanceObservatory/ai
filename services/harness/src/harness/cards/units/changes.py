@@ -23,6 +23,7 @@ from harness.cards.units.card import (
     year,
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
+from harness.plan.search.answer import pin_block_held_back
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.plan.search.part_reads import served_places, served_span, years_with_data
 from harness.wire.units import (
@@ -145,15 +146,24 @@ def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     hold data in, whatever window it reads (`years_with_data`), so a part of one year
     holds the others too, and the span its coverage serves (`served_span`), which alone
     reaches the partly reported and projected years a dataset serves. The span runs from
-    the earlier start to the later end of the two, with the missing years the first
-    lists. `None` where the part states neither."""
+    the earlier start to the later end of the two. The missing years are the ones the first
+    lists, without those of a run the part serves (`HeldBack.served`), which it lists as
+    holding no complete data, and the years between the two where they do not touch, which
+    neither states. `None` where the part states neither."""
     held, span = years_with_data(block), served_span(block)
     if held is None:
         return (*span, []) if span is not None else None
     first, last, gaps = held
-    if span is not None:
-        first, last = min(first, span[0]), max(last, span[1])
-    return first, last, gaps
+    if span is None:
+        return held
+    apart = {*range(last + 1, span[0]), *range(span[1] + 1, first)}
+    served = {
+        served_year
+        for run in pin_block_held_back(block)
+        if run.served
+        for served_year in range(run.start_year, run.end_year + 1)
+    }
+    return min(first, span[0]), max(last, span[1]), sorted((apart | set(gaps)) - served)
 
 
 def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]] | None:

@@ -4354,6 +4354,24 @@ async def test_make_charts_refuses_a_period_it_cannot_draw(
     assert _writes(executor) == 0
 
 
+@pytest.mark.parametrize(
+    ("coverage", "held"), [(["2025", "2025"], "2025"), (["2023", "2025"], "2023 to 2025")]
+)
+async def test_make_charts_names_the_periods_a_frame_holds(
+    monkeypatch: pytest.MonkeyPatch, coverage: list[str], held: str
+) -> None:
+    """The refusal of a period outside the frame states one year held as that year."""
+    _, result = await _draw_wide(
+        monkeypatch,
+        RowFrames(TEN_PROVIDERS),
+        providers=10,
+        view={**TEN_VIEW, "coverage": coverage},
+        period="2026",
+    )
+
+    assert f"holds {held}, " in result["charts"][0]["error"]
+
+
 # One provider's aid to Kenya over three fixed years, and the frame described over them.
 _KENYA_YEARS = {"K": {"2020": 8.0, "2021": 10.0, "2022": 12.0}}
 _YEARS_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2020", "2022"]}

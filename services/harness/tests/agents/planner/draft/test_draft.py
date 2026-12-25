@@ -1293,10 +1293,11 @@ _ALONE = {"id": "alone", "op": "aggregate", "of": "all", "ask": [1]}
         ({}, [], "2015 to 2023"),
         ({"from": "2015", "to": "2022"}, [], "2015 to 2022"),
         ({"from": "2016", "to": "latest"}, [], "2016 to 2023"),
+        ({"from": "2022", "to": "2022"}, [], "(2022)"),
         ({"ask": [1]}, [], "2015 to 2023"),
         ({}, [_ALONE], "2015 to 2023"),
     ],
-    ids=["no-years", "own-years", "own-first-year", "answers-an-ask", "read-alone-too"],
+    ids=["no-years", "own-years", "own-first-year", "one-year", "answers-an-ask", "read-alone-too"],
 )
 def test_a_read_beside_one_of_the_latest_years_is_offered_their_count(
     years: dict[str, Any], extra: list[dict[str, Any]], held: str, opened: bool

@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 from common.reading.lists import joined
+from common.reading.periods import span_words
 
 from harness.cards.units.card import UnitCard, drawn_places
 from harness.cards.units.changes import card_unit_change, place_labels
@@ -26,11 +27,6 @@ _PERIOD_TAIL = re.compile(
 _ANY_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 # The longest title `harness.tools.charts._card_title` writes.
 _TITLE_CHARS = 120
-
-
-def period_words(start: int, end: int) -> str:
-    """A period as a card title states it: "2023", "2010 to 2024"."""
-    return str(start) if start == end else f"{start} to {end}"
 
 
 def unit_said(move: ChangeMove) -> str | None:
@@ -90,7 +86,7 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     card = replace(move.card, places=move.places)
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
-        period = period_words(move.change.start_year, move.change.end_year)
+        period = span_words(move.change.start_year, move.change.end_year)
         subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
             return f"{_cut_words(subject, _TITLE_CHARS - len(period) - 2)}, {period}"
@@ -103,9 +99,9 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     if tail is not None:
         period = tail.group(0).removeprefix(",").strip()
     elif window is not None:
-        period = period_words(window.start_year, window.end_year)
+        period = span_words(window.start_year, window.end_year)
     elif move.drawn is not None:
-        period = period_words(*move.drawn)
+        period = span_words(*move.drawn)
     else:
         period = None
     return _composed_title(move.block, card, period)
