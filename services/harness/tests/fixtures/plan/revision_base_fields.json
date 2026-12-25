@@ -283,6 +283,11 @@
     "prices",
     "base_year"
   ],
+  "SearchUnit": [
+    "currency",
+    "prices",
+    "base_year"
+  ],
   "WholeOf": [
     "axis",
     "part"

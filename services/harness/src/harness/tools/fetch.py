@@ -48,7 +48,7 @@ from harness.tools.budgets import (
 )
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
-from harness.turn.price_gate import fetched_money, moved_prices, serve_part
+from harness.turn.price_gate import fetched_money, lacked_prices, moved_prices, serve_part
 from harness.turn.slots.frames import (
     DescribedFrame,
     forget_plan_steps,
@@ -825,8 +825,11 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         }
         if described:
             money = fetched_money(call.state, gated, spec_id, block)
-            if moved := moved_prices(call.state, money):
-                found["prices_note"] = moved[0]
+            if said := [
+                *lacked_prices(call.state, money),
+                *moved_prices(call.state, money)[:1],
+            ]:
+                found["prices_note"] = " ".join(said)
             show_money(call.state, money)
         if unavailable:
             found["frames_unavailable"] = unavailable

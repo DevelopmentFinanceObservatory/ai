@@ -153,6 +153,17 @@ def prices_bound(block: Mapping[str, Any] | None) -> bool:
     )
 
 
+def heading(block: Mapping[str, Any] | None) -> str | None:
+    """What the part `block` keeps measures and of whom, in Search's words, its years and unit
+    left out; `None` where it has none."""
+    words: list[str] = []
+    for token in sequence((answered_part(block) or {}).get("tokens")):
+        if token.get("segment") != "heading" or token.get("about") == "when:":
+            break
+        words.append(str(token.get("text") or ""))
+    return "".join(words).rstrip(" ,.") or None
+
+
 def prices_assumed(block: Mapping[str, Any] | None) -> bool:
     """Whether the prices of the part `block` keeps are neither the user's nor an edit's: the
     active option of its unit axis is `settled_by` `assumed`."""

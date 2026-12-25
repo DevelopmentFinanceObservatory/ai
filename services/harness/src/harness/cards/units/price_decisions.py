@@ -12,7 +12,8 @@ picked `unit`. A `default` or `user` decision always names its unit, so a
 writer that reads none writes no decision. A `default` lasts the
 conversation and is written once; a `default_refused` lasts the turn, or until a
 plan reads the part in another unit and records it as `default`; a `user` decision
-replaces any other. A stored decision may also hold a `sibling`
+replaces any other, and holds as `after` its place among the user's words, which later words
+naming other prices replace (`harness.pipeline.evidence.named_prices`). A stored decision may also hold a `sibling`
 member, a constant reading Search offered as a dataset of its own, which no reader
 reads. These helpers import no graph state, so the conversation state
 (`harness.turn.conversation.state`) can read them.
@@ -28,6 +29,7 @@ from typing import Any, Literal, Protocol, overload
 
 from common.apis.identity_view import is_version_2
 
+from harness.pipeline.evidence.named_prices import words_so_far
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     answer_measure_key,
@@ -255,7 +257,8 @@ def decided(
 ) -> dict[str, Any]:
     """A decision as the record holds it. A `default` or `user` decision
     names the unit the part is served in; with `unit` `None` it raises
-    `ValueError`, so a writer that cannot read a unit writes nothing."""
+    `ValueError`, so a writer that cannot read a unit writes nothing. A `user` one holds its
+    place `after` the user's words so far (`words_so_far`)."""
     if unit is None and source != "default_refused":
         raise ValueError(f"a {source} prices decision names its unit")
     stated = (
@@ -270,6 +273,20 @@ def decided(
         "route": "unit_request" if source == "default" else None,
         "source": source,
         "reason": reason,
+        **({"after": list(words_so_far())} if source == "user" else {}),
+    }
+
+
+def placed(
+    decisions: Mapping[str, Mapping[str, Any]], *, after: tuple[int, int]
+) -> dict[str, dict[str, Any]]:
+    """`decisions`, each `user` one with no place among the user's words put `after`."""
+    return {
+        key: {"after": list(after), **decision}
+        if decision.get("source") == "user"
+        else dict(decision)
+        for key, decision in decisions.items()
+        if isinstance(decision, Mapping)
     }
 
 

@@ -1425,7 +1425,10 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
     user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
     state.turns[0]["price_decisions"] = {part: user}
-    assert state.price_decision(part) == user
+    assert state.price_decision(part) == {**user, "after": [0, 0]}
+    # A pick stored with no place among the user's words comes after its own turn's.
+    state.turns[0]["user_words"] = "German ODA to Kenya"
+    assert state.price_decision(part) == {**user, "after": [1, 0]}
     # A default under the part's identity yields to the user's pick under
     # its spec_id, as `harness.turn.slots.units.price_decision` reads them.
     default = {**user, "route": "unit_request", "source": "default"}
@@ -1435,7 +1438,7 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     key = part_key(part, block=_FAMILY_BLOCK, definition_of=state.held_definition)
     state.turns[0]["price_decisions"] = {key: default, part: user}
     assert key != part
-    assert state.price_decision(part) == user
+    assert state.price_decision(part) == {**user, "after": [1, 0]}
 
 
 _CURRENT_USD = {"currency": "USD", "prices": "current"}
@@ -5277,7 +5280,13 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         "price_decisions",
         "unit_defaults",
     } | ({"error"} if error else set())
-    user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
+    user = {
+        "unit": _CURRENT_USD,
+        "route": None,
+        "source": "user",
+        "reason": None,
+        "after": [0, 0],
+    }
     assert (record["price_decisions"], record["unit_defaults"]) == (
         {"spec_part": user, "spec_series": user},
         {"spec_series": [link]},

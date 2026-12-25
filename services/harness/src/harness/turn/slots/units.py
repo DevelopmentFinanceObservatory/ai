@@ -346,9 +346,8 @@ def user_prices(
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
     that search fixed (`prices_bound`), as the user's choice where they named those prices
-    (`harness.pipeline.evidence.named_prices.named_prices`). A message of this turn replaces
-    whatever the conversation held it in, and one of an earlier turn gives way to the user's
-    pick for the part. Prices at a base year Search served in place of the one named are a
+    (`harness.pipeline.evidence.named_prices.named_prices`). Words later than
+    the user's pick for the part replace it, and a later pick stays. Prices at a base year Search served in place of the one named are a
     default: they replace a default held, and give way to the user's earlier choice, which is
     logged."""
     if not prices_bound(block) or (unit := served_unit(block)) is None:
@@ -361,7 +360,7 @@ def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any])
     if (
         named is not None
         and named.names(unit.prices.value, year)
-        and (named.now or source != "user")
+        and (source != "user" or named.later_than(held) or held["unit"] == wanted)
     ):
         if source != "user" or held["unit"] != wanted:
             user_prices(state, [spec_id], wanted)

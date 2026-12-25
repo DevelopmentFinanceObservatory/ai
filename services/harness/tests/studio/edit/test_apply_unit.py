@@ -5028,7 +5028,13 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
 
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     conversation.begin_turn()
-    user = {"unit": _CURRENT, "route": None, "source": "user", "reason": None}
+    user = {
+        "unit": _CURRENT,
+        "route": None,
+        "source": "user",
+        "reason": None,
+        "after": [1, 0],
+    }
     assert [conversation.price_decision(spec) for spec in (series, SPEC)] == [user, user]
     assert (conversation.prior_ledger_state() or {})["money_shown"] == [
         {"unit": user["unit"], "by_default": False}
