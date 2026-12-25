@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -37,6 +38,8 @@ from data_mcp.upstream.graph_v2 import (
 )
 from data_mcp.upstream.graph_wire import EntityRef, NodeRef, ResolveResponse, ResolveResult
 from data_mcp.upstream.holder import get_client
+
+logger = logging.getLogger(__name__)
 
 _RESOLVE_ROUTE = f"{GRAPH_PREFIX}/resolve"
 
@@ -255,6 +258,11 @@ async def list_countries(nodes: Sequence[str]) -> dict[str, frozenset[str]]:
         if isinstance(members, UpstreamSurfaceUnavailable):
             raise members
         if isinstance(members, UpstreamError) and members.status in _NO_LIST:
+            if members.status == 400:
+                # A malformed request is refused with the same status as a node with no list.
+                logger.info(
+                    "the members of %s were refused: %s (%s)", node, members, members.detail
+                )
             held[node] = frozenset()
             continue
         if isinstance(members, BaseException):

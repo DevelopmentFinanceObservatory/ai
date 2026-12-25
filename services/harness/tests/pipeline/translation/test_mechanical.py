@@ -1255,20 +1255,30 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
     assert [source.entity_refs for source in workflow.sources] == [{"kenya": "country/KEN"}]
 
 
-_ALL_COUNTRIES = frozenset({"country/IND", "country/KEN", "country/NGA"})
+_TWO_OF_AFRICA = frozenset({"country/KEN", "country/NGA"})
+_ALL_COUNTRIES = _TWO_OF_AFRICA | {"country/IND"}
 
 
 @pytest.mark.parametrize(
-    ("other", "listed", "of_all", "refused"),
+    ("other", "listed", "every_country", "of_all", "refused"),
     [
-        (("India", "country/IND"), {"country/KEN", "country/NGA"}, False, None),
-        (("India", "country/IND"), {"country/KEN", "country/NGA"}, True, None),
-        (("Kenya", "country/KEN"), {"country/KEN", "country/NGA"}, False, "sum_sides_overlap"),
-        (("Kosovo", "country/XKS"), {"country/KEN", "country/NGA"}, False, "sum_members_unstated"),
-        (("India", "country/IND"), set(), False, "sum_members_unstated"),
-        (("India", "country/IND"), None, False, "sum_members_unstated"),
+        (("India", "country/IND"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, None),
+        (("India", "country/IND"), _TWO_OF_AFRICA, _ALL_COUNTRIES, True, None),
+        (("Kenya", "country/KEN"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, "sum_sides_overlap"),
+        (("Kosovo", "country/XKS"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, "sum_members_unstated"),
+        (("India", "country/IND"), frozenset(), _ALL_COUNTRIES, False, "sum_members_unstated"),
+        (("India", "country/IND"), _TWO_OF_AFRICA, frozenset(), False, "sum_members_unstated"),
+        (("India", "country/IND"), None, _ALL_COUNTRIES, False, "sum_members_unstated"),
     ],
-    ids=["outside", "of-every-recipient", "inside", "on-no-list", "region-lists-none", "unread"],
+    ids=[
+        "outside",
+        "of-every-recipient",
+        "inside",
+        "on-no-list",
+        "region-lists-none",
+        "un-lists-none",
+        "unread",
+    ],
 )
 async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_country_is_outside(
     draft: DraftFactory,
@@ -1278,7 +1288,8 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
     context_holding: ContextHolding,
     monkeypatch: pytest.MonkeyPatch,
     other: tuple[str, str],
-    listed: set[str] | None,
+    listed: frozenset[str] | None,
+    every_country: frozenset[str],
     of_all: bool,
     refused: str | None,
 ) -> None:
@@ -1293,7 +1304,7 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
             raise UpstreamError(status=400, code="request_invalid", detail="no list")
         if listed is None:
             raise resolution_error
-        return {"africa": frozenset(listed), "groups/UN": _ALL_COUNTRIES}
+        return {"africa": listed, "groups/UN": every_country}
 
     resolution_error = UpstreamError(status=None, code=None, detail="the graph door timed out")
     monkeypatch.setattr(resolution, "list_countries", countries)
@@ -1381,6 +1392,8 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
 
     result = await run_translate(context.state, core=core)
 
+    [read] = [r for r in load_log(context.state).records if r.tool == "outsiders"]
+    assert read.transport_failed is (listed is None or not every_country)
     if refused is None:
         assert result["outcome"] == "ok", result
         return
