@@ -76,6 +76,7 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_SLOT,
+    EDITED_PRICES_SLOT,
     NO_SHARED_UNIT_REASON,
     PIN_SOURCES_SLOT,
     PRICES_MOVED_SLOT,
@@ -1440,9 +1441,22 @@ def _constant(year: int) -> UnitChoice:
         ("Kenya's real GDP", _constant(2015), True),
         ("adjusted for inflation", _constant(2015), True),
         ("in real dollars, 2010 to 2022", _constant(2015), True),
+        ("US aid 2010 to 2022 constant 2020 dollars", _constant(2020), True),
+        ("in constant 2015 or 2020 dollars", _constant(2015), True),
+        ("in constant 2015 or 2020 dollars", _constant(2020), True),
+        ("at 2015, 2018 and 2020 prices", _constant(2018), True),
+        ("in 2015 dollars and in prices of 2020", _constant(2020), True),
+        ("not adjusted for inflation", _CURRENT_CHOICE, True),
+        ("unadjusted", _CURRENT_CHOICE, True),
+        ("non-inflation-adjusted", _CURRENT_CHOICE, True),
         # The words name other prices than the search fixed.
         ("in current dollars", _constant(2015), False),
         ("in constant dollars", _CURRENT_CHOICE, False),
+        ("US aid 2010 to 2023 constant 2020 dollars", _constant(2023), False),
+        ("in 2010, 2015 dollars", _constant(2010), False),
+        ("not adjusted for inflation", _constant(2015), False),
+        ("unadjusted for inflation", _constant(2015), False),
+        ("without inflation adjustment", _constant(2015), False),
         ("And in 2015 dollars?", _CURRENT_CHOICE, False),
         ("in constant 2015 dollars", _constant(2024), False),
         ("constant prices, base year 2015", _constant(2024), False),
@@ -1840,7 +1854,9 @@ async def test_a_plan_over_new_data_takes_the_unit_the_last_money_was_shown_in(
 
     assert _read_units(conversation, "us_oda", "uk_oda") == [read_in] * 2
     money = plan_money(conversation.state, conversation.plan, ())
-    assert bool(moved_prices(conversation.state, money)) is (read_in not in last)
+    told = moved_prices(conversation.state, money)
+    assert [", as " in each for each in told] == [read_in in last]
+    assert "USD" not in told[0]
 
 
 @pytest.mark.parametrize(
@@ -1878,7 +1894,7 @@ async def test_a_follow_up_keeps_the_last_answers_prices_unless_they_were_one_ye
 
     assert _read_units(later, "uk_oda") == [read_in]
     moved = moved_prices(later.state, plan_money(later.state, later.plan, ()))
-    assert bool(moved) is said
+    assert [", as " in each for each in moved] == [not said]
     if said:
         assert "constant 2024" in moved[0] and "current" in moved[0]
 
@@ -2002,7 +2018,8 @@ async def test_a_chart_after_a_ratio_keeps_the_prices_it_took_its_amounts_in(
 
     assert _read_units(later, "us_oda") == [read_in]
     moved = moved_prices(later.state, plan_money(later.state, later.plan, ()))
-    assert bool(moved) is (read_in != _SERVED_CURRENT)
+    assert [", as " in each for each in moved] == [read_in == _SERVED_CURRENT]
+    assert ("calculation" in moved[0]) is (read_in == _SERVED_CURRENT)
 
 
 async def test_prices_that_differ_from_a_ratios_name_the_calculation() -> None:
@@ -2016,6 +2033,44 @@ async def test_prices_that_differ_from_a_ratios_name_the_calculation() -> None:
     money = plan_money(conversation.state, conversation.plan, ())
     (said,) = moved_prices(conversation.state, money)
     assert "calculation" in said and "last ones" not in said
+
+
+@pytest.mark.parametrize("by_whom", ["rule", "user", "read", "search", "edit"])
+def test_kept_prices_are_said_to_follow_the_last_ones_only_where_the_rule_kept_them(
+    by_whom: str,
+) -> None:
+    state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(_IN_2022)}}
+    dataset = _asked_in(_US) if by_whom == "search" else _US
+    if by_whom == "user":
+        _decide(state, _US, _BY_USER)
+    if by_whom == "edit":
+        EDITED_PRICES_SLOT.write(state, {_key(_US): _IN_2022})
+    part = Part(_key(_US), _US.id, spec_block_view(dataset.part))
+    money = PartMoney(part, ShownMoney(unit=_CONSTANT_2022), stated=by_whom == "read")
+
+    assert len(moved_prices(state, [money])) == (by_whom == "rule")
+
+
+@pytest.mark.parametrize(
+    ("earlier", "taken", "reason"),
+    [
+        pytest.param((), False, None, id="first-answer"),
+        pytest.param((_CONSTANT_2024,), False, price_gate._ALIKE_PRICES, id="later-answer"),
+        pytest.param((_CONSTANT_2024,), True, price_gate._ALIKE_TAKEN, id="after-its-ratio"),
+    ],
+)
+def test_new_prices_are_compared_with_those_of_an_earlier_answer(
+    earlier: tuple[dict[str, Any], ...], taken: bool, reason: str | None
+) -> None:
+    """The reader has seen none of the figures this turn fetched before."""
+    state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(*earlier)}}
+    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+    shown = _CURRENT_CHOICE if earlier else _IN_2024
+    show_money(state, [PartMoney(part, ShownMoney(unit=shown, taken=taken))])
+
+    said = moved_prices(state, [PartMoney(part, ShownMoney(unit=_CURRENT_CHOICE))])
+
+    assert [each.endswith(reason or "") for each in said] == [True] * len(earlier)
 
 
 @pytest.mark.parametrize(

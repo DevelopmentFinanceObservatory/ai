@@ -350,22 +350,28 @@ _SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
 # The words that name current prices and those that name constant ones, alone; and the words
 # that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
 # "Current GDP" and "today's value" may ask for the newest figure, so they name no prices.
-_CURRENT_ALONE: Final = r"\bnominal\b"
+_NOT_ADJUSTED: Final = (
+    r"\b(?:unadjusted|(?:not|non|no|without)[ -]"
+    r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+))\b"
+)
+_CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}"
 _CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
 _CONSTANT_ALONE: Final = (
     r"\b(?:constant|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
     r"|(?:without|net of|excluding) inflation)\b"
 )
 _CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")
-# A base year, as in "2015 dollars", "at 2015 prices", "prices of 2015" and "base year 2015".
-_YEAR_ALONE: Final = r"\b(?:prices? (?:of|from|in)|base year(?: of)?) (\d{4})\b"
-_YEAR_BEFORE: Final = (r"(\d{4})", r"prices?|money")
+# A base year, or several, as in "2015 dollars", "at 2015 or 2020 prices", "prices of 2015" and
+# "base year 2015".
+_YEARS: Final = r"(\d{4}(?:(?:, \d{4})*,? (?:or|and) \d{4})?)"
+_YEAR_ALONE: Final = rf"\b(?:prices? (?:of|from|in)|base years?(?: of)?) {_YEARS}\b"
+_YEAR_BEFORE: Final = (_YEARS, r"prices?|money")
 
 
 def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
     """Whether `message`, the user's own, names the prices of `unit`: current ones, as "in
     current U.S. dollars" does, or constant ones, as "real GDP" does, at the base year of
-    `unit` where the message names one, as "in 2015 dollars" does. A currency is one of
+    `unit` where the message names any, as "in 2015 dollars" does. A currency is one of
     `_CURRENCY_WORDS`, a noun or code dfo-apis lists for a dataset of the conversation
     (`held_currency_offers`), or "USD", "EUR" or "GBP"."""
     held = [each for of in held_currency_offers(state).values() for each in of.values()]
@@ -377,8 +383,8 @@ def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
     def said(alone: str | None, before: tuple[str, str]) -> list[re.Match[str]]:
         basis, priced = before
         # One or two words may stand between, as in "current Canadian dollars", though
-        # "2020 in dollars" gives a year and a currency.
-        between = r"(?:(?!in\b)[\w.]+[ -]){0,2}"
+        # "2020 in dollars" gives a year and a currency, and another year is its own base year.
+        between = r"(?:(?!in\b|\d{4}\b)[\w.]+[ -]){0,2}"
         patterns = [
             rf"\b(?i:{basis})[ -](?i:(?:{priced})\b|{between}(?:{named})s?\b)",
             rf"\b(?i:{basis})[ -](?:{coded})\b",
@@ -389,8 +395,10 @@ def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
 
     if unit.prices is UnitPrices.CURRENT:
         return bool(said(_CURRENT_ALONE, _CURRENT_BEFORE))
-    if years := {int(found[1]) for found in said(_YEAR_ALONE, _YEAR_BEFORE)}:
+    named_years = [found[1] for found in said(_YEAR_ALONE, _YEAR_BEFORE)]
+    if years := {int(year) for each in named_years for year in re.findall(r"\d{4}", each)}:
         return unit.base_year in years
+    message = re.sub(f"(?i:{_NOT_ADJUSTED})", " ", message)
     return bool(said(_CONSTANT_ALONE, _CONSTANT_BEFORE))
 
 
@@ -602,15 +610,21 @@ def hold_unshown(state: SessionState, parts: Sequence[str]) -> None:
         ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, list(dict.fromkeys([*unshown, *parts])))
 
 
-def last_shown(state: SessionState) -> list[ShownMoney]:
-    """The money this turn's answers showed, or before any, the money the last earlier turn
-    that showed any used, oldest first."""
-    shown = (
-        ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)
-        or ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("money_shown")
-        or ()
-    )
+def last_seen(state: SessionState) -> list[ShownMoney]:
+    """The money the reader last saw: that of the last earlier turn that showed any, oldest
+    first. This turn's answer is still to reach them."""
+    shown = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("money_shown") or ()
     return [ShownMoney.model_validate(each) for each in shown]
+
+
+def shown_this_turn(state: SessionState) -> list[ShownMoney]:
+    """The money this turn's answers show so far, oldest first."""
+    return [ShownMoney.model_validate(each) for each in ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)]
+
+
+def last_shown(state: SessionState) -> list[ShownMoney]:
+    """The money this turn's answers showed (`shown_this_turn`), or before any, `last_seen`."""
+    return shown_this_turn(state) or last_seen(state)
 
 
 def last_money(state: SessionState) -> list[ShownMoney]:

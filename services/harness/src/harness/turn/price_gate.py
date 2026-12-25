@@ -117,7 +117,7 @@ from harness.turn.slots.units import (
     hold_unshown,
     keep_price_decision,
     last_money,
-    last_shown,
+    last_seen,
     own_block,
     price_decision,
     price_decision_order,
@@ -125,6 +125,7 @@ from harness.turn.slots.units import (
     read_price_decision,
     record_unit_default,
     resolve_part,
+    shown_this_turn,
     spec_price_decision,
     unit_defaults,
 )
@@ -899,55 +900,82 @@ _READABLE = cast("ToolSurface", object())
 
 
 def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, ...]:
-    """A sentence for the reader where any of `money`, that of new figures, is in none of the
-    units the money shown last was in (`last_shown`), and one where any is in current prices
-    though the conversation holds its data in another unit by default (`_fallen_back`),
-    whatever was shown last. One sentence serves both where a single other unit was shown.
-    Each is followed by the reason, where it is known (`_why_moved`)."""
+    """What the reader is told of the prices of `money`, that of new figures, against those they
+    last saw, in an earlier turn (`last_seen`): a sentence where any is in none of those units,
+    and one where any is in current prices though the conversation holds its data in another
+    unit by default (`_fallen_back`), whatever they last saw. One sentence serves both where
+    they saw a single other unit. Each is followed by the reason, where it is known
+    (`_why_moved`). A last sentence says which figures keep the prices they last saw, a choice
+    of the user's or a read's own aside (`_keeps`)."""
     money = [each for each in money if not each.shown.taken]
-    last = last_shown(state)
+    last = last_seen(state)
     before = [each.unit for each in last]
     fallen = [(each, unit) for each in money if (unit := _fallen_back(state, each)) is not None]
     moved = [each for each in money if before and each.shown.unit not in before]
     currencies = held_currency_offers(state)
 
     def words(units: Iterable[tuple[UnitChoice, PartMoney]]) -> str:
-        named = (
-            unit_phrase(
-                unit,
-                unit_offer([block], currencies=currencies) if (block := of.part.block) else None,
-            )
-            for unit, of in units
-        )
-        return " and ".join(dict.fromkeys(named))
+        named: dict[str, str] = {}
+        for unit, of in units:
+            block = of.part.block
+            offer = unit_offer([block], currencies=currencies) if block else None
+            said = unit_phrase(unit, offer)
+            # A part whose offer has no name for the currency words it by its code.
+            if said != unit_phrase(unit) or unit.model_dump_json() not in named:
+                named[unit.model_dump_json()] = said
+        return " and ".join(named.values())
 
     def said(of: Sequence[PartMoney], rest: str = "") -> str:
         figures = "These figures are" if len(of) == len(money) else "Some of these figures are"
-        told = f"{figures} in {words((each.shown.unit, each) for each in of)}{rest}."
+        return f"{figures} in {words((each.shown.unit, each) for each in of)}{rest}."
+
+    def because(told: str, of: Sequence[PartMoney]) -> str:
         return " ".join(filter(None, [told, _why_moved(state, of, money, last)]))
 
     fell = [each for each, _ in fallen]
     changed = [each for each in money if each in moved or each in fell]
+    kept = [each for each in money if before and each not in changed and _keeps(state, each)]
+    which = "some of the last ones shown were" if len(before) > 1 else "the last ones shown were"
+    earlier = "the last calculation took its amounts" if last and last[0].taken else which
+    as_before = [said(kept, f", as {earlier}")] if kept else []
     if len(before) == 1 and changed and changed == moved:
-        earlier = (
-            "the last calculation took its amounts" if last[0].taken else "the last ones shown were"
-        )
-        return (said(moved, f", while {earlier} in {words([(before[0], moved[0])])}"),)
+        rest = f", while {earlier} in {words([(before[0], moved[0])])}"
+        return (because(said(moved, rest), moved), *as_before)
     by_default = words((unit, each) for each, unit in fallen)
     others = [each for each in moved if each not in fell]
     return (
-        *([said(fell, f", not the {by_default} this data is read in by default")] if fell else []),
-        *([said(others)] if others else []),
+        *(
+            [because(said(fell, f", not the {by_default} this data is read in by default"), fell)]
+            if fell
+            else []
+        ),
+        *([because(said(others), others)] if others else []),
+        *as_before,
+    )
+
+
+def _keeps(state: SessionState, money: PartMoney) -> bool:
+    """Whether `money`, in a unit the reader last saw, is in it by the harness's rule: the user
+    did not choose it, and neither the read, the search for it nor an edited plan named it."""
+    unit, part = money.shown.unit, money.part
+    held = price_decision(state, part.key, part.spec_id) or {}
+    return not (
+        held.get("source") == "user"
+        or money.stated
+        or prices_bound(part.block)
+        or _edited_unit(state, part.key) == unit
     )
 
 
 # Why figures are in the prices they are in, for the reader.
 _CHOSEN_PRICES = "You chose these prices."
 _EDITED_PRICES = "The plan was in these prices before the change."
-_WORDED_PRICES = "The search for this data named these prices."
+_WORDED_PRICES = "They are in these prices by default."
 _RATIO_PRICES = "A ratio of these amounts is taken in current prices."
 _EARLIER_PRICES = "This data was shown in these prices earlier."
 _TREND_PRICES = "They cover several years, which are shown in constant prices by default."
+_ALIKE_PRICES = "Other figures of this answer are in these prices."
+_ALIKE_TAKEN = "The calculation of this answer took its amounts in these prices."
 _UNSERVED_PRICES = "Not all the data they need is served in the other prices."
 
 
@@ -958,9 +986,9 @@ def _why_moved(
     last: Sequence[ShownMoney],
 ) -> str | None:
     """Why `moved`, some of the `money` of one answer, are in other prices than `last`, the money
-    shown last, or than their default: the rule of `_plan_basis` and `_solved` that decided, read
-    in their order. `None` where a read stated the unit, and where no rule accounts for it, as
-    where a fetch of the turn that showed nothing chose it."""
+    the reader last saw, or than their default: the rule of `_plan_basis` and `_solved` that
+    decided, read in their order. `None` where a read stated the unit, and where no rule
+    accounts for it, as where a fetch of the turn that showed nothing chose it."""
     units = [each.shown.unit for each in moved]
     alike = [each for each in money if each.shown.unit in units]
 
@@ -973,6 +1001,7 @@ def _why_moved(
                 return True
         return False
 
+    this_turn = [each for each in shown_this_turn(state) if each.unit in units]
     followed = _followed(last)
     constant = any(unit.prices is UnitPrices.CONSTANT for unit in units)
     only_default = followed is not None and followed.by_default and constant
@@ -996,6 +1025,10 @@ def _why_moved(
         (not constant and any(each.divided for each in alike), _RATIO_PRICES),
         (holds("default", before_turn=True), _EARLIER_PRICES),
         (only_default and any(each.trend for each in alike), _TREND_PRICES),
+        (
+            bool(this_turn),
+            _ALIKE_TAKEN if all(each.taken for each in this_turn) else _ALIKE_PRICES,
+        ),
         (unserved and not only_default, _UNSERVED_PRICES),
     )
     return next((why for decided_so, why in rules if decided_so), None)
