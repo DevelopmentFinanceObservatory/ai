@@ -960,6 +960,8 @@ def test_the_yearly_and_cumulative_shares_of_one_pair_read_as_six_different_sent
     assert "each year's total of" in sentences["share_yearly"]
     assert "one total" not in sentences["share_yearly"]
     assert "as one figure overall" in sentences["share_total"]
+    added = {name: "added up over the years first" in text for name, text in sentences.items()}
+    assert [name for name, says in added.items() if says] == ["share_total"]
 
 
 def test_a_decision_names_the_steps_of_the_requirements_citing_it_and_their_readers(
@@ -1614,7 +1616,7 @@ def _per_debtor_share(numerator_id: str) -> ShareOfRequirement:
         ),
         pytest.param(
             [_debt(), _top_five("debt", per_period=False, reduction=Reduction.MEAN)],
-            "the average of external debt service paid",
+            "the average of each year's external debt service paid",
             id="rank-averaging-the-window",
         ),
         pytest.param(
@@ -1628,7 +1630,7 @@ def _per_debtor_share(numerator_id: str) -> ShareOfRequirement:
                 _total("debt", GroupBy.ENTITY, GroupBy.PERIOD),
                 _top_five("total", per_period=False, reduction=Reduction.MEAN),
             ],
-            "the average of the total of external debt service paid",
+            "the average of each year's total of external debt service paid",
             id="rank-averaging-a-total",
         ),
     ],
