@@ -1022,6 +1022,19 @@ def test_the_longest_narration_is_kept_whole_and_bounded() -> None:
     assert _wide(2000) in projection
 
 
+def test_a_source_of_unknown_date_is_listed_without_one() -> None:
+    envelope = resolved_revision("source_card")
+    for source in envelope["provenance"]["sources"]:
+        del source["retrieved"]
+
+    projection = text_projection(envelope)
+
+    name = envelope["provenance"]["sources"][0]["name"]
+    listed = [line for line in projection.splitlines() if line.startswith(f"- {name}")]
+    assert len(listed) == 1
+    assert "retrieved" not in listed[0]
+
+
 def test_the_largest_admissible_source_card_is_bounded() -> None:
     envelope = _worst_footer(resolved_revision("source_card"))
     sources = [
