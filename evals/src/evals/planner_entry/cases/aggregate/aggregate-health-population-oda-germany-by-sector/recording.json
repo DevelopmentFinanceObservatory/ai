@@ -1,22 +1,22 @@
 {
   "answers": [
-    "0438fa5f5a5861b6",
     "109f8777e471875e",
     "15375848c191ea59",
-    "19e263c741e02d07",
     "1b41b09bf1c33bf0",
+    "50503b37a4b2e71c",
     "5cd4084f381a738a",
     "78b78a052f4488fa",
+    "86c0e49c52ab090c",
     "f83771d6adb9fe1d",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T09:54:56+00:00",
+  "dfo_apis_url": "http://127.0.0.1:58490",
+  "recorded_at": "2026-12-25T06:36:44+00:00",
   "schema": 2,
   "searches": [
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-crs",
           "oda-imputed-multilateral-sectors"
@@ -187,9 +187,9 @@
             "index": 0,
             "members": {
               "count": 32,
-              "digest": "4fefb82bf2bc909c22b8fc143a0654811fbc7d6292694a8ee883e79685ee34d3",
+              "digest": "2d16054249f6776366b1b93a8eeb3746eddfaf1a1a9368378b8cda7abcdc2e03",
               "exact": true,
-              "served": 92
+              "served": 95
             },
             "names": [
               {
@@ -240,7 +240,7 @@
             ],
             "question": "total gross ODA disbursements for health including population policy, programmes and reproductive health",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "qualifier_not_bound",
               "detail": "DFO elected 27 readings. \"programmes\" names a category the search could not apply to this query. No other dataset serves this.",
               "params": {
@@ -353,11 +353,6 @@
                 "severity": "warn"
               },
               {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
-              },
-              {
                 "code": "sums_components",
                 "severity": "info"
               }
@@ -365,7 +360,7 @@
           }
         ],
         "question": "total gross ODA disbursements for health including population policy, programmes and reproductive health",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "\"programmes\" names a category the search could not apply to this query.",
         "status": "no_data"
       },
@@ -388,7 +383,7 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-crs"
         ],
@@ -805,9 +800,9 @@
             },
             "members": {
               "count": 113,
-              "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+              "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431",
               "exact": true,
-              "served": 377
+              "served": 390
             },
             "names": [
               {
@@ -930,14 +925,57 @@
                     "value": "CRSTypeOfFinance510"
                   }
                 ]
+              },
+              {
+                "axis": "crsPurpose",
+                "bound": true,
+                "distinct": 24,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12110"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12250"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode12264"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode13020"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSPurposeCode12230"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode12191"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode13040"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12220"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode13030"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12281"
+                  }
+                ]
               }
             ],
-            "preview": {
-              "label": "gross disbursements",
-              "period": "2023",
-              "unit": "US Dollar",
-              "value": 105554092.0
-            },
             "question": "gross ODA disbursements health population programmes reproductive health",
             "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
             "status": "definite",
@@ -1048,26 +1086,12 @@
                   "axis": "destination"
                 },
                 "severity": "warn"
-              },
-              {
-                "code": "observations_series_truncated",
-                "dataset": {
-                  "href": "/v2/datasets/spec_ade8f5be5bc8c529297628578d57490f",
-                  "id": "spec_ade8f5be5bc8c529297628578d57490f"
-                },
-                "detail": "showing 20 of 1481 confirmed series (the most recent and largest first); the rest are not shown.",
-                "params": {
-                  "order": "ranked",
-                  "shown": 20,
-                  "total": 1481
-                },
-                "severity": "warn"
               }
             ]
           }
         ],
         "question": "gross ODA disbursements health population programmes reproductive health",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
         "status": "definite"
       },
@@ -4097,7 +4121,7 @@
                   "base_year": 2024,
                   "base_years": {
                     "from": 1980,
-                    "to": 2024
+                    "to": 2025
                   },
                   "coverage": {
                     "from": 2018,
@@ -5599,10 +5623,10 @@
               {
                 "constant": {
                   "active": false,
-                  "base_year": 2023,
+                  "base_year": 2025,
                   "base_years": {
-                    "from": 2000,
-                    "to": 2023
+                    "from": 2025,
+                    "to": 2025
                   },
                   "coverage": {
                     "from": 2018,
@@ -5612,7 +5636,7 @@
                     "base": "spec_ade8f5be5bc8c529297628578d57490f",
                     "set": {
                       "unit": {
-                        "base_year": 2023,
+                        "base_year": 2025,
                         "currency": "SAR",
                         "prices": "constant"
                       }
@@ -7159,7 +7183,7 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-crs"
         ],
@@ -7576,9 +7600,9 @@
             },
             "members": {
               "count": 113,
-              "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+              "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431",
               "exact": true,
-              "served": 377
+              "served": 390
             },
             "names": [
               {
@@ -7701,14 +7725,57 @@
                     "value": "CRSTypeOfFinance510"
                   }
                 ]
+              },
+              {
+                "axis": "crsPurpose",
+                "bound": true,
+                "distinct": 24,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12110"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12250"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode12264"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode13020"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSPurposeCode12230"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode12191"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode13040"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12220"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode13030"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12281"
+                  }
+                ]
               }
             ],
-            "preview": {
-              "label": "gross disbursements",
-              "period": "2023",
-              "unit": "US Dollar",
-              "value": 105554092.0
-            },
             "question": "gross ODA disbursements for health",
             "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
             "status": "definite",
@@ -7819,26 +7886,12 @@
                   "axis": "destination"
                 },
                 "severity": "warn"
-              },
-              {
-                "code": "observations_series_truncated",
-                "dataset": {
-                  "href": "/v2/datasets/spec_ade8f5be5bc8c529297628578d57490f",
-                  "id": "spec_ade8f5be5bc8c529297628578d57490f"
-                },
-                "detail": "showing 20 of 1481 confirmed series (the most recent and largest first); the rest are not shown.",
-                "params": {
-                  "order": "ranked",
-                  "shown": 20,
-                  "total": 1481
-                },
-                "severity": "warn"
               }
             ]
           }
         ],
         "question": "gross ODA disbursements for health",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
         "status": "definite"
       },
@@ -7927,7 +7980,7 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-crs"
         ],
@@ -8191,9 +8244,9 @@
             },
             "members": {
               "count": 1032,
-              "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
+              "digest": "ae83e171d60a4b843dd2a5716ee4079eaf2e670821a9e5219938048c2d9188bc",
               "exact": true,
-              "served": 3701
+              "served": 3798
             },
             "names": [
               {
@@ -8372,12 +8425,6 @@
                 ]
               }
             ],
-            "preview": {
-              "label": "gross disbursements",
-              "period": "2023",
-              "unit": "US Dollar",
-              "value": 16219723.0
-            },
             "question": "gross ODA disbursements",
             "sentence": "Germany's gross ODA disbursements to 140 recipients and 22 unallocated amounts, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
             "status": "definite",
@@ -8476,26 +8523,12 @@
                   "axis": "destination"
                 },
                 "severity": "warn"
-              },
-              {
-                "code": "observations_series_truncated",
-                "dataset": {
-                  "href": "/v2/datasets/spec_2467203802e31b1ff0b93f1a7bb0cc11",
-                  "id": "spec_2467203802e31b1ff0b93f1a7bb0cc11"
-                },
-                "detail": "showing 20 of 13961 confirmed series (a fixed selection, newest year first across variables, not ranked by value); the rest are not shown.",
-                "params": {
-                  "order": "fixed",
-                  "shown": 20,
-                  "total": 13961
-                },
-                "severity": "warn"
               }
             ]
           }
         ],
         "question": "gross ODA disbursements",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Germany's gross ODA disbursements to 140 recipients and 22 unallocated amounts, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
         "status": "definite"
       },
@@ -11519,7 +11552,7 @@
                   "base_year": 2024,
                   "base_years": {
                     "from": 1980,
-                    "to": 2024
+                    "to": 2025
                   },
                   "coverage": {
                     "from": 2018,
@@ -13021,10 +13054,10 @@
               {
                 "constant": {
                   "active": false,
-                  "base_year": 2023,
+                  "base_year": 2025,
                   "base_years": {
-                    "from": 2000,
-                    "to": 2023
+                    "from": 2025,
+                    "to": 2025
                   },
                   "coverage": {
                     "from": 2018,
@@ -13034,7 +13067,7 @@
                     "base": "spec_2467203802e31b1ff0b93f1a7bb0cc11",
                     "set": {
                       "unit": {
-                        "base_year": 2023,
+                        "base_year": 2025,
                         "currency": "SAR",
                         "prices": "constant"
                       }
@@ -14596,12 +14629,12 @@
   "task": "aggregate-health-population-oda-germany-by-sector",
   "translation": {
     "answers": [
-      "8dc4d568d5776fef"
+      "ba9fb7ba6b761370"
     ],
     "nodes": {
       "CRSPurposeCode100": {
         "built_from": {
-          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
         },
         "code": {
           "code": "100",
@@ -14629,7 +14662,7 @@
       },
       "CRSPurposeCode120": {
         "built_from": {
-          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
         },
         "code": {
           "code": "120",
@@ -14660,7 +14693,7 @@
       },
       "CRSPurposeCode130": {
         "built_from": {
-          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
         },
         "code": {
           "code": "130",
