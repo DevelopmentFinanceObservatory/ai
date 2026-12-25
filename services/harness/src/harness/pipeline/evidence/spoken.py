@@ -41,6 +41,8 @@ for _name, _code in _BY_NAME.items():
 for _word in ("real", "won", "mark", "marks", "som", "soms"):
     _BY_NOUN.pop(_word, None)
 _BY_NOUN["sterling"] = _BY_NOUN["renminbi"] = set()
+# The last two words of a longer name, as "korean won", which may be the end of several.
+_BY_END: Final = {" ".join(name.split()[-2:]) for name in _BY_NAME if name.count(" ") > 1}
 
 # The currency of a noun or sign that several share, and the words before it that name the same
 # one.
@@ -65,13 +67,17 @@ _SMALL_CODE: Final = (
     rf"(?<=\bin )(?:{_any([code.lower() for code in CURRENCY_NOUNS])}|won)(?=\s*(?:$|[.,;?!)]))"
 )
 _PARITY: Final = rf"(?:{PPP_TEXT.pattern})(?: (?:US )?dollars?)?"
+# The letters of an amount joined to a code, as in "EURm" and "USDbn".
+_AMOUNT: Final = "(?:[Mm]n?|[Bb]n?|[Tt]n|[Kk])"
 # "Euro area" and "franc zone" name countries.
 _NAMED: Final = re.compile(
     rf"(?P<ppp>(?i:{_PARITY}))"
     rf"|\b(?P<name>(?i:{_any(_BY_NAME)}))\b(?! (?i:area|zone))"
+    rf"|\b(?P<end>(?i:{_any(_BY_END)}))\b(?! (?i:area|zone))"
     rf"|(?:(?P<whose>[\w.]+)[ -])?\b(?P<noun>(?i:(?:{_NOUNS})s?))\b(?![ -](?i:area|zone))"
     rf"|(?P<prefix>[A-Za-z.]*)(?P<sign>[{re.escape(_SIGNS)}])"
-    rf"|(?<![A-Za-z])(?P<code>{_CODES}|RMB|{_SMALL_CODE})(?![A-Za-z])"
+    rf"|(?<![A-Za-z])(?:{_AMOUNT}(?=(?i:USD|EUR|GBP)))?"
+    rf"(?P<code>{_CODES}|RMB|{_SMALL_CODE}){_AMOUNT}?(?![A-Za-z])"
 )
 # The words before a noun that say nothing of whose currency it is.
 _NEUTRAL: Final = re.compile(
@@ -86,6 +92,8 @@ def _currency(match: re.Match[str]) -> str | None:
         return PPP
     if name := match["name"]:
         return _BY_NAME[name.lower()]
+    if match["end"]:
+        return None
     if code := match["code"]:
         return {"RMB": "CNY", "WON": None}.get(code.upper(), code.upper())
     if sign := match["sign"]:
@@ -110,7 +118,7 @@ _SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
 # that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
 # "Current GDP" and "today's value" may ask for the newest figure, and aid can stay "constant",
 # so they name no prices.
-_NOT: Final = r"\b(?:not|non|no|without|never|\w+n['\u2019]t)[ -](?:be |been )?"
+_NOT: Final = r"\b(?:not|non|no|without|never|before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
 _NOT_ADJUSTED: Final = (
     rf"(?:\bunadjusted|{_NOT}"
     r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+"
@@ -144,7 +152,7 @@ _YEARS: Final = rf"({_YEAR}(?:(?:, {_YEAR})*,? (?:or|and) {_YEAR})?)"
 _YEAR_ALONE: Final = rf"\b(?:prices? (?:of|from)|base years?(?: of)?|deflat\w+ to) {_YEARS}\b"
 _YEAR_BEFORE: Final = (
     r"(?<!over )(?<!above )(?<!under )(?<!below )(?<!than )(?<!least )(?<!most )"
-    rf"(?:constant )?{_YEARS}",
+    rf"(?:constant )?{_YEARS}(?:['\u2019]s)?",
     r"prices?|money|terms",
 )
 
@@ -209,11 +217,14 @@ _SETTLED: Final = "\ufffc"
 # ("constant prices (2015)", "dollars of 2015", "2015 constant USD") settle nothing either.
 _UNSETTLED: Final = re.compile(
     r"(?i)\b(?:constant(?! (?:rate|share|level)\b)|deflat\w+|re-?based?|base|cash terms|in cash"
-    r"|parity|purchasing[ -]power|lcu|sdrs?|f?cfa(?! (?:francs? )?(?:area|zone)\b)"
+    r"|parity|purchasing[ -]power|lcu|sdrs?|drawing rights|f?cfa(?! (?:francs? )?(?:area|zone)\b)"
     r"|currenc(?:y|ies)|k?shs?|rs|(?:at|in) (?:\w+ )?(?:prices|values)"
     r"|real(?! (?:estate|exchange|interest|effective|time)\b)"
     r"|adjust(?:ed|ing)?(?! (?:net|savings)\b)|today['\u2019]s|current (?:values?|costs?)"
-    r"|(?:after|for) inflation|exchange rates? of (?=\d)|international(?= ?" + _SETTLED + r"))\b"
+    r"|correct(?:ed|ing|ions?)|for (?:\w+ )?price (?:rises?|changes?|increases?|growth)"
+    r"|(?:after|before|for) inflation|exchange rates? of (?=\d)|international(?= ?"
+    + _SETTLED
+    + r"))\b"
     r"|= ?100\b"
     rf"|\b(?:not|never|nor|neither|\w+n['\u2019]t|rather than|instead of)\b[^.;]*{_SETTLED}"
     rf"|{_SETTLED}[ (]*(?:(?:of|from) )?{_YEAR}(?! ?(?:to|and|or|through|until|[-\u2013/,])(?:\W|\d))"
@@ -267,16 +278,18 @@ def money_agrees(message: str, units: Collection[UnitReading]) -> bool:
 
 # --- Years --------------------------------------------------------------------
 
-# "2015-22" and "2015/16", and "the 2010s".
+# "2015-22" and "2015/16", "'15", and "the 2010s".
 _SHORT_RANGE: Final = re.compile(rf"\b({_YEAR})([-\u2013/])(\d\d)\b(?![-\u2013/]?\d)")
+_SHORT_YEAR: Final = re.compile(r"(?<![\w'\u2019])['\u2018\u2019](\d\d)(?![\d'\u2019]|s\b)")
 _DECADE: Final = re.compile(rf"\b({_YEAR[:-2]})0['\u2019]?s\b")
-_COUNTS: Final = "two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|few|several"
-# The words that place years without naming both ends, as "since 2015" and "the last five years".
+# The words that place years without naming both ends, as "since 2015", "FY15", "the noughties"
+# and "the last five years". "Years" does after any count, though not in "years of schooling".
 _OPEN_YEARS: Final = re.compile(
     r"(?i)\b(?:since|after|before|until|till|onwards?|recent\w*|(?:lat|new|earli)est|last|past"
     r"|previous|prior|now(?:adays)?|today|to date|so far|present|decades?|ever|histor\w+|on record"
     r"|all years|this year|current(?:ly)?(?! account)|fiscal|quarters?|century|early|mid|late|era"
-    rf"|(?:\d\d?|{_COUNTS})[- ]years?)\b"
+    r"|years(?! of (?:age|education|school\w*)\b)|(?:\d\d? |\w+-)year(?!-)|fy ?(?:\d\d){1,2}"
+    r"|\d0['\u2019]?s|(?:twen|thir|for|fif|six|seven|eigh|nine|nough|augh)ties)\b"
 )
 _EACH_YEAR: Final = re.compile(r"(?i)\b(?:(?:each|every|by) year|year by year|over time|trends?)\b")
 
@@ -293,6 +306,7 @@ def years_agree(message: str, periods: Sequence[tuple[int, int]], *, edited: boo
     edited, since they made its period then, and with the years they do name inside it."""
     left = _read(message).left
     left = _SHORT_RANGE.sub(lambda m: f"{m[1]}{m[2]}{m[1][:2]}{m[3]}", left)
+    left = _SHORT_YEAR.sub(lambda m: f"{19 if m[1] > '50' else 20}{m[1]}", left)
     left = _DECADE.sub(lambda m: f"{m[1]}0-{m[1]}9", left)
     named = {int(year) for year in re.findall(rf"(?<!\d){_YEAR}(?!\d)", left)}
     ends = {year for period in periods for year in period}
