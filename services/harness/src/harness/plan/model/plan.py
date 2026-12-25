@@ -101,7 +101,6 @@ from harness.plan.model.requirements import (
     RankRequirement,
     ResultScopeGap,
     RollingCopy,
-    SearchUnit,
     ShareCopy,
     ShareOfRequirement,
     SumOfRequirement,
@@ -2060,26 +2059,6 @@ def read_by_shares(plan: Plan) -> frozenset[str]:
     """The dataset requirements only the shares of `plan` are worked out from
     (`share_amounts`)."""
     return share_amounts(plan.evidence_requirements, answering=answering_results(plan))
-
-
-def requirements_as_read(plan: Plan) -> dict[str, EvidenceRequirement]:
-    """`plan`'s requirements by id, as their data is checked: one only shares read is held to
-    the currency of the unit it states and to no prices, since a share is worked out in
-    current prices whatever its amounts were asked in."""
-    shares = read_by_shares(plan)
-    return {
-        requirement.id: requirement.model_copy(
-            update={
-                "unit": None,
-                "search_unit": SearchUnit.model_validate(requirement.unit.model_dump()),
-            }
-        )
-        if requirement.id in shares
-        and isinstance(requirement, DatasetRequirement)
-        and requirement.unit is not None
-        else requirement
-        for requirement in plan.evidence_requirements
-    }
 
 
 def authored(plan: Plan) -> Plan:

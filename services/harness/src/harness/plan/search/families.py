@@ -42,13 +42,41 @@ def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
     figures, whatever StatVars they share. One party can still hold the other, as
     Africa holds Kenya. dfo-apis builds such a sum and warns that it counts amounts
     twice (`places_or_donors_overlap`), and refuses only one that reads one figure on
-    both sides. A role only one side binds, or a side leaves open, proves nothing.
+    both sides. A side that leaves a role open reads its parties and no set's published
+    total, so it stands apart from one that binds such totals alone (`_binds_totals`):
+    ODA to every recipient and ODA to Africa. Any other role only one side binds proves
+    nothing.
     """
-    return any(
-        _parties_bound(left, role).isdisjoint(_parties_bound(right, role))
-        for role in {entity.role for entity in left.entities}
-        & {entity.role for entity in right.entities}
+    return (
+        any(
+            _parties_bound(left, role).isdisjoint(_parties_bound(right, role))
+            for role in {entity.role for entity in left.entities}
+            & {entity.role for entity in right.entities}
+        )
+        or _open_beside_totals(left, right)
+        or _open_beside_totals(right, left)
     )
+
+
+def _open_beside_totals(opened: SelectedSource, bound: SelectedSource) -> bool:
+    """Whether `opened` leaves open a role on which `bound` binds sets' published totals alone."""
+    named = {entity.role for entity in opened.entities}
+    return any(
+        axis.column not in named and _binds_totals(bound, axis.column)
+        for axis in opened.open_entity_axes or ()
+    )
+
+
+def _binds_totals(source: SelectedSource, role: str) -> bool:
+    """Whether every party `source` binds on `role`, one at least, is a set's published total."""
+    bound = {entity.ref for entity in source.entities if entity.role == role}
+    totals = {
+        name
+        for group in source.groups
+        if group.role == role and group.total is not None
+        for name in (group.ref, group.total)
+    }
+    return bool(bound) and bound <= totals
 
 
 def _parties_bound(source: SelectedSource, role: str) -> frozenset[str]:

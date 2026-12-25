@@ -50,7 +50,13 @@ from harness.plan.search.groups import (
     wire_groups,
 )
 from harness.plan.terms.records import Breakdown, BreakdownDimension
-from harness.plan.terms.workflow import BoundEntity, ResolvedEntity, ResolvedGroup, SelectedSource
+from harness.plan.terms.workflow import (
+    BoundEntity,
+    OpenEntityAxis,
+    ResolvedEntity,
+    ResolvedGroup,
+    SelectedSource,
+)
 from testkit import identity_v2
 
 from ...support.agents.v2_flow_parts import FlowDataset
@@ -890,3 +896,36 @@ def test_a_regions_total_is_one_party_by_either_of_its_nodes(other: str, apart: 
     )
 
     assert entity_scopes_disjoint(africa, beside) is apart
+
+
+@pytest.mark.parametrize(
+    ("ref", "groups", "apart"),
+    [
+        (
+            "DACAfrica",
+            (ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),),
+            True,
+        ),
+        ("country/KEN", (), False),
+    ],
+    ids=["a-regions-total", "one-of-its-countries"],
+)
+def test_every_recipient_is_added_to_a_regions_total_and_to_no_country(
+    ref: str, groups: tuple[ResolvedGroup, ...], apart: bool
+) -> None:
+    every = SelectedSource(
+        spec_id="spec_" + "a" * 32,
+        sentence="ODA",
+        has_data=True,
+        open_entity_axes=(OpenEntityAxis(column="destination", member_count=140),),
+    )
+    one = SelectedSource(
+        spec_id="spec_" + "b" * 32,
+        sentence="ODA",
+        has_data=True,
+        entities=(ResolvedEntity(role="destination", ref=ref, label=ref),),
+        groups=groups,
+    )
+
+    assert entity_scopes_disjoint(every, one) is apart
+    assert entity_scopes_disjoint(one, every) is apart
