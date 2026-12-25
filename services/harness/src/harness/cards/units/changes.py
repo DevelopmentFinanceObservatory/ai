@@ -24,7 +24,7 @@ from harness.cards.units.card import (
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
-from harness.plan.search.part_reads import served_places, served_span
+from harness.plan.search.part_reads import served_places, served_span, years_with_data
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
@@ -95,7 +95,7 @@ def card_changes(
     offers no change.
 
     `window` is offered when the card draws one year or a range and its data
-    holds more than one: the years the part the block keeps covers
+    holds more than one: the years the part the block keeps holds data in
     (`years_held`), widened to the years the card draws. A card whose copy binds other places than the
     block offers the years Search stated for them (`UnitCard.years`), and
     none while it states none for its spec and places. With `places`
@@ -141,9 +141,13 @@ def kept_card(
 
 def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The first and last year `block`'s spec holds data, with the years
-    between them it holds none of: the span the coverage of the part the block
-    keeps states (`served_span`), which states no years between with none, so
-    none are missing. `None` where it states no span."""
+    between them it holds none of: the years the part the block keeps states its
+    series hold data in, whatever window it reads (`years_with_data`), so a part of
+    one year holds the others too. A part stating none holds the span its coverage
+    serves (`served_span`), with no year between known to be missing. `None` where it
+    states neither."""
+    if (held := years_with_data(block)) is not None:
+        return held
     span = served_span(block)
     return (span[0], span[1], []) if span is not None else None
 

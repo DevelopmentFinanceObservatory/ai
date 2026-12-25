@@ -25,6 +25,7 @@ from data_mcp.upstream.resolution import (
     ResolvedEntity,
     ResolvedRegion,
     list_countries,
+    list_territories,
     resolve_entities,
 )
 from testkit.stub_transport import StubTransport, off_contract
@@ -258,6 +259,29 @@ async def test_the_countries_of_each_set_are_read_to_the_last_page(
     assert listed == {node: frozenset(members) for node, members in listings.items()}
 
 
+async def test_a_list_of_territories_is_complete_unless_a_page_states_a_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gaps = {"africa": ["membership_incomplete"], "groups/OECD.DAC.Region.Asia": []}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        assert params["projection"] == "territories"
+        stated = {"gaps": gaps[params["id"]]} if gaps[params["id"]] else {}
+        return httpx2.Response(200, json={"items": [{"id": "country/X", "label": "X"}], **stated})
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        listed = await list_territories(list(gaps))
+
+    assert {node: one.complete for node, one in listed.items()} == {
+        "africa": False,
+        "groups/OECD.DAC.Region.Asia": True,
+    }
+
+
 @pytest.mark.parametrize(
     ("code", "mounted", "raises"),
     [
@@ -269,9 +293,15 @@ async def test_the_countries_of_each_set_are_read_to_the_last_page(
     ids=["no-membership", "no-node", "no-graph", "failed"],
 )
 async def test_a_set_with_no_list_leaves_the_others_theirs(
-    monkeypatch: pytest.MonkeyPatch, code: str, mounted: bool, raises: bool
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    code: str,
+    mounted: bool,
+    raises: bool,
 ) -> None:
-    """A total no membership is held for has an empty list. A door that failed has none."""
+    """A total no membership is held for has an empty list. A door that failed has none. A
+    400 is logged, since a malformed request is refused with it too."""
+    caplog.set_level("INFO", logger="data_mcp.upstream.resolution")
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/v2":
@@ -294,6 +324,10 @@ async def test_a_set_with_no_list_leaves_the_others_theirs(
         listed = await asked
 
     assert listed == {"africa": {"country/KEN"}, "DACDevelopingCountries": frozenset()}
+    logged = [r for r in caplog.records if r.name == "data_mcp.upstream.resolution"]
+    assert ["DACDevelopingCountries" in r.getMessage() for r in logged] == (
+        [True] if code == "request_invalid" else []
+    )
 
 
 async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:

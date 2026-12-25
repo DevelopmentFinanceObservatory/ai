@@ -42,10 +42,10 @@ def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
     with no country in common: ODA to Kenya and ODA to Uganda bind
     `destination` to two countries, so no row of one is a row of the other,
     whatever StatVars they share. They do too when one side binds a set's
-    published total alone and the other only countries the graph shows are
-    outside that set (`ResolvedGroup.outside`): ODA to Africa and ODA to India.
-    A role only one side binds, one a side leaves open, and any other region
-    or group proves nothing.
+    published total alone and the other only countries, or another set's total,
+    the graph shows are outside that set (`ResolvedGroup.outside`): ODA to Africa
+    and ODA to India, or to Asia. A role only one side binds, one a side leaves
+    open, and any other region or group proves nothing.
     """
     for role in {entity.role for entity in left.entities} & {
         entity.role for entity in right.entities
@@ -56,8 +56,8 @@ def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
         )
         if (
             countries_apart(ours, theirs)
-            or theirs <= countries_outside(left, role)
-            or ours <= countries_outside(right, role)
+            or theirs <= shown_outside(left, role)
+            or ours <= shown_outside(right, role)
         ):
             return True
     return False
@@ -98,8 +98,8 @@ def unlisted_beside(left: SelectedSource, right: SelectedSource) -> str | None:
     return None
 
 
-def countries_outside(source: SelectedSource, role: str) -> frozenset[str]:
-    """The countries the graph shows are outside the total `source` binds on `role`
+def shown_outside(source: SelectedSource, role: str) -> frozenset[str]:
+    """The countries and sets the graph shows are outside the total `source` binds on `role`
     (`bound_total`), none where it binds no total alone."""
     group = bound_total(source, role)
     return frozenset(group.outside) if group is not None else frozenset()

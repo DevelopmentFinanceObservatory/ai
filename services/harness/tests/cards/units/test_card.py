@@ -61,9 +61,10 @@ from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport, checked_body
-from testkit.v2_contract import dataset
+from testkit.v2_contract import check_body, dataset
 
 from ...support.pipeline.version_results import version_facts, version_result
+from ...support.years_with_data import contract_with_years_with_data, with_years_held
 
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
@@ -1225,6 +1226,71 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
     assert got == window
     if offered is not None and offered.single:
         assert offered.start_year == offered.end_year == card.drawn_year
+
+
+@pytest.mark.parametrize(
+    ("held", "intent", "window"),
+    [
+        pytest.param(
+            (2001, 2024, []), "line_chart", (2020, 2020, 2001, 2024, None, None), id="one-year-line"
+        ),
+        pytest.param(
+            (2001, 2024, []), "stat_card", (2020, 2020, 2001, 2024, None, True), id="key-number"
+        ),
+        pytest.param(
+            (2001, 2024, [2003, 2007]),
+            "line_chart",
+            (2020, 2020, 2001, 2024, [2003, 2007], None),
+            id="gap-years",
+        ),
+        pytest.param(
+            (2001, 2024, None),
+            "line_chart",
+            (2020, 2020, 2001, 2024, None, None),
+            id="gaps-unknown",
+        ),
+        pytest.param((2020, 2020, []), "line_chart", None, id="one-year-of-data"),
+        pytest.param(None, "line_chart", None, id="states-no-years-with-data"),
+    ],
+)
+def test_a_card_of_one_year_offers_the_years_its_series_hold(
+    held: tuple[int, int, list[int] | None] | None,
+    intent: str,
+    window: tuple[int, int, int, int, list[int] | None, bool | None] | None,
+) -> None:
+    """A part read over 2020 alone serves that year and states the years its series hold
+    data in, which are the ones its card can change to. One holding no other year, or
+    stating none, offers no years."""
+    part = described_part(_BASE, "Aid", years=(2020, 2020))
+    part["names"] = [_KENYA, _FRANCE]
+    if held is not None:
+        part = with_years_held(part, *held)
+    with contract_with_years_with_data():
+        check_body("Coverage", part["coverage"])
+    block = spec_block_view(part)
+    card = card_unit.encoded(
+        card_unit.UnitCard(spec_id=_BASE, args={}),
+        block,
+        intent={"type": intent, "select": {"stat_var": "dcid:Aid"}},
+        component={"payload": {"component": {"type": intent, "period": "2020"}}},
+    )
+
+    offer = changes.card_changes(
+        card, block, fact_summary={"window": {"start": "2020", "end": "2020"}}
+    )
+
+    offered = offer.window if offer is not None else None
+    assert (
+        offered
+        and (
+            offered.start_year,
+            offered.end_year,
+            offered.first_year,
+            offered.last_year,
+            offered.missing_years,
+            offered.single,
+        )
+    ) == window
 
 
 _PROJECTED = {"kind": "all", "include": ["projected"]}

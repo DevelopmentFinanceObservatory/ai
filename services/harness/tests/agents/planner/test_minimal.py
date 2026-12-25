@@ -1823,6 +1823,7 @@ def test_each_referral_kind_has_new_words_or_a_kept_shape() -> None:
 # other repairable issue says `UNMAPPED_REPAIR`.
 _REPAIRED = {
     "country_not_listed",
+    "degenerate_sides",
     "input_shape_unsupported",
     "keys_disjoint",
     "members_not_read",

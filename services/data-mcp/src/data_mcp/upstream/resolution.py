@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -33,10 +34,12 @@ from data_mcp.upstream.graph_v2 import (
     LabelledNode,
     TypedNameLookup,
     UnheldName,
-    pages,
+    walk,
 )
 from data_mcp.upstream.graph_wire import EntityRef, NodeRef, ResolveResponse, ResolveResult
 from data_mcp.upstream.holder import get_client
+
+logger = logging.getLogger(__name__)
 
 _RESOLVE_ROUTE = f"{GRAPH_PREFIX}/resolve"
 
@@ -208,24 +211,38 @@ def _invalid_reason(stripped: str) -> str | None:
     return None
 
 
-async def _countries(client: UpstreamClient, node: str) -> list[RegionMember]:
-    """The countries route 14 lists for the group or region `node`, read page by page."""
+@dataclass(frozen=True, kw_only=True)
+class MemberList:
+    """The members the graph lists for a group or region under one projection."""
+
+    members: frozenset[str]
+    complete: bool
+    """False where the listing states a gap, or the graph holds no list for the node."""
+
+
+async def _members(
+    client: UpstreamClient, node: str, projection: str
+) -> tuple[list[RegionMember], bool]:
+    """The members route 14 lists for the group or region `node`, read page by page, and
+    whether its listing states no gap."""
     members: list[RegionMember] = []
-    async for page in pages(
+    complete = True
+    async for page in walk(
         client,
         MEMBERS,
         params={
             "id": node,
             "relation": "includes",
-            "projection": "countries",
+            "projection": projection,
             "page_size": 500,
         },
     ):
         members.extend(
             RegionMember(dcid=member.id, name=member.label)
-            for member in map(LabelledNode.model_validate, page)
+            for member in map(LabelledNode.model_validate, page.items)
         )
-    return members
+        complete = complete and not page.gaps
+    return members, complete
 
 
 # How route 14 refuses a node with no list of members: 400 for one the membership policy
@@ -233,12 +250,10 @@ async def _countries(client: UpstreamClient, node: str) -> list[RegionMember]:
 _NO_LIST = frozenset({400, 404})
 
 
-async def list_countries(nodes: Sequence[str]) -> dict[str, frozenset[str]]:
-    """The countries each group or region of `nodes` holds, by its graph node or its
-    membership registry id: those that belong to the United Nations today, so a territory
-    or a state outside it is listed nowhere. A node the door refuses, since it holds no
-    list for it or no such node, has an empty list beside the others' own. Empty with the
-    v2 graph off.
+async def _member_lists(nodes: Sequence[str], projection: str) -> dict[str, MemberList]:
+    """The members each of `nodes` lists under `projection`. A node the door refuses, since
+    it holds no list for it or no such node, has an empty, incomplete list beside the
+    others' own. Empty with the v2 graph off.
 
     Raises:
         UpstreamError: apis' graph door failed, timed out, or is unmounted.
@@ -248,19 +263,39 @@ async def list_countries(nodes: Sequence[str]) -> dict[str, frozenset[str]]:
     if not client.v2_graph_enabled:
         return {}
     listed = await asyncio.gather(
-        *(_countries(client, node) for node in nodes), return_exceptions=True
+        *(_members(client, node, projection) for node in nodes), return_exceptions=True
     )
-    held: dict[str, frozenset[str]] = {}
-    for node, members in zip(nodes, listed, strict=True):
-        if isinstance(members, UpstreamSurfaceUnavailable):
-            raise members
-        if isinstance(members, UpstreamError) and members.status in _NO_LIST:
-            held[node] = frozenset()
+    held: dict[str, MemberList] = {}
+    for node, answer in zip(nodes, listed, strict=True):
+        if isinstance(answer, UpstreamSurfaceUnavailable):
+            raise answer
+        if isinstance(answer, UpstreamError) and answer.status in _NO_LIST:
+            if answer.status == 400:
+                # A malformed request is refused with the same status as a node with no list.
+                logger.info("the members of %s were refused: %s (%s)", node, answer, answer.detail)
+            held[node] = MemberList(members=frozenset(), complete=False)
             continue
-        if isinstance(members, BaseException):
-            raise members
-        held[node] = frozenset(member.dcid for member in members)
+        if isinstance(answer, BaseException):
+            raise answer
+        members, complete = answer
+        held[node] = MemberList(
+            members=frozenset(member.dcid for member in members), complete=complete
+        )
     return held
+
+
+async def list_countries(nodes: Sequence[str]) -> dict[str, frozenset[str]]:
+    """The countries each group or region of `nodes` holds, by its graph node or its
+    membership registry id: those that belong to the United Nations today, so a territory
+    or a state outside it is listed nowhere (`_member_lists`, with what it raises)."""
+    listed = await _member_lists(nodes, "countries")
+    return {node: answer.members for node, answer in listed.items()}
+
+
+async def list_territories(nodes: Sequence[str]) -> dict[str, MemberList]:
+    """The territories each group or region of `nodes` holds, and whether its list is
+    complete (`_member_lists`, with what it raises)."""
+    return await _member_lists(nodes, "territories")
 
 
 async def _v2_outcome(
@@ -298,7 +333,7 @@ async def _v2_outcome(
                 if resolution is not None:
                     raise ValueError(f"{node.id!r} has unexpected linked members")
                 return ResolvedEntity(dcid=node.id, name=node.label, entity_type=kind)
-            members = await _countries(client, node.id)
+            members, _ = await _members(client, node.id, "countries")
             if resolution is not None and len(members) != resolution.member_count:
                 raise ValueError(f"{node.id!r} did not carry all its members")
             return ResolvedRegion(name=node.label, entity_type=kind, members=members)
