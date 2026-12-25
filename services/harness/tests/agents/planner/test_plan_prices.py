@@ -1017,6 +1017,40 @@ def user_message(message: str | None) -> Iterator[None]:
         current_user_message.reset(token)
 
 
+def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
+    """`dataset` served in `currency` at current prices instead of US dollars: another
+    part, its part listing current `currency` active, then current and constant 2024
+    US dollars with the ready edits storing it in them, and route 7 converting it to
+    `currency` and US dollars alike."""
+    served = {"currency": currency, "prices": "current"}
+    definition = {**dataset.definition, "unit": served}
+    restated = _restated(dataset, minted_id(definition), definition, unit_ref=_unit_ref(served))
+    (usd,) = restated.currencies
+    years = usd["current"]["coverage"]
+    own = {
+        "id": currency,
+        "label": currency,
+        "current": {"coverage": years, "active": True},
+        "constant": {
+            **usd["constant"],
+            "edit": {
+                "base": restated.id,
+                "set": {"unit": {**served, "prices": "constant", "base_year": 2024}},
+            },
+        },
+    }
+    current_usd = {"currency": "USD", "prices": "current"}
+    usd = {
+        **usd,
+        "current": {
+            "coverage": years,
+            "active": False,
+            "edit": {"base": restated.id, "set": {"unit": current_usd}},
+        },
+    }
+    return replace(restated, currencies=(own, usd))
+
+
 def _asked_in(dataset: StubDataset) -> StubDataset:
     """`dataset` as a search whose words fixed its prices describes it."""
     rows = [
@@ -1448,6 +1482,8 @@ def _constant(year: int) -> UnitChoice:
         ("in 2015 dollars and in prices of 2020", _constant(2020), True),
         ("not adjusted for inflation", _CURRENT_CHOICE, True),
         ("unadjusted", _CURRENT_CHOICE, True),
+        ("Switch to current", _CURRENT_CHOICE, True),
+        ("please change the chart to current, thanks", _CURRENT_CHOICE, True),
         ("non-inflation-adjusted", _CURRENT_CHOICE, True),
         # The words name other prices than the search fixed.
         ("in current dollars", _constant(2015), False),
@@ -1457,6 +1493,7 @@ def _constant(year: int) -> UnitChoice:
         ("not adjusted for inflation", _constant(2015), False),
         ("unadjusted for inflation", _constant(2015), False),
         ("without inflation adjustment", _constant(2015), False),
+        ("switch to current health spending", _CURRENT_CHOICE, False),
         ("And in 2015 dollars?", _CURRENT_CHOICE, False),
         ("in constant 2015 dollars", _constant(2024), False),
         ("constant prices, base year 2015", _constant(2024), False),
@@ -1935,6 +1972,38 @@ async def test_a_follow_up_keeps_the_last_answers_prices_unless_they_were_one_ye
             _CURRENT_CHOICE,
             id="chosen-then-trend",
         ),
+        pytest.param(
+            _in_currency(_UK, "EUR"),
+            ShownMoney(unit=_CURRENT_CHOICE, by_default=True),
+            _ONE_YEAR,
+            _YEAR,
+            UnitChoice(currency="EUR", prices=UnitPrices.CURRENT),
+            id="euros-after-dollars",
+        ),
+        pytest.param(
+            _in_currency(_UK, "EUR"),
+            ShownMoney(unit=_CURRENT_CHOICE),
+            _TREND,
+            _FOUND_YEARS,
+            UnitChoice(currency="EUR", prices=UnitPrices.CURRENT),
+            id="euros-over-years-after-current-dollars",
+        ),
+        pytest.param(
+            _in_currency(_UK, "EUR"),
+            ShownMoney(unit=_CURRENT_CHOICE, by_default=True),
+            _TREND,
+            _FOUND_YEARS,
+            UnitChoice(currency="EUR", prices=UnitPrices.CONSTANT, base_year=2024),
+            id="euros-over-years-after-one-years-dollars",
+        ),
+        pytest.param(
+            _in_currency(_UK, "EUR"),
+            ShownMoney(unit=_IN_2024),
+            _ONE_YEAR,
+            _YEAR,
+            UnitChoice(currency="EUR", prices=UnitPrices.CONSTANT, base_year=2024),
+            id="euros-after-constant-dollars",
+        ),
     ],
 )
 async def test_a_fetch_and_a_plan_follow_the_last_money_shown_alike(
@@ -1946,7 +2015,8 @@ async def test_a_fetch_and_a_plan_follow_the_last_money_shown_alike(
 ) -> None:
     fetched = await _conversation(dataset, fetches={dataset.id: scope}, last=[last])
     planned = await _conversation(dataset, last=[last])
-    await planned.propose([_uk(period=years), _totals(input_id="uk_oda")])
+    uk = _uk(period=years).model_copy(update={"source_spec_id": dataset.id})
+    await planned.propose([uk, _totals(input_id="uk_oda")])
 
     units = [each["unit"] for each in _shown(planned)]
     assert units == [each.unit.model_dump(exclude_none=True) for each in last_money(fetched.state)]
@@ -2052,32 +2122,29 @@ def test_kept_prices_are_said_to_follow_the_last_ones_only_where_the_rule_kept_t
 
 
 @pytest.mark.parametrize(
-    ("earlier", "taken", "reason"),
-    [
-        pytest.param((), False, None, id="first-answer"),
-        pytest.param((_CONSTANT_2024,), False, price_gate._ALIKE_PRICES, id="later-answer"),
-        pytest.param((_CONSTANT_2024,), True, price_gate._ALIKE_TAKEN, id="after-its-ratio"),
-    ],
+    "earlier",
+    [pytest.param((), id="first-answer"), pytest.param((_CONSTANT_2024,), id="later-answer")],
 )
 def test_new_prices_are_compared_with_those_of_an_earlier_answer(
-    earlier: tuple[dict[str, Any], ...], taken: bool, reason: str | None
+    earlier: tuple[dict[str, Any], ...],
 ) -> None:
     """The reader has seen none of the figures this turn fetched before."""
     state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(*earlier)}}
     part = Part(_key(_US), _US.id, spec_block_view(_US.part))
     shown = _CURRENT_CHOICE if earlier else _IN_2024
-    show_money(state, [PartMoney(part, ShownMoney(unit=shown, taken=taken))])
+    show_money(state, [PartMoney(part, ShownMoney(unit=shown))])
 
     said = moved_prices(state, [PartMoney(part, ShownMoney(unit=_CURRENT_CHOICE))])
 
-    assert [each.endswith(reason or "") for each in said] == [True] * len(earlier)
+    assert len(said) == len(earlier)
+    assert all("constant 2024" in each.split(", while ")[1] for each in said)
 
 
 @pytest.mark.parametrize(
     ("last", "us", "setup", "with_ratio", "reason"),
     [
         pytest.param(
-            ShownMoney(unit=_CURRENT_CHOICE, by_default=True),
+            [ShownMoney(unit=_CURRENT_CHOICE, by_default=True)],
             _US,
             None,
             False,
@@ -2085,42 +2152,7 @@ def test_new_prices_are_compared_with_those_of_an_earlier_answer(
             id="one-year-then-several",
         ),
         pytest.param(
-            ShownMoney(unit=_IN_2024),
-            _without_price_bases(_US),
-            None,
-            False,
-            price_gate._UNSERVED_PRICES,
-            id="not-offered",
-        ),
-        pytest.param(
-            ShownMoney(unit=_IN_2024),
-            _US,
-            "refused",
-            False,
-            price_gate._UNSERVED_PRICES,
-            id="refused",
-        ),
-        pytest.param(
-            ShownMoney(unit=_IN_2024),
-            _asked_in(_US),
-            None,
-            False,
-            price_gate._WORDED_PRICES,
-            id="words-of-the-search",
-        ),
-        pytest.param(
-            ShownMoney(unit=_IN_2024), _US, None, True, price_gate._RATIO_PRICES, id="ratio"
-        ),
-        pytest.param(
-            ShownMoney(unit=_CURRENT_CHOICE),
-            _US,
-            "earlier",
-            False,
-            price_gate._EARLIER_PRICES,
-            id="held-from-an-earlier-turn",
-        ),
-        pytest.param(
-            ShownMoney(unit=_CURRENT_CHOICE),
+            [ShownMoney(unit=_CURRENT_CHOICE)],
             _US,
             "user",
             False,
@@ -2128,19 +2160,55 @@ def test_new_prices_are_compared_with_those_of_an_earlier_answer(
             id="chosen",
         ),
         pytest.param(
-            ShownMoney(unit=_IN_2024),
+            [ShownMoney(unit=_IN_2024)], _without_price_bases(_US), None, False, None, id="lacks-it"
+        ),
+        pytest.param([ShownMoney(unit=_IN_2024)], _US, "refused", False, None, id="refused"),
+        pytest.param([ShownMoney(unit=_IN_2024)], _asked_in(_US), None, False, None, id="searched"),
+        pytest.param([ShownMoney(unit=_IN_2024)], _US, None, True, None, id="ratio"),
+        pytest.param(
+            [ShownMoney(unit=_IN_2024)],
+            _without_price_bases(_US),
+            None,
+            True,
+            None,
+            id="ratio-of-data-that-lacks-it",
+        ),
+        pytest.param([ShownMoney(unit=_CURRENT_CHOICE)], _US, "earlier", False, None, id="held"),
+        pytest.param(
+            [ShownMoney(unit=_CURRENT_CHOICE, by_default=True)],
             _US,
-            "edited",
+            "earlier",
             False,
-            price_gate._EDITED_PRICES,
-            id="kept-by-an-edit",
+            None,
+            id="held-after-one-year",
+        ),
+        pytest.param(
+            [ShownMoney(unit=UnitChoice(currency="EUR", prices=UnitPrices.CURRENT))],
+            _US,
+            None,
+            False,
+            None,
+            id="after-prices-the-data-lacks",
+        ),
+        pytest.param([ShownMoney(unit=_IN_2024)], _US, "edited", False, None, id="kept-by-an-edit"),
+        pytest.param(
+            [ShownMoney(unit=_IN_2024), ShownMoney(unit=_CURRENT_CHOICE)],
+            _US,
+            "added",
+            False,
+            None,
+            id="added-to-data-searched-in-current-prices",
         ),
     ],
 )
-async def test_a_change_of_prices_gives_the_rule_that_decided_it(
-    last: ShownMoney, us: StubDataset, setup: str | None, with_ratio: bool, reason: str
+async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
+    last: list[ShownMoney],
+    us: StubDataset,
+    setup: str | None,
+    with_ratio: bool,
+    reason: str | None,
 ) -> None:
-    conversation = await _conversation(us, _FR)
+    conversation = await _conversation(us, _asked_in(_FR) if setup == "added" else _FR)
     if setup == "edited":
         await conversation.propose([_dataset(period=_YEAR), _totals()])
         conversation.state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {}
@@ -2148,12 +2216,15 @@ async def test_a_change_of_prices_gives_the_rule_that_decided_it(
         conversation.translation.refusal = {"code": "recipe_not_declared", "message": "none"}
     decisions = {_key(_US): _BY_DEFAULT} if setup == "earlier" else {}
     conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
-        "money_shown": with_money((), [last]),
+        "money_shown": with_money((), last),
         "price_decisions": decisions,
     }
     if setup == "user":
         _decide(conversation.state, _US, _BY_USER)
     plan = [_dataset(), _totals(), *([_fr(), _ratio()] if with_ratio else [])]
+    if setup == "added":
+        _decide(conversation.state, _US, _BY_DEFAULT)
+        plan = [_dataset(), _fr(), _sum("both", "us_oda", "fr_oda")]
 
     if setup == "edited":
         await _edit(conversation, plan)
@@ -2162,7 +2233,21 @@ async def test_a_change_of_prices_gives_the_rule_that_decided_it(
 
     money = plan_money(conversation.state, conversation.plan, ())
     (said,) = moved_prices(conversation.state, money)
-    assert said.endswith(reason)
+    assert said.partition(". ")[2] == (reason or "")
+
+
+async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
+    """French aid searched in euros, after US aid of one year in US dollars."""
+    french = _in_currency(_FR, "EUR")
+    conversation = await _conversation(french)
+    last = ShownMoney(unit=_CURRENT_CHOICE, by_default=True)
+    conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": with_money((), [last])}
+
+    await conversation.propose([_fr(french, period=_YEAR), _totals(input_id="fr_oda")])
+
+    money = plan_money(conversation.state, conversation.plan, ())
+    (said,) = moved_prices(conversation.state, money)
+    assert "EUR" in said and ". " not in said
 
 
 @pytest.mark.parametrize(
@@ -2201,7 +2286,7 @@ async def test_an_edit_whose_prices_do_not_serve_what_it_adds_says_they_changed(
     assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
     [said] = PRICES_MOVED_SLOT.read(conversation.state)
     assert "constant 2024" in said and "current" in said
-    assert said.endswith(price_gate._UNSERVED_PRICES)
+    assert ". " not in said
 
 
 @pytest.mark.parametrize("operation", ["ratio", "sum", "comparison"])
@@ -2903,40 +2988,6 @@ def _currency_of(value: Any, currency: str) -> Any:
         .replace('"USD"', f'"{currency}"')
         .replace("CurrencyUSD", f"Currency{currency}")
     )
-
-
-def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
-    """`dataset` served in `currency` at current prices instead of US dollars: another
-    part, its part listing current `currency` active, then current and constant 2024
-    US dollars with the ready edits storing it in them, and route 7 converting it to
-    `currency` and US dollars alike."""
-    served = {"currency": currency, "prices": "current"}
-    definition = {**dataset.definition, "unit": served}
-    restated = _restated(dataset, minted_id(definition), definition, unit_ref=_unit_ref(served))
-    (usd,) = restated.currencies
-    years = usd["current"]["coverage"]
-    own = {
-        "id": currency,
-        "label": currency,
-        "current": {"coverage": years, "active": True},
-        "constant": {
-            **usd["constant"],
-            "edit": {
-                "base": restated.id,
-                "set": {"unit": {**served, "prices": "constant", "base_year": 2024}},
-            },
-        },
-    }
-    current_usd = {"currency": "USD", "prices": "current"}
-    usd = {
-        **usd,
-        "current": {
-            "coverage": years,
-            "active": False,
-            "edit": {"base": restated.id, "set": {"unit": current_usd}},
-        },
-    }
-    return replace(restated, currencies=(own, usd))
 
 
 def _decision_unit(state: Any, block: Mapping[str, Any]) -> tuple[str, UnitChoice | None]:

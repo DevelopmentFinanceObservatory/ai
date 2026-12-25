@@ -73,7 +73,7 @@ from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, is_code_written
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, Plan
-from harness.plan.model.requirements import Unit
+from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASK_BREAKDOWNS_SLOT,
@@ -281,6 +281,33 @@ async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
     assert stored is not None
     readings = Readings.from_state(turn.state, plan=after)
     _same_plan(readings, _stated_proposal(after, turn.state), lower(stored, readings))
+
+
+async def test_a_switch_and_its_reverse_end_at_the_first_plans_data() -> None:
+    """From the sum to the mean and back, the plan reading its series as a priced copy."""
+    turn = await _Turn.open(ZAMBIA)
+    await turn.script([[("plan", ZAMBIA_DEBT)]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+    first = _plan(turn)
+    for chosen in ("mean", "sum"):
+        done = await turn.run(_pick_input(turn, _plan(turn), "debt_total_years", chosen))
+        assert isinstance(done, Next) and done.label == "ok", done
+
+    last = _plan(turn)
+    pins = [
+        [
+            each.source_spec_id
+            for each in plan.evidence_requirements
+            if isinstance(each, DatasetRequirement)
+        ]
+        for plan in (first, last)
+    ]
+    assert pins[0] == pins[1]
+    stored = load_program(turn.state, last)
+    assert stored is not None
+    readings = Readings.from_state(turn.state, plan=last)
+    _same_plan(readings, _stated_proposal(last, turn.state), lower(stored, readings))
 
 
 _FRANCE_TO_AFRICA = {

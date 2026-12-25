@@ -207,13 +207,13 @@ def price_decision(
 
 
 def read_price_decision(
-    state: SessionState, keys: Iterable[str], *, before_turn: bool = False
+    state: SessionState, keys: Iterable[str]
 ) -> tuple[dict[str, Any], str] | None:
     """The decision on the prices of the part `keys` name, and the key it is
     held under, read by the one read rule
     (`harness.cards.units.price_decisions.read_decision`) over this turn's decisions and
-    the earlier turns' (the prior ledger's `price_decisions`), or the earlier turns' alone
-    (`before_turn`), each raw spec_id key resolved as `resolve_part` resolves it."""
+    the earlier turns' (the prior ledger's `price_decisions`), each raw spec_id key resolved as
+    `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
     definitions = definitions_on_record(state)
@@ -225,8 +225,9 @@ def read_price_decision(
             on_record = _blocks_on_record(state)
         return part_key(spec_id, block=_block_in(on_record, spec_id), definition_of=definitions)
 
-    this_turn = {} if before_turn else ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
-    return read_decision(this_turn, earlier, keys=keys, key_of=key_of)
+    return read_decision(
+        ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state), earlier, keys=keys, key_of=key_of
+    )
 
 
 def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, Any]) -> None:
@@ -354,7 +355,12 @@ _NOT_ADJUSTED: Final = (
     r"\b(?:unadjusted|(?:not|non|no|without)[ -]"
     r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+))\b"
 )
-_CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}"
+# "Switch to current" names prices where nothing they could belong to follows.
+_TO_CURRENT: Final = (
+    r"\b(?:switch|change|convert|move|go|put|turn)\w*\b[^.;?!]{0,40}? (?:in)?to current"
+    r"(?=\s*(?:$|[.,;?!]|(?:ones?|instead|please|and|again)\b))"
+)
+_CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}|{_TO_CURRENT}"
 _CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
 _CONSTANT_ALONE: Final = (
     r"\b(?:constant|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
@@ -548,13 +554,12 @@ def with_money(shown: Iterable[Any], money: Iterable[ShownMoney]) -> list[dict[s
 class PartMoney(NamedTuple):
     """The money an answer showed a part in; `stated` where the read named its unit, so its
     prices were no default; `trend` where the part is read over several years, for which
-    constant prices are the default; and `divided` where a ratio of money reads it too."""
+    constant prices are the default."""
 
     part: Part
     shown: ShownMoney
     stated: bool = False
     trend: bool = False
-    divided: bool = False
 
 
 def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
@@ -617,14 +622,10 @@ def last_seen(state: SessionState) -> list[ShownMoney]:
     return [ShownMoney.model_validate(each) for each in shown]
 
 
-def shown_this_turn(state: SessionState) -> list[ShownMoney]:
-    """The money this turn's answers show so far, oldest first."""
-    return [ShownMoney.model_validate(each) for each in ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)]
-
-
 def last_shown(state: SessionState) -> list[ShownMoney]:
-    """The money this turn's answers showed (`shown_this_turn`), or before any, `last_seen`."""
-    return shown_this_turn(state) or last_seen(state)
+    """The money this turn's answers showed, or before any, `last_seen`, oldest first."""
+    shown = ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)
+    return [ShownMoney.model_validate(each) for each in shown] or last_seen(state)
 
 
 def last_money(state: SessionState) -> list[ShownMoney]:

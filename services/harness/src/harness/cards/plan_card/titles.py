@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import typing
 from collections.abc import Callable, Mapping, Sequence
-from types import MappingProxyType
 
 from common.reading.lists import joined
 
@@ -85,61 +84,23 @@ def _step_order(shown: Plan) -> list[str]:
     return [*stepped, *(r.id for r in shown.evidence_requirements if r.id not in stepped)]
 
 
-# The plan card's title when no ask of the user's titles it (`card_title`).
-_PLAN_TITLE = "Research plan"
-
-
-# A currency in words, "US dollars" or "Saudi riyals", and the codes read as one with no
-# prices named. A code of three capitals can be a place or a measure, as "GDP" is.
-_CURRENCY: typing.Final = (
-    r"(?:(?:[A-Z][\w.]*|international|pounds?) ){0,3}(?:dollar|euro|pound|yen|yuan|renminbi|"
-    r"franc|kron[ae]|kronor|kroner|peso|rand|rupee|rupiah|ri[ya]al|dinar|dirham|shilling|naira|"
-    r"cedi|birr|kwacha|lira|baht|ringgit|zloty|forint|koruna|shekel|taka|ruble|rouble|hryvnia|"
-    r"tenge)s?(?: sterling)?|USD|EUR|GBP"
+# The words and signs of an ask that name money, prices or a currency.
+_MONEY_WORDS: typing.Final = re.compile(
+    r"[$\u20ac\u00a3\u00a5]"
+    r"|\b(?i:prices?|money|currenc(?:y|ies)|constant|nominal|real|deflat\w+|inflation|adjusted|unadjusted"
+    r"|current(?! account)|dollars?|euros?|pounds?|sterling|yen|yuan|renminbi|francs?|kron[ae]r?"
+    r"|kron[ao]s|kronor|pesos?|rands?|rupees?|rupiah|ri[ya]als?|dinars?|dirhams?|shillings?|naira"
+    r"|cedis?|birr|kwacha|lira|baht|ringgit|zloty|forint|koruna|shekels?|taka|won|rou?bles?|hryvnia"
+    r"|tenge|SDRs?)\b"
+    r"|\b(?:USD|EUR|GBP|JPY|CNY|CHF|CAD|AUD|NZD|SEK|NOK|DKK|KRW|INR|BRL|MXN|ZAR|KES|NGN|GHS|TZS"
+    r"|UGX|ETB|XOF|XAF|EGP|SAR|AED|TRY|PLN|HUF|CZK|LCU|PPP)(?:\d|\b)"
 )
-# Prices in words: "current US dollars", "constant 2022 EUR", "2015 prices", "real terms".
-_PRICES: typing.Final = (
-    r"(?:(?i:current|constant(?: \d{4})?|\d{4}(?: constant)?|nominal|real)[ -]"
-    rf"(?:(?:{_CURRENCY})(?: prices)?|(?i:prices|terms))|(?i:constant) \d{{4}} [A-Z]{{3}})\b"
-)
-# Whose prices, after them: ", donor prices" or " (donor prices)".
-_DEFLATED_BY: typing.Final = (
-    r"(?:,? (?:at )?(?:donor|provider|recipient|national)(?:'s)? prices"
-    r"| \((?:at )?(?:donor|provider|recipient|national)(?:'s)? prices\))?"
-)
-_PRICES_CLAUSE: typing.Final = re.compile(
-    rf" \((?:(?:in|at) )?(?:{_PRICES}|{_CURRENCY}){_DEFLATED_BY}\)"
-    rf"|,? (?:(?:measured|expressed) )?(?:in|at) (?:{_PRICES}|(?:{_CURRENCY})\b){_DEFLATED_BY}"
-    rf"|, {_PRICES}{_DEFLATED_BY}"
-)
-_PRICES_NAMED: typing.Final = re.compile(_PRICES)
 
 
-def without_prices(ask: str) -> str | None:
-    """`ask`, the words of a brief, with no word of the prices or the currency of its figures,
-    which the plan's steps state as served; `None` where the words name prices some other way.
-    An amount of money, as in "more than 200 million US dollars", stays."""
-    left = _PRICES_CLAUSE.sub("", ask).strip()
-    return None if _PRICES_NAMED.search(left) else left
-
-
-def card_title(plan: Plan, labels: Mapping[str, str] = MappingProxyType({})) -> str:
-    """The plan card's title: the ask the answering step answers (`answer_step`), in the
-    user's words with its first letter raised and no prices (`without_prices`); the first ask
-    when that step answers none by name. Where the prices cannot be left out of its words, the
-    title is the label of the step answering it, by its id in `labels`. `_PLAN_TITLE` for a
-    plan given no asks, or whose ask holds no words."""
-    requirement_id = answer_requirement(plan, shown_plan(plan))
-    number = answering_results(plan).get(requirement_id) if requirement_id else None
-    if number is None and plan.asks:
-        number = 0
-    ask = without_prices(plan.asks[number]) if number is not None else ""
-    if ask is None and plan.translation is not None:
-        steps = [op.id for op in plan.translation.operations if op.requirement_id == requirement_id]
-        ask = next((labels[step] for step in steps if step in labels), None)
-    if not ask:
-        return _PLAN_TITLE
-    return f"{ask[0].upper()}{ask[1:]}"
+def names_money(ask: str) -> bool:
+    """Whether `ask`, the words of a brief, names money, prices or a currency in any way, and so
+    could name other ones than the plan is served in."""
+    return _MONEY_WORDS.search(ask) is not None
 
 
 def card_summary(plan: Plan) -> str | None:

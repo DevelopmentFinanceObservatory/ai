@@ -48,6 +48,7 @@ from harness.cards.plan_card.sentence_tables import (
     decline_reason,
 )
 from harness.cards.plan_card.sentences import failure_sentence
+from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes.planning import planner_ask_pause
 from harness.graph.seeds import SEED_STEP_TOOL
 from harness.pipeline.contracts import HarnessCode, ResolverError
@@ -111,7 +112,7 @@ from harness.studio.translate.details import (
     plan_approved,
 )
 from harness.studio.translate.fatal import _timeout_refusal, stream_fatal
-from harness.studio.translate.questions import planner_question
+from harness.studio.translate.questions import plan_from_payload, planner_question
 from harness.studio.translate.recording import (
     ExecutorRecord,
     RecordingExecutor,
@@ -5407,24 +5408,37 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
 
 
 @pytest.mark.parametrize(
-    ("ask", "shown"),
+    ("ask", "by_step"),
     [
-        ("health share of US ODA in 2023, in constant 2020 euros", "ealth share of US ODA in 2023"),
-        # Named some other way, the prices give way to the label of the answering step.
-        ("health in constant and current euros", "ealth as a share of official development"),
+        ("Health share of US ODA in 2023, in constant 2020 euros and in current ones", True),
+        ("Health share of ODA from euro area countries", True),
+        ("Health share of US ODA in 2023", False),
     ],
 )
-def test_a_plan_card_states_the_prices_served_and_none_of_its_asks(ask: str, shown: str) -> None:
-    """The plan reads current US dollars, whatever prices the brief's words name."""
-    payload = {**recorded_payload("long"), "asks": [ask]}
+def test_an_ask_that_names_money_goes_by_its_step_on_the_card_and_to_the_model(
+    ask: str, by_step: bool
+) -> None:
+    """The plan reads current US dollars, whatever prices the brief's words name. Any other ask
+    stands word for word."""
+    recorded = recorded_payload("long")
+    (answered,) = recorded["answered"]
+    other = "And which year had the largest share?"
+    payload = {
+        **recorded,
+        "asks": [ask, other],
+        "answered": [answered, {**answered, "ask": 1}],
+    }
+    label = "Health as a share of official development assistance"
 
     frame = _translator()._interrupt_frames(_card(payload))[-1]
 
     assert isinstance(frame, PlanProposed)
-    assert frame.asks is not None
-    for words in (frame.title, frame.asks[0].ask):
-        assert words[1:].startswith(shown)
-        assert "euros" not in words
+    (answering,) = [step for step in frame.steps if step.gives_answer]
+    assert answering.label == label
+    shown = label if by_step else ask
+    assert [frame.title, *(each.ask for each in frame.asks or ())] == [shown, shown, other]
+    record = PlanRecord.from_plan(plan_from_payload(payload))
+    assert [each.ask for each in record.asks] == [shown, other]
 
 
 async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(

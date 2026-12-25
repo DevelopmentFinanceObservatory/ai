@@ -630,15 +630,16 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
 
 
 def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
-    """Each ask `plan` carries, with the steps answering it or its decline
+    """Each ask `plan` carries, in the words its card shows
+    (`harness.cards.plan_card.display.shown_asks`), with the steps answering it or its decline
     (`harness.cards.plan_card.steps`)."""
     return tuple(
         PlanAsk(
-            ask=str(row["ask"]),
+            ask=ask,
             outputs=tuple(cast("list[str]", row["answered_by"])),
             declined=cast("UnsupportedOperation | None", row["declined"]),
             not_computed=cast("str | None", row["not_computed"]),
             dropped=bool(row["dropped"]),
         )
-        for row in steps_.ask_rows(plan)
+        for ask, row in zip(plan_display.shown_asks(plan), steps_.ask_rows(plan), strict=True)
     )

@@ -42,12 +42,14 @@ over several years and current prices over one. Current prices that were only th
 for a single year bind no later plan over several. The unit a ratio
 or a share took its amounts in stands in where a turn showed no money
 (`harness.turn.price_gate.plan_money`). An answer in other prices than the
-last earlier turn that showed money says so and why, and so does one in current prices of
-data the conversation holds in constant ones by default. One that this order keeps in the
+last earlier turn that showed money says so, and so does one in current prices of
+data the conversation holds in constant ones by default. Either gives a reason only where
+the user chose the prices, or where a trend follows one year's default. One that this order keeps in the
 same prices says it follows them (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
 default give way to current ones over years they are not served for. A plan's default lasts
 the conversation once an answer has shown its figures (`harness.turn.slots.units.show_money`).
 A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
+keeps the currency its data was searched in, as a plan reading that data alone does,
 and takes the unit another fetch of its turn chose. Words
 that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
 money by money is read in current prices unless the user chose a unit or the conversation
