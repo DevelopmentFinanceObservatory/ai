@@ -96,9 +96,6 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "leave out the side the other holds, as the larger one is already their total"
     ),
-    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
-        "show the two figures apart, and decline the total and any share of it"
-    ),
     CompileIssueCode.DEGENERATE_SIDES: (
         "read the part and the whole apart; where they are the same parties, the part is the "
         "whole, so decline the share"

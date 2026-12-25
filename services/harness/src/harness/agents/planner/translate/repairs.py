@@ -183,7 +183,6 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.DEGENERATE_SIDES
             | CompileIssueCode.SUM_SIDES_OVERLAP
             | CompileIssueCode.SUM_OVERLAP_UNDECIDED
-            | CompileIssueCode.SUM_MEMBERS_UNSTATED
             | CompileIssueCode.FAMILY_UNSUMMABLE
             | CompileIssueCode.SUM_UNITS_DIFFER
             | CompileIssueCode.SHARE_UNITS_DIFFER
@@ -317,9 +316,6 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
         "add two sources whose families bind one property to different codes, such as two "
         "sectors; to total entities of one series, aggregate it"
-    ),
-    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
-        "give each side's figure on its own, and decline the total and anything computed from it"
     ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "set the requirement's `stat_vars` to 'separate', or ask for a measure that names one "

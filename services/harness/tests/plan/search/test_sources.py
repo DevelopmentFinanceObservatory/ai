@@ -35,6 +35,7 @@ from harness.plan.search.families import (
     FamilyOverlap,
     UnreadSlotBindingError,
     definition_slot_codes,
+    entity_scopes_disjoint,
     family_overlap,
     is_family,
     pinned_stat_var,
@@ -49,7 +50,7 @@ from harness.plan.search.groups import (
     wire_groups,
 )
 from harness.plan.terms.records import Breakdown, BreakdownDimension
-from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
+from harness.plan.terms.workflow import BoundEntity, ResolvedEntity, ResolvedGroup, SelectedSource
 from testkit import identity_v2
 
 from ...support.agents.v2_flow_parts import FlowDataset
@@ -858,3 +859,34 @@ def test_a_name_stating_total_of_is_its_groups_total_and_no_served_party(
 
     assert [(g.ref, g.label, g.total) for g in answer_groups(part)] == groups
     assert [entity["ref"] for entity in _entities(part)] == served
+
+
+@pytest.mark.parametrize(
+    ("other", "apart"),
+    [("DACAfrica", False), ("africa", False), ("DACAsia", True), ("country/KEN", True)],
+    ids=["its-total", "its-own-node", "another-region", "a-country-it-holds"],
+)
+def test_a_regions_total_is_one_party_by_either_of_its_nodes(other: str, apart: bool) -> None:
+    africa, beside = (
+        SelectedSource(
+            spec_id="spec_" + digit * 32,
+            sentence="ODA",
+            has_data=True,
+            entities=(ResolvedEntity(role="destination", ref=ref, label=ref),),
+            groups=groups,
+        )
+        for digit, ref, groups in (
+            (
+                "a",
+                "DACAfrica",
+                (
+                    ResolvedGroup(
+                        role="destination", label="Africa", ref="africa", total="DACAfrica"
+                    ),
+                ),
+            ),
+            ("b", other, ()),
+        )
+    )
+
+    assert entity_scopes_disjoint(africa, beside) is apart

@@ -1871,7 +1871,6 @@ _REPAIRED = {
     "sector_unsplit",
     "share_axis_required",
     "share_key_unknown",
-    "sum_members_unstated",
     "sum_sides_overlap",
     "window_outside_period",
 }

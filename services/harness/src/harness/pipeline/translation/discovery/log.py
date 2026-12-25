@@ -170,11 +170,8 @@ class DiscoveryRecord(StrictModel):
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
 
-    `tool == "outsiders"` records the read of which countries and sets the plan names are
-    outside the total its one `spec_ids` source binds (`read_outsiders`), which
-    spends no budget either; those found are on that source's set
-    (`ResolvedGroup.outside`, `inside`), and a failed read is `transport_failed` with the
-    error as its `detail`.
+    `tool == "outsiders"` is on stored logs alone, for a read of which places a set's
+    total holds (`ResolvedGroup.outside`, `inside`). No call records it.
 
     `rows` holds, by spec_id, the wording of each source this call recorded
     (`RecordedRows`, `DiscoveryLog.with_record`): a `search` record's answer,

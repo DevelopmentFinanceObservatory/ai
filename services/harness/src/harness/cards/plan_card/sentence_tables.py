@@ -191,10 +191,6 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "it is not known whether the parts of a sum overlap, so adding them could count "
         "values twice"
     ),
-    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
-        "the source does not list which countries a group or region in the sum holds, so "
-        "adding the parts could count some aid twice"
-    ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
     ),

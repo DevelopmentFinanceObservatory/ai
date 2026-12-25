@@ -26,7 +26,6 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.search_gap import UNREAD_IN_FULL, Gap
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
-from data_mcp.upstream.errors import UpstreamError
 from fastmcp import FastMCP
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.entry_ends import not_ready
@@ -1255,59 +1254,29 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
     assert [source.entity_refs for source in workflow.sources] == [{"kenya": "country/KEN"}]
 
 
-_TWO_OF_AFRICA = frozenset({"country/KEN", "country/NGA"})
-_ALL_COUNTRIES = _TWO_OF_AFRICA | {"country/IND"}
-
-
 @pytest.mark.parametrize(
-    ("other", "listed", "every_country", "of_all", "refused"),
+    ("other", "of_all"),
     [
-        (("India", "country/IND"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, None),
-        (("India", "country/IND"), _TWO_OF_AFRICA, _ALL_COUNTRIES, True, None),
-        (("Kenya", "country/KEN"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, "sum_sides_overlap"),
-        (("Kosovo", "country/XKS"), _TWO_OF_AFRICA, _ALL_COUNTRIES, False, "sum_members_unstated"),
-        (("India", "country/IND"), frozenset(), _ALL_COUNTRIES, False, "sum_members_unstated"),
-        (("India", "country/IND"), _TWO_OF_AFRICA, frozenset(), False, "sum_members_unstated"),
-        (("India", "country/IND"), None, _ALL_COUNTRIES, False, "sum_members_unstated"),
+        (("India", "country/IND"), False),
+        (("India", "country/IND"), True),
+        (("Kenya", "country/KEN"), False),
+        (("Middle East (DAC)", "DACMiddleEast"), False),
     ],
-    ids=[
-        "outside",
-        "of-every-recipient",
-        "inside",
-        "on-no-list",
-        "region-lists-none",
-        "un-lists-none",
-        "unread",
-    ],
+    ids=["outside", "of-every-recipient", "inside", "another-region"],
 )
-async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_country_is_outside(
+async def test_a_region_and_another_place_are_summed_wherever_the_place_lies(
     draft: DraftFactory,
     requirement: RequirementFactory,
     decision: DecisionFactory,
     core: TranslatorCore,
     context_holding: ContextHolding,
-    monkeypatch: pytest.MonkeyPatch,
     other: tuple[str, str],
-    listed: frozenset[str] | None,
-    every_country: frozenset[str],
     of_all: bool,
-    refused: str | None,
 ) -> None:
-    """Of the aid to Africa and one country, the share to Africa: two datasets of one family,
-    Africa's read as its published total. Search lists no member of the total, so the graph's
-    list of the region's countries shows whether the sum counts a flow twice. A share of the
-    aid to every recipient (`of_all`) reads a third total, which the graph lists no countries
-    for and no sum adds, so it is not asked for."""
-
-    async def countries(nodes: list[str]) -> dict[str, frozenset[str]]:
-        if set(nodes) != {"africa", "groups/UN"}:
-            raise UpstreamError(status=400, code="request_invalid", detail="no list")
-        if listed is None:
-            raise resolution_error
-        return {"africa": listed, "groups/UN": every_country}
-
-    resolution_error = UpstreamError(status=None, code=None, detail="the graph door timed out")
-    monkeypatch.setattr(resolution, "list_countries", countries)
+    """Of the aid to Africa and one place, the share to Africa: two datasets of one family,
+    Africa's read as its published total. The sum compiles with the place inside the region
+    or outside it, since the two are different figures and dfo-apis warns where one holds
+    the other. A share of the aid to every recipient (`of_all`) reads a third total."""
     name, node = other
     bound = {
         SPEC_KENYA: "DACAfrica",
@@ -1392,18 +1361,7 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
 
     result = await run_translate(context.state, core=core)
 
-    [read] = [r for r in load_log(context.state).records if r.tool == "outsiders"]
-    assert read.transport_failed is (listed is None or not every_country)
-    if refused is None:
-        assert result["outcome"] == "ok", result
-        return
-    assert result["referral"]["kind"] == ReferralKind.REQUIREMENT_NEEDS_REPAIR.value, result
-    assert result["referral"]["constraint"] == refused
-    [told] = translation_problems(result["referral"])
-    assert told["say"].endswith(".")
-    assert (f"whether Africa (DAC) holds {name}" in told["say"]) is (
-        refused == "sum_members_unstated"
-    )
+    assert result["outcome"] == "ok", result
 
 
 @pytest.mark.parametrize(

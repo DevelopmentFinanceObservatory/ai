@@ -114,8 +114,6 @@ class TypedNameLookup(BaseModel):
 class Page(BaseModel):
     items: list[dict[str, Any]]
     next_page_token: str | None = None
-    # Codes for what the listing leaves out, such as `membership_incomplete`.
-    gaps: list[str] = []
 
 
 async def pages(
@@ -125,25 +123,13 @@ async def pages(
     params: Mapping[str, object],
     deadline: CallDeadline | None = None,
 ) -> AsyncIterator[list[dict[str, Any]]]:
-    """The items of each page of a Graph listing (`walk`)."""
-    async for page in walk(client, route, params=params, deadline=deadline):
-        yield page.items
-
-
-async def walk(
-    client: UpstreamClient,
-    route: str,
-    *,
-    params: Mapping[str, object],
-    deadline: CallDeadline | None = None,
-) -> AsyncIterator[Page]:
     """Walk a Graph listing as one bounded, cursor-checked read."""
     query = dict(params)
     cursors: set[str] = set()
     for _ in range(_MAX_PAGES):
         response = await client.request("GET", route, route=route, params=query, deadline=deadline)
         page = Page.model_validate(response.json())
-        yield page
+        yield page.items
         if page.next_page_token is None:
             return
         if page.next_page_token in cursors:

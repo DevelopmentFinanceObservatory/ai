@@ -40,7 +40,6 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.pipeline.translation.discovery.definitions import (
     fetch_code_paths,
-    read_outsiders,
     resolve_entity_refs,
 )
 from harness.pipeline.translation.discovery.describe import (
@@ -94,15 +93,12 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
     FirstYear,
-    RequirementSide,
     SearchUnit,
     ShareOfRequirement,
-    SumOfRequirement,
     Unit,
 )
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, block_source, outcome_from_answer
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
-from harness.plan.search.families import entity_scopes_disjoint
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources, load_plan
 from harness.plan.state.plan_slots import (
@@ -4739,101 +4735,29 @@ def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
     assert log.recorded_definition(SPEC_OTHER) is None
 
 
-def _region_total(name: str, node: str, total: str, *, digit: str) -> SelectedSource:
-    return SelectedSource(
-        spec_id="spec_" + digit * 32,
-        sentence=f"ODA to {name}",
+def test_a_stored_log_naming_the_places_a_total_holds_still_loads() -> None:
+    """A log can hold a record of tool `outsiders` and a set stating `inside` and
+    `outside`, which no call writes."""
+    source = SelectedSource(
+        spec_id="spec_" + "a" * 32,
+        sentence="ODA to Africa",
         has_data=True,
-        entities=(ResolvedEntity(role="destination", ref=node, label=name),),
-        groups=(ResolvedGroup(role="destination", label=name, ref=node, total=total),),
+        groups=(
+            ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),
+        ),
     )
-
-
-_KEN, _IND, _HKG, _SHN = "country/KEN", "country/IND", "country/HKG", "country/SHN"
-
-
-@pytest.mark.parametrize(
-    ("asian", "africa", "asia", "apart"),
-    [
-        ({_IND}, ({_SHN}, False), ({_HKG}, True), True),
-        ({_IND}, ({_SHN}, True), ({_HKG}, True), True),
-        ({_IND}, ({_SHN}, False), ({_HKG}, False), False),
-        ({_IND}, ({_SHN}, True), ({_HKG, _SHN}, True), False),
-        ({_IND, _KEN}, None, None, False),
-        (set(), None, None, False),
-        ({_IND}, None, None, False),
-    ],
-    ids=[
-        "one-complete",
-        "both-complete",
-        "both-incomplete",
-        "a-shared-territory",
-        "a-shared-country",
-        "no-countries-listed",
-        "territories-unread",
-    ],
-)
-async def test_two_regions_are_apart_where_their_lists_share_no_place(
-    asian: set[str],
-    africa: tuple[set[str], bool] | None,
-    asia: tuple[set[str], bool] | None,
-    apart: bool,
-) -> None:
-    """Territories are asked for only where the two lists of countries differ."""
-    sources = {
-        "africa": _region_total("Africa", "africa", "DACAfrica", digit="a"),
-        "asia": _region_total("Asia", "asia", "DACAsia", digit="b"),
-    }
-    read: list[set[str]] = []
-
-    async def countries(nodes: Any) -> dict[str, frozenset[str]]:
-        return {
-            "groups/UN": frozenset({_KEN, _IND}),
-            "africa": frozenset({_KEN}),
-            "asia": frozenset(asian),
-        }
-
-    async def territories(nodes: Any) -> dict[str, resolution.MemberList]:
-        read.append(set(nodes))
-        if africa is None or asia is None:
-            raise UpstreamError(status=None, code=None, detail="the graph door timed out")
-        return {
-            node: resolution.MemberList(members=frozenset(members), complete=complete)
-            for node, (members, complete) in (("africa", africa), ("asia", asia))
-        }
-
-    pairs = await read_outsiders(
-        revision="rev",
-        requirements=[
-            SumOfRequirement(
-                id="total",
-                decision_ids=("measure",),
-                left=RequirementSide(input_id="africa"),
-                right=RequirementSide(input_id="asia"),
-            ),
-            *(
-                DatasetRequirement(
-                    id=id_,
-                    decision_ids=["measure"],
-                    measure="official development assistance",
-                    entities=[Entity(name=source.entities[0].label, role="recipient")],
-                    period=Period(start=2015, end=2024),
-                )
-                for id_, source in sources.items()
-            ),
-        ],
-        requirement_keys={id_: id_ for id_ in sources},
-        sources=sources,
-        list_countries=countries,
-        list_territories=territories,
+    record = DiscoveryRecord(
+        revision="r",
+        tool="search",
+        requirement_id="aid",
+        requirement_key="aid",
+        spec_ids=(source.spec_id,),
     )
-
-    differ = asian == {_IND}
-    assert read == ([{"africa", "asia"}] if differ else [])
-    assert [record.transport_failed for record, _ in pairs] == [differ and africa is None] * 2
-    updated = {
-        record.requirement_id: found[0] if found else sources[record.requirement_id]
-        for record, found in pairs
-        if record.requirement_id is not None
+    stored = DiscoveryLog().with_record(record, (source,)).model_dump(mode="json")
+    stored["records"][0]["tool"] = "outsiders"
+    stored["sources"]["aid"][source.spec_id]["groups"][0] |= {
+        "inside": ["country/KEN"],
+        "outside": ["country/IND"],
     }
-    assert entity_scopes_disjoint(updated["africa"], updated["asia"]) is apart
+
+    assert DiscoveryLog.model_validate(stored).model_dump(mode="json") == stored

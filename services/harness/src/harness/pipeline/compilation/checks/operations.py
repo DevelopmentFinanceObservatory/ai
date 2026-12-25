@@ -26,7 +26,6 @@ from harness.plan.search.families import (
     FamilyOverlap,
     entity_scopes_disjoint,
     family_overlap,
-    unlisted_beside,
 )
 from harness.plan.shapes.roles import window_outside
 from harness.plan.shapes.rules import ValueKind, role_named
@@ -174,13 +173,14 @@ class OperationChecks(BuildBase):
         `SUM_SIDES_OVERLAP` when a source behind one side reads the same
         definition as a source behind the other, they elected a StatVar
         in common, or one's StatVar family holds the other's, and the
-        entities they bind do not keep their rows apart: the sum would add
-        some values to themselves. `SUM_OVERLAP_UNDECIDED` when a side
+        parties they bind do not keep their figures apart: the sum would add
+        some values to themselves. Two parties of which one holds the other, Africa
+        and Kenya, are two figures, and dfo-apis warns on the sum
+        (`places_or_donors_overlap`). `SUM_OVERLAP_UNDECIDED` when a side
         lists no members and the two identities cannot show the families
         apart (`harness.plan.search.families.family_overlap`). Whether two
         distinct sources are additive is a methodological fact the plan's
-        decisions state, not one code can check. `SUM_MEMBERS_UNSTATED` when only the members of a set would
-        show the sides apart, and nothing lists them. `SUM_UNITS_DIFFER` when the
+        decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
         dataset requirements behind the sum are not all in the unit one of them
         states, one stating none being in its source's (`source_stated_unit`): the
         currency and price basis sit in the StatVar's identity, where analysis-mcp's
@@ -213,15 +213,6 @@ class OperationChecks(BuildBase):
                 "those values twice",
                 operation_id=operation.id,
             )
-        if unlisted := sorted(
-            what for code, what in found if code is CompileIssueCode.SUM_MEMBERS_UNSTATED
-        ):
-            self._issue(
-                CompileIssueCode.SUM_MEMBERS_UNSTATED,
-                f"nothing shows whether {'; '.join(unlisted)}, so the sum could count one "
-                "flow twice",
-                operation_id=operation.id,
-            )
         roots = [
             requirement
             for requirement_id in sorted({*left_roots, *right_roots})
@@ -248,17 +239,14 @@ class OperationChecks(BuildBase):
     def _sources_overlap(self, left_id: str, right_id: str) -> tuple[CompileIssueCode, str] | None:
         """What the sources two requirements' retrievals selected read in common, if anything.
 
-        Nothing when the entities they bind keep their rows apart
+        Nothing when the parties they bind keep their figures apart
         (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
 
         `SUM_SIDES_OVERLAP` with what both read when they share a definition,
         or one family holds the other, decided from the
         two identities (`harness.plan.search.families.family_overlap`):
         `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
-        show the families apart. `SUM_MEMBERS_UNSTATED` stands in for either where the
-        sides may still be apart: one binds a set's total whose members nothing lists,
-        the other a party that may be outside it
-        (`harness.plan.search.families.unlisted_beside`).
+        show the families apart.
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
@@ -266,10 +254,7 @@ class OperationChecks(BuildBase):
             return None
         if left.spec_id == right.spec_id:
             return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        issue = _family_overlap_issue(left, right)
-        if issue is not None and (unlisted := unlisted_beside(left, right)) is not None:
-            return CompileIssueCode.SUM_MEMBERS_UNSTATED, unlisted
-        return issue
+        return _family_overlap_issue(left, right)
 
     def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)

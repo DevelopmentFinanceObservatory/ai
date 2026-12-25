@@ -4770,19 +4770,11 @@ _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
 
 
-def _east_africa(*outside: str, inside: tuple[str, ...] = ()) -> tuple[ResolvedGroup, ...]:
-    """East Africa read as its published total, the graph showing `outside` are not in it and
-    `inside` are."""
-    return (
-        ResolvedGroup(
-            role="destination",
-            label="East Africa",
-            ref="eastafrica",
-            total="EastAfrica",
-            outside=outside,
-            inside=inside,
-        ),
-    )
+# East Africa read as its published total.
+_EAST_AFRICA_TOTAL = ResolvedGroup(
+    role="destination", label="East Africa", ref="eastafrica", total="EastAfrica"
+)
+_KENYA_PARTY = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
 
 
 # One family, read from its `/v2` definition, that both sides of a sum select.
@@ -4794,27 +4786,16 @@ _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
     [
         pytest.param(
             (_EAST_AFRICA,),
-            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
+            _ONE_FAMILY | {"groups": (_EAST_AFRICA_TOTAL,)},
             None,
-            id="a-region-shown-not-to-hold-it",
+            id="a-region-that-holds-it",
         ),
+        pytest.param((_EAST_AFRICA, _UGANDA), _ONE_FAMILY, None, id="a-region-beside-a-party"),
         pytest.param(
-            (_EAST_AFRICA,),
-            _ONE_FAMILY | {"groups": _east_africa("country/IND")},
-            Code.SUM_MEMBERS_UNSTATED,
-            id="a-region-shown-not-to-hold-another",
-        ),
-        pytest.param(
-            (_EAST_AFRICA,),
-            _ONE_FAMILY | {"groups": _east_africa(inside=("country/KEN",))},
+            (_KENYA_PARTY, _UGANDA),
+            _ONE_FAMILY,
             Code.SUM_SIDES_OVERLAP,
-            id="a-region-shown-to-hold-it",
-        ),
-        pytest.param(
-            (_EAST_AFRICA, _UGANDA),
-            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
-            Code.SUM_SIDES_OVERLAP,
-            id="a-region-beside-a-party",
+            id="the-recipient-beside-another",
         ),
         pytest.param((_UGANDA,), _ONE_FAMILY, None, id="other-recipient"),
         pytest.param(
@@ -4825,10 +4806,9 @@ _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
         ),
         pytest.param(None, _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="same-recipient"),
         pytest.param((), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="unscoped"),
-        pytest.param((_EAST_AFRICA,), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="a-region"),
     ],
 )
-def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
+def test_one_family_is_summed_where_each_side_binds_its_own_parties(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -4837,8 +4817,8 @@ def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
     shared: dict[str, Any],
     code: CompileIssueCode | None,
 ) -> None:
-    # ODA to Kenya plus ODA to another recipient: one family, its rows kept
-    # apart only by the recipient each side binds.
+    # ODA to Kenya plus ODA to other recipients: one family, whose figures are
+    # different ones where no recipient is on both sides.
     requirements, translation = _summed(requirement)
     family = {"served_count": None} | shared
     entities = {} if right_entities is None else {"entities": right_entities}
@@ -4855,7 +4835,6 @@ def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
     overlap = {
         Code.SUM_SIDES_OVERLAP,
         Code.SUM_OVERLAP_UNDECIDED,
-        Code.SUM_MEMBERS_UNSTATED,
     } & set(_codes(result))
     assert overlap == ({code} if code is not None else set())
 
