@@ -859,6 +859,9 @@ async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
     assert posted["derive"]["steps"][0]["by"][0] == "recipient"
     told = text_of(result)
     assert ("adds up every provider" in told) is (left_out is not None)
+    # No row names the providers, so the result states how many the total adds up.
+    added_up = {"name": "financingProvider", "axis": "origin", "count": 40}
+    assert _content(result)["derived"]["added_up"] == [added_up]
     assert "every recipient" not in told
     # Said of the group totals the version states, and of none beside them.
     assert ("DAC countries, total" in told) is bool(left_out)

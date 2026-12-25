@@ -371,7 +371,9 @@ holds fewer than two members or `search` did not count them, and when an open
 axis no word covers holds more than one member or is uncounted, since each
 member of the population would repeat once per member of it. At run time the
 retrieved series have to hold at least two distinct entities under each
-approved axis's column. A source recorded without its open entity axes is
+approved axis's column. A sum or a breakdown of the approved dataset names no
+entity on an axis it adds up, so there the count of members its result states
+(`SummedDataset.added_up`) has to be two or more. A source recorded without its open entity axes is
 discovered again for a requirement that states `across`
 (`DiscoveryLog.selectable`).
 

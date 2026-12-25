@@ -353,15 +353,22 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in stated if isinstance(entry, dict)]
 
 
+def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
+    """The roles of the base `made_from` states that a total by `by` does not keep apart."""
+    return [
+        entry
+        for entry in _dimensions(made_from)
+        if axis_of(role := str(entry.get("name"))) is not None and word_of(role) not in by
+    ]
+
+
 def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
     """The roles of the base `made_from` states that a total by `by` adds up: those outside
     `by` with several members or with no count."""
     return [
         entry
-        for entry in _dimensions(made_from)
-        if axis_of(role := str(entry.get("name"))) is not None
-        and word_of(role) not in by
-        and not (type(count := entry.get("count")) is int and count <= 1)
+        for entry in _left_out(made_from, by)
+        if not (type(count := entry.get("count")) is int and count <= 1)
     ]
 
 
@@ -482,7 +489,9 @@ def _calculated(
     notes: Sequence[str],
 ) -> ToolResult:
     """The result of a calculation. Its version states no sentence, citation or dimensions, so
-    the digest takes them from the version of the base it was built from."""
+    the digest takes them from the version of the base it was built from. `derived.added_up`
+    states the roles the total does not keep apart as that version does, each with the count of
+    its members, since no row of the total names them."""
     if doubled := reporters_summed(base.definition):
         warned: dict[str, Any] = {"warnings": [*(facts.get("warnings") or ()), *doubled]}
         facts = {**facts, **warned}
@@ -528,6 +537,7 @@ def _calculated(
             "sentence": told["sentence"],
             "citation": told["citation"],
             "dimensions": kept,
+            "added_up": _left_out(made_from, calculation.by),
         },
     )
 
