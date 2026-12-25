@@ -1360,6 +1360,20 @@ async def test_a_paired_part_with_no_series_names_its_partner_and_writes_nothing
     assert _UK.id not in (conversation.state.get(PRICE_SERIES_KEY) or {})
 
 
+async def test_a_unit_the_engine_refuses_refers_the_plan_back_in_its_words() -> None:
+    """The planner reads which base year works for the part it asked for in another unit."""
+    detail = "Constant prices in this currency work with base year 2022."
+    conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
+    conversation.translation.refused_donor = "GBR"
+    conversation.translation.refusal = {"code": "rate_coverage_gap", "message": detail}
+
+    answer = await conversation.propose(
+        [_dataset(), _uk(), _sum("both", "us_oda", "uk_oda")], translated=False
+    )
+
+    assert detail.rstrip(".") in json.dumps(answer["translation"])
+
+
 async def test_a_resolve_never_issued_is_referred_as_the_entry_out_of_time() -> None:
     """The planner entry has no time left to resolve the series of the
     decided part. The plan is referred back as discovery unavailable, marked

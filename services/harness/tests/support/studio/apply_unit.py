@@ -688,14 +688,17 @@ def change_move(title: str, change: Any) -> ChangeMove:
 
 class Places:
     """Route 7's places. It lists the places of the kind each role binds, fails when
-    `down`, and refuses the dataset and role when `refuses`."""
+    `down`, and refuses the dataset and role when `refuses`, as `refusal` where given."""
 
-    def __init__(self, *, down: bool = False, refuses: bool = False) -> None:
+    def __init__(
+        self, *, down: bool = False, refuses: bool = False, refusal: LiveApisError | None = None
+    ) -> None:
         self.asked: list[str] = []
         # The dataset each read listed places for, in order.
         self.datasets: list[str] = []
         self.down = down
         self.refuses = refuses
+        self.refusal = refusal
 
     async def __call__(
         self, *, dataset_id: str, role: str
@@ -706,6 +709,8 @@ class Places:
             raise LiveApisError(status=503, code=None, retryable=True)
         if self.refuses:
             raise LiveApisError(status=400, code="request_invalid", retryable=False)
+        if self.refusal is not None:
+            raise self.refusal
         listed = {
             "destination": (("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
             "origin": (("country/FRA", "France"), ("country/DEU", "Germany")),

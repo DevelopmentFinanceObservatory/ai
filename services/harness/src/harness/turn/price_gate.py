@@ -56,7 +56,12 @@ from harness.pipeline.contracts import HarnessCode, settled_window
 from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
-from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.pins import (
+    PartNotResolvedError,
+    engine_refusal,
+    resolved_spec,
+    unserved_cause,
+)
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.model.decisions import Decision
 from harness.plan.model.plan import Plan, pins_moved
@@ -1284,7 +1289,7 @@ async def _series_source(
                 read,
                 unit,
                 because,
-                str(exc),
+                unserved_cause(exc),
                 by_request=by_request,
                 retryable=exc.retryable and not exc.not_issued,
                 not_issued=exc.not_issued,
@@ -1295,7 +1300,7 @@ async def _series_source(
                 read,
                 unit,
                 because,
-                PART_FAULTS[exc.fault],
+                engine_refusal(exc) or PART_FAULTS[exc.fault],
                 by_request=by_request,
                 currencies=currencies,
             )

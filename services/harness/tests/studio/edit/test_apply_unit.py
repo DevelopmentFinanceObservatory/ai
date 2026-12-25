@@ -2209,6 +2209,36 @@ async def test_a_places_read_that_cannot_answer_is_refused(
     )
 
 
+@pytest.mark.parametrize(
+    ("code", "told"),
+    [("recipe_not_declared", True), ("dataset_unknown", False)],
+)
+async def test_places_the_engine_refuses_to_list_are_refused_in_its_words(
+    pg_engine: AsyncEngine, code: str, told: bool
+) -> None:
+    """The list of a card's places, and a change to one, are refused for good with the
+    engine's reason. Another refusal's detail, which names the dataset, is not shown."""
+    reason = "The conversion of these figures has no recipe."
+    app = _changes_app(pg_engine)
+    app.state.studio.place_options = Places()
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
+        app.state.studio.place_options = Places(
+            refusal=LiveApisError(status=422, code=code, retryable=False, detail=reason)
+        )
+        answers = [
+            await client.get("/api/studio/places", params=_places_query(), headers=AUTH),
+            await client.post(
+                "/api/studio/turn", json=change_body("cmp_01unit0001", SPEC, UGANDA), headers=AUTH
+            ),
+        ]
+
+    assert [
+        (answer.status_code, answer.json()["constraint_id"], reason in answer.json()["detail"])
+        for answer in answers
+    ] == [(422, "change_not_offered", told)] * 2
+
+
 class _NoDoorApis:
     """An apis that mounts no `/v2` datasets routes: route 7 answers
     `route_group_absent`."""

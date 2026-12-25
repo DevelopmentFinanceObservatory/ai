@@ -15,12 +15,13 @@ from harness.cards.units.series import Refused, Served, resolve_series, unit_edi
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_definition import held_currency_map
+from harness.plan.search.dataset_definition import held_currency_map, read_currency_offer
 from harness.wire.units import UnitChoice
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    problem,
     serving_apis,
 )
 
@@ -228,6 +229,105 @@ async def test_a_series_is_the_dataset_its_unit_edit_stores() -> None:
     assert result.edit == _route_5_body(search.posted[0])
     assert result.scope == {"window": {"start": "2020", "end": "2022"}}
     assert result.link["facets"] == {"provenance": {"ref": "p"}}
+
+
+_NO_RATE = (
+    "There is no exchange rate for Saudi riyals in 2024. "
+    "Constant prices in this currency work with base year 2023."
+)
+
+
+class _NoRateAnswer(_Search):
+    """`_Search` answering the edit with a part dfo-apis refuses for a missing rate."""
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        refusal = {"code": "rate_coverage_gap", "action": "stop", "detail": _NO_RATE}
+        part = {"index": 0, "status": "no_data", "refusal": refusal}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
+
+
+def _refusing(code: str) -> _Search:
+    """`_Search` refusing the edit under dfo-apis' `code`, its reason fenced as data-mcp
+    relays one."""
+    return _Search(
+        refusal={
+            "code": "upstream_error",
+            "upstream_code": code,
+            "fix": {"detail": f"«{_NO_RATE}»"},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("search", "told"),
+    [
+        (_refusing("rate_coverage_gap"), True),
+        (_NoRateAnswer(), True),
+        (_refusing("requested_option_unavailable"), False),
+        (_refusing("edit_changes_shape"), False),
+    ],
+    ids=["edit-refused", "part-refused", "option-refused", "another-refusal"],
+)
+async def test_a_unit_the_engine_refuses_is_refused_in_its_words(
+    search: _Search, told: bool
+) -> None:
+    """The reader who asked for a unit without a rate is told what is missing and the base
+    year that works, on a card and in a fetch. Any other refusal keeps the harness's words."""
+    unit = UnitChoice.model_validate(_CONSTANT)
+
+    card = await resubmit_unit(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
+        reading=None,
+        block=_block(_PART),
+        unit=_CONSTANT,
+        label="aid",
+    )
+    fetched = await resolve_series(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
+        part=_DATASET,
+        part_block=_block(_PART),
+        unit=unit,
+        scope=None,
+    )
+
+    assert isinstance(card, UnitRefused)
+    assert isinstance(fetched, Refused)
+    assert (card.retryable, fetched.retryable) == (False, False)
+    assert [_NO_RATE in reason for reason in (card.reason, fetched.reason)] == [told, told]
+    assert "«" not in card.reason
+
+
+async def test_a_dataset_route_7_refuses_still_moves_to_another_unit() -> None:
+    """Route 7 answers 422 for a dataset whose own unit has no rate. Its currencies are left
+    out, and a base year asked for is posted as an edit, which can serve where the dataset
+    itself cannot."""
+    search = _Search()
+    unit = {"currency": "EUR", "prices": "constant", "base_year": 2016}
+    apis = SearchStub(
+        refuse={_DATASET: problem(422, "rate_coverage_gap", "stop", _NO_RATE)},
+        malformed={_DATASET: "the copied contract lists no 422 on route 7"},
+    )
+
+    async with serving_apis(apis):
+        offered = await read_currency_offer(_DATASET)
+        result = await resubmit_unit(
+            search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            currencies=held_currency_map({_DATASET: [_HELD_EUROS]}),
+            reading=None,
+            block=_block(_PART),
+            unit=unit,
+            label="aid",
+        )
+
+    assert offered is None
+    assert apis.options == [(_DATASET, "currency"), (_DATASET, "base_year")]
+    assert search.posted == [{"spec_id": _DATASET, "set": {"unit": unit}}]
+    assert isinstance(result, UnitResubmitted)
 
 
 async def test_a_series_search_does_not_reach_is_refused_to_be_asked_again() -> None:
