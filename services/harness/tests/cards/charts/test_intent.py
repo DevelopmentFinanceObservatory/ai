@@ -82,9 +82,9 @@ _LARGEST_FIRST_2024 = {"by": "value", "direction": "descending", "period": "2024
 
 async def _studio_decision(
     row_id: str, platform: Platform
-) -> tuple[ChartIntent | ChartRefusal | Reads | None, dict[str, Any]]:
+) -> tuple[ChartIntent | ChartRefusal | Reads | None, dict[str, Any], dict[str, Any]]:
     """What `decide` gives Studio's chart of parity row `row_id`, read as
-    `make_charts` reads it, with the select Studio's chart states."""
+    `make_charts` reads it, with the select Studio's chart states and its frame's view."""
     row = ROWS[row_id]
     async with surfaces(platform) as s:
         held = await held_frame(s, row.frame)
@@ -99,19 +99,21 @@ async def _studio_decision(
             s.call.state,
             s.studio,
         )
-    return decided, select
+    return decided, select, held.view
 
 
-async def _studio_decides(row_id: str, platform: Platform) -> tuple[ChartIntent, dict[str, Any]]:
-    decided, select = await _studio_decision(row_id, platform)
+async def _studio_decides(
+    row_id: str, platform: Platform
+) -> tuple[ChartIntent, dict[str, Any], dict[str, Any]]:
+    decided, select, view = await _studio_decision(row_id, platform)
     assert isinstance(decided, ChartIntent), decided
-    return decided, select
+    return decided, select, view
 
 
 async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
     """The refusal `decide` gives Studio's chart of parity row `row_id`, with no
     write sent to dfo-apis."""
-    decided, _ = await _studio_decision(row_id, platform)
+    decided, _, _ = await _studio_decision(row_id, platform)
     assert isinstance(decided, ChartRefusal), decided
     writes = [e for e in platform.exchanges if e.method == "POST" and "components" in e.path]
     assert writes == []
@@ -121,13 +123,14 @@ async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
 async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     platform: Platform,
 ) -> None:
-    """Kenya's 143 donors on a line chart are cut to the eight largest
-    at 2024, the period most of them hold, and ordered there."""
-    decided, _ = await _studio_decides("open-trend-all", platform)
+    """Kenya's donors on a line chart are cut to the eight largest at the frame's newest
+    year, which most of them hold, and ordered there."""
+    decided, _, view = await _studio_decides("open-trend-all", platform)
+    newest = view["coverage"][-1]
 
     assert decided.cut is not None
-    assert (len(decided.select["financingProvider"]), decided.cut.period) == (8, "2024")
-    assert decided.order == _LARGEST_FIRST_2024
+    assert (len(decided.select["financingProvider"]), decided.cut.period) == (8, newest)
+    assert decided.order == {"by": "value", "direction": "descending", "period": newest}
 
 
 async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
@@ -152,11 +155,12 @@ async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
     assert refusal["fix"]["dimension"] == "financingProvider"
 
 
-async def test_a_headline_states_no_change(platform: Platform) -> None:
-    """Studio's stat card of one donor states its value and
-    no change."""
-    decided, select = await _studio_decides("open-headline-one", platform)
+async def test_a_headline_of_one_period_states_no_change(platform: Platform) -> None:
+    """Studio's stat card of one donor states its value and no change on a frame of one
+    period, whatever its figures."""
+    decided, select, view = await _studio_decides("fixed-headline-one", platform)
 
+    assert len(set(view["coverage"])) == 1
     assert (decided.select, decided.change, decided.order) == (select, None, None)
 
 

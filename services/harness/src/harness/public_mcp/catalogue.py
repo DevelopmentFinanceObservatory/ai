@@ -92,7 +92,7 @@ GLOSS = {
     "filter": "keep rows passing every predicate",
     "aggregate": "total or average over groups",
     "rank": "order entities by value, keep the top or bottom limit",
-    "share_of": "a side's share of a whole, or a quotient of two measures",
+    "share_of": "a side's share of a total that contains it, or any other quotient",
     "growth": "change between two periods, per entity",
     "compare": "right minus left, or their sum, per period",
     "join": "put two results side by side on shared keys and period",
