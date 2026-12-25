@@ -37,10 +37,10 @@ Your gcloud account needs `roles/run.invoker` on that service. Every dataset, ve
 Three flags, all off by default, move reads and writes from `/api` to the newer routes:
 
 - `V2_GRAPH_ENABLED` reads names, labels and source documentation from `/internal/graph/`. With it off they come from `/api/graph/`.
-- `V2_PRESENTATION_ENABLED` reads the chart catalogue from `/internal/presentation/catalogue`. With it off it comes from `/api/presentation/release`.
+- `V2_PRESENTATION_ENABLED` reads the chart catalogue from `/internal/presentation/catalogue`. With it off it comes from `/api/presentation/release`, and a dataset's facts and drawing from `/api/presentation/frames/`, which holds no calculated dataset. A calculation is then computed and cannot be charted.
 - `V2_COMPONENTS_ENABLED` stores charts as `/v2/components` and reads their drawings from `/internal/presentation/`. With it off they are stored as `/api/presentation/components`. A component needs a visitor whom the website names, so a chart made in a local Studio with this flag on is refused `unauthenticated`. Leave it off locally.
 
-Each flag needs `LIVE_REFRESH_PRINCIPAL`, which must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with a flag on and the variable blank. With all three off, calculations, plans and charts work without it.
+Each flag needs `LIVE_REFRESH_PRINCIPAL`, which must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with a flag on and the variable blank. With all three off, plans, calculations and charts of retrieved datasets work without it.
 
 Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`, whatever the flags: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
 

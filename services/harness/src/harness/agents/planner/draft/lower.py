@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -59,8 +58,6 @@ from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import UNSTATED_REASON
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -138,9 +135,9 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
 
     What the entry's own answers say comes before the model's `why`: a code an
     `unsupported` answer earned, then why Search gave no series for a read the ask rests
-    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. A decline
-    nothing explains is logged, and its reason claims no cause (`UNSTATED_REASON`): a code
-    another ask earned is no reason for this one."""
+    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. The reason
+    of a decline nothing explains claims no cause (`UNSTATED_REASON`): a code another ask
+    earned is no reason for this one."""
     code = UnsupportedOperation(decline.why) if decline.why in DECLINE_CODES else None
     if code in readings.earned:
         return code, None
@@ -151,7 +148,6 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
         return held, readings.decline_reasons.get(decline.ask)
     if code is not None:
         return code, None
-    logger.warning("the planner declined ask %d under no known code", decline.ask)
     return UnsupportedOperation.UNSUPPORTED_ASK, UNSTATED_REASON
 
 

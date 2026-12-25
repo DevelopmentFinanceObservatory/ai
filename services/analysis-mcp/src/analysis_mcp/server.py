@@ -143,9 +143,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     installed store.
 
     The store serves `get_data`'s mint records, which name each root the
-    runner reads, and `resolve_anchor`'s anchor records. With a durable store
-    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store
-    holds no mint record for is installed too
+    runner reads, and `resolve_anchor`'s anchor records. The dfo-apis client that
+    resolves a frame the store holds no mint record for, and reads the definitions of
+    `/v2` datasets, is installed with a durable store and without one
     (`common.materialisation.records.record_lookup.install_record_lookup`) and
     released on shutdown, which closes it once no service of the process holds
     it. The runner client (`analysis_mcp.runner.derived.runner_holder`), the client of
@@ -160,13 +160,12 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     config = settings()
     if not store_is_set():
         set_store(await _build_store(config))
-    holds_lookup = config.frame_store_bucket is not None
-    if holds_lookup:
-        install_record_lookup(base_url=config.dfo_apis_url)
+    install_record_lookup(
+        base_url=config.dfo_apis_url, names_frames=config.frame_store_bucket is not None
+    )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
-        if holds_lookup:
-            closers.push_async_callback(aclose_record_lookup)
+        closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)

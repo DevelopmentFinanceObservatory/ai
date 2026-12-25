@@ -32,6 +32,7 @@ from common.materialisation.records.record_lookup import (
     record_lookup_held,
     record_lookup_swapped,
     reset_record_lookup,
+    served_version,
     set_record_lookup,
 )
 from common.materialisation.records.record_verdict import (
@@ -476,8 +477,8 @@ async def test_the_lookup_closes_when_the_last_service_releases_it(
     store: InMemoryMaterialisationStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger=record_lookup.__name__):
-        install_record_lookup(base_url="http://apis.test")
-        install_record_lookup(base_url="http://apis.test")
+        install_record_lookup(base_url="http://apis.test", names_frames=True)
+        install_record_lookup(base_url="http://apis.test", names_frames=True)
     client = record_lookup._installed.client
     assert client is not None
     assert caplog.records == []
@@ -492,11 +493,11 @@ async def test_the_lookup_closes_when_the_last_service_releases_it(
 async def test_a_later_install_for_another_origin_shares_the_first_and_warns(
     store: InMemoryMaterialisationStore, caplog: pytest.LogCaptureFixture
 ) -> None:
-    install_record_lookup(base_url="http://apis.test")
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
     client = record_lookup._installed.client
 
     with caplog.at_level(logging.WARNING, logger=record_lookup.__name__):
-        install_record_lookup(base_url="http://other-apis.test")
+        install_record_lookup(base_url="http://other-apis.test", names_frames=True)
 
     assert record_lookup._installed.client is client
     assert [entry.levelno for entry in caplog.records] == [logging.WARNING]
@@ -510,11 +511,36 @@ async def test_a_lookup_after_the_process_closed_it_reads_as_unread(
 ) -> None:
     """A call still running while the process shuts down cannot tell that no frame is
     named, so a retry against a running process may mend it."""
-    install_record_lookup(base_url="http://apis.test")
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
     await aclose_record_lookup()
 
     assert await named_record(_FRAME, logger=_LOGGER) == NameUnread()
     assert await _verdict() == _APIS_UNREAD
+
+
+async def test_a_client_that_names_no_frames_reads_definitions_and_looks_no_frame_up(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a durable store the process holds the client for definitions alone, until a
+    service with a durable store shares it."""
+    apis = _Apis()
+    _install(apis)
+    client = record_lookup._installed.client
+    monkeypatch.setattr(record_lookup, "LiveApisClient", lambda **_: client)
+    record_lookup._installed.client = None
+    record_lookup._installed.names_frames = False
+    install_record_lookup(base_url="http://apis.test", names_frames=False)
+
+    assert record_lookup_client() is client
+    assert await served_version(_FRAME, logger=_LOGGER) is None
+    assert await named_record(_FRAME, logger=_LOGGER) == FrameNotNamed()
+    assert apis.paths == []
+
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
+    await named_record(_FRAME, logger=_LOGGER)
+    assert apis.paths
+    await aclose_record_lookup()
+    await aclose_record_lookup()
 
 
 async def test_a_stored_record_that_does_not_decode_asks_dfo_apis_nothing(
@@ -577,8 +603,8 @@ async def test_a_call_reads_each_pair_once_and_keeps_its_verdict(
 
 async def test_a_reset_closes_the_client_whoever_holds_it() -> None:
     assert not record_lookup_held()
-    install_record_lookup(base_url="http://apis.test")
-    install_record_lookup(base_url="http://apis.test")
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
     client = record_lookup._installed.client
     assert client is not None
     assert record_lookup_held()
@@ -593,7 +619,7 @@ async def test_a_reset_closes_the_client_whoever_holds_it() -> None:
 
 async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> None:
     """The closed state answers `NameUnread`, so the suite's reset must clear it too."""
-    install_record_lookup(base_url="http://apis.test")
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
     await aclose_record_lookup()
 
     assert record_lookup_held()
@@ -604,7 +630,7 @@ async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> N
 async def test_concurrent_swaps_each_answer_their_own_task() -> None:
     """Two tasks each swap a client in; each reads through its own while both blocks are
     open, and the installed client stands after them."""
-    install_record_lookup(base_url="http://apis.test")
+    install_record_lookup(base_url="http://apis.test", names_frames=True)
     installed = record_lookup_client()
     both_in = asyncio.Barrier(2)
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -69,6 +70,7 @@ from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTI
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
 from harness.cards.records.text import SearchReading
+from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -161,7 +163,10 @@ def _answers(request: Any) -> list[dict[str, Any]]:
     ]
 
 
-async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -> None:
+async def test_a_program_with_three_faults_gets_three_problems_in_one_answer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness.agents.planner.run")
     faulty = {
         "steps": [
             {"id": "oda", "op": "read", "spec": MALAWI_SPEC},
@@ -181,6 +186,27 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -
     assert run.plan_calls == 1
     assert run.fields["problems"][0] == answer["problems"]
     assert all(problem["say"] for problem in run.fields["problems"][0])
+    [logged] = [r.getMessage() for r in caplog.records if "draft 1 rejected" in r.getMessage()]
+    assert all(problem["code"] in logged for problem in answer["problems"])
+    assert not any(problem["say"] in logged for problem in answer["problems"])
+
+
+async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    evidence_of = coverage.evidence_from_source
+    monkeypatch.setattr(
+        coverage,
+        "evidence_from_source",
+        lambda source: evidence_of(source).model_copy(update={"identity": None}),
+    )
+    caplog.set_level(logging.WARNING, logger="harness.agents.planner.run")
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "no reading can be used"}]}
+
+    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)]])
+
+    [logged] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
+    assert "[0]" in logged and "carries no identity document" in logged
 
 
 async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> None:

@@ -300,7 +300,7 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     }
     # The harness's own reads of dfo-apis (a dataset's definition, a route 5 copy) go
     # through the lookup client a service holding a frame store installs.
-    install_record_lookup(base_url=settings.dfo_apis_url)
+    install_record_lookup(base_url=settings.dfo_apis_url, names_frames=True)
     async with (
         contextlib.AsyncExitStack() as closers,
         Client(build_combined_mcp(settings=settings)) as client,

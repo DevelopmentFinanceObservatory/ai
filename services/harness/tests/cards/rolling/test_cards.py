@@ -24,6 +24,7 @@ from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_lookup
 from common.materialisation.records.mint_record import (
     DEFAULT_MINT_OPTIONS,
     MintRecord,
@@ -33,6 +34,7 @@ from common.materialisation.records.record_lookup import reset_record_lookup, se
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.stores.holder import get_store, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import (
@@ -365,6 +367,34 @@ async def test_a_derived_dataset_that_cannot_be_read_leaves_its_card_pending() -
 
         datasets.failing = False
         assert await cards.frame(ref) is not None
+
+
+async def test_with_no_durable_store_only_a_frame_this_process_computed_is_read_as_derived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A derived frame the process holds still rolls by its definition, and one it holds
+    nothing of is drawn as given, with no read of dfo-apis."""
+    async with _served({_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}) as datasets:
+        monkeypatch.setattr(record_lookup._installed, "names_frames", False)
+        ref = FrameRef(spec_id=_GROWTH, content_version=_CV)
+        assert await RollingCards().frame(ref.model_dump()) is None
+        assert datasets.asked == []
+
+        held = await get_store().open(await Dataset(get_store()).store(SPEC))
+        assert held is not None
+        rows, _ = await held.read(max_rows=10_000)
+        trace = MaterialisationTrace(
+            upstream_trace={},
+            spec_id=ref.spec_id,
+            content_version=ref.content_version,
+            options={},
+            derivation={"inputs": {"in0": _CV}},
+            rendered_content_version=ref.content_version,
+        )
+        await get_store().put(ref, frame=rows, trace=trace, writer=None)
+        rolling = await RollingCards().frame(ref.model_dump())
+
+    assert rolling is not None and rolling.periods == {"2019", "2022"}
 
 
 @pytest.mark.parametrize("inputs", [1, 2])

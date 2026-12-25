@@ -1453,7 +1453,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     convert = wired_convert()
 
     async def work(engine: AsyncEngine) -> int:
-        install_record_lookup(base_url=Settings().dfo_apis_url)
+        install_record_lookup(base_url=Settings().dfo_apis_url, names_frames=True)
         try:
             return await run(
                 engine,

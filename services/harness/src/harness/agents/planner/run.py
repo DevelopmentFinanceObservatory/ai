@@ -162,6 +162,7 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
+from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -181,6 +182,7 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
+    UNSTATED_REASON,
     clear_plan,
     windowed_origins,
 )
@@ -1095,6 +1097,16 @@ class _Run:
         pick it lists is warned of once the model reads it (`warn`)."""
         answer = problems_answer(problems)
         self.record.problems.update(problem["code"] for problem in answer["problems"])
+        # The codes alone: a problem's `say` can quote the user's question.
+        logger.info(
+            "plan draft %d rejected: %s",
+            len(self.record.drafts),
+            ", ".join(
+                f"{said['code']} at {said['step'] or 'the plan'}"
+                + (f".{said['field']}" if said["field"] else "")
+                for said in answer["problems"]
+            ),
+        )
         self.record.answers.append(answer["problems"])
         for said in answer["problems"]:
             if said["code"] == "picked_step_dropped":
@@ -1131,7 +1143,30 @@ class _Run:
             return found
         self.program = lowered_from
         self.decline_reasons = found.reasons
+        self._log_unexplained_declines()
         return found.proposal
+
+    def _log_unexplained_declines(self) -> None:
+        """Warn of each ask the draft declines for no reason a code states, with the
+        problems the draft before it was refused for, which the model declined it over.
+        `requirement_unmeetable` is logged with its words, which are the check's own about
+        the dataset; the words of another problem can quote the user."""
+        asks = [ask for ask, reason in self.decline_reasons.items() if reason == UNSTATED_REASON]
+        if not asks:
+            return
+        before = self.record.answers[-1] if self.record.answers else []
+        logger.warning(
+            "the planner declined asks %s with no code that explains it; the draft before was "
+            "refused for: %s",
+            sorted(asks),
+            "; ".join(
+                said["say"]
+                if said["code"] == ReferralKind.REQUIREMENT_UNMEETABLE.value
+                else said["code"]
+                for said in before
+            )
+            or "nothing",
+        )
 
     def _note_gap(self, step_id: str, gap: str) -> None:
         """Record why Search gave no series for the read `step_id` of the last program,

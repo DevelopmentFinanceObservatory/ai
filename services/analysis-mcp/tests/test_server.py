@@ -294,26 +294,35 @@ async def test_lifespan_closes_the_store_when_the_jev_close_raises(
 
 
 @pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+@pytest.mark.parametrize("bucket", [None, "my-bucket"], ids=["no-bucket", "bucket"])
 async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
-    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool, bucket: str | None
 ) -> None:
+    """The client is held with a frame store bucket and without one, and looks frames up
+    only with one."""
+
     async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
         return InMemoryMaterialisationStore()
 
     monkeypatch.setattr(server, "_build_store", _stub_build_store)
-    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if bucket is None:
+        monkeypatch.delenv("FRAME_STORE_BUCKET", raising=False)
+    else:
+        monkeypatch.setenv("FRAME_STORE_BUCKET", bucket)
     if installed_before:
         # Another service of the process holds the lookup already.
-        install_record_lookup(base_url="http://apis.test")
+        install_record_lookup(base_url="http://apis.test", names_frames=False)
     earlier = record_lookup._installed.client
     try:
         async with _lifespan(mcp):
             during = record_lookup._installed.client
+            names_frames = record_lookup._installed.names_frames
         after = record_lookup._installed.client
     finally:
         await aclose_record_lookup()
 
     assert during is not None
+    assert names_frames is (bucket is not None)
     assert (during is earlier) is installed_before
     assert after is earlier
     assert (after is None) is not installed_before

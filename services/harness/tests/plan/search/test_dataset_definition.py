@@ -148,10 +148,15 @@ async def test_an_unserved_definition_is_none(
     assert await read_dataset_definition(_V2_ID) is None
 
 
-async def test_a_process_with_no_apis_client_reads_none() -> None:
+async def test_a_process_with_no_apis_client_reads_none_and_logs_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     await reset_record_lookup()
 
     assert await read_dataset_definition(_V2_ID) is None
+
+    [logged] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "apis_unavailable" in logged and _V2_ID in logged
 
 
 async def test_a_held_definition_is_not_read_again_and_its_currencies_are(

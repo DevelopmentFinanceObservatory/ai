@@ -106,7 +106,7 @@ from common.apis.identity_view import identity_window as stated_window
 from common.apis.recipe import recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
-from common.materialisation.records.record_lookup import record_lookup_client
+from common.materialisation.records.record_lookup import frame_lookup_client, record_lookup_client
 from common.materialisation.records.record_verdict import Verdict, frame_verdict
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
@@ -734,17 +734,16 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     return _Stated(window=stated_window(definition))
 
 
-async def _is_base(frame: FrameRef) -> bool:
-    """Whether the store holds `frame` with a trace that names no derivation, as every
-    dataset but a derived one has. False for a frame it does not hold or cannot read, which
-    dfo-apis then answers for."""
+async def _held_as_derived(frame: FrameRef) -> bool | None:
+    """Whether the store holds `frame` with a trace that names a derivation, as a derived
+    dataset's does and no other's. `None` for a frame it does not hold or cannot read."""
     try:
         trace = await get_store().get_trace(frame)
     except Exception:
         # Broad on purpose: the store's failures belong to its backend.
         logger.warning("frame %s unreadable", frame.spec_id, exc_info=True)
-        return False
-    return isinstance(trace, MaterialisationTrace) and trace.derivation is None
+        return None
+    return trace.derivation is not None if isinstance(trace, MaterialisationTrace) else None
 
 
 async def _moving_periods(
@@ -876,12 +875,14 @@ class RollingCards:
     async def _version_frame(self, frame: FrameRef) -> RollingFrame | None:
         """`frame` of a `spec_` pair, from its dataset's definition and its version's facts.
         A frame the store holds as a base dataset's is known from its trace, with no read of
-        dfo-apis."""
-        client = record_lookup_client()
+        dfo-apis. One it holds nothing of is asked about only where the process serves a
+        durable frame store (`frame_lookup_client`), as its mint record is."""
+        derived = await _held_as_derived(frame)
+        client = frame_lookup_client() if derived is None else record_lookup_client()
         if client is None:
             return None
         key = (frame.spec_id, frame.content_version)
-        if await _is_base(frame):
+        if derived is False:
             self._keep(key, None)
             return None
         try:
