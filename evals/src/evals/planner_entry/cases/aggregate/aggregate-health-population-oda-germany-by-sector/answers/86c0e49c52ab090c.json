@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's gross ODA disbursements to 168 recipients and 23 unallocated amounts, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_e0c0c32f77c0bb25cbbfdd19a756dc62",
+      "status": "definite"
+    },
+    "text": "spec_e0c0c32f77c0bb25cbbfdd19a756dc62: Germany's gross ODA disbursements to 168 recipients and 23 unallocated amounts, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_2467203802e31b1ff0b93f1a7bb0cc11\"}"
+}

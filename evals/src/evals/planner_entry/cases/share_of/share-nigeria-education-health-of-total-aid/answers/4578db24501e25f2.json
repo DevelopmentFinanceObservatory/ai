@@ -31,20 +31,20 @@
           "stat_type": "measuredValue"
         },
         "window": {
-          "from": 2016,
+          "from": 2015,
           "kind": "range",
           "to": 2024
         }
       },
-      "id": "spec_9831c86857aa662f6557a531787b142d",
+      "id": "spec_42382180898aa7190479bff83a6d98b1",
       "kind": "base",
       "latest_version": null,
       "links": {
-        "versions": "/v2/datasets/spec_9831c86857aa662f6557a531787b142d/versions"
+        "versions": "/v2/datasets/spec_42382180898aa7190479bff83a6d98b1/versions"
       }
     },
     "location": null,
     "status": 200
   },
-  "call": "dfo-apis GET /v2/datasets/spec_9831c86857aa662f6557a531787b142d {\"body\":null}"
+  "call": "dfo-apis GET /v2/datasets/spec_42382180898aa7190479bff83a6d98b1 {\"body\":null}"
 }

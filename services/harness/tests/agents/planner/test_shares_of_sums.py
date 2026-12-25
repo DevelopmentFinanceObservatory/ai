@@ -1,13 +1,11 @@
 """Shares of a sum of two datasets, from the planner's draft through lowering and
 admission to a compiled workflow, over the `/v2` parts and definitions dfo-apis answered
 for aid to Nepal by sector (`tests/fixtures/agents/aid_to_nepal_by_sector_parts.json`,
-without the options each part offers and the tokens of its sentence).
+without the question, guides, options, and sentence tokens of each part).
 
-Health aid binds its purpose to the set of the health and the population code. Germany's
-serves nine series that differ on the purpose alone, where the other three state the
-cooperation modality their series also vary along. The recorded parts list no axis their
-definition binds, so `_with_purpose_axis` adds each part the entry dfo-apis lists for its
-purpose."""
+Health aid binds its purpose to the set of the health and the population code. Each part
+lists that purpose as an axis its definition binds. Germany's nine health series differ on
+it alone, where the other three parts state the cooperation modality too."""
 
 from __future__ import annotations
 
@@ -52,24 +50,11 @@ from ...support.pipeline.converted_blocks import open_axis
 type Parts = Mapping[str, Mapping[str, Any]]
 
 
-def _with_purpose_axis(held: Mapping[str, Any]) -> dict[str, Any]:
-    """`held`, a recorded part and its definition, its part listing the purpose the
-    definition binds as an axis its series differ on and add up over."""
-    listed = copy.deepcopy(dict(held))
-    axes = listed["part"].setdefault("open_axes", [])
-    assert not any(axis.get("bound") for axis in axes)
-    axes.append(open_axis("crsPurpose", summable=True, bound=True))
-    return listed
-
-
-_PARTS: dict[str, dict[str, Any]] = {
-    name: _with_purpose_axis(held)
-    for name, held in json.loads(
-        (
-            Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
-        ).read_text()
-    ).items()
-}
+_PARTS: dict[str, dict[str, Any]] = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
+    ).read_text()
+)
 
 
 _NAMES = {"country/DEU": "Germany", "country/NPL": "Nepal"}

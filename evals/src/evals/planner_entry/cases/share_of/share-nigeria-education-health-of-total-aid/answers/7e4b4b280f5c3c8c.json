@@ -7,7 +7,7 @@
         "version": "4.2.6"
       },
       "org.one.dfo/search_answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-dac2a"
         ],
@@ -34,7 +34,7 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9dde16f178cdca089ffefb2da14098c5",
+                  "base": "spec_ae3548de4eace053fd1ae8add559f84a",
                   "set": {
                     "unit": {
                       "base_year": 2024,
@@ -59,7 +59,7 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9dde16f178cdca089ffefb2da14098c5",
+                  "base": "spec_ae3548de4eace053fd1ae8add559f84a",
                   "set": {
                     "unit": {
                       "currency": "NGN",
@@ -82,7 +82,7 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9dde16f178cdca089ffefb2da14098c5",
+                  "base": "spec_ae3548de4eace053fd1ae8add559f84a",
                   "set": {
                     "unit": {
                       "base_year": 2024,
@@ -116,7 +116,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_9dde16f178cdca089ffefb2da14098c5",
+                  "base": "spec_ae3548de4eace053fd1ae8add559f84a",
                   "options": [
                     "measure_basis:gross"
                   ]
@@ -162,8 +162,8 @@
                 "available": true,
                 "axis": "source",
                 "dataset": {
-                  "href": "/v2/datasets/spec_8d319e3175236794205a3d490206206a",
-                  "id": "spec_8d319e3175236794205a3d490206206a"
+                  "href": "/v2/datasets/spec_1c953561005c5ff17dfb5d1dc83e87d1",
+                  "id": "spec_1c953561005c5ff17dfb5d1dc83e87d1"
                 },
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
@@ -196,8 +196,8 @@
                   "overlapping_reporters"
                 ],
                 "dataset": {
-                  "href": "/v2/datasets/spec_101c82a7b832a0194f49db7dee432c1d",
-                  "id": "spec_101c82a7b832a0194f49db7dee432c1d"
+                  "href": "/v2/datasets/spec_bcc383a3dbc58d7103b17a9249922b52",
+                  "id": "spec_bcc383a3dbc58d7103b17a9249922b52"
                 },
                 "label": "IATI",
                 "node": "dataset/InternationalAidTransparencyInitiative",
@@ -206,29 +206,17 @@
             ],
             "alternatives_truncated": false,
             "coverage": {
-              "from": 2016,
-              "held_back": [
-                "2025 (partial)"
-              ],
-              "held_back_runs": [
-                {
-                  "end_year": 2025,
-                  "partial": true,
-                  "served": false,
-                  "source": "provenance/OECDDAC2A",
-                  "start_year": 2025
-                }
-              ],
+              "from": 2015,
               "kind": "exact",
               "places": 77,
-              "rows": 630,
+              "rows": 692,
               "rows_exact": false,
-              "series": 88,
+              "series": 89,
               "to": 2024
             },
             "dataset": {
-              "href": "/v2/datasets/spec_9dde16f178cdca089ffefb2da14098c5",
-              "id": "spec_9dde16f178cdca089ffefb2da14098c5"
+              "href": "/v2/datasets/spec_ae3548de4eace053fd1ae8add559f84a",
+              "id": "spec_ae3548de4eace053fd1ae8add559f84a"
             },
             "departures": [
               {
@@ -236,7 +224,7 @@
                 "code": "official_donors_read",
                 "detail": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
                 "edit": {
-                  "base": "spec_9dde16f178cdca089ffefb2da14098c5",
+                  "base": "spec_ae3548de4eace053fd1ae8add559f84a",
                   "clear": [
                     "open_roles.provider"
                   ]
@@ -246,7 +234,7 @@
             ],
             "entity_axes": [
               {
-                "members": 75,
+                "members": 76,
                 "role": "provider"
               }
             ],
@@ -281,7 +269,7 @@
               {
                 "about": "origin:",
                 "kind": "provider",
-                "label": "75 providers",
+                "label": "76 providers",
                 "origin": "asked"
               },
               {
@@ -294,7 +282,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "label": "2016 to 2024",
+                "label": "2015 to 2024",
                 "origin": "asked"
               },
               {
@@ -311,14 +299,8 @@
                 "origin": "provider_reported"
               }
             ],
-            "preview": {
-              "label": "net disbursements (bilateral flows)",
-              "period": "2024",
-              "unit": "US Dollar",
-              "value": 4131787473.0
-            },
             "question": "ODA to Nigeria across all sectors",
-            "sentence": "Net disbursements (bilateral flows) to Nigeria from 75 providers for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+            "sentence": "Net disbursements (bilateral flows) to Nigeria from 76 providers for official development assistance, 2015 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
             "status": "definite",
             "tokens": [
               {
@@ -351,7 +333,7 @@
                 "kind": "provider",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "75 providers"
+                "text": "76 providers"
               },
               {
                 "kind": "text",
@@ -376,7 +358,7 @@
                 "kind": "period",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "2016 to 2024"
+                "text": "2015 to 2024"
               },
               {
                 "kind": "text",
@@ -427,7 +409,7 @@
               },
               {
                 "code": "role_scope_defaulted",
-                "detail": "No provider was named, so the answer covers all 75 providers with data to Nigeria.",
+                "detail": "No provider was named, so the answer covers all 76 providers with data to Nigeria.",
                 "params": {
                   "axis": "origin"
                 },
@@ -436,8 +418,8 @@
               {
                 "code": "whole_total_available",
                 "dataset": {
-                  "href": "/v2/datasets/spec_9dde16f178cdca089ffefb2da14098c5",
-                  "id": "spec_9dde16f178cdca089ffefb2da14098c5"
+                  "href": "/v2/datasets/spec_ae3548de4eace053fd1ae8add559f84a",
+                  "id": "spec_ae3548de4eace053fd1ae8add559f84a"
                 },
                 "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
                 "params": {
@@ -455,8 +437,8 @@
           }
         ],
         "question": "ODA to Nigeria across all sectors",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
-        "sentence": "Net disbursements (bilateral flows) to Nigeria from 75 providers for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Net disbursements (bilateral flows) to Nigeria from 76 providers for official development assistance, 2015 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
         "status": "definite"
       },
       "org.one.dfo/search_skill_descriptions": {
@@ -478,15 +460,15 @@
           "label": "ODA to Nigeria across all sectors",
           "specs": [
             {
-              "label": "Net disbursements (bilateral flows) to Nigeria from 75 providers for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
-              "spec_id": "spec_9dde16f178cdca089ffefb2da14098c5"
+              "label": "Net disbursements (bilateral flows) to Nigeria from 76 providers for official development assistance, 2015 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+              "spec_id": "spec_ae3548de4eace053fd1ae8add559f84a"
             }
           ],
           "status": "definite",
           "warnings": [
             {
               "code": "role_scope_defaulted",
-              "message": "No provider was named, so the answer covers all 75 providers with data to Nigeria."
+              "message": "No provider was named, so the answer covers all 76 providers with data to Nigeria."
             },
             {
               "code": "whole_total_available",
@@ -504,7 +486,7 @@
       ],
       "status": "definite"
     },
-    "text": "\"Net disbursements (bilateral flows) to Nigeria from 75 providers for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\"  [spec_9dde16f178cdca089ffefb2da14098c5]\nConfidence high\nMeasure: Net disbursements (bilateral flows).\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Nigerian naira; Constant 2024 Nigerian naira.\nAlso published, in place of net disbursements, current USD: gross disbursements, current USD.\nSearch again naming an option above in `variable` to read it.\n\nThis lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\n\nNo provider was named, so the answer covers all 75 providers with data to Nigeria.\n\nThe source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-dac2a: Context for working with the OECD DAC2A table, ODA disbursements by donor and recipient country or region. Covers its measures, multilateral agencies reporting\u2026"
+    "text": "\"Net disbursements (bilateral flows) to Nigeria from 76 providers for official development assistance, 2015 to 2024. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\"  [spec_ae3548de4eace053fd1ae8add559f84a]\nConfidence high\nMeasure: Net disbursements (bilateral flows).\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Nigerian naira; Constant 2024 Nigerian naira.\nAlso published, in place of net disbursements, current USD: gross disbursements, current USD.\nSearch again naming an option above in `variable` to read it.\n\nThis lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\n\nNo provider was named, so the answer covers all 76 providers with data to Nigeria.\n\nThe source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.\n\nMethodology guides: oda-dac2a"
   },
-  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Nigeria\"}],\"open_roles\":[\"donor\"],\"time\":\"2016 to 2024\",\"variable\":\"ODA to Nigeria across all sectors\"}]}"
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Nigeria\"}],\"open_roles\":[\"donor\"],\"time\":\"2015 to 2024\",\"variable\":\"ODA to Nigeria across all sectors\"}]}"
 }

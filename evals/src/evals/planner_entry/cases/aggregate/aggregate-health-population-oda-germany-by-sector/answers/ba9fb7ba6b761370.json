@@ -7,7 +7,7 @@
         "version": "4.2.6"
       },
       "org.one.dfo/search_answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-25",
         "guides": [
           "oda-crs"
         ],
@@ -27,14 +27,14 @@
                   }
                 },
                 "relation": "scope",
-                "settled_by": "assumed"
+                "settled_by": "held"
               },
               {
                 "active": false,
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "set": {
                     "unit": {
                       "base_year": 2024,
@@ -59,19 +59,19 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "set": {
                     "unit": {
-                      "currency": "NGN",
+                      "currency": "EUR",
                       "prices": "current"
                     }
                   }
                 },
-                "label": "Current Nigerian naira",
+                "label": "Current euros",
                 "params": {
                   "unit": {
-                    "currency": "NGN",
-                    "noun": "Nigerian naira",
+                    "currency": "EUR",
+                    "noun": "euros",
                     "prices": "current"
                   }
                 },
@@ -82,21 +82,21 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "set": {
                     "unit": {
                       "base_year": 2024,
-                      "currency": "NGN",
+                      "currency": "EUR",
                       "prices": "constant"
                     }
                   }
                 },
-                "label": "Constant 2024 Nigerian naira",
+                "label": "Constant 2024 euros",
                 "params": {
                   "unit": {
                     "base_year": 2024,
-                    "currency": "NGN",
-                    "noun": "Nigerian naira",
+                    "currency": "EUR",
+                    "noun": "euros",
                     "prices": "constant"
                   }
                 },
@@ -109,14 +109,14 @@
                 "id": "sector:120+130",
                 "label": "health incl. population and reproductive health (CRS 120 + 130)",
                 "relation": "scope",
-                "settled_by": "assumed"
+                "settled_by": "held"
               },
               {
                 "active": false,
                 "available": true,
                 "axis": "sector",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
                     "sector:120"
                   ]
@@ -130,7 +130,7 @@
                 "available": true,
                 "axis": "sector",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
                     "sector:130"
                   ]
@@ -146,14 +146,14 @@
                 "id": "measure_basis:gross",
                 "label": "gross disbursements, current USD",
                 "relation": "scope",
-                "settled_by": "assumed"
+                "settled_by": "held"
               },
               {
                 "active": false,
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
                     "measure_basis:net"
                   ]
@@ -167,7 +167,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
                     "measure_basis:grant_equivalent"
                   ]
@@ -181,7 +181,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_9831c86857aa662f6557a531787b142d",
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
                   "options": [
                     "measure_basis:commitments"
                   ]
@@ -197,18 +197,20 @@
                 "id": "provider:bilateral",
                 "label": "bilateral flows only",
                 "relation": "scope",
-                "settled_by": "assumed"
+                "settled_by": "held"
               },
               {
                 "active": false,
-                "available": false,
+                "available": true,
                 "axis": "provider",
+                "edit": {
+                  "base": "spec_ade8f5be5bc8c529297628578d57490f",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
                 "id": "provider:inclusive",
                 "label": "bilateral plus imputed multilateral",
-                "params": {
-                  "why": "all_providers"
-                },
-                "reason": "provider_not_offered",
                 "relation": "scope"
               },
               {
@@ -225,7 +227,7 @@
                 "axis": "source",
                 "label": "OECD DAC1",
                 "node": "provenance/OECDDAC1",
-                "reason": "role_not_published",
+                "reason": "no_counterpart",
                 "relation": "scope"
               },
               {
@@ -254,8 +256,8 @@
                   "overlapping_reporters"
                 ],
                 "dataset": {
-                  "href": "/v2/datasets/spec_e7ab10f7112b826f3a54e900d9740725",
-                  "id": "spec_e7ab10f7112b826f3a54e900d9740725"
+                  "href": "/v2/datasets/spec_8c4bdf67526b2da0865bff2541416ed1",
+                  "id": "spec_8c4bdf67526b2da0865bff2541416ed1"
                 },
                 "label": "IATI",
                 "node": "dataset/InternationalAidTransparencyInitiative",
@@ -264,6 +266,11 @@
             ],
             "alternatives_truncated": false,
             "assumptions": [
+              {
+                "about": "where:",
+                "code": "open_role",
+                "detail": "every recipient"
+              },
               {
                 "about": "how:crsPurpose",
                 "code": "expanded_to_children",
@@ -388,35 +395,23 @@
               }
             ],
             "coverage": {
-              "from": 2016,
+              "from": 2018,
               "gaps_known": true,
-              "held_back": [
-                "2025 (partial)"
-              ],
-              "held_back_runs": [
-                {
-                  "end_year": 2025,
-                  "partial": true,
-                  "served": false,
-                  "source": "provenance/OECDCreditorReportingSystem",
-                  "start_year": 2025
-                }
-              ],
-              "kind": "exact",
-              "places": 30,
-              "rows": 1445,
+              "kind": "breadth",
+              "places": 117,
+              "rows": 3950,
               "rows_exact": true,
-              "series": 388,
-              "to": 2024
+              "series": 1481,
+              "to": 2023
             },
             "dataset": {
-              "href": "/v2/datasets/spec_9831c86857aa662f6557a531787b142d",
-              "id": "spec_9831c86857aa662f6557a531787b142d"
+              "href": "/v2/datasets/spec_ade8f5be5bc8c529297628578d57490f",
+              "id": "spec_ade8f5be5bc8c529297628578d57490f"
             },
             "entity_axes": [
               {
-                "members": 45,
-                "role": "provider"
+                "members": 134,
+                "role": "recipient"
               }
             ],
             "guides": [
@@ -428,30 +423,30 @@
               "url": "https://www.oecd.org/en/about/terms-conditions.html"
             },
             "members": {
-              "count": 112,
-              "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+              "count": 113,
+              "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431",
               "exact": true,
-              "served": 377
+              "served": 390
             },
             "names": [
               {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Germany",
+                "node": "country/DEU",
+                "origin": "asked"
+              },
+              {
                 "kind": "measure",
-                "label": "Gross ODA disbursements",
+                "label": "gross ODA disbursements",
                 "node": "amount",
                 "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Nigeria",
-                "node": "country/NGA",
-                "origin": "asked"
-              },
-              {
-                "about": "origin:",
-                "kind": "provider",
-                "label": "45 providers",
-                "origin": "asked"
+                "label": "117 recipients and 17 unallocated amounts",
+                "origin": "assumed"
               },
               {
                 "about": "how:crsPurpose",
@@ -462,7 +457,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "label": "2016 to 2024",
+                "label": "2018 to 2023",
                 "origin": "asked"
               },
               {
@@ -473,6 +468,7 @@
                 "origin": "asked"
               },
               {
+                "about": "source:",
                 "kind": "source",
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
@@ -482,85 +478,145 @@
             "open_axes": [
               {
                 "axis": "crsCooperationModality",
-                "distinct": 11,
+                "distinct": 10,
                 "summable": true,
                 "unstated": 0,
                 "values": [
                   {
-                    "count": 31,
+                    "count": 39,
                     "value": "CRSCooperationModalityC01"
                   },
                   {
-                    "count": 19,
-                    "value": "CRSCooperationModalityB03"
-                  },
-                  {
-                    "count": 18,
+                    "count": 22,
                     "value": "CRSCooperationModalityD02"
                   },
                   {
-                    "count": 15,
+                    "count": 20,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 17,
                     "value": "CRSCooperationModalityB01"
                   },
                   {
-                    "count": 8,
-                    "value": "CRSCooperationModalityD01"
-                  },
-                  {
-                    "count": 7,
-                    "value": "CRSCooperationModalityE01"
-                  },
-                  {
-                    "count": 5,
-                    "value": "CRSCooperationModalityB032"
-                  },
-                  {
-                    "count": 4,
+                    "count": 6,
                     "value": "CRSCooperationModalityB04"
                   },
                   {
-                    "count": 2,
-                    "value": "CRSCooperationModalityB033"
+                    "count": 3,
+                    "value": "CRSCooperationModalityB031"
                   },
                   {
                     "count": 2,
-                    "value": "CRSCooperationModalityG01"
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityE01"
                   }
                 ]
               },
               {
                 "axis": "crsTypeOfFinance",
-                "distinct": 2,
+                "distinct": 3,
                 "summable": true,
                 "unstated": 0,
                 "values": [
                   {
-                    "count": 103,
+                    "count": 89,
                     "value": "CRSTypeOfFinance110"
                   },
                   {
-                    "count": 9,
+                    "count": 17,
                     "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSTypeOfFinance510"
+                  }
+                ]
+              },
+              {
+                "axis": "crsPurpose",
+                "bound": true,
+                "distinct": 24,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12110"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode12250"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode12264"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode13020"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSPurposeCode12230"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode12191"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode13040"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12220"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode13030"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode12281"
                   }
                 ]
               }
             ],
-            "preview": {
-              "label": "gross disbursements",
-              "period": "2024",
-              "unit": "US Dollar",
-              "value": 343540699.0
-            },
-            "question": "ODA to Nigeria for health",
-            "sentence": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+            "question": "spec_ade8f5be5bc8c529297628578d57490f",
+            "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
             "status": "definite",
             "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/DEU",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Germany"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
               {
                 "kind": "measure",
                 "node": "amount",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "Gross ODA disbursements"
+                "text": "gross ODA disbursements"
               },
               {
                 "kind": "text",
@@ -570,22 +626,9 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "node": "country/NGA",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
-                "text": "Nigeria"
-              },
-              {
-                "kind": "text",
-                "segment": "heading",
-                "text": " from "
-              },
-              {
-                "about": "origin:",
-                "kind": "provider",
-                "origin": "asked",
-                "segment": "heading",
-                "text": "45 providers"
+                "text": "117 recipients and 17 unallocated amounts"
               },
               {
                 "kind": "text",
@@ -609,7 +652,7 @@
                 "kind": "period",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "2016 to 2024"
+                "text": "2018 to 2023"
               },
               {
                 "kind": "text",
@@ -635,6 +678,7 @@
                 "text": " \u00b7 "
               },
               {
+                "about": "source:",
                 "kind": "source",
                 "node": "provenance/OECDCreditorReportingSystem",
                 "origin": "provider_reported",
@@ -645,87 +689,37 @@
                 "kind": "text",
                 "segment": "byline",
                 "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every recipient."
               }
             ],
             "warnings": [
               {
-                "code": "retrieval_score_weak",
-                "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
-                "severity": "info"
-              },
-              {
                 "code": "role_scope_defaulted",
-                "detail": "No provider was named, so the answer covers every provider with data.",
+                "detail": "No recipient was named, so the answer covers all 117 recipients and 17 unallocated amounts with data from Germany.",
                 "params": {
-                  "axis": "origin"
+                  "axis": "destination"
                 },
                 "severity": "warn"
-              },
-              {
-                "code": "observations_series_truncated",
-                "dataset": {
-                  "href": "/v2/datasets/spec_9831c86857aa662f6557a531787b142d",
-                  "id": "spec_9831c86857aa662f6557a531787b142d"
-                },
-                "detail": "showing 20 of 388 confirmed series (the most recent and largest first); the rest are not shown.",
-                "params": {
-                  "order": "ranked",
-                  "shown": 20,
-                  "total": 388
-                },
-                "severity": "warn"
-              },
-              {
-                "code": "loose_match",
-                "params": {
-                  "label": "gross disbursements"
-                },
-                "severity": "info"
               }
             ]
           }
         ],
-        "question": "ODA to Nigeria for health",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
-        "sentence": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+        "question": "spec_ade8f5be5bc8c529297628578d57490f",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
         "status": "definite"
-      },
-      "org.one.dfo/search_skill_descriptions": {
-        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection."
-      },
-      "org.one.dfo/search_years_asked": [
-        true
-      ]
+      }
     },
     "structured_content": {
-      "parts": [
-        {
-          "label": "ODA to Nigeria for health",
-          "specs": [
-            {
-              "label": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
-              "spec_id": "spec_9831c86857aa662f6557a531787b142d"
-            }
-          ],
-          "status": "definite",
-          "warnings": [
-            {
-              "code": "role_scope_defaulted",
-              "message": "No provider was named, so the answer covers every provider with data."
-            },
-            {
-              "code": "loose_match",
-              "message": null
-            }
-          ]
-        }
-      ],
-      "skills": [
-        "oda-crs"
-      ],
+      "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_ade8f5be5bc8c529297628578d57490f",
       "status": "definite"
     },
-    "text": "\"Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"  [spec_9831c86857aa662f6557a531787b142d]\nConfidence loose\nMeasure: Gross ODA disbursements.\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Nigerian naira; Constant 2024 Nigerian naira.\nAlso published, in place of health incl. population and reproductive health (CRS 120 + 130): health, CRS 120 alone; population policy, programme, and reproductive health, CRS 130 alone.\nAlso published, in place of gross disbursements, current USD: net disbursements, current USD; grant equivalents, current USD; commitments, current USD.\nSearch again naming an option above in `variable` to read it.\n\nNo provider was named, so the answer covers every provider with data.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-crs: Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy\u2026"
+    "text": "spec_ade8f5be5bc8c529297628578d57490f: Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
   },
-  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Nigeria\"}],\"open_roles\":[\"donor\"],\"time\":\"2016 to 2024\",\"variable\":\"ODA to Nigeria for health\"}]}"
+  "call": "resolve_definition {\"spec_id\":\"spec_ade8f5be5bc8c529297628578d57490f\"}"
 }

@@ -48,7 +48,7 @@
               "role": "recipient"
             }
           ],
-          "time": "2016 to 2024",
+          "time": "2015 to 2024",
           "unit": "current USD",
           "open_roles": [
             "donor"
@@ -66,7 +66,7 @@
               "role": "recipient"
             }
           ],
-          "time": "2016 to 2024",
+          "time": "2015 to 2024",
           "unit": "current USD",
           "open_roles": [
             "donor"
@@ -84,7 +84,7 @@
               "role": "recipient"
             }
           ],
-          "time": "2016 to 2024",
+          "time": "2015 to 2024",
           "open_roles": [
             "donor"
           ]
@@ -142,7 +142,7 @@
     "evidence_requirements": [
       {
         "period": {
-          "start": 2016,
+          "start": 2015,
           "end": 2024
         },
         "kind": "dataset",
@@ -171,7 +171,7 @@
         ],
         "period": {
           "end": 2024,
-          "start": 2016
+          "start": 2015
         },
         "kind": "dataset",
         "id": "health_aid",
@@ -182,7 +182,7 @@
         "id": "total_aid",
         "period": {
           "end": 2024,
-          "start": 2016
+          "start": 2015
         },
         "kind": "dataset",
         "across": [
