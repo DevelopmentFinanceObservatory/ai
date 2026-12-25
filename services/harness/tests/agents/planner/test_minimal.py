@@ -57,6 +57,8 @@ from harness.agents.planner.prompt.declaration import (
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     KEPT_KINDS,
+    ROLLING_WORDS,
+    SAY_CHARS,
     UNMAPPED,
     UNMAPPED_REPAIR,
     WORDS,
@@ -84,6 +86,7 @@ from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     current_earlier_blocks,
 )
+from harness.plan.terms.records import RollingIssue
 from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
@@ -1474,6 +1477,24 @@ def test_a_refusal_of_rolling_years_names_the_first_step_it_covers() -> None:
     [problem] = admission_problems({"code": "invalid_plan", "detail": detail}, {}, ("oda", "share"))
 
     assert problem["step"] == "oda"
+
+
+@pytest.mark.parametrize("issue", list(RollingIssue))
+def test_every_refusal_of_rolling_years_says_whole_what_the_draft_changes(
+    issue: RollingIssue,
+) -> None:
+    answer = {
+        "code": "invalid_plan",
+        "message": "Set `rolling` in `evidence_requirements`. " * 10,
+        "detail": {"issue": issue.value, "requirement_ids": ["oda_years"]},
+    }
+
+    [problem] = admission_problems(answer, {}, ("oda",))
+
+    assert (problem["step"], problem["say"]) == ("oda", ROLLING_WORDS[issue])
+    assert len(problem["say"]) <= SAY_CHARS
+    assert "from and to" in problem["say"]
+    assert not any(word in problem["say"] for word in _SERVED_WORDS)
 
 
 @pytest.mark.parametrize("code", ["invalid_plan", "share_of_itself"])

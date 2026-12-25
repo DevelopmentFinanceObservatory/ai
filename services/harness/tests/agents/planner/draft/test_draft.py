@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import warnings
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -478,19 +478,6 @@ _GDP = ("quotient-external-debt-gdp-kenya-nigeria", "spec_84036e610")
             ["oda_years", "people_years"],
             5,
         ),
-        (
-            _FRANCE_AID,
-            [
-                {"id": "people", "op": "read", "spec": "spec_53ff69d7e"},
-                {"id": "all", "op": "aggregate", "of": "oda", "over": "years"},
-                {"id": "each", "op": "aggregate", "of": "people", "over": "years"},
-                {"op": "share_of", "of": "all", "per": "each", "how": "ratio", "over": "none"},
-            ],
-            {"across_years": True},
-            {"spec_53ff69d7e": 2023},
-            ["oda_years", "people_years"],
-            None,
-        ),
         (_FRANCE_AID, [{"op": "change_over", "of": "oda"}], {}, {}, ["oda_years"], None),
         (
             _FRANCE_AID,
@@ -532,7 +519,6 @@ _GDP = ("quotient-external-debt-gdp-kenya-nigeria", "spec_84036e610")
         "share-of-a-total",
         "ratio-of-two-ends",
         "ratio-counted-on-one-side",
-        "ratio-of-sums-counted-on-one-side",
         "change",
         "change-in-a-ratio-of-two-ends",
         "comparison",
@@ -664,8 +650,10 @@ def test_a_read_beside_one_of_the_latest_years_takes_their_count(
     readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
     oda, whole, answer = _PAIR
     draft = Draft.model_validate({"steps": [oda, whole | years, *extra, answer]})
-    counted = {name: value for name, value in (whole | years).items() if name in ("id", "ask")}
-    counted |= {"op": "read", "spec": _OTHER_SPEC, "last": 5}
+    counted = {"id": "all", "op": "read", "spec": _OTHER_SPEC, "last": 5}
+    # A read an ask is answered from besides keeps its years, and the step takes a second one.
+    alone = bool(extra) or "ask" in years
+    fix = [counted | {"id": "all_latest"}, answer | {"per": "all_latest"}] if alone else [counted]
 
     with pytest.raises(DraftError) as raised:
         lower(draft, readings)
@@ -673,12 +661,153 @@ def test_a_read_beside_one_of_the_latest_years_takes_their_count(
     assert (problem.step, problem.code, [dict(fix) for fix in problem.fix]) == (
         "all",
         code,
-        [counted],
+        fix,
     )
 
     *_, settled = lower_settling(draft, readings)
     [taken] = [step for step in settled.steps if step.id == "all"]
     assert taken.last == (5 if code == "last_shared" else None)
+
+
+_SUM = {"id": "part", "op": "aggregate", "of": "oda", "over": "years"}
+_SUM_OF_ALL = {"id": "each", "op": "aggregate", "of": "all", "over": "years"}
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("window", "between", "code"),
+    [
+        ((2000, 2024), [], "last_shared"),
+        ((2000, 2024), [_SUM, _SUM_OF_ALL], "last_not_shared"),
+        ((2000, 2024), [_SUM, _SUM_OF_ALL | {"over": None}], "last_not_shared"),
+        (
+            (2000, 2024),
+            [
+                {"id": "part", "op": "change_over", "of": "oda"},
+                {"id": "each", "op": "change_over", "of": "all"},
+            ],
+            "last_not_shared",
+        ),
+        ((2020, 2024), [_SUM, _SUM_OF_ALL], "last_shared"),
+        ((2020, 2025), [_SUM, _SUM_OF_ALL], "last_not_shared"),
+    ],
+    ids=[
+        "year-by-year",
+        "summed",
+        "summed-for-an-ask-across-years",
+        "changes",
+        "summed-over-the-counted-years-alone",
+        "summed-past-the-counted-years",
+    ],
+)
+def test_the_server_counts_a_read_alone_only_where_no_figure_can_change(
+    window: tuple[int, int], between: list[dict[str, Any]], code: str, opened: bool
+) -> None:
+    """The latest five years as a share of all since 2000 is another figure once both sides
+    hold five years, so the model settles it. Year by year, or over a read with no other
+    year, the figure is the same."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    reading = dataclasses.replace(reading, open_end=opened)
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=window)
+    readings = dataclasses.replace(
+        readings,
+        readings={_SPEC: reading, _OTHER_SPEC: other},
+        asks=(Ask(text="share", across_years=bool(between)),),
+    )
+    oda, whole, answer = _PAIR
+    if between:
+        answer = answer | {"of": "part", "per": "each"}
+    draft = Draft.model_validate({"steps": [oda, whole, *between, answer]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code) == ("all", code)
+
+    *_, settled = lower_settling(draft, readings)
+    [taken] = [step for step in settled.steps if step.id == "all"]
+    assert taken.last == (5 if code == "last_shared" else None)
+
+
+def _corrected(steps: list[dict[str, Any]], fix: Sequence[Mapping[str, Any]]) -> Draft:
+    """The draft of `steps` as a model that takes `fix` writes it: the reads it adds first,
+    then every other step of the fix in its step's place, or before the step that reads it."""
+    fixes = {str(step["id"]): dict(step) for step in fix}
+    held = {step["id"] for step in steps}
+    added = [step for name, step in fixes.items() if name not in held]
+    reads = [step for step in added if step["op"] == "read"]
+    copies = [step for step in added if step["op"] != "read"]
+    kept = [fixes.get(step["id"], step) for step in steps]
+    return Draft.model_validate({"steps": [*reads, *kept[:-1], *copies, kept[-1]]})
+
+
+@pytest.mark.parametrize(
+    ("extra", "between", "added"),
+    [
+        ([_ALONE], [], ["all_latest", "answer"]),
+        ([_ALONE], [_SUM, _SUM_OF_ALL], ["all_latest", "each"]),
+        ([], [_SUM, _SUM_OF_ALL | {"ask": [1]}], ["all_latest", "each_latest", "answer"]),
+    ],
+    ids=["the-read", "a-total-only-the-step-reads", "a-total-that-answers"],
+)
+def test_a_read_that_answers_besides_keeps_its_years_beside_a_second(
+    extra: list[dict[str, Any]], between: list[dict[str, Any]], added: list[str]
+) -> None:
+    """The fix adds a read of the latest years for the step pairing them, by way of any step
+    between, and the read that answers the other ask holds all its years."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
+    asks = tuple(Ask(text=text, across_years=bool(between)) for text in ("share", "all"))
+    readings = dataclasses.replace(
+        readings, readings={_SPEC: reading, _OTHER_SPEC: other}, asks=asks
+    )
+    oda, whole, answer = _PAIR
+    if between:
+        answer = answer | {"of": "part", "per": "each"}
+    steps = [oda, whole, *extra, *between, answer]
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+    [problem] = raised.value.problems
+    assert (problem.code, [step["id"] for step in problem.fix]) == ("last_not_shared", added)
+
+    draft = _corrected(steps, problem.fix)
+    lower(draft, readings)
+    lasts = {step.id: step.last for step in draft.steps if step.op == "read"}
+    assert lasts == {"oda": 5, "all": None, "all_latest": 5}
+
+
+@pytest.mark.parametrize("order", [(5, 3), (3, 5)], ids=["more-first", "fewer-first"])
+@pytest.mark.parametrize("summed", [False, True], ids=["year-by-year", "summed"])
+def test_a_read_paired_twice_takes_the_largest_count(order: tuple[int, int], summed: bool) -> None:
+    """Matching years leaves each step its own number. Where the years are summed first, each
+    step needs a read of its own count."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
+    steps: list[dict[str, Any]] = [{"id": "all", "op": "read", "spec": _OTHER_SPEC}]
+    for ask, last in enumerate(order):
+        part = {"id": f"oda{last}", "op": "read", "spec": _SPEC, "last": last}
+        share = {"id": f"share{last}", "op": "share_of", "how": "share", "ask": [ask]}
+        if summed:
+            sums = [
+                {"id": f"{ref}_sum{last}", "op": "aggregate", "of": ref, "over": "years"}
+                for ref in (part["id"], "all")
+            ]
+            steps += [part, *sums, share | {"of": sums[0]["id"], "per": sums[1]["id"]}]
+        else:
+            steps += [part, share | {"of": part["id"], "per": "all"}]
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+
+    problems = [p for p in raised.value.problems if p.field == "last"]
+    counts = [step["last"] for p in problems for step in p.fix if step["op"] == "read"]
+    assert {p.code for p in problems} == {"last_not_shared" if summed else "last_shared"}
+    assert counts == (list(order) if summed else [5])
 
 
 def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -> None:
@@ -3261,6 +3390,22 @@ def test_a_step_over_counted_years_round_trips(answer: dict[str, Any]) -> None:
     readings = _oda_readings(open_end=True)
 
     assert project(lower(draft, readings), readings).steps == draft.steps
+
+
+@pytest.mark.parametrize("last", [None, 5], ids=["every-year", "latest-years"])
+def test_the_note_on_summed_years_survives_a_plan_read_back(last: int | None) -> None:
+    """The total of the years lowering writes for an ask that names no way folds into the
+    step it totals, so lowering the draft again writes it and its choice of a mean."""
+    readings = _across_years()
+    [spec] = readings.readings
+    draft = Draft.model_validate({"steps": [_DEBT | {"spec": spec, "last": last}]})
+    lowered = lower(draft, readings)
+    assert [d["slot"] for d in lowered.decisions] == ["debt_total_years"]
+
+    projected = project(lowered, readings)
+
+    assert projected.steps == draft.steps
+    assert lower(projected, readings) == lowered
 
 
 def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:

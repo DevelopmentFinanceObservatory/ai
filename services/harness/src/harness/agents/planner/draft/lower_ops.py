@@ -74,6 +74,16 @@ class Lowering:
     # The share steps lowered as a share of one total, which hold no picked scope.
     one_total: set[str] = field(default_factory=set)
 
+    @classmethod
+    def of(cls, draft: Draft, readings: Readings) -> Lowering:
+        """The state before any step of `draft` is lowered."""
+        consumers: dict[str, list[Step]] = {}
+        for step in draft.steps:
+            for ref in dict.fromkeys(inputs(step)):
+                consumers.setdefault(ref, []).append(step)
+        steps = {step.id: step for step in draft.steps}
+        return cls(draft=draft, readings=readings, steps=steps, consumers=consumers)
+
     def reads_of(self, step_id: str) -> list[Step]:
         """The read steps `step_id`'s result rests on, in draft order."""
         step = self.steps[step_id]

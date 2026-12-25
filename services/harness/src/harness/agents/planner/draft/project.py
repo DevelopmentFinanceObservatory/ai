@@ -54,8 +54,20 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
 
     Raises `InexpressibleError` for a proposal whose requirements the draft vocabulary
     cannot state, naming why, and for one the full draft lowers to another plan
-    (`_same_plan`), so a draft shown as a plan is always that plan.
+    (`_same_plan`), so a draft shown as a plan is always that plan. A total of the years
+    lowering writes folds into the step it totals, which brings its note back, and stays a
+    step of its own where the step without it lowers to another plan.
     """
+    if totals := _year_totals(proposal):
+        try:
+            return _projected(proposal, readings, totals)
+        except InexpressibleError:
+            pass
+    return _projected(proposal, readings, frozenset())
+
+
+def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -> Draft:
+    """`proposal` as a draft (`project`), the requirements `totals` folded into their input."""
     requirements = _sides_unnarrowed([dict(r) for r in proposal.evidence_requirements], readings)
     by_id = {r["id"]: r for r in requirements}
     asks: dict[str, list[int]] = {}
@@ -70,6 +82,7 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
             by_id,
             asks,
             _defaulted_limits(proposal) | {i for i, p in picked.items() if p.n is not None},
+            totals,
         )
     ]
     if unreferred := [d for d in proposal.declined if d.get("ask_ref") is None]:
@@ -509,6 +522,24 @@ def _defaulted_limits(proposal: Proposal) -> frozenset[str]:
     )
 
 
+def _year_totals(proposal: Proposal) -> frozenset[str]:
+    """The totals over the years lowering writes for asks that put several years to one figure
+    and name no way: each cites a planner default of its reduction, and no step reads it."""
+    slots = {
+        d["slot"]
+        for d in proposal.decisions
+        if d.get("resolved_by") == "planner_default" and _fixed(d) == (PICKED_FIXES["years"],)
+    }
+    read = {ref for r in proposal.evidence_requirements for ref in requirement_inputs(r)}
+    return frozenset(
+        r["id"]
+        for r in proposal.evidence_requirements
+        if r.get("kind") == "aggregate"
+        and r["id"] not in read
+        and slots & set(r.get("decision_ids") or ())
+    )
+
+
 def _fixed(decision: Mapping[str, Any]) -> tuple[str, ...]:
     """The requirement fields `decision` fixes: the names a lowered decision lists, or
     the fields a stored one states a value for."""
@@ -553,19 +584,24 @@ def _full_steps(
     by_id: Mapping[str, dict[str, Any]],
     asks: Mapping[str, list[int]],
     defaulted: frozenset[str] = frozenset(),
+    totals: frozenset[str] = frozenset(),
 ) -> list[Step]:
     """One step per requirement, every field the vocabulary has stated, with the
-    server's own expansions `_folded` tells by shape folded back into the step they
-    came from."""
-    skipped = _folded(requirements, by_id)
+    server's own expansions `_folded` tells by shape, and its `totals` over the years,
+    folded back into the step they came from."""
+    skipped = _folded(requirements, by_id) | totals
     steps: list[Step] = []
     rewire = {
         r["id"]: r["input_id"]
         for r in requirements
         if r["id"] in skipped and r["kind"] in ("filter", "aggregate")
     }
-    # A read's place-level filter follows the filter to its latest years.
-    rewire = {folded: rewire.get(read, read) for folded, read in rewire.items()}
+
+    def unfolded(ref: str) -> str:
+        return unfolded(rewire[ref]) if ref in rewire else ref
+
+    # A total may follow a read's place-level filter, and that the filter to its latest years.
+    rewire = {folded: unfolded(source) for folded, source in rewire.items()}
     last = {rewire[i]: years for i, years in _year_filters(requirements).items()}
     # A folded filter's asks are those of the step it follows, which answers through it.
     owned = {key: list(value) for key, value in asks.items()}
