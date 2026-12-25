@@ -625,17 +625,24 @@ def measure_label(part: Mapping[str, object]) -> str | None:
     return labels.pop() if len(labels) == 1 else None
 
 
+# What a `slot` name is `about` where it says how a flow is counted: at which stage, and
+# net or gross.
+_COUNTED_HOW = frozenset({"how:financialFlowType", "how:nettingBasis"})
+
+
 def concept_label(part: Mapping[str, object]) -> str | None:
     """What the dataset `part` serves counts within its measure, in words: the labels of
     its `slot` names, which name every code the dataset binds ("health and population
     policy, programme, and reproductive health"), else the concept an active scope option
     states. The names come first, since an option's concept may name a grouping by one of
-    its members ("health" for both). `None` when the part states neither."""
+    its members ("health" for both). The stage of a flow and its netting are left out: they
+    are how it is counted, which the measure says. `None` when the part states neither."""
     labels = {
         label
         for name in sequence(part.get("names"))
         if name.get("kind") == "slot"
         and name.get("origin") != "excluded"
+        and name.get("about") not in _COUNTED_HOW
         and (label := text(name.get("label")))
     }
     if labels:
