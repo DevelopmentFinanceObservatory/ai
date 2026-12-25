@@ -72,6 +72,7 @@ from harness.turn.conversation.digest import (
     SERIES_IDS,
     TITLE_BYTE_CAP,
     block_title,
+    card_reads,
     card_runs,
     copied_sources,
     cut_text,
@@ -1615,6 +1616,7 @@ def land_component(
     unit_card: dict[str, Any] | None = None,
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
+    part: str | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
     calls this at drain time for a write `make_charts` stamped through
@@ -1637,7 +1639,9 @@ def land_component(
     the digest entry resolved one (the `time` of `_digest_shows`) and the
     partial and projected runs of the card and of the manifests of its frame's
     `lineage` (`card_runs`), which the reply's closing line and projection
-    chip read (`harness.cards.records.text.held_back_line`).
+    chip read (`harness.cards.records.text.held_back_line`), and the datasets the card
+    draws (`card_reads`), by `part`, the spec_id its frame was fetched by, or its
+    `lineage`, which the basis line reads (`harness.cards.records.chips.basis_line`).
     `close_turn` folds it into `conversation.turns`, in landing order, where
     the conversation digest reads it without the runs.
 
@@ -1661,6 +1665,7 @@ def land_component(
             action="created",
             window=entry.get("time"),
             runs=card_runs(component, lineage),
+            reads=card_reads(part, lineage),
         )
     )
     if not conversation.auto_add:

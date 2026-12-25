@@ -59,6 +59,8 @@ class FakeExecutor:
         self.landed: list[dict[str, Any]] = []
         # The plan step each landed card's frame was registered from.
         self.landed_steps: list[PlanStepRef | None] = []
+        # The spec_id each landed card's frame was fetched by.
+        self.landed_parts: list[str | None] = []
         # The component every write answers with: a line chart of `NIGERIA`.
         self.written = drawn_cards.write_reply(
             drawn_cards.chart("line_chart", NIGERIA), drawn_cards.stored(NIGERIA)
@@ -107,10 +109,15 @@ class FakeExecutor:
         }
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
         self.landed.append(component)
         self.landed_steps.append(plan_step)
+        self.landed_parts.append(part)
 
 
 def _resolver(digest: dict[str, Any] | Exception):

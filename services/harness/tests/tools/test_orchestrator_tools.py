@@ -1513,6 +1513,7 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
                 "spec_id": _SPEC_OTHER,
                 "edit": {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}},
             },
+            "part": _SPEC_OTHER,
             "years_asked": True,
         }
     }
@@ -2424,6 +2425,8 @@ async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
     )
 
     assert executor.landed_steps == [named, None]
+    # A plan's frame names no part, since its plan names its sources.
+    assert executor.landed_parts[0] is None
     # The second fetch read nothing again and gave back the frames of the first.
     assert [tool for tool, _ in executor.calls].count("get_data") == 1
 
@@ -5309,9 +5312,13 @@ class Landing:
         return written | {"component": component}
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
-        del plan_step
+        del plan_step, part
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
@@ -9226,9 +9233,10 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     (frame,) = found["frames"]
-    fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
+    registered = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]
+    fetched = registered["fetch_args"]
     series = fetched["spec_id"]
-    assert series != _US_TOTAL_ID
+    assert (series != _US_TOTAL_ID, registered["part"]) == (True, _US_TOTAL_ID)
     change = changes_.card_unit_change(
         card_unit.UnitCard(spec_id=series, args=fetched),
         ctx.state["orchestrator:specs"][series],

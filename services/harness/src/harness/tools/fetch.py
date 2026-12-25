@@ -798,6 +798,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 fetch_args=args,
                 years_asked=years_asked,
                 held_values=held_values,
+                part=spec_id,
             ),
             **window_note,
             **served_entry,

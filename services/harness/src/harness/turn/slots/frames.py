@@ -63,6 +63,7 @@ def register_frames(
     plan_steps: Mapping[str, PlanStepRef] | None = None,
     years_asked: bool = False,
     held_values: Mapping[str, Mapping[str, str]] | None = None,
+    part: str | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -76,6 +77,8 @@ def register_frames(
     `fetch` that retrieved the frames, kept on each entry: `make_charts` asks
     them again for the members' kinds of a frame whose entry states no complete
     store pair (`stated_store_ref`), which names no mint record to read them from.
+    `part` is the spec_id the model fetched, kept as the entry's `part`: `make_charts` hands
+    it the card it draws on the frame, whatever series or copy served the figures.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.cards.plan_card.populations.share_wholes`), kept as the entry's `whole`,
     which `make_charts` states in the card's title. `changes` maps the id of a
@@ -116,6 +119,8 @@ def register_frames(
             frames[frame_id]["store_ref"] = store_ref
         if fetch_args is not None:
             frames[frame_id]["fetch_args"] = fetch_args
+        if part is not None:
+            frames[frame_id]["part"] = part
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
         if changes and frame_id in changes:

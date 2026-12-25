@@ -33,6 +33,7 @@ class FrameEntry(TypedDict, total=False):
     view: dict[str, Any]
     store_ref: dict[str, Any]
     fetch_args: dict[str, Any]
+    part: str
     whole: str
     change_of: str
     plan_step: str

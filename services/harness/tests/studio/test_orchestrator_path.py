@@ -354,6 +354,32 @@ async def test_only_a_refusal_another_plan_could_get_past_offers_one(
     assert _the_hand_back(model.requests[-1], "plan")["last_refusal"] == "unknown_spec"
 
 
+@pytest.mark.parametrize(
+    ("last", "judged"),
+    [("ask_role_dropped", False), ("requirement_unmeetable", True)],
+    ids=["the-drafts-form", "the-data"],
+)
+async def test_a_refusal_of_the_drafts_form_judges_no_figure(
+    pg_engine: AsyncEngine, last: str, judged: bool
+):
+    """The hand-back says no plan was made and why. Only where the draft's own form was
+    refused does it add that the figures were not judged."""
+    ask = "Health aid less education aid to Kenya"
+    runner, model = orchestrator_runner(
+        pg_engine,
+        call("plan", brief=ask, asks=[ask]),
+        text_part("Here are the two."),
+        planner=RefusingPlanner(last_refusal=last, code="plan_not_ready"),
+    )
+    await open_session(runner)
+
+    await run_turn(runner, f"{ask}?")
+
+    read = request_text(model.requests[-1])
+    assert "No plan was made" in read
+    assert ("says nothing about whether the figures can be compared" in read) is not judged
+
+
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):
     """A plan call lists the asks for its own plan only: a later call with
     one ask and no breakdowns leaves no earlier call's asks, breakdowns, or

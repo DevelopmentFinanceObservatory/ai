@@ -696,15 +696,21 @@ def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasi
 
 
 def aligned_bases(
-    plans: Sequence[Mapping[str, Any]], *, read: Collection[str | None]
+    plans: Sequence[Mapping[str, Any]],
+    *,
+    read: Collection[str | None],
+    drawn: Collection[str] | None = None,
 ) -> list[AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
     `read` names, the newest plan's for each, in the order the plans first
-    name them. A windowed copy of a compile is that compile."""
+    name them, and only those `drawn` names where it is given. A windowed copy of
+    a compile is that compile."""
     bases: dict[str, AlignedBasis] = {}
     for plan in plans:
         for source in plan.get("sources") or ():
             if not isinstance(source, Mapping) or not source.get("aligned_basis"):
+                continue
+            if drawn is not None and source["spec_id"] not in drawn:
                 continue
             compiled = str(
                 source.get("windowed_from") or source.get("series_of") or source["spec_id"]
@@ -728,6 +734,35 @@ CLAUSE_JOIN = " · "
 TURN_CARD_RUNS = "runs"
 TURN_CARD_PROJECTED = "projected"
 TURN_CARD_SPECS = "specs"
+# The key of a `turn.components` entry listing the datasets the card draws, each by the
+# spec_id a fetch or a plan's record names it by (`harness.turn.conversation.digest.card_reads`).
+TURN_CARD_READS = "reads"
+
+
+def drawn_datasets(
+    cards: Sequence[Mapping[str, Any]],
+    readings: Sequence[Mapping[str, Any]],
+    *,
+    plans: Sequence[Mapping[str, Any]],
+) -> frozenset[str] | None:
+    """The spec_ids `cards` draw (`TURN_CARD_READS`): each dataset read, and for a plan's
+    source the part it was read for (`PlanSource.windowed_from`, `PlanSource.series_of`).
+    `None` when there is no card, or one of them reads a dataset neither `readings` nor
+    `plans` name, whose part is then unknown."""
+    parts: dict[str, set[str]] = {
+        str(reading["spec_id"]): set() for reading in readings if reading.get("spec_id")
+    }
+    for plan in plans:
+        for source in plan.get("sources") or ():
+            read_for = (source.get("windowed_from"), source.get("series_of"))
+            parts.setdefault(source["spec_id"], set()).update(p for p in read_for if p)
+    drawn: set[str] = set()
+    for card in cards:
+        reads = card.get(TURN_CARD_READS) or ()
+        if not reads or any(spec_id not in parts for spec_id in reads):
+            return None
+        drawn.update(reads, *(parts[spec_id] for spec_id in reads))
+    return frozenset(drawn) if cards else None
 
 
 def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool) -> str | None:

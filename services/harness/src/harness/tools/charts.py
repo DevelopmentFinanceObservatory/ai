@@ -1084,7 +1084,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     return failed, False
                 land = getattr(executor, "land_component", None)
                 if land is not None:
-                    land(component, plan_step=frame_plan_ref(frame))
+                    land(component, plan_step=frame_plan_ref(frame), part=frame.get("part"))
             except Exception as error:
                 # Charts already drawn stay on the canvas and in the result.
                 # A write that timed out may still have stored this chart,

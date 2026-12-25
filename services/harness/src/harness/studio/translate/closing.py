@@ -73,6 +73,7 @@ def closing_frames(
                 conversation.turn.readings,
                 specs=conversation.turn.specs,
                 plans=conversation.turn.plans,
+                cards=conversation.turn_cards_shown(),
             )
             if answered
             else None

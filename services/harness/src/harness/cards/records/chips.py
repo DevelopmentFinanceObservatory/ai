@@ -16,6 +16,7 @@ from harness.cards.records.text import (
     HeldChoice,
     SearchReading,
     aligned_bases,
+    drawn_datasets,
     part_name,
     used_readings,
 )
@@ -28,11 +29,14 @@ def basis_line(
     *,
     specs: Mapping[str, Mapping[str, Any]],
     plans: Sequence[Mapping[str, Any]],
+    cards: Sequence[Mapping[str, Any]] = (),
 ) -> str | None:
     """One line on how the turn's figures were counted, from its stored readings.
 
     `None` when the turn used no part with scope choices or an elected
-    count. A part is used as `used_readings` reads it; its newest reading
+    count. The line speaks for the parts `cards` draw (`drawn_datasets`), and for every
+    part used where the turn drew no card or a card's data cannot be placed.
+    A part is used as `used_readings` reads it; its newest reading
     speaks for it. A part a plan read states the scope of the dataset the plan read, since
     its cards draw that one, whatever a fetch of the part returned (`_read_axes`). A compile
     alignment moved inputs onto speaks through its plan source's
@@ -61,12 +65,16 @@ def basis_line(
         readings: The turn's search readings, as `SearchReading` JSON.
         specs: The spec blocks the turn's searches returned, by spec_id.
         plans: The turn's plan records, as `PlanRecord` JSON.
+        cards: The cards the turn drew that the user still sees
+            (`harness.turn.conversation.state.ConversationState.turn_cards_shown`).
     """
+    drawn = drawn_datasets(cards, readings, plans=plans)
     used = newest_per_spec_id(
         [
             reading
             for reading in used_readings(readings, plans=plans)
-            if reading.held_choices or reading.counted_as
+            if (reading.held_choices or reading.counted_as)
+            and (drawn is None or reading.spec_id in drawn)
         ]
     )
     parts: dict[tuple[str, ...], list[str]] = {}
@@ -82,7 +90,7 @@ def basis_line(
                 part_name(reading, specs.get(reading.spec_id or ""))
             )
     scoped = {reading.spec_id for reading in used if reading.held_choices}
-    for basis in aligned_bases(plans, read=scoped):
+    for basis in aligned_bases(plans, read=scoped, drawn=drawn):
         axes = basis.scope_options.axes if basis.scope_options is not None else ()
         clauses = _alternative_clauses(axes, basis.served)
         if clauses:
