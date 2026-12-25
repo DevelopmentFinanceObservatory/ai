@@ -490,30 +490,33 @@ What the previous image does with each conversation, before the restore job and 
 
 The previous image does not read a pick on a unit question that was open at the rollback: it answers the question with the unit the question started on, and tells the reader's agent that the choice was left to it. It also cannot read the base years the `/v2` image stored for a currency, so those datasets offer no change of unit while it serves; the stored rows stay whole, and the offers return with the `/v2` image.
 
-A turn the previous image runs on a converted conversation before the restore makes the conversation `written_since`, so no restore puts it back. It also leaves the conversation's conversion stamp in place, so when `/v2` returns, neither the sweep nor a load converts the version 1 datasets that turn stored. Run the restore as soon as its wait ends.
+A turn the previous image runs on a converted conversation before the restore makes the conversation `written_since`, so no restore puts it back. It also leaves the conversation's conversion stamp in place, so when `/v2` returns, neither the sweep nor a load converts the version 1 datasets that turn stored. So Studio closes before the restore, and opens on the previous image only once the conversations are restored and the triggers are gone. It stays closed for at least 21 minutes, and for the jobs and the move of the image besides.
 
 The steps, in order:
 
-1. Record the `/v2` image's digest ("Conversion restore" below).
+1. Record the `/v2` image's digest ("Conversion restore" below), while its revision is still the latest created.
 
-1. Serve the previous image, by digest. `gcloud run revisions list` under "Cutover" above prints each revision's. Where traffic is pinned to a revision, send it to the new one with `update-traffic --to-latest`:
+1. Turn off the website switches that "Going back from v2" in dfo-website's `docs/development.md` names, and leave dfo-apis and its v2 settings as they are. The previous image searches and builds through `/api`, which gives out version 1 definitions whatever `DFO_V2_IDENTITY` says.
 
-   ```
-   gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
-     --image="${PREVIOUS_IMAGE:?set it to the previous revision's image, named by digest}"
-   ```
-
-1. Check that the new revision is ready and holds all traffic, then delete every `/v2` revision: each one created since the turn-on whose image digest is not `PREVIOUS_IMAGE`'s. `gcloud run revisions list` under "Cutover" above prints them with their images. Cloud Run refuses to delete the latest revision, which is the one the step above made. A revision at 0% traffic still serves a client whose session-affinity cookie routes it there, and that client's turns would keep writing on `/v2`. The jobs below run from the image, which stays in the registry. For each one:
+1. Close the service. Removing `allUsers` refuses every request with 403, and takes about two minutes to reach every front end. The block probes the public URL until 300 seconds have passed since the removal and the last 120 seconds held nothing but 403. It then waits 960 seconds, which is longer than the service's 900 second request timeout and Cloud Run's 10 second shutdown grace, so every request that was running has ended and none still writes or converts a conversation:
 
    ```
-   gcloud run revisions delete "${V2_REVISION:?set it to the revision}" --region="$REGION" --project="$PROJECT_ID" --quiet
+   URL=$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --format='value(status.url)')
+   gcloud run services remove-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --member=allUsers --role=roles/run.invoker &&
+   REMOVED=$(date +%s) && LAST_OPEN=$REMOVED &&
+   until [ $(( $(date +%s) - REMOVED )) -ge 300 ] && [ $(( $(date +%s) - LAST_OPEN )) -ge 120 ]; do
+     [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/status/telemetry")" = 403 ] || LAST_OPEN=$(date +%s)
+     sleep 10
+   done &&
+   sleep 960
    ```
 
-1. Wait 15 minutes and 10 seconds from the last delete: the service's 900 second request timeout and Cloud Run's 10 second shutdown grace. A request still running on a deleted revision can write or convert a conversation until then. Before the restore, such a write leaves its conversation `written_since`, or turns a restored one back. After the drop, a conversion it makes goes unrecorded by the triggers, and no restore puts it back.
+   Until the reopen, apply no dfo-infra change to the `ai` stack or to a module it calls, since an apply puts the `allUsers` grant back and opens Studio.
 
-1. Check that the restore job names the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
+1. Check that the restore job names the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Run the `--apply` again while it exits 3. Exit 1 stops the rollback until its summary line is read. The `/v2` image still holds the traffic, so the rollback can be given up here: reopen the service with the last step's command, and turn the website's switches back on. The image converts each restored conversation again when it is opened.
 
-1. Drop the triggers and their functions, with a dry run first:
+1. Drop the triggers and their functions, with a dry run first. Run either again while it exits 3:
 
    ```
    gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
@@ -522,9 +525,29 @@ The steps, in order:
      --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
    ```
 
+1. Once the drop's `--apply` has exited 0, serve the previous image, by digest. `gcloud run revisions list` under "Cutover" above prints each revision's. Where traffic is pinned to a revision, send it to the new one with `update-traffic --to-latest`:
+
+   ```
+   gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --image="${PREVIOUS_IMAGE:?set it to the previous revision's image, named by digest}"
+   ```
+
+1. Check that the new revision is ready and holds all traffic, then delete every `/v2` revision: each one created since the turn-on whose image digest is not `PREVIOUS_IMAGE`'s. `gcloud run revisions list` under "Cutover" above prints them with their images. Cloud Run refuses to delete the latest revision, which is the one the step above made. A revision at 0% traffic still serves a client whose session-affinity cookie routes it there, and that client's turns would convert conversations again once the service is open. The jobs run from the image, which stays in the registry. For each one:
+
+   ```
+   gcloud run revisions delete "${V2_REVISION:?set it to the revision}" --region="$REGION" --project="$PROJECT_ID" --quiet
+   ```
+
+1. Reopen the service:
+
+   ```
+   gcloud run services add-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --member=allUsers --role=roles/run.invoker
+   ```
+
 `--drop-triggers` refuses with exit 1 and changes nothing while any converted conversation could still be restored, and lists them in its line's `restorable`. A conversation `written_since`, `v2_born` or `no_backup` does not hold it. One the restore reports `error` does, until it is restored or, seven days after its conversion, its before-images are released (`plan_rewrite --release-backup`, "Plan rewrite job"). It refuses too when `plan_rewrite_backup` holds rows and `plan_rewrite_conversations`, or its `written_xid` column, is missing, since what could be restored cannot be read, and lists what is missing in `missing_records`. `--create-triggers` below puts a missing column back. No command puts that table back, since an empty one would let `--drop-backup` delete before-images it must keep. The `conversations.last_write_xid` column stays, and the previous image ignores it.
 
-With any of the triggers missing or disabled, `conversion_restore` refuses with exit 1, in a dry run too. The database still records `0008` as applied, so a start of the `/v2` image does not make them again. Before rolling forward, put them back, while the previous image still serves, with the same job, still on the `/v2` image:
+With any of the triggers missing or disabled, `conversion_restore` refuses with exit 1, in a dry run too. The database still records `0008` as applied, so a start of the `/v2` image does not make them again. Before rolling forward, close the service with the block above, then put them back with the same job, still on the `/v2` image. Deploy the `/v2` release after that, and reopen once its revision is ready and holds all traffic:
 
 ```
 gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
@@ -644,14 +667,14 @@ The same job converts each conversation stored before Studio read `/v2` datasets
 
 ### Conversion restore
 
-`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to a job running the serving image. The jobs `JOBS_HARNESS_MAINTENANCE` names already hold it: each `/v2` deploy points them at its image, serving the previous image by hand moves no job, and a deploy of a commit without `harness.db.conversion_restore` leaves them as they are. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to close the service, run this job, drop the triggers, and then serve the previous image, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to a job running the serving image. The jobs `JOBS_HARNESS_MAINTENANCE` names already hold it: each `/v2` deploy points them at its image, serving the previous image by hand moves no job, and a deploy of a commit without `harness.db.conversion_restore` leaves them as they are. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
 
 ```
 V2_IMAGE=$(gcloud run revisions describe "$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
   --format='value(status.latestCreatedRevisionName)')" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
 ```
 
-Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), make sure the job names the `/v2` image and execute the dry run. The update changes nothing where the deploy has moved the job:
+Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the service is closed and its last requests have ended ("Rolling back from `/v2`" gives the wait), make sure the job names the `/v2` image and execute the dry run. The update changes nothing where the deploy has moved the job:
 
 ```
 gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="${V2_IMAGE:?record it before the rollback}" \
