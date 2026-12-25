@@ -35,7 +35,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
     measures, by `search`'s label; `measure_count` says how many StatVars
     it holds (`harness.plan.search.families.stat_var_count`), "at least" that many when
     the count is a floor; and `varies_by`, present only when the source has
-    open axes, names the slots its StatVars vary along. The description
+    axes its definition leaves open, names them; an axis it binds is left out. The description
     names no StatVar.
     `open_entity_axes`, present only when
     the source leaves an entity axis open, names each one and how many members
@@ -46,6 +46,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
         {"column": axis.column, "members": axis.member_count}
         for axis in source.open_entity_axes or ()
     ]
+    varies_by = [axis.property for axis in source.open_axes if not axis.bound]
     return {
         **({"spec_id": source.spec_id} if selectable else {}),
         "sentence": source.sentence,
@@ -54,7 +55,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
         "has_data": source.has_data,
         "measure": source.measure_label,
         "measure_count": _measure_count(source),
-        **({"varies_by": [axis.property for axis in source.open_axes]} if source.open_axes else {}),
+        **({"varies_by": varies_by} if varies_by else {}),
         "entities": [{"label": e.label, "role": e.role} for e in source.entities],
         **({"open_entity_axes": open_entity_axes} if open_entity_axes else {}),
         "unit": source.unit_label or source.unit_ref,

@@ -381,6 +381,7 @@ def retrieved(
     period: Period,
     measures: MeasureCount,
     unsummable_axes: tuple[str, ...] | None = None,
+    binds_unsummable_axis: bool = False,
     sum_unstated: bool = False,
     end_open: bool = False,
 ) -> FrameShape:
@@ -393,8 +394,8 @@ def retrieved(
     filtered the retrieval yet. The caller's own `role` and `breakdown`
     values are kept, and this function states which requirement a role
     belongs to and whether it is narrowed.
-    `measures`, `unsummable_axes` and `sum_unstated` are the caller's (see
-    `FrameShape`).
+    `measures`, `unsummable_axes`, `binds_unsummable_axis` and `sum_unstated` are
+    the caller's (see `FrameShape`).
     Each role states whether a place-level filter may read it
     (`level_filterable`) and whether it holds places at every level
     (`mixed_levels`). The plan marks every open role filterable and none
@@ -419,6 +420,7 @@ def retrieved(
         limited=False,
         roots=(requirement_id,),
         unsummable_axes=unsummable_axes,
+        binds_unsummable_axis=binds_unsummable_axis,
         sum_unstated=sum_unstated,
         drift=PeriodDrift(end=EndDrift.DATA if end_open else EndDrift.FIXED),
     )
@@ -500,6 +502,7 @@ def aggregated(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,
@@ -554,6 +557,7 @@ def grown(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit and change is GrowthChange.ABSOLUTE,
         drift=replace(windowed(shape, window, rolling)[1], decided_by_data=False),
@@ -630,6 +634,7 @@ def ranked(
         limited=limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,
@@ -919,6 +924,7 @@ def filtered(
         limited=shape.limited,
         roots=shape.roots,
         unsummable_axes=shape.unsummable_axes,
+        binds_unsummable_axis=shape.binds_unsummable_axis,
         sum_unstated=shape.sum_unstated,
         composed_unit=shape.composed_unit,
         drift=drift,

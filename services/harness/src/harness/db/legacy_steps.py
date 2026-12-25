@@ -324,7 +324,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "BoundEntity": _fields("identity text role refs"),
         "OpenEntityAxis": _fields("column member_count"),
         "ResolvedSourceMention": _fields("text ref polarity"),
-        "OpenAxis": _fields("property summable"),
+        "OpenAxis": _fields("property summable bound"),
         "MeasureAlternative": _fields("spec_id label axis identity"),
         "UnitInForce": _fields("currency prices base_year"),
     }
@@ -448,6 +448,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "unit_in_force"): None,
         ("SelectedSource", "exact_codes"): [],
         ("SelectedSource", "slot_codes"): None,
+        ("OpenAxis", "bound"): False,
         ("ResolvedGroup", "group_id"): None,
         ("ResolvedGroup", "total"): None,
         ("ResolvedGroup", "whole_of"): [],

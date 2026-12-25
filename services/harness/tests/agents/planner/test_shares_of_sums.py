@@ -4,8 +4,10 @@ for aid to Nepal by sector (`tests/fixtures/agents/aid_to_nepal_by_sector_parts.
 without the options each part offers and the tokens of its sentence).
 
 Health aid binds its purpose to the set of the health and the population code. Germany's
-serves nine series that differ on the purpose alone, so its part states no open axis,
-where the other three state the cooperation modality their series also vary along."""
+serves nine series that differ on the purpose alone, where the other three state the
+cooperation modality their series also vary along. The recorded parts list no axis their
+definition binds, so `_with_purpose_axis` adds each part the entry dfo-apis lists for its
+purpose."""
 
 from __future__ import annotations
 
@@ -45,14 +47,29 @@ from harness.plan.terms.records import StatVarReading
 
 from ...support.agents.planner_agent import _FakeToolContext, _pins, _SearchRefused
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
-
-_PARTS: dict[str, dict[str, Any]] = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
-    ).read_text()
-)
+from ...support.pipeline.converted_blocks import open_axis
 
 type Parts = Mapping[str, Mapping[str, Any]]
+
+
+def _with_purpose_axis(held: Mapping[str, Any]) -> dict[str, Any]:
+    """`held`, a recorded part and its definition, its part listing the purpose the
+    definition binds as an axis its series differ on and add up over."""
+    listed = copy.deepcopy(dict(held))
+    axes = listed["part"].setdefault("open_axes", [])
+    assert not any(axis.get("bound") for axis in axes)
+    axes.append(open_axis("crsPurpose", summable=True, bound=True))
+    return listed
+
+
+_PARTS: dict[str, dict[str, Any]] = {
+    name: _with_purpose_axis(held)
+    for name, held in json.loads(
+        (
+            Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
+        ).read_text()
+    ).items()
+}
 
 
 _NAMES = {"country/DEU": "Germany", "country/NPL": "Nepal"}
@@ -265,14 +282,20 @@ async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
 ) -> None:
     """Germany's health aid bound to both netting bases: its series count one flow
     twice, so no sum of them is a side. The log names the step and the check, and no
-    word of the question."""
+    word of the question. The question names both bases, so the refusal sends the user
+    no question about them."""
     parts = copy.deepcopy(_PARTS)
     slots = parts["germany_health"]["definition"]["shape"]["slots"]
     slots["nettingBasis"] = {"set": ["Gross", "Net"]}
+    parts["germany_health"]["part"]["open_axes"].append(
+        open_axis("nettingBasis", summable=False, bound=True)
+    )
 
     result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
 
     assert [issue.code for issue in result.issues] == [CompileIssueCode.INPUT_SHAPE_UNSUPPORTED]
+    assert "cannot be summed over nettingBasis" in result.issues[0].reason
+    assert "ask the user" not in result.issues[0].reason
     logged = [r.getMessage() for r in caplog.records if "shape refused" in r.getMessage()]
     assert logged == [
         "translation: input shape refused step=sum_of rule=several_measures",

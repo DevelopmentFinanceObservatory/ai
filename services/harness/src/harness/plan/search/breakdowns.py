@@ -10,7 +10,7 @@ from harness.plan.terms.records import Breakdown, BreakdownDimension
 from harness.plan.terms.workflow import SelectedSource
 
 # The code system behind each breakdown dimension: the `get_data` breakdown's
-# `code_system`, the open axis a source's family varies along for it, and the
+# `code_system`, the axis a source's family varies along for it, and the
 # `stat_var_<code system>` column its rolled-up codes sit in.
 BREAKDOWN_CODE_SYSTEMS: Mapping[BreakdownDimension, str] = {
     BreakdownDimension.SECTOR: "crsPurpose",

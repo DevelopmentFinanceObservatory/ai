@@ -507,6 +507,74 @@ def test_a_family_with_no_open_axis_reads_separately() -> None:
     assert default_reading(source) is StatVarReading.SEPARATE
 
 
+_PURPOSE = OpenAxis(property="crsPurpose", summable=True, bound=True)
+_MODALITY = OpenAxis(property="crsCooperationModality", summable=True)
+
+
+@pytest.mark.parametrize(
+    ("axes", "reading"),
+    [
+        ((_PURPOSE,), StatVarReading.SUM),
+        ((_PURPOSE, _MODALITY), StatVarReading.SUM),
+        *(
+            (
+                (*summable, OpenAxis(property=prop, summable=False, bound=True)),
+                StatVarReading.SEPARATE,
+            )
+            for prop in ("gender", "dac1AidType", "nettingBasis")
+            for summable in ((), (_PURPOSE,), (_MODALITY,))
+        ),
+    ],
+)
+def test_a_family_sums_only_over_axes_that_all_sum_bound_ones_included(
+    axes: tuple[OpenAxis, ...], reading: StatVarReading
+) -> None:
+    source = _source("germany_oda_to_kenya").model_copy(update={"open_axes": axes})
+
+    assert default_reading(source) is reading
+
+
+def test_a_plan_summing_over_a_bound_axis_that_does_not_sum_is_refused(
+    compile_question: Callable[..., CompileResult],
+) -> None:
+    """The definition binds both netting bases, so the refusal asks for no value of them."""
+    source = _source("germany_oda_to_kenya").model_copy(
+        update={"open_axes": (OpenAxis(property="nettingBasis", summable=False, bound=True),)}
+    )
+    oda = _dataset(
+        "oda",
+        [Entity(name="Germany", role="donor"), Entity(name="Kenya", role="recipient")],
+        Period(start=2000, end=2024),
+        stat_vars=StatVarReading.SUM,
+    )
+
+    result = compile_question(
+        [oda, _yearly_total("oda")],
+        [
+            RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id),
+            _yearly_total_op("oda_op"),
+        ],
+        terminal=["yearly_total"],
+        sources={"oda": source},
+    )
+
+    (issue,) = result.issues
+    assert issue.code is CompileIssueCode.FAMILY_UNSUMMABLE
+    assert "nettingBasis" in issue.reason
+    assert "have the question name" not in issue.reason
+
+
+def test_one_indicator_with_only_a_bound_axis_states_no_reading_clause() -> None:
+    source = converted_source(_place_open()).model_copy(
+        update={"open_axes": (OpenAxis(property="gender", summable=False, bound=True),)}
+    )
+
+    read = stat_var_reading(source, None)
+
+    assert read.stat_var_reading is StatVarReading.SEPARATE
+    assert _reading_clause(read) is None
+
+
 # --- Who sets the reading -----------------------------------------------------------
 
 
@@ -1391,14 +1459,18 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     expanded: bool,
     level: int,
 ) -> None:
-    """A `/v2` part lists no open axis on a property its definition binds, so health and
-    population ODA states none on its purpose; its members still differ on it, which
-    the definition's set binding says."""
+    """Health and population ODA lists its purpose as an axis its definition binds: no
+    choice is open on it, and its members still differ on it."""
     named = _naming_sectors(
         codes, {code: _PATHS[code] for code in codes}, binding="set", expanded=expanded
     )
     source = named.model_copy(
-        update={"open_axes": tuple(a for a in named.open_axes if a.property != "crsPurpose")}
+        update={
+            "open_axes": tuple(
+                axis.model_copy(update={"bound": axis.property == "crsPurpose"})
+                for axis in named.open_axes
+            )
+        }
     )
 
     result = _compile_top_sectors(compile_question, source)

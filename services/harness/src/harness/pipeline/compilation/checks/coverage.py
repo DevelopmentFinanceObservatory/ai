@@ -11,6 +11,7 @@ from harness.pipeline.compilation.issues import (
 )
 from harness.pipeline.compilation.shapes import (
     ResolvedRole,
+    binds_unsummable_axis,
     operation_inputs,
     shapes_for,
     sum_unstated,
@@ -290,11 +291,10 @@ class CoverageChecks(BuildBase):
         """Report a family read summed over an axis apis may not sum over.
 
         `stat_var_reading` reads a family summed by the rule only when every
-        open axis is summable, but the plan may ask for `sum` over any family;
-        `get_data` would refuse that retrieval `rollup_not_summable`. A family
-        with no open axis is summable only where its definition binds the codes it
-        differs on or its source states the mint adds its components
-        (`sum_unstated`), so one stating neither is refused too.
+        axis it varies along is summable, but the plan may ask for `sum` over any
+        family; `get_data` would refuse that retrieval `rollup_not_summable`. A family
+        with no axis is summable only where its source states the mint adds its
+        components (`sum_unstated`), so one stating neither is refused too.
         """
         if source.stat_var_reading is not StatVarReading.SUM:
             return
@@ -313,11 +313,14 @@ class CoverageChecks(BuildBase):
         if not axes:
             return
         one_value = "one value for it" if len(axes) == 1 else "one value for each"
+        narrower = (
+            "" if binds_unsummable_axis(source) else f" or have the question name {one_value}"
+        )
         self._issue(
             CompileIssueCode.FAMILY_UNSUMMABLE,
             f"requirement {requirement.id!r} reads source {source.spec_id}'s family summed "
             f"(stat_vars='sum'), but it cannot be summed over {', '.join(axes)}; read it "
-            f"separately (stat_vars='separate') or have the question name {one_value}",
+            f"separately (stat_vars='separate'){narrower}",
             operation_id=operation.id,
             requirement_id=requirement.id,
         )

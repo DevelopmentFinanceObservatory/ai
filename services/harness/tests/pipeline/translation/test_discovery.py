@@ -511,6 +511,12 @@ def test_a_source_counts_its_stat_vars_and_names_none(
 
     assert described["measure_count"] == measure_count
     assert described["varies_by"] == [axis.property for axis in source.open_axes]
+    # An axis the definition binds is left out, and with no other the key is.
+    first, *others = source.open_axes
+    bound = first.model_copy(update={"bound": True})
+    beside_open = compact_source(source.model_copy(update={"open_axes": (bound, *others)}))
+    assert beside_open["varies_by"] == [axis.property for axis in others] != []
+    assert "varies_by" not in compact_source(source.model_copy(update={"open_axes": (bound,)}))
     assert described["varies_by"]
 
 

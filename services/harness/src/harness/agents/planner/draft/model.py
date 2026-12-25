@@ -660,10 +660,10 @@ _SECTOR_PROPERTY = "crsPurpose"
 
 def _sector_open(source: SelectedSource | None) -> bool:
     """Whether `source` leaves the CRS purpose open as an axis its members sum over
-    (`SelectedSource.open_axes`), which a `/v2` part lists only where its definition
-    binds the purpose to no code."""
+    (`SelectedSource.open_axes`), its definition binding the purpose to no code."""
     return source is not None and any(
-        axis.property == _SECTOR_PROPERTY and axis.summable for axis in source.open_axes
+        axis.property == _SECTOR_PROPERTY and axis.summable and not axis.bound
+        for axis in source.open_axes
     )
 
 

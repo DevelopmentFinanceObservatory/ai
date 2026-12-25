@@ -3778,6 +3778,23 @@ def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = (
     )
 
 
+@pytest.mark.parametrize(
+    ("axis", "open_by_sector"),
+    [({}, True), ({"bound": True}, False), ({"summable": False}, False)],
+    ids=["left-open", "bound", "not-summable"],
+)
+def test_a_reading_is_open_by_sector_only_where_its_definition_leaves_the_purpose_open(
+    axis: dict[str, Any], open_by_sector: bool
+) -> None:
+    answer, definitions = _gdp_every_place()
+    purpose = {"axis": "crsPurpose", "values": [], "distinct": 9, "unstated": 0, "summable": True}
+    answer["parts"][0]["open_axes"] = [purpose | axis]
+
+    [reading] = _searched((answer, definitions), "aid by country in 2022").readings.values()
+
+    assert reading.sector is open_by_sector
+
+
 def test_a_reading_of_every_place_ranks_its_countries() -> None:
     """Search's "GDP across 210 places in 2022", asked with no place, names no party
     and holds its place axis open: the read covers every country, through the

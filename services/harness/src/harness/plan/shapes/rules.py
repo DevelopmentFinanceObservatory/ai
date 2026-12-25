@@ -267,8 +267,11 @@ class FrameShape:
     may not sum over (empty when it may sum over every one), or `None` where
     no source is known to say; a single-measure verb's refusal reads it to
     say whether summing the family would give it one measure.
+    `binds_unsummable_axis` is whether the source's definition binds one of them
+    (`harness.pipeline.compilation.shapes.binds_unsummable_axis`), so the refusal
+    asks the user for no value of it.
     `sum_unstated` is whether that family's source states nothing apis may
-    sum it over, no open axis and no declared sum of its components
+    sum it over, no axis and no declared sum of its components
     (`harness.pipeline.compilation.shapes.sum_unstated`), so no reading gives it one measure.
 
     `mixed_levels` is whether the frame holds places at more than one level:
@@ -323,6 +326,7 @@ class FrameShape:
     limited: bool
     roots: tuple[Identifier, ...]
     unsummable_axes: tuple[str, ...] | None = None
+    binds_unsummable_axis: bool = False
     sum_unstated: bool = False
     retrieval: bool = False
     composed_unit: bool = False
@@ -904,12 +908,14 @@ def _several_measures(verb: str, shape: FrameShape) -> str | None:
         )
     if not axes:
         return f"{reason}; read the family summed (stat_vars='sum') to give it one"
-    one_value = "one value for it" if len(axes) == 1 else "one value for each"
-    return (
+    repair = (
         f"{reason}; it cannot be summed over {', '.join(axes)}, so read one series: set the "
-        "requirement's `source_code` to the code of one series of the family, or ask the user "
-        f"for {one_value}"
+        "requirement's `source_code` to the code of one series of the family"
     )
+    if shape.binds_unsummable_axis:
+        return repair
+    one_value = "one value for it" if len(axes) == 1 else "one value for each"
+    return f"{repair}, or ask the user for {one_value}"
 
 
 @named_rule

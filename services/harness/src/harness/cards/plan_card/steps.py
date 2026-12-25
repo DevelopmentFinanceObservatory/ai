@@ -1092,14 +1092,15 @@ def _reading_clause(source: SelectedSource) -> str | None:
     it the other way.
 
     A family read separately states no clause when it counts one StatVar and
-    varies along no open axis: the card names one indicator, and there is
-    nothing on it to keep apart. The retrieval's arguments state the
+    leaves no axis open: the card names one indicator, and there is
+    nothing on it to keep apart. An axis the definition binds is no open one. The retrieval's arguments state the
     reading.
     """
     if source.stat_var_reading is None:
         return None
     count = stat_var_count(source)
-    if source.stat_var_reading is StatVarReading.SEPARATE and count == 1 and not source.open_axes:
+    leaves_axis_open = any(not axis.bound for axis in source.open_axes)
+    if source.stat_var_reading is StatVarReading.SEPARATE and count == 1 and not leaves_axis_open:
         return None
     summed = source.stat_var_reading is StatVarReading.SUM
     # A spliced family's members serve disjoint years, so its one series is

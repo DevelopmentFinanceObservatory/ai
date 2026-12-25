@@ -51,6 +51,7 @@ from harness.plan.terms.records import (
     PlaceType,
     Severity,
 )
+from harness.plan.terms.workflow import OpenAxis
 from pydantic import BaseModel
 
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -161,6 +162,8 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
     # Nor any plan card's scope words: exercise them.
     walk(ScopeWords())
+    # Nor any source with an axis: exercise one its definition leaves open.
+    walk(OpenAxis(property="crsPurpose", summable=True))
     # Nor does any hold a compile warning: exercise an `EvidenceIssue`'s.
     walk(
         EvidenceIssue(

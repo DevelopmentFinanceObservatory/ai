@@ -458,64 +458,30 @@ def member_digest(dcids: Iterable[str]) -> str:
     return canonical_digest(sorted(dcids))
 
 
-# The code systems that give each aid record one code, with sibling codes adding up to
-# their parent, so the StatVars of a family differing on them alone add up to one figure.
-_RECORD_CODE_SYSTEMS: Final = frozenset(
-    {"crsPurpose", "crsTypeOfFinance", "crsCooperationModality"}
-)
-
-
 def varies_along(source: SelectedSource, prop: str) -> bool:
-    """Whether `source`'s member StatVars state more than one value on `prop`.
-
-    A `/v2` part lists an axis among its `open_axes` only where its definition leaves
-    the property unbound. A definition binding it to several codes, or to one its
-    members widen to descendants, also has members that differ on it (`_bound_apart`).
-    """
-    return any(axis.property == prop for axis in source.open_axes) or prop in _bound_apart(source)
-
-
-def _bound_apart(source: SelectedSource) -> frozenset[str]:
-    """The properties `source`'s definition binds to more than one code: a set of nodes,
-    or a node the part's `expanded_to_children` assumption widens
-    (`SelectedSource.slot_codes`). One code admitted alone, a leaf or an `exact`
-    binding, leaves nothing to vary."""
-    return frozenset(
-        prop for prop, codes in (source.slot_codes or {}).items() if codes is None or len(codes) > 1
-    )
-
-
-def sums_over_bound_codes(source: SelectedSource) -> bool:
-    """Whether `source`'s family states no open axis and differs only on code systems its
-    definition binds to several codes, each giving a record one code
-    (`_RECORD_CODE_SYSTEMS`), as aid for a set of sectors with one type of finance and
-    one modality does. A definition binding any other property to several codes, such as
-    a sex or an aid type, holds different measures."""
-    bound = _bound_apart(source)
-    return not source.open_axes and bool(bound) and bound <= _RECORD_CODE_SYSTEMS
+    """Whether `source`'s member StatVars state more than one value on `prop`: its answer
+    lists the axis, whether its definition leaves the property open or binds it
+    (`OpenAxis.bound`)."""
+    return any(axis.property == prop for axis in source.open_axes)
 
 
 def default_reading(source: SelectedSource) -> StatVarReading:
-    """How a family is read when the plan does not say: summed when every open axis is summable.
+    """How a family is read when the plan does not say: summed when every axis its
+    members differ on is summable, whether its definition leaves the axis open or binds
+    it to several codes (`OpenAxis`).
 
-    A family with no open axis is summed where its definition binds the codes
-    it differs on (`sums_over_bound_codes`). Any other has nothing to sum over, so
+    A family with no axis has nothing to sum over, so
     it reads separately, unless apis's mint adds its members by a declared composite
     (`sums_components`), as it adds DAC2a's bilateral and imputed multilateral
     lines, or splices them by years (`splices_components`), as it serves the
     ONE headline series: those members are parts of one figure, whatever its
-    slots bind. A family with any open axis apis may not sum over (a sex, a
+    slots bind. A family with any axis apis may not sum over (a sex, an aid type, a
     netting basis) reads separately either way, since its members are
     different measures.
     """
     if not all(axis.summable for axis in source.open_axes):
         return StatVarReading.SEPARATE
-    if (
-        source.open_axes
-        or source.sums_components
-        or source.splices_components
-        or sums_over_bound_codes(source)
-    ):
+    if source.open_axes or source.sums_components or source.splices_components:
         return StatVarReading.SUM
     return StatVarReading.SEPARATE
 

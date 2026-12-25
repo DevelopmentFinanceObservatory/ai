@@ -166,12 +166,19 @@ class OpenAxis(StrictModel):
     """One constraint property a source's family of StatVars varies along.
 
     `property` is the slot's constraint property dcid, as `search` resolved
-    it. `summable` is whether apis may sum the family's members over it:
-    the slot declares it summable, and every member resolved a value on it.
+    it. `summable` is whether apis may sum the family's members over it: a
+    build of the dataset adds them into one complete series. `bound` marks an axis the
+    dataset's definition binds, to several codes or to one with others inside it. It
+    counts in whether the family sums, and is no choice left to the reader.
     """
 
     property: str = Field(min_length=1)
     summable: bool
+    # Left out of every dump and hash while false, so a source saved without it keeps
+    # its serialised form.
+    bound: Annotated[bool, HASHED_WHEN_SET] = Field(
+        default=False, exclude_if=lambda bound: not bound
+    )
 
 
 class ReadingSetBy(TitlelessEnum):
@@ -337,10 +344,10 @@ class SelectedSource(StrictModel):
     from 2018), so it reads as one figure as a summed composite does; `None`
     otherwise.
 
-    `open_axes` are the slots the family's members vary along, from
-    `resolved.slots`: the ones with a constraint property that is not
-    inapplicable, bound to no value, to a set, or to a value whose code
-    system admitted its descendants. `stat_var_reading` is how the
+    `open_axes` are the constraint properties the family's members vary along, as the
+    part's own `open_axes` lists them: those its definition leaves open, and those it
+    binds to several codes or to one with others inside it (`OpenAxis.bound`).
+    `stat_var_reading` is how the
     retrieval reads a family (`harness.plan.search.families.is_family`), `None` for a
     source binding one StatVar, and
     `stat_var_reading_set_by` who set it; the compiler states both
