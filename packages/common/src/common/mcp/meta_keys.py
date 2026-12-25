@@ -137,6 +137,13 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 # reader its own cut.
 DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
 
+# The role columns of a `/v2` calculation's result that tell none of its rows apart, by its
+# definition: a role bound to one member, such as the recipient of a dataset about Kenya, and
+# a column the definition says nothing of. dfo-apis keeps them on the rows of a rank or a
+# growth, whose call need not name them. A Studio run allows them beside the role keys the
+# plan expects (`harness.pipeline.execution.artifacts.holds_the_keys`).
+CARRIED_COLUMNS_META_KEY = "org.one.dfo/carried_columns"
+
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
         SEARCH_ANSWER_META_KEY: Audience.HARNESS,
@@ -162,6 +169,7 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         LATEST_YEAR_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
         DIGEST_LIST_LINES_META_KEY: Audience.HARNESS,
+        CARRIED_COLUMNS_META_KEY: Audience.HARNESS,
     }
 )
 

@@ -21,9 +21,11 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server
+from analysis_mcp.derive.lines import base_lines, column_word, step_lines
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
+from common.mcp.meta_keys import CARRIED_COLUMNS_META_KEY
 from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
@@ -32,6 +34,7 @@ from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
+from harness.pipeline.execution.artifacts import holds_the_keys
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.entry import execute_approved_plan, read_anchors
 from harness.pipeline.execution.outcomes import (
@@ -1238,6 +1241,154 @@ async def test_which_sectors_received_the_most_aid_in_kenya_ranks_the_frames_sec
         "Economic infrastructure": 400.0,
         "Humanitarian aid": 50.0,
     }
+
+
+@pytest.mark.parametrize("providers", [(GERMANY, FRANCE), _GERMANY_ONLY], ids=["two", "one"])
+async def test_a_ranking_keeps_the_one_recipient_that_the_plan_does_not_rank_by(
+    providers: Sequence[ResolvedEntity],
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+) -> None:
+    """dfo-apis keeps the recipient of a dataset about Kenya on each row of a ranking of its
+    donors, where one donor is left too, and the run takes the result as the plan's."""
+    frame = _family_frame(providers=providers, kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(_source(), frame=frame))])
+
+    outcome = await _run(_rank_plan(plan_for, decision), surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    ranked = outcome.steps[-1]
+    assert {PROVIDER, RECIPIENT} <= set(ranked.role_keys or ())
+    assert ranked.frame_ref is not None
+    rows = derives.rows(ranked.frame_ref)
+    assert [row[RECIPIENT] for row in rows] == [KENYA.ref] * len(providers)
+
+
+async def test_a_filter_of_a_ranking_keeps_the_recipient_the_ranking_kept(
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+) -> None:
+    fields: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.POPULATION,
+        "axis": "donor",
+        "reduction": Reduction.SUM,
+        "window_start": 2022,
+        "window_end": 2022,
+    }
+    germany = (EntityIn(names=("Germany",)),)
+    plan = plan_for(
+        [
+            _requirement(),
+            RankRequirement(
+                id="ranked", decision_ids=["measure", "population"], input_id="oda", **fields
+            ),
+            FilterRequirement(
+                id="kept", decision_ids=["measure"], input_id="ranked", predicates=germany
+            ),
+        ],
+        [
+            _RETRIEVE,
+            RankOperation(id="ranked_op", requirement_id="ranked", input="crs", **fields),
+            FilterOperation(
+                id="kept_op", requirement_id="kept", input="ranked_op", predicates=germany
+            ),
+        ],
+        terminal="kept_op",
+        decisions=[decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))],
+    )
+    frame = _family_frame(kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(_source(), frame=frame))])
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    ranked, kept = outcome.steps[1:]
+    assert kept.role_keys == ranked.role_keys
+    assert RECIPIENT in (kept.role_keys or ())
+
+
+_KENYA_AID = {"open_roles": ["provider"], "roles": {"recipient": ["country/KEN"]}}
+_UK_KENYA = {"roles": {"provider": ["country/GBR"], "recipient": ["country/KEN"]}}
+_RANKED = {"op": "rank", "input": "in0", "period": 2022}
+_CHANGED = {"op": "growth", "input": "in0", "operation": "relative"}
+_ADDED = {"op": "aggregate", "input": "in0"}
+_DIVIDED = {"op": "share", "input": "in0", "of": "in1", "operation": "share"}
+_SUBTRACTED = {"op": "compare", "input": "in0", "of": "in1", "operation": "difference"}
+
+
+@pytest.mark.parametrize(
+    ("definition", "step", "columns", "expected"),
+    [
+        pytest.param(_KENYA_AID, _RANKED, (PROVIDER, RECIPIENT), (PROVIDER,), id="ranking"),
+        pytest.param(
+            {"roles": {"provider": ["country/USA"], "recipient": ["country/KEN"]}},
+            _RANKED,
+            (PROVIDER, RECIPIENT),
+            (PROVIDER,),
+            id="ranking-of-one-donor",
+        ),
+        pytest.param(
+            _KENYA_AID, _RANKED, (PROVIDER, RECIPIENT), (PROVIDER, RECIPIENT), id="ranking-by-both"
+        ),
+        pytest.param(
+            _UK_KENYA, _CHANGED, (PROVIDER, RECIPIENT), (PROVIDER, RECIPIENT), id="change"
+        ),
+        pytest.param(_UK_KENYA, _CHANGED, (PROVIDER, RECIPIENT), (), id="change-by-nobody"),
+        pytest.param(
+            _UK_KENYA,
+            {**_ADDED, "by": ["provider", "recipient"], "period": "all"},
+            (PROVIDER, RECIPIENT),
+            (PROVIDER, RECIPIENT),
+            id="rolling-total",
+        ),
+        pytest.param(_KENYA_AID, {**_ADDED, "by": ["period"]}, (), (), id="total"),
+        pytest.param(_UK_KENYA, _DIVIDED, (), (), id="share"),
+        pytest.param(_UK_KENYA, _SUBTRACTED, (), (), id="difference"),
+    ],
+)
+def test_each_calculations_columns_are_the_plans_beside_those_its_definition_carries(
+    definition: dict[str, Any],
+    step: dict[str, Any],
+    columns: tuple[str, ...],
+    expected: tuple[str, ...],
+) -> None:
+    """The role columns dfo-apis' `/v2` served for each kind of calculation, held to the keys
+    of the plan it was computed for: `expected` are the roles the plan's step names."""
+    base = base_lines(definition, columns=(PROVIDER, RECIPIENT))
+    lines = step_lines(step, {"in0": base, "in1": base})
+    carried = [name for name in columns if column_word(name) in lines.columns | lines.unbound]
+    result = ok(_scripted_result(*columns)).model_copy(
+        update={"meta": {CARRIED_COLUMNS_META_KEY: carried}}
+    )
+
+    assert holds_the_keys(columns, expected, result.meta)
+
+
+@pytest.mark.parametrize("carried", [None, [PROVIDER]], ids=["unsaid", "another"])
+async def test_a_column_the_result_does_not_account_for_is_a_shape_mismatch(
+    carried: list[str] | None,
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+) -> None:
+    meta = None if carried is None else {CARRIED_COLUMNS_META_KEY: carried}
+    answered = ok(_scripted_result(PROVIDER, RECIPIENT)).model_copy(update={"meta": meta})
+    surface = surface_for(
+        get_data=[ok(await retrieved(_source(), frame=_family_frame(kinds=True)))],
+        rank=[answered],
+    )
+
+    outcome = await _run(_rank_plan(plan_for, decision), surface)
+
+    assert isinstance(outcome, Refused), outcome
+    assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
 
 
 async def test_a_growth_keys_each_series_by_the_frames_role_columns(

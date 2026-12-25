@@ -28,7 +28,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from analysis_mcp.derive.lines import PARTIES
+from analysis_mcp.derive.lines import PARTIES, column_word
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
@@ -89,7 +89,8 @@ class _Row:
 class DerivedAnswer:
     """The answer of a call. `rows` are the ones the digest can list, in the order it lists
     them, `units` each distinct unit of the result, and `caveats` what a reader of the figures must
-    know beside them."""
+    know beside them. `carried` are the role columns of the result that tell no row apart, by
+    its definition (`Lines.columns` and `Lines.unbound`)."""
 
     result: VerbResult
     op_spec: OpSpecVariant
@@ -103,6 +104,7 @@ class DerivedAnswer:
     places: bool
     caveats: tuple[str, ...]
     moves: Mapping[Member, tuple[int, int]] = field(default_factory=dict)
+    carried: tuple[str, ...] = ()
 
     @property
     def ref(self) -> FrameRef:
@@ -318,6 +320,9 @@ def answer_of(
         positions=positions,
         places=moves_places(words),
         moves=moves or {},
+        carried=tuple(
+            column for column in rows.keys if column_word(column) in lines.columns | lines.unbound
+        ),
         caveats=(*_unstated(version, words), *(each.message for each in for_model(warnings))),
     )
 

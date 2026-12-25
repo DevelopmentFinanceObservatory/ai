@@ -53,6 +53,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.mcp.meta_keys import (
+    CARRIED_COLUMNS_META_KEY,
     DIGEST_LISTS_META_KEY,
     LATEST_YEAR_META_KEY,
     RESULT_CAVEATS_META_KEY,
@@ -545,6 +546,8 @@ async def _run_on_versions(
         digest = answer.digest(labels)
     if caveats:
         meta = {**meta, RESULT_CAVEATS_META_KEY: list(caveats)}
+    if answer.carried:
+        meta = {**meta, CARRIED_COLUMNS_META_KEY: list(answer.carried)}
     if (latest := answer.version.resolved_periods) is not None and latest.period is not None:
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
     sentences = [

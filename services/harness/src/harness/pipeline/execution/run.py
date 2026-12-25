@@ -132,7 +132,8 @@ load-bearing:
   `SHAPE_MISMATCH` on a difference. The role keys are the compiler's
   `expected_role_keys` spelled the way the frame read spells them, except for
   a filter, which must declare every role column of its input
-  (`bound_role_keys`). A non-empty result declares at least one StatVar and
+  (`bound_role_keys`). A `/v2` result may hold further columns that it says tell
+  none of its rows apart (`holds_the_keys`). A non-empty result declares at least one StatVar and
   at most the verb's bound (`bound_stat_var_count`): one for `growth`, `rank`,
   `share_of` and an `aggregate` that does not group by `stat_var`, two for a
   `join`, and the count its input declared for a `filter`, a `compare` and an
@@ -199,6 +200,7 @@ from harness.pipeline.execution.artifacts import (
     declared_stat_vars_summed,
     declared_warnings,
     extract_frame_ref,
+    holds_the_keys,
     read_retrieval,
     retrieved_frame_columns,
 )
@@ -1647,7 +1649,7 @@ class Run:
         if (
             expected_role_keys is not None
             and role_keys is not None
-            and role_keys != expected_role_keys
+            and not holds_the_keys(role_keys, expected_role_keys, result.meta)
         ):
             raise self._refused(
                 RefusalKind.SHAPE_MISMATCH,

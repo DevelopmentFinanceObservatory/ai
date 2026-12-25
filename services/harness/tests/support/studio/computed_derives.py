@@ -19,10 +19,11 @@ import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
+import pyarrow as pa
 import pytest
 from analysis_mcp.derive import run as derive_run
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Pair, SourceFrame, VerbStep
@@ -210,7 +211,7 @@ class ComputedDerives:
                 self.building.set()
                 await self.held.wait()
             try:
-                evaluation = self._evaluated(steps, frames)
+                evaluation = self._carrying(self._evaluated(steps, frames), steps, frames)
             except AnalysisRefused as refused:
                 return problem_response(
                     "derive_step_invalid", cause=refused.code.value, detail=refused.refusal.message
@@ -265,6 +266,32 @@ class ComputedDerives:
             for parameters in rolling:
                 parameters["rolling"]["population"] = population
         return evaluate(tree, roots, policy=Policy(latest=True))
+
+    def _carrying(
+        self,
+        evaluation: Evaluation,
+        steps: Sequence[VerbStep],
+        frames: Mapping[Pair, SourceFrame],
+    ) -> Evaluation:
+        """`evaluation` with the columns dfo-apis keeps on a rank's and a growth's rows whether
+        or not the call names them: each role its input's definition binds to one member."""
+        op_spec = steps[-1].op_spec
+        if len(steps) > 1 or op_spec.verb not in (Verb.RANK, Verb.GROWTH):
+            return evaluation
+        read = op_spec.frame_ref
+        source = frames[read.spec_id, read.content_version]
+        held, frame = self._frame(source.dataset_id, source.version_id), evaluation.frame
+        table = frame.table
+        for column in held.columns:
+            if column not in frame.columns and column_word(column) in source.lines.columns:
+                (member,) = held.table.column(column).unique()
+                table = table.append_column(column, pa.repeat(member, table.num_rows))
+        named = {*parse.observed_shape(frame)[0], *(set(table.column_names) - set(frame.columns))}
+        head, *rest = (column for column in frame.columns if column not in named)
+        columns = (head, *sorted(named), *rest)
+        return replace(
+            evaluation, frame=Frame.from_table(columns=columns, table=table.select(columns))
+        )
 
     def _population(
         self,

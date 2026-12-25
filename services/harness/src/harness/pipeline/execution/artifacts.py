@@ -13,7 +13,11 @@ import re
 from collections.abc import Iterable, Mapping
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, LATEST_YEAR_META_KEY
+from common.mcp.meta_keys import (
+    CARRIED_COLUMNS_META_KEY,
+    DIGEST_LIST_LINES_META_KEY,
+    LATEST_YEAR_META_KEY,
+)
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
@@ -123,6 +127,27 @@ def declared_shape(
         keys,
         stat_var_count if isinstance(stat_var_count, int) else None,
     )
+
+
+def declared_carried_columns(meta: Mapping[str, object] | None) -> frozenset[str]:
+    """The role columns a result's `meta` says tell none of its rows apart
+    (`CARRIED_COLUMNS_META_KEY`). Empty when it names none, or not a list of names, and the
+    result's role keys then stand as declared."""
+    declared = (meta or {}).get(CARRIED_COLUMNS_META_KEY)
+    if not isinstance(declared, list) or not all(isinstance(name, str) for name in declared):
+        return frozenset()
+    return frozenset(declared)
+
+
+def holds_the_keys(
+    role_keys: tuple[str, ...], expected: tuple[str, ...], meta: Mapping[str, object] | None
+) -> bool:
+    """Whether the `role_keys` a result declares are the `expected` ones, beside any that its
+    `meta` says tell none of its rows apart (`declared_carried_columns`). The recipient on
+    every row of a ranking of Kenya's donors is one: the plan ranks by donor and need not
+    name it."""
+    carried = declared_carried_columns(meta) - set(expected)
+    return tuple(key for key in role_keys if key not in carried) == expected
 
 
 def declared_dropped_key_counts(
