@@ -61,6 +61,7 @@ def register_frames(
     wholes: Mapping[str, str] | None = None,
     changes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
+    years_asked: bool = False,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -88,6 +89,9 @@ def register_frames(
     frame forward, or after a restart, names the plan step it came from.
     An entry whose rows are the latest years a plan counts keeps how many, as its
     `latest_years` (`_latest_years`), which `make_charts` draws.
+    An entry read for stated years, which `years_asked` says of a `fetch`'s frames and
+    every plan step's result is, keeps it as its `years_asked`, and `make_charts`
+    tells the model of those a bar chart leaves out.
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.
 
@@ -115,6 +119,8 @@ def register_frames(
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
         step = (plan_steps or {}).get(frame_id)
+        if years_asked or step is not None:
+            frames[frame_id]["years_asked"] = True
         if (years := _latest_years(state, step=step, fetch_args=fetch_args)) is not None:
             frames[frame_id]["latest_years"] = years
         entries.append({"frame": frame_id, "view": view})

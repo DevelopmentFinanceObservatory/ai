@@ -511,6 +511,13 @@ def _edited(definition: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str,
     return edited
 
 
+def _states_years(definition: Mapping[str, Any]) -> bool:
+    """Whether `definition`, a `/v2` definition, is of a range of stated years, and not of
+    every year or the latest."""
+    window = definition.get("window")
+    return isinstance(window, Mapping) and window.get("kind") == "range"
+
+
 def build_fetch(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `fetch` tool over `ctx`."""
     executor, definition_surface, stated_scope, deciding = (
@@ -582,6 +589,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 call.state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state), spec_id: definition}
             )
         window_note: dict[str, str] = {}
+        years_asked = _states_years(definition or {})
         if edit is not None:
             # The definition the edit applies to, read from route 6 where the block
             # keeps no `/v2` part. Route 5 applies the edit whatever is read here, so
@@ -600,6 +608,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # An edit that leaves the definition as it stands reads the dataset itself.
             if held is None or _edited(held, stated) != held:
                 args[EDIT_ARG] = stated
+            years_asked = _states_years(_edited(held or {}, stated))
         if stat_vars is not None:
             args["stat_vars"] = stat_vars
         if breakdown is not None:
@@ -775,7 +784,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
-            "frames": register_frames(call.state, described, fetch_args=args),
+            "frames": register_frames(
+                call.state,
+                described,
+                fetch_args=args,
+                years_asked=years_asked,
+            ),
             **window_note,
             **served_entry,
         }

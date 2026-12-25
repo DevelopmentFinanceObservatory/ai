@@ -1513,6 +1513,7 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
                 "spec_id": _SPEC_OTHER,
                 "edit": {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}},
             },
+            "years_asked": True,
         }
     }
 
@@ -4187,6 +4188,98 @@ async def test_make_charts_writes_the_period_a_card_shows_into_its_title(
     (intent,) = _intents(executor)
     assert (intent["title"], intent.get("window")) == (title, window)
     assert result["charts"][0]["title"] == title
+
+
+_BARS = {"type": "bar_chart", "select_json": _ten_select(["C", "D"])}
+
+
+@pytest.mark.parametrize(
+    ("window", "chart", "drawn"),
+    [
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, _BARS, "2024", id="years"),
+        pytest.param({"kind": "range", "from": 2023}, _BARS, "2024", id="open-ended"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart"},
+            "2023",
+            id="cut",
+        ),
+        pytest.param({"kind": "all"}, _BARS, None, id="no-years-asked"),
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, {}, None, id="table"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart", "select_json": _ten_select("D")},
+            None,
+            id="a-bar-a-year",
+        ),
+    ],
+)
+async def test_a_bar_chart_of_one_year_names_the_years_its_data_was_read_for(
+    monkeypatch: pytest.MonkeyPatch,
+    window: dict[str, Any],
+    chart: dict[str, Any],
+    drawn: str | None,
+) -> None:
+    """A bar chart comparing providers draws one year. On data read for several stated
+    years its entry says which it drew and which the data was read for. A chart that
+    draws every year, and one of data read for no years in particular, says nothing."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
+    _v2_definitions(monkeypatch, {SPEC_AID: window})
+    await tools["fetch"](SPEC_AID, ctx)
+
+    result = await tools["make_charts"]([_wide_chart(**chart)], ctx)
+
+    (entry,) = result["charts"]
+    assert "error" not in entry
+    assert entry.get("one_period") == (
+        None if drawn is None else {"drawn": drawn, "read_for": ["2023", "2025"]}
+    )
+    assert ("read for 2023 to 2025" in entry.get("note", "")) is (drawn is not None)
+
+
+@pytest.mark.parametrize("rolling", [False, True])
+async def test_make_charts_draws_one_bar_chart_for_each_named_year(
+    monkeypatch: pytest.MonkeyPatch, rolling: bool
+) -> None:
+    """`period` draws the year it names, so two bar charts of one frame show two years,
+    each title stating its own, on a frame that moves with the data too."""
+    bars = _wide_chart(type="bar_chart", select_json=_ten_select(["C", "D"]))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view={**TEN_VIEW, "rolling": rolling})
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    result = await tools["make_charts"]([bars | {"period": "2023"}, bars | {"period": "2024"}], ctx)
+
+    assert [intent["window"] for intent in _intents(executor)] == [
+        {"start": "2023", "end": "2023"},
+        {"start": "2024", "end": "2024"},
+    ]
+    assert [card["title"] for card in result["charts"]] == [
+        "Aid to Kenya, 2023",
+        "Aid to Kenya, 2024",
+    ]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"period": "2023", "latest_periods": 2}, {"period": "2026"}, {"period": "recent"}],
+    ids=["beside-latest-periods", "outside-the-frame", "no-period"],
+)
+async def test_make_charts_refuses_a_period_it_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, asked: dict[str, Any]
+) -> None:
+    """A period the frame does not hold, or one beside `latest_periods`, writes no card."""
+    executor, result = await _draw_wide(
+        monkeypatch, RowFrames(TEN_PROVIDERS), providers=10, view=TEN_VIEW, **asked
+    )
+
+    assert result["charts"][0]["code"] == HarnessCode.TOOL_ARGUMENTS_INVALID
+    assert _writes(executor) == 0
 
 
 # One provider's aid to Kenya over three fixed years, and the frame described over them.

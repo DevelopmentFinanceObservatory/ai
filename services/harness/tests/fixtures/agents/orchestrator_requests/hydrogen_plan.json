@@ -615,7 +615,7 @@
                         "type": "string"
                       },
                       "type": {
-                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period; stat_card: one headline value; table: the detail. A chart shows every period its frame covers. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
+                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period, the latest they share unless period names another; stat_card: one headline value; table: the detail. A line_chart and a table show every period their frame covers. To compare places in several years, draw a table, a line_chart, or one bar_chart for each year, with its period set. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
                         "enum": [
                           "line_chart",
                           "bar_chart",
@@ -644,6 +644,19 @@
                         "default": null,
                         "description": "Show the N latest periods, e.g. 5.",
                         "title": "Latest Periods"
+                      },
+                      "period": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "The one period to draw, e.g. 2019.",
+                        "title": "Period"
                       },
                       "select_json": {
                         "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
@@ -1732,7 +1745,7 @@
                         "type": "string"
                       },
                       "type": {
-                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period; stat_card: one headline value; table: the detail. A chart shows every period its frame covers. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
+                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period, the latest they share unless period names another; stat_card: one headline value; table: the detail. A line_chart and a table show every period their frame covers. To compare places in several years, draw a table, a line_chart, or one bar_chart for each year, with its period set. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
                         "enum": [
                           "line_chart",
                           "bar_chart",
@@ -1761,6 +1774,19 @@
                         "default": null,
                         "description": "Show the N latest periods, e.g. 5.",
                         "title": "Latest Periods"
+                      },
+                      "period": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "The one period to draw, e.g. 2019.",
+                        "title": "Period"
                       },
                       "select_json": {
                         "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",
@@ -2884,7 +2910,7 @@
                         "type": "string"
                       },
                       "type": {
-                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period; stat_card: one headline value; table: the detail. A chart shows every period its frame covers. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
+                        "description": "line_chart: a series over time, or up to 8 places over time as one chart with the place dimension listing them; bar_chart: places or categories compared at one period, the latest they share unless period names another; stat_card: one headline value; table: the detail. A line_chart and a table show every period their frame covers. To compare places in several years, draw a table, a line_chart, or one bar_chart for each year, with its period set. A frame whose rows all cover one period (a collapsed window such as 2020/2024) has no run of periods to draw as a line: show it as a bar_chart, a table or a stat_card. A facet dimension (provenance, unit, measurementMethod) holding several values in the frame's view is bound to one of them in select_json, whatever the type.",
                         "enum": [
                           "line_chart",
                           "bar_chart",
@@ -2913,6 +2939,19 @@
                         "default": null,
                         "description": "Show the N latest periods, e.g. 5.",
                         "title": "Latest Periods"
+                      },
+                      "period": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "The one period to draw, e.g. 2019.",
+                        "title": "Period"
                       },
                       "select_json": {
                         "description": "a JSON object binding the frame's view to the series to draw. Each key is a dimension the view lists, and its value one value the view lists for it, or on one dimension a list of them: {\"observationAbout\": [\"country/GHA\", \"country/TGO\"]}, {\"financingRecipient\": \"country/MWI\"}. Bind every dimension the view lists with more than one value to one value, except the one dimension the chart compares, which you leave unbound (one series per value) or list. {} is accepted only when the view lists a single dimension with more than one value. A refusal names the dimensions still to bind: send the select again with each bound to a value the view lists. A line_chart draws at most 8 series, and a bar_chart or a table at most 24, a table fewer when its rows over the periods it covers would pass 2,000. When the compared dimension holds more than that, leave it unbound: the chart is cut for display to the largest at one period, and its title says how many and when. A cut chart shows; it does not answer which are largest, which needs a ranking calculated. Do not list a subset you chose to stand in for the largest. A chart with latest_periods, or over a frame whose view says rolling, is not cut: list its members from a ranking you asked for, at most as many as the chart draws.",

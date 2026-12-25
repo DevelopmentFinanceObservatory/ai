@@ -1863,6 +1863,7 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
             "view": {},
             FRAME_PLAN_STEP: _FINAL_RETRIEVAL["step_id"],
             FRAME_PLAN_REVISION: "rev_ran",
+            "years_asked": True,
         }
     }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
