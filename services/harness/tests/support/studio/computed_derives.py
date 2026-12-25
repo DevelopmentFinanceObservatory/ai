@@ -274,16 +274,18 @@ class ComputedDerives:
         frames: Mapping[Pair, SourceFrame],
     ) -> Evaluation:
         """`evaluation` with the columns dfo-apis keeps on a rank's and a growth's rows whether
-        or not the call names them: each role its input's definition binds to one member."""
+        or not the call names them: each role that has one member in its input, bound by the
+        definition or left by a filter."""
         op_spec = steps[-1].op_spec
         if len(steps) > 1 or op_spec.verb not in (Verb.RANK, Verb.GROWTH):
             return evaluation
         read = op_spec.frame_ref
         source = frames[read.spec_id, read.content_version]
         held, frame = self._frame(source.dataset_id, source.version_id), evaluation.frame
+        one_member = source.lines.columns | source.lines.single
         table = frame.table
         for column in held.columns:
-            if column not in frame.columns and column_word(column) in source.lines.columns:
+            if column not in frame.columns and column_word(column) in one_member:
                 (member,) = held.table.column(column).unique()
                 table = table.append_column(column, pa.repeat(member, table.num_rows))
         named = {*parse.observed_shape(frame)[0], *(set(table.column_names) - set(frame.columns))}

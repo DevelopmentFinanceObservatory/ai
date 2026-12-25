@@ -90,7 +90,7 @@ class DerivedAnswer:
     """The answer of a call. `rows` are the ones the digest can list, in the order it lists
     them, `units` each distinct unit of the result, and `caveats` what a reader of the figures must
     know beside them. `carried` are the role columns of the result that tell no row apart, by
-    its definition (`Lines.columns` and `Lines.unbound`)."""
+    its definition (`Lines.columns` and `Lines.single`)."""
 
     result: VerbResult
     op_spec: OpSpecVariant
@@ -321,7 +321,7 @@ def answer_of(
         places=moves_places(words),
         moves=moves or {},
         carried=tuple(
-            column for column in rows.keys if column_word(column) in lines.columns | lines.unbound
+            column for column in rows.keys if column_word(column) in lines.columns | lines.single
         ),
         caveats=(*_unstated(version, words), *(each.message for each in for_model(warnings))),
     )

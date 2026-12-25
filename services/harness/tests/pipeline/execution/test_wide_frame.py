@@ -1313,6 +1313,68 @@ async def test_a_filter_of_a_ranking_keeps_the_recipient_the_ranking_kept(
     assert RECIPIENT in (kept.role_keys or ())
 
 
+@pytest.mark.parametrize(
+    ("kept", "axis", "ranked_column", "cut_column", "member"),
+    [
+        pytest.param("Kenya", "donor", PROVIDER, RECIPIENT, KENYA, id="donors-of-one-recipient"),
+        pytest.param(
+            "Germany", "recipient", RECIPIENT, PROVIDER, GERMANY, id="recipients-of-one-donor"
+        ),
+    ],
+)
+async def test_a_ranking_keeps_the_one_party_that_a_filter_left(
+    kept: str,
+    axis: str,
+    ranked_column: str,
+    cut_column: str,
+    member: ResolvedEntity,
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+) -> None:
+    """dfo-apis ranks by every key of its input, so the party that a filter cut to one member
+    stays on each row, and the run takes the result as the plan's."""
+    only: dict[str, Any] = {"predicates": (EntityIn(names=(kept,)),)}
+    ranking: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.NAMED,
+        "axis": axis,
+        "reduction": Reduction.SUM,
+        "window_start": 2022,
+        "window_end": 2022,
+    }
+    source = _source(entities=(GERMANY, FRANCE, KENYA, UGANDA))
+    plan = plan_for(
+        [
+            _requirement(recipients=("Kenya", "Uganda")),
+            FilterRequirement(id="cut", decision_ids=["measure"], input_id="oda", **only),
+            RankRequirement(
+                id="ranked", decision_ids=["measure", "population"], input_id="cut", **ranking
+            ),
+        ],
+        [
+            _RETRIEVE,
+            FilterOperation(id="cut_op", requirement_id="cut", input="crs", **only),
+            RankOperation(id="ranked_op", requirement_id="ranked", input="cut_op", **ranking),
+        ],
+        terminal="ranked_op",
+        discovered={"oda": source},
+        decisions=[decision(slot="population", fixes=DecisionFixes(among=RankAmong.NAMED))],
+    )
+    frame = _family_frame(recipients=(KENYA, UGANDA), kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(source, frame=frame))])
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    assert _analysis_call(surface, "rank")["rank_by"] == [ranked_column]
+    rows = derives.rows(outcome.results["ranked_op"])
+    assert len({row[ranked_column] for row in rows}) == len(rows) == 2
+    assert {row[cut_column] for row in rows} == {member.ref}
+
+
 _KENYA_AID = {"open_roles": ["provider"], "roles": {"recipient": ["country/KEN"]}}
 _UK_KENYA = {"roles": {"provider": ["country/GBR"], "recipient": ["country/KEN"]}}
 _RANKED = {"op": "rank", "input": "in0", "period": 2022}
@@ -1362,7 +1424,7 @@ def test_each_calculations_columns_are_the_plans_beside_those_its_definition_car
     of the plan it was computed for: `expected` are the roles the plan's step names."""
     base = base_lines(definition, columns=(PROVIDER, RECIPIENT))
     lines = step_lines(step, {"in0": base, "in1": base})
-    carried = [name for name in columns if column_word(name) in lines.columns | lines.unbound]
+    carried = [name for name in columns if column_word(name) in lines.columns | lines.single]
     result = ok(_scripted_result(*columns)).model_copy(
         update={"meta": {CARRIED_COLUMNS_META_KEY: carried}}
     )
