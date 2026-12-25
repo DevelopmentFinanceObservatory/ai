@@ -496,8 +496,23 @@ _BY_PARTIES = ["provider", "recipient"]
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
             [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
         ),
+        *(
+            (
+                _aid(shape=_slots(crsPurpose=binding)),
+                {"breakdown": {"code_system": "crsPurpose", "level": 2}},
+                [*_BY_PARTIES, {"role": "crsPurpose", "level": 2}],
+            )
+            for binding in (_HEALTH, {"set": [_HEALTH]})
+        ),
     ],
-    ids=["sum", "breakdown", "an-open-party", "codes-the-definition-leaves-out"],
+    ids=[
+        "sum",
+        "breakdown",
+        "an-open-party",
+        "codes-the-definition-leaves-out",
+        "the-codes-below-its-only-code",
+        "the-codes-below-a-set-of-one",
+    ],
 )
 async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     ask: Any,
@@ -569,17 +584,17 @@ async def test_a_breakdown_of_one_code_is_the_datasets_own_rows(
     assert apis.posted("derive") == []
     told = f"one crsPurpose code, «health» ({code}), at level {min(level, 2)}"
     assert told in text_of(result)
+    assert ("Level 2 has the codes below it" in text_of(result)) == (code == _HEALTH)
 
 
 @pytest.mark.parametrize(
     ("code", "level", "field", "told"),
     [
         (_HEALTH, 0, "breakdown.level", "Use level 1"),
-        (_HEALTH, 2, "breakdown.level", "use level 1"),
         ("CRSPurposeCode999", 0, "breakdown.code_system", "Leave breakdown out"),
         (_UNLISTED, 0, "breakdown.code_system", "Leave breakdown out"),
     ],
-    ids=["its-group", "the-codes-below-it", "a-code-the-graph-lacks", "an-unlisted-code"],
+    ids=["its-group", "a-code-the-graph-lacks", "an-unlisted-code"],
 )
 async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     ask: Any, code: str, level: int, field: str, told: str

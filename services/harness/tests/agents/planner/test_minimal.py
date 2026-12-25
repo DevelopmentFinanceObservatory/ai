@@ -24,6 +24,7 @@ import pytest
 import tiktoken
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.search_gap import Gap
+from data_mcp.upstream.graph_wire import CodeNode
 from evals.planner_entry import (
     attribution,
     entry,
@@ -63,6 +64,7 @@ from harness.agents.planner.prompt.refusals import (
     UNMAPPED_REPAIR,
     WORDS,
     admission_problems,
+    repair_words,
     repairable_codes,
     translation_problems,
 )
@@ -1112,12 +1114,16 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
 
 
-async def test_a_split_of_one_sector_is_declined_for_that_reason(
+async def test_a_split_of_a_sector_with_none_below_it_is_declined_for_that_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Education aid to Kenya by sector, over a reading that holds education alone: the
-    first program is refused, and the decline after it says why, so the reader learns to
-    ask for the smaller sectors by name."""
+    """Aid by sector over a reading that holds one sector, which the graph holds nothing
+    below: the program is refused, and the decline after it tells the reader why."""
+
+    async def describe_nodes(self: Any, dcids: Sequence[str]) -> dict[str, Any]:
+        return {dcid: _lowest_sector(dcid) for dcid in dcids}
+
+    monkeypatch.setattr(entry.TranslationCalls, "describe_nodes", describe_nodes)
     read = {"id": "aid", "op": "read", "spec": "spec_9b726782749ae6c578a60f94b37e0305"}
     split = {"id": "split", "op": "aggregate", "of": "aid", "by": "sector", "ask": [0]}
     declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
@@ -1130,9 +1136,34 @@ async def test_a_split_of_one_sector_is_declined_for_that_reason(
 
     ((_, run),) = runs
     (answered,) = _answers(model.requests[1])
-    assert [p["code"] for p in answered["problems"]] == ["one_sector"]
+    [problem] = answered["problems"]
+    assert problem["step"] == "aid"
+    assert repair_words(CompileIssueCode.SECTOR_UNDIVIDED) in problem["say"]
     assert run.closing is not None
     assert ONE_SECTOR in refusal_sentence(run.closing)
+
+
+def _lowest_sector(dcid: str) -> CodeNode:
+    """`dcid` as the graph's node door answers a purpose code with no parent and no children."""
+    return CodeNode.model_validate(
+        {
+            "built_from": {},
+            "code": {
+                "code": dcid.removeprefix("CRSPurposeCode"),
+                "code_system": {"ref": "CRSPurposeCodeEnum", "label": "CRS Purpose"},
+                "parent": None,
+                "property": "crsPurpose",
+                "synonyms": [],
+            },
+            "description": None,
+            "gaps": [],
+            "kind": "code",
+            "label": None,
+            "links": {},
+            "ref": dcid,
+            "types": ["CRSPurposeCodeEnum"],
+        }
+    )
 
 
 async def _declined_after_a_gap(
@@ -1653,6 +1684,7 @@ _REPAIRED = {
     "periods_disjoint",
     "rank_axis_required",
     "rank_reduction_required",
+    "sector_undivided",
     "share_axis_required",
     "share_key_unknown",
     "window_outside_period",

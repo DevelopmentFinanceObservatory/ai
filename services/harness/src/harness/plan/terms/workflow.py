@@ -414,7 +414,9 @@ class SelectedSource(StrictModel):
     graph's `specializationOf` parents for a requirement stating a breakdown, and
     `harness.plan.search.breakdowns.breakdown_level` sets the level the breakdown reads from
     them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
-    the codes the same read found nothing below (the node states no `children` link).
+    the codes the same read found nothing below (the node states no `children` link): a leaf
+    named alone has no breakdown. A named code missing from it has children, or was read
+    before the field was recorded, and reads the level below it.
 
     `exact_codes` are the publisher series codes the source is exactly:
     the entries of `resolved.stat_vars.source_codes` that Search marks

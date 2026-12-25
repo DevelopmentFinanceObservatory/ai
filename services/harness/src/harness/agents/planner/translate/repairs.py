@@ -168,6 +168,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.KEYS_DISJOINT
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
             | CompileIssueCode.MEMBERS_NOT_READ
+            | CompileIssueCode.SECTOR_UNDIVIDED
             | CompileIssueCode.COUNTRY_NOT_LISTED
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
@@ -259,6 +260,10 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "name the members the question needs in the dataset requirement's `entities`; where "
         "the name stands for every member of a party, as World does for countries, name no "
         "entity on that side and state the party in `across`"
+    ),
+    CompileIssueCode.SECTOR_UNDIVIDED: (
+        "leave `breakdown` out of the dataset requirement and total it whole, and decline an "
+        "ask for its sectors"
     ),
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "state the party receiving the flow, such as 'recipient', in the dataset "

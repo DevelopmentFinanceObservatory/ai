@@ -119,8 +119,7 @@ async def get_data(
                 "each year, provider, recipient or place, and the frame's "
                 "stat_var_<code_system> column names that ancestor. The spec lists codes of "
                 "that system, as one does whose search named several sectors, or names none and "
-                "holds them all. One that lists a single code answers with its own rows, at that "
-                "code's own level. "
+                "holds them all. One that lists a single code takes a level below that code. "
                 'Use it with stat_vars "separate"; "sum" refuses beside it.'
             ),
         ),

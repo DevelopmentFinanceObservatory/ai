@@ -158,6 +158,7 @@ from harness.agents.planner.translate.tool import Translate
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
@@ -1040,7 +1041,10 @@ class _Run:
             return self._answer(admission_problems(answer, arguments, self.draft_ids))
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
-        if gap := translation.get("gap"):
+        gap = translation.get("gap")
+        if translation.get("constraint") == CompileIssueCode.SECTOR_UNDIVIDED.value:
+            gap = ONE_SECTOR_REASON
+        if gap:
             requirement_id = str(translation.get("requirement_id") or "")
             self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))
         if (gate := mapping(answer.get("submission"))) is not None:
@@ -1223,9 +1227,6 @@ class _Run:
                 ),
             )
         if not isinstance(found, Lowered):
-            for said in found:
-                if said["code"] == ONE_SECTOR_REASON:
-                    self._note_gap(said["step"], ONE_SECTOR_REASON)
             return found
         logger.info(
             "plan draft %d reads years: %s",

@@ -331,7 +331,7 @@ class Reading:
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
     providers: ProviderChoice | None = None
-    # Whether the spec block leaves a summable CRS purpose unbound, so the reading
+    # Whether the members of the spec block sum over the CRS purpose, so the reading
     # can be broken down by sector, and the sectors its block lists for that
     # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
@@ -655,11 +655,11 @@ _SECTOR_PROPERTY = "crsPurpose"
 
 
 def _sector_open(source: SelectedSource | None) -> bool:
-    """Whether `source` leaves the CRS purpose open as an axis its members sum over
-    (`SelectedSource.open_axes`), its definition binding the purpose to no code."""
+    """Whether `source` can be broken down by CRS purpose: its members sum over the axis
+    (`SelectedSource.open_axes`), which its definition leaves open or binds to several codes,
+    or to one code and those below it."""
     return source is not None and any(
-        axis.property == _SECTOR_PROPERTY and axis.summable and not axis.bound
-        for axis in source.open_axes
+        axis.property == _SECTOR_PROPERTY and axis.summable for axis in source.open_axes
     )
 
 

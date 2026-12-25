@@ -221,8 +221,8 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
                 "their total per year and per provider, recipient or place."
             ),
             "breakdown": (
-                "Adds the measures up to one level of a code system, for a spec covering two "
-                "or more of its codes, such as several sectors."
+                "Adds the measures up to one level of a code system, for a spec covering "
+                "several of its codes, or one code and a level below it."
             ),
             "breakdown.level": (
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "

@@ -71,9 +71,9 @@ hierarchy, through the graph's node door
 (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), immediately before compiling. The
 paths set the level the breakdown reads (`harness.plan.search.breakdowns.breakdown_level`):
 health (120) and population (130) share social infrastructure (100) at level
-0, so a breakdown of the two reads level 1. Compile refuses a breakdown of
-health alone as `source_unusable`, since no source of one code can be split
-into the codes below it. A node door that does not answer ends the proposal as
+0, so a breakdown of the two reads level 1, and health alone reads level 2,
+its subsectors. A code with none below it has no breakdown, and compile
+refuses one as `sector_undivided`, a repair: the planner reads it whole. A node door that does not answer ends the proposal as
 `surface_unavailable`, a transient referral, and the next translate reads
 again. A code the graph holds no path for leaves the breakdown without a
 level, and compile refuses it as `source_unusable`.

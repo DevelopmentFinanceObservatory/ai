@@ -49,6 +49,9 @@ class StopCode(StrEnum):
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
 _NO_BREAKDOWN = "the data found does not break this down by the party asked"
 _NO_CALCULATION = "the system has no calculation that does this"
+# Why an ask by sector has no answer where its data holds one sector with none below it
+# (`ONE_SECTOR_REASON`).
+ONE_SECTOR = "that sector has no smaller sectors in the data"
 _OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
@@ -126,6 +129,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.MEMBERS_NOT_READ: (
         "the dataset found holds the group as one figure and none of its members"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: ONE_SECTOR,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "the dataset found does not list the countries the question asks for"
     ),
@@ -204,9 +208,6 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
 
 # Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
 _UNSTATED = "the system could not calculate this"
-
-# Why an ask by sector is declined where its data holds one sector (`ONE_SECTOR_REASON`).
-ONE_SECTOR = "the data covers that sector whole, and its parts must be asked for by name"
 
 # Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
 # whole clause that reads after "because", with "it" the ask.

@@ -765,7 +765,7 @@ def _by_sector_in_place(
 
 def _breaks_down_by_sector(state: Lowering, read: Step) -> bool:
     """Whether `read` can be broken down by sector: it reads sector member by member,
-    or its reading leaves a CRS purpose open (`Reading.sector`)."""
+    or its reading can be broken down by CRS purpose (`Reading.sector`)."""
     if SECTOR in read.across:
         return True
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None
