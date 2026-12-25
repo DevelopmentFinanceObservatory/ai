@@ -1,0 +1,167 @@
+{
+  "created_at": "2026-12-25T05:45:01Z",
+  "drawn_on": {
+    "expires_at": "2027-01-24T05:19:33Z",
+    "retention": "temporary",
+    "since": "2026-12-25T05:45:01.331515+00:00",
+    "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "history": [
+    {
+      "revision": 1,
+      "since": "2026-12-25T05:45:01.331515+00:00",
+      "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+    }
+  ],
+  "id": "comp_01MANVPC49QJ1MEX9M8F0EQ72E",
+  "kind": "bar",
+  "links": {
+    "image": "/v2/components/comp_01MANVPC49QJ1MEX9M8F0EQ72E?format=png",
+    "rows": "/v2/components/comp_01MANVPC49QJ1MEX9M8F0EQ72E?format=csv",
+    "version_data": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_ffea5c1cf277e598b86922bc6f82d65b/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "rows": [
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2022",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 41989796
+      },
+      {
+        "financingProvider": "country/GBR",
+        "financingProvider_code": "GBR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United Kingdom",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2022",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 55388349
+      },
+      {
+        "financingProvider": "country/USA",
+        "financingProvider_code": "USA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United States of America",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country,Place",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2022",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 590766301
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-25T05:45:01Z",
+      "revision": 1,
+      "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "country/FRA",
+          "country/GBR",
+          "country/USA"
+        ]
+      },
+      "window": {
+        "end": "2022",
+        "start": "2022"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d",
+      "id": "spec_0b64f10a976ac8da64ef99607f42221d"
+    },
+    "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "title": "Aid by donor",
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "severity": "info"
+    },
+    {
+      "code": "not_kept",
+      "detail": "This component does not keep its version.",
+      "params": {
+        "expires_at": "2027-01-24T05:19:33Z",
+        "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+      },
+      "severity": "warn"
+    }
+  ]
+}

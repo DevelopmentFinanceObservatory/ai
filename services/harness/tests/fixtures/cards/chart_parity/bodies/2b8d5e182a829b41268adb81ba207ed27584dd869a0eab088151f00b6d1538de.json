@@ -1,0 +1,314 @@
+{
+  "nodes": [
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": "canton of Switzerland",
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Gen\u00e8ve",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Switzerland",
+            "ref": "country/CHE"
+          },
+          {
+            "label": "R\u00e9gion l\u00e9manique",
+            "ref": "nuts/CH01"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/CH013",
+      "types": [
+        "AdministrativeArea1",
+        "Canton",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Ticino",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Ticino",
+            "ref": "nuts/CH07"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/CH070",
+      "types": [
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Salamanca",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Castilla y Le\u00f3n",
+            "ref": "nuts/ES41"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES415",
+      "types": [
+        "AdministrativeArea2",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": "canton of Switzerland",
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Basel-Landschaft",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Switzerland",
+            "ref": "country/CHE"
+          },
+          {
+            "label": "Nordwestschweiz",
+            "ref": "nuts/CH03"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/CH032",
+      "types": [
+        "AdministrativeArea1",
+        "Canton",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Madrid",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Comunidad de Madrid",
+            "ref": "nuts/ES30"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES300",
+      "types": [
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Province of Burgos",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Castilla y Le\u00f3n",
+            "ref": "nuts/ES41"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES412",
+      "types": [
+        "AdministrativeArea2",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": "canton of Switzerland",
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Obwalden",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Switzerland",
+            "ref": "country/CHE"
+          },
+          {
+            "label": "Zentralschweiz",
+            "ref": "nuts/CH06"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/CH064",
+      "types": [
+        "AdministrativeArea1",
+        "Canton",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "\u00c1lava",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Pa\u00eds Vasco",
+            "ref": "nuts/ES21"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES211",
+      "types": [
+        "AdministrativeArea2",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Hauts-de-Seine",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "\u00cele-de-France",
+            "ref": "nuts/FR1"
+          },
+          {
+            "label": "Ile-de-France",
+            "ref": "nuts/FR10"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/FR105",
+      "types": [
+        "AdministrativeArea2",
+        "Department",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Navarra",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Navarre",
+            "ref": "nuts/ES22"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES220",
+      "types": [
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": "canton of Switzerland",
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Zug",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Switzerland",
+            "ref": "country/CHE"
+          },
+          {
+            "label": "Zentralschweiz",
+            "ref": "nuts/CH06"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/CH066",
+      "types": [
+        "AdministrativeArea1",
+        "Canton",
+        "EurostatNUTS3"
+      ]
+    },
+    {
+      "built_from": {
+        "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+      },
+      "description": null,
+      "gaps": [],
+      "kind": "place_other",
+      "label": "Zamora Province",
+      "links": {},
+      "place_other": {
+        "contained_in": [
+          {
+            "label": "Castilla y Le\u00f3n",
+            "ref": "nuts/ES41"
+          }
+        ],
+        "membership": null
+      },
+      "ref": "nuts/ES419",
+      "types": [
+        "AdministrativeArea2",
+        "EurostatNUTS3"
+      ]
+    }
+  ]
+}

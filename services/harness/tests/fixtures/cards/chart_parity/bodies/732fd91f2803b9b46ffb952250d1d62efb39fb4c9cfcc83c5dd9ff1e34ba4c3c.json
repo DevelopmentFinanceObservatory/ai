@@ -1,0 +1,49 @@
+{
+  "checked_at": "2026-12-25T05:39:51Z",
+  "definition": {
+    "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+    },
+    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "open_roles": [
+      "provider"
+    ],
+    "party_totals": "kept",
+    "roles": {
+      "recipient": [
+        "country/KEN"
+      ]
+    },
+    "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+        "dac2aAidType": "DAC2aAidType206",
+        "financialFlowType": "Disbursement",
+        "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+    },
+    "window": {
+      "kind": "all"
+    }
+  },
+  "id": "spec_8c851d498d3e806d71b21abb3f785f47",
+  "kind": "base",
+  "latest_version": {
+    "built_at": "2026-12-25T05:39:53Z",
+    "data_built_at": "2026-12-25T05:39:53Z",
+    "expires_at": "2027-01-24T05:14:52Z",
+    "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_d9a8cdaf6687242d195ad02c1d5c33ea",
+    "id": "cv_d9a8cdaf6687242d195ad02c1d5c33ea",
+    "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+    "retention": "temporary",
+    "stale": false
+  },
+  "links": {
+    "versions": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions"
+  },
+  "sentence": "Net disbursements to Kenya for official development assistance"
+}

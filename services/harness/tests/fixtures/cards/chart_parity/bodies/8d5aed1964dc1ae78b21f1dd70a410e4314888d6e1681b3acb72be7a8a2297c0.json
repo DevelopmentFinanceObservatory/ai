@@ -1,0 +1,137 @@
+{
+  "created_at": "2026-12-25T05:43:01Z",
+  "drawn_on": {
+    "expires_at": "2027-01-24T05:14:52Z",
+    "retention": "temporary",
+    "since": "2026-12-25T05:43:01.419292+00:00",
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "history": [
+    {
+      "revision": 1,
+      "since": "2026-12-25T05:43:01.419292+00:00",
+      "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+    }
+  ],
+  "id": "comp_01MANVJQ10GKE1KXTCDTTA39EN",
+  "kind": "key_number",
+  "links": {
+    "image": "/v2/components/comp_01MANVJQ10GKE1KXTCDTTA39EN?format=png",
+    "rows": "/v2/components/comp_01MANVJQ10GKE1KXTCDTTA39EN?format=csv",
+    "version_data": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_d9a8cdaf6687242d195ad02c1d5c33ea/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "rows": [
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2024",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 18955229
+      },
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 25670720
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-25T05:43:01Z",
+      "revision": 1,
+      "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+    }
+  ],
+  "select": {
+    "intent": {
+      "change": {
+        "basis": [
+          "2024",
+          "2025"
+        ],
+        "derivation": "percent_change"
+      },
+      "select": {
+        "financingProvider": "country/FRA"
+      },
+      "window": {
+        "end": "2025",
+        "start": "2024"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47",
+      "id": "spec_8c851d498d3e806d71b21abb3f785f47"
+    },
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "title": "Aid by donor",
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "severity": "info"
+    },
+    {
+      "code": "not_kept",
+      "detail": "This component does not keep its version.",
+      "params": {
+        "expires_at": "2027-01-24T05:14:52Z",
+        "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+      },
+      "severity": "warn"
+    }
+  ]
+}
