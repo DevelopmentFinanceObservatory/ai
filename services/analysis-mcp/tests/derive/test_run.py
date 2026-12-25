@@ -424,13 +424,50 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
 
 async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) -> None:
     await _leaving_recipient_out(apis)
-    apis.answer_next(*_POST, problem_response("request_invalid", pointer="/set/open_roles"))
+    reason = "The source has no data by recipient for this measure."
+    problem = problem_response("request_invalid", detail=reason, pointer="/set/open_roles")
+    apis.answer_next(*_POST, problem)
 
     refused = _refused(await verbs.aggregate(**{**_AGGREGATE, "frame_ref": _CLOSED}))
 
     assert refused["code"] == "op_spec_invalid"
     assert refused["fix"]["reason"] == "role_not_open"
-    assert refused["fix"]["open_roles"] == ["recipient"]
+    assert refused["fix"]["columns"] == [_RECIPIENT]
+    assert reason in refused["message"]
+    # The search that opens the role makes the edit that dfo-apis refused.
+    assert "open_roles" not in json.dumps(refused)
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["read-alone", "read-with-group-totals"])
+async def test_a_side_the_dataset_leaves_unstated_is_said_to_be_covered_whole(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, stated: bool
+) -> None:
+    closed = _facts("sources", f"/v2/datasets/{_AID}")
+    roles = {"provider": closed["definition"]["roles"]["provider"]}
+    closed = closed | {"definition": closed["definition"] | {"roles": roles}}
+    apis.answer_next("GET", "/v2/datasets/{id}", httpx2.Response(200, json=closed))
+    facts = _facts("call_rank", f"/v2/datasets/{recording('call_rank').dataset_id}/versions")
+    facts = {name: held for name, held in facts.items() if name != "party_totals_left_out"}
+    facts |= {"party_totals_left_out": []} if stated else {}
+    apis.answer_next("POST", _VERSIONS, _facts_reply(facts))
+
+    result = await verbs.rank(**_IN_2022)
+
+    assert ("covers every recipient" in _text(result)) is stated
+    assert "every provider" not in _text(result)
+
+
+async def test_a_side_an_earlier_calculation_added_up_is_searched_for_again(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    by_recipient = _pair(_answered(await verbs.aggregate(**_AGGREGATE)))
+
+    refused = _refused(await verbs.rank(**{**_IN_2022, "frame_ref": by_recipient}))
+
+    assert refused["fix"]["reason"] == "column_unknown"
+    assert refused["fix"]["columns"] == [_PROVIDER]
+    assert refused["fix"]["open_roles"] == ["provider"]
+    assert "get_data" in refused["message"]
 
 
 async def test_a_derived_frame_no_call_of_this_process_built_is_read_through_its_inputs(

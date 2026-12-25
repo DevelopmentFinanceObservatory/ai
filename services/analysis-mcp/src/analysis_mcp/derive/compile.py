@@ -54,7 +54,7 @@ from dfo_frame_grammar.grammar import (
 )
 from dfo_spec_kit.identity import canonicalize
 
-from analysis_mcp.derive.lines import PERIOD, PLACE_WORDS, Lines, column_word, step_lines
+from analysis_mcp.derive.lines import PARTIES, PERIOD, PLACE_WORDS, Lines, column_word, step_lines
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import (
     AggregateOpSpec,
@@ -206,14 +206,16 @@ class Derive:
 class DeriveRefusal:
     """Why a unit has no derived definition. `step` is the result of the verb that stops
     it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
-    roles to open and `dataset_id` the dataset to open them on. Both are empty under every
-    other reason."""
+    roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
+    not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
+    `dataset_id` lacks. They are empty otherwise."""
 
     reason: Reason
     detail: str
     step: FrameRef | None = None
     columns: tuple[str, ...] = ()
     dataset_id: str | None = None
+    not_opened: str | None = None
 
 
 def compile_derive(
@@ -504,27 +506,36 @@ class _Compiler:
         if unbound := missing & node.lines.unbound:
             self.refuse_unbound(unbound, node)
         if missing:
-            self.refuse_unknown(missing, node.lines.names)
+            self.refuse_unknown(missing, node)
 
-    def refuse_unknown(self, words: Collection[str], names: Collection[str]) -> NoReturn:
+    def refuse_unknown(self, words: Collection[str], node: _Node) -> NoReturn:
+        origin = self.origin(node)
+        held = self.lines[origin]
+        # A party the frame has is one an earlier step of the call added up.
+        lacking = PARTIES.intersection(words) - held.names - held.unbound
         self.refuse(
             Reason.COLUMN_UNKNOWN,
             f"The frame has no role column {_listed(words)}. Its role columns: "
-            f"{_listed(names) or 'none'}.",
+            f"{_listed(node.lines.names) or 'none'}.",
+            columns=lacking,
+            dataset_id=self.inputs[origin] if lacking else None,
         )
+
+    def origin(self, node: _Node) -> str:
+        """The input that the first side of `node` leads back to."""
+        name, inputs = node.name, {step["as"]: step["input"] for step in self.written}
+        while name in inputs:
+            name = inputs[name]
+        return name
 
     def refuse_unbound(self, words: Collection[str], node: _Node) -> NoReturn:
         # Only a step that keeps its input's columns leaves one unbound, so the column is that
         # of the dataset the inputs lead back to.
-        name, inputs = node.name, {step["as"]: step["input"] for step in self.written}
-        while name in inputs:
-            name = inputs[name]
         self.refuse(
             Reason.ROLE_NOT_OPEN,
-            f"The dataset's definition leaves {_listed(words)} unbound, so no step can name "
-            "it. Open the role on the dataset first.",
+            f"The dataset's definition leaves {_listed(words)} unbound, so no step can name it.",
             columns=words,
-            dataset_id=self.inputs[name],
+            dataset_id=self.inputs[self.origin(node)],
         )
 
     def one_series_each(self, lines: Lines, words: Collection[str]) -> None:

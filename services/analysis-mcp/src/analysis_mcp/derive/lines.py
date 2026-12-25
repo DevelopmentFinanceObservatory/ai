@@ -28,6 +28,8 @@ _STAT_VAR_PREFIX = "stat_var_"
 _PARTY_WORDS = {"origin": "provider", "destination": "recipient", "place": "place"}
 PLACE_WORDS = frozenset(_PARTY_WORDS.values())
 """The words of the columns that hold a place or a party."""
+PARTIES = PLACE_WORDS - {"place"}
+"""The words of the two sides of a flow."""
 
 type Kind = Literal["points", "span", "ratio"]
 

@@ -70,6 +70,10 @@ REPORTERS_SUMMED = "reporters_summed"
 # holds for one call, so a version's own warnings never state it.
 DATASET_MOVED = "dataset_moved"
 
+# The member of a derived version's facts that names the group totals its inputs were read
+# without, empty where they held none.
+PARTY_TOTALS_LEFT_OUT = "party_totals_left_out"
+
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _IATI_PUBLISHER = "provenance/IATI"
 
@@ -220,6 +224,13 @@ def reporters_summed(definition: Mapping[str, Any]) -> list[dict[str, str]]:
         "in their own accounts. Money one of them passes to another can then be counted twice."
     )
     return [{"code": REPORTERS_SUMMED, "severity": "warn", "detail": detail}]
+
+
+def reads_parties_alone(facts: Mapping[str, Any]) -> bool:
+    """Whether the derived version with `facts` was computed without the group totals of each
+    provider or recipient its inputs leave unstated. One computed over them does not state so,
+    and its figures can count money twice."""
+    return PARTY_TOTALS_LEFT_OUT in facts
 
 
 async def build_derived(

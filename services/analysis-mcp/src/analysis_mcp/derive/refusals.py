@@ -24,13 +24,13 @@ from common.apis.versions import (
     VersionUnread,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.refusal import RetryMode, relayed_problem
+from common.mcp.refusal import RetryMode, fenced_detail, relayed_problem
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
 from analysis_mcp.derive.lines import column_word
-from analysis_mcp.derive.sources import Source
+from analysis_mcp.derive.sources import Source, columns_of
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
@@ -341,7 +341,7 @@ def refusal_of_compile(
 ) -> ToolRefusal:
     """The refusal of a call that has no derived definition, with the search that opens a role
     or a unit it lacks."""
-    columns = {word: name for source in sources.values() for word, name in source.columns.items()}
+    columns = columns_of(sources.values())
     if refused.reason is Reason.POSITIONS:
         detail = (
             "The frame holds rank positions, or differences of them, and no measured values. "
@@ -356,10 +356,21 @@ def refusal_of_compile(
     for word, name in columns.items():
         detail = re.sub(rf"\b{re.escape(word)}\b", name, detail)
     fix: dict[str, Any] = {"reason": str(refused.reason)}
-    if refused.reason is Reason.ROLE_NOT_OPEN:
-        roles = list(refused.columns)
+    behind = next((s for s in sources.values() if s.frame.dataset_id == refused.dataset_id), None)
+    # A side the data never had is one no search gives it.
+    roles = [role for role in refused.columns if behind is not None and role in behind.columns]
+    if refused.not_opened is not None:
+        # The search that opens a role makes the edit dfo-apis refused.
+        again = f"by {' and '.join(roles)}"
+        reason = fenced_detail(refused.not_opened).rstrip(".")
+        detail = f"{detail.rstrip('.')}. dfo-apis did not open it: {reason}"
+        fix |= {"columns": [columns[role] for role in roles]}
+    elif roles:
         again = f"with open_roles naming {' and '.join(roles)}"
-        fix |= {"columns": [columns.get(role, role) for role in roles], "open_roles": roles}
+        fix |= {"columns": [columns[role] for role in roles], "open_roles": roles}
+        if refused.reason is Reason.COLUMN_UNKNOWN:
+            sides = " and ".join(columns[role] for role in roles)
+            detail = f"{detail.rstrip('.')}. Its figures add up the data over {sides}"
     elif refused.reason is Reason.UNIT_PIN:
         again = "with unit naming that unit, and leave the unit out of this call"
     else:

@@ -830,10 +830,14 @@ async def test_a_total_over_places_it_cannot_keep_apart_is_refused(
     ids=["sum", "breakdown"],
 )
 @pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
+@pytest.mark.parametrize(
+    "left_out",
+    [[{"id": "DACCountriesTotal", "label": "DAC countries, total"}], [], None],
+    ids=["group-totals", "none-held", "read-with-them"],
+)
 async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
-    ask: Any, asked: dict[str, Any], latest: str | None
+    ask: Any, asked: dict[str, Any], latest: str | None, left_out: list[dict[str, Any]] | None
 ) -> None:
-    left_out = [{"id": "DACCountriesTotal", "label": "DAC countries, total"}]
     apis = _Apis(
         _aid(roles={"recipient": [_KENYA]}),
         count=40,
@@ -848,9 +852,11 @@ async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
     [posted] = apis.posted("derive")
     assert posted["derive"]["steps"][0]["by"][0] == "recipient"
     told = text_of(result)
-    assert "adds up every provider" in told
+    assert ("adds up every provider" in told) is (left_out is not None)
     assert "every recipient" not in told
-    assert "DAC countries, total" in told
+    # Said of the group totals the version states, and of none beside them.
+    assert ("DAC countries, total" in told) is bool(left_out)
+    assert ("group total" in told.lower()) is bool(left_out)
 
 
 async def test_a_total_of_data_that_does_not_state_its_dimensions_is_refused(ask: Any) -> None:

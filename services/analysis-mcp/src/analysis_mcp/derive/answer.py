@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import pyarrow as pa
-from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion
+from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion, reads_parties_alone
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
@@ -28,6 +28,7 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
+from analysis_mcp.derive.lines import PARTIES
 from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
@@ -317,8 +318,27 @@ def answer_of(
         positions=positions,
         places=moves_places(words),
         moves=moves or {},
-        caveats=tuple(warning.message for warning in for_model(warnings)),
+        caveats=(*_unstated(version, words), *(each.message for each in for_model(warnings))),
     )
+
+
+def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
+    """What the figures cover on each side of the flow that an input's definition says nothing
+    of and the calculation keeps no column for."""
+    if not reads_parties_alone(version.facts):
+        return []
+    inputs = [source.frame.lines.unbound for source in words.sources.values()]
+    notes = []
+    for word in sorted(PARTIES - words.derive.lines.unbound):
+        if not any(word in unbound for unbound in inputs):
+            continue
+        named, covers = (
+            ("The dataset", "each figure")
+            if all(word in unbound for unbound in inputs)
+            else ("One side of the calculation", "that side")
+        )
+        notes.append(f"{named} names no {word}, so {covers} covers every {word} in the data.")
+    return notes
 
 
 def _listed_rows(

@@ -35,7 +35,7 @@ from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
 
 from analysis_mcp.derive.compile import SourceFrame
-from analysis_mcp.derive.lines import base_lines, column_word, derived_lines
+from analysis_mcp.derive.lines import PARTIES, base_lines, column_word, derived_lines
 from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
@@ -45,7 +45,7 @@ _MAX_SOURCES = 512
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use,
-    and `open_roles` the roles its definition opens, as the definition names them. `reporters`
+    and of each one the data behind a derived version has, and `open_roles` the roles its definition opens, as the definition names them. `reporters`
     holds the warning of a total over it (`common.apis.derive.reporters_summed`), and `summed`
     says that its own values are such totals. `edited` says that the dataset is an edit of the
     one the call names (`opened`), and its frame's version is that one's."""
@@ -161,8 +161,12 @@ def _base(
     )
 
 
-# The roles an edit opens, by the word a step names each by.
-_OPENABLE = frozenset({"provider", "recipient"})
+class NotOpenedError(Exception):
+    """dfo-apis refused to open a role, for the `reason` it gives."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 async def opened(
@@ -173,10 +177,11 @@ async def opened(
     edit opens them.
 
     Raises:
+        NotOpenedError: dfo-apis refused the edit.
         ApisCallError: dfo-apis answered neither the edit nor a refusal of it.
         AnswerUnusable: The answer is no dataset.
     """
-    if not source.frame.lines.base or not _OPENABLE.issuperset(words):
+    if not source.frame.lines.base or not PARTIES.issuperset(words):
         return None
     roles = [*source.open_roles, *sorted(words)]
     edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
@@ -186,7 +191,8 @@ async def opened(
         )
     except ApisCallError as refused:
         if refused.status in _EDIT_REFUSED:
-            return None
+            reason = refused.detail or refused.code or f"dfo-apis answered {refused.status}"
+            raise NotOpenedError(reason) from refused
         raise
     dataset = json_object(response, what="edited dataset")
     dataset_id, definition = dataset.get("id"), dataset.get("definition")
@@ -260,10 +266,15 @@ async def _derived(
             ),
             depth=1 + max(source.frame.depth for source in read),
         ),
-        columns={word: name for source in read for word, name in source.columns.items()},
+        columns=columns_of(read),
         reporters=reporters_of(read),
         summed=sums_reporters(definition["steps"], read),
     )
+
+
+def columns_of(sources: Iterable[Source]) -> dict[str, str]:
+    """The frame column of each word of `sources`."""
+    return {word: name for source in sources for word, name in source.columns.items()}
 
 
 def reporters_of(sources: Iterable[Source]) -> tuple[Mapping[str, str], ...]:

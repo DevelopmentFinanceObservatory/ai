@@ -56,8 +56,10 @@ from analysis_mcp.derive.refusals import (
 )
 from analysis_mcp.derive.sources import (
     DerivedApis,
+    NotOpenedError,
     Source,
     columns_by_word,
+    columns_of,
     opened,
     read_latest,
     read_source,
@@ -161,7 +163,16 @@ async def _compiled(
         closed = next(
             source for source in by_pair.values() if source.frame.dataset_id == compiled.dataset_id
         )
-        edited = await opened(apis, closed, compiled.columns, deadline=deadline)
+        try:
+            edited = await opened(apis, closed, compiled.columns, deadline=deadline)
+        except NotOpenedError as refused:
+            logger.warning(
+                "%s does not open %s: %s",
+                compiled.dataset_id,
+                ", ".join(compiled.columns),
+                refused.reason,
+            )
+            return replace(compiled, not_opened=refused.reason), by_pair
         if edited is None or edited.frame.lines.unbound.intersection(compiled.columns):
             return compiled, by_pair
         by_pair = {
@@ -267,7 +278,7 @@ def _keep_source(
                 lines=words.derive.lines,
                 depth=words.derive.depth,
             ),
-            columns=columns_by_word(rows.keys),
+            columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
             reporters=reporters_of(words.sources.values()),
             summed=sums_reporters(words.derive.steps, words.sources.values()),
         )

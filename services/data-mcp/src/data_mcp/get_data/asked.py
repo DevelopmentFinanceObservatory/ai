@@ -31,6 +31,7 @@ from common.apis.derive import (
     PostedDerive,
     derived_version,
     post_derived,
+    reads_parties_alone,
     reporters_summed,
 )
 from common.apis.v2_problem import V2Problem
@@ -367,11 +368,15 @@ def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[st
     ]
 
 
-def _unstated_notes(made_from: Mapping[str, Any], by: Collection[str]) -> list[str]:
-    """What a total by `by` covers on each side of the flow the definition leaves unstated."""
+def _unstated_notes(
+    made_from: Mapping[str, Any], by: Collection[str], *, facts: Mapping[str, Any]
+) -> list[str]:
+    """What the total by `by` whose version has `facts` covers on each side of the flow the
+    definition leaves unstated. The digest names the group totals the facts state as left out."""
+    if not reads_parties_alone(facts):
+        return []
     return [
-        f"Note: the dataset names no {word}, so each figure adds up every {word} in the data. "
-        f"Totals for groups of {word}s, such as {_GROUP_TOTALS[word]}, are not counted."
+        f"Note: the dataset names no {word}, so each figure adds up every {word} in the data."
         for entry in _added_up(made_from, by)
         if (word := word_of(str(entry.get("name")))) in _GROUP_TOTALS
     ]
@@ -517,7 +522,7 @@ def _calculated(
         notes=[
             *_moved_notes(version.moved),
             *notes,
-            *_unstated_notes(made_from, calculation.by),
+            *_unstated_notes(made_from, calculation.by, facts=facts),
         ],
         entity_labels=base.labels,
         derived={
