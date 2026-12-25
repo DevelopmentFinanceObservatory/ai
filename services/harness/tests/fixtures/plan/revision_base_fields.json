@@ -248,6 +248,10 @@
     "copy_id",
     "origin_id"
   ],
+  "MoneyShare": [
+    "requirement_id",
+    "in_current"
+  ],
   "RollingCopy": [
     "copy_id",
     "origin_id"

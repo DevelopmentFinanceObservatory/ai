@@ -40,9 +40,8 @@ chose, else the prices their latest message naming any names, whichever turn it 
 of the plan in, else the one the last turn that showed money used, where every amount of
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
-for a single year bind no later plan over several. The unit a ratio
-or a share took its amounts in stands in where a turn showed no money
-(`harness.turn.price_gate.plan_money`). An answer in other prices than the
+for a single year bind no later plan over several. The unit that one amount divided by itself, as in two years, took stands in where a turn
+showed no money (`harness.turn.price_gate.plan_money`). An answer in other prices than the
 last earlier turn that showed money says so, and so does one in current prices of
 data the conversation holds in constant ones by default. Either gives a reason only where
 the user chose the prices, or where a trend follows one year's default. One that this order keeps in the
@@ -54,17 +53,19 @@ keeps the currency its data was searched in, as a plan reading that data alone d
 and takes the unit another fetch of its turn chose. Words
 that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A question about
 prices, a remark on the figures shown, and a denial that leaves no one kind choose none, and a
-denial of one kind chooses the other (`harness.pipeline.evidence.chosen_prices`). A division of
-money by money is read in current prices unless the user chose a unit or the conversation
-holds both amounts in one, and decides no prices for later reads. Amounts compared or added
-that cannot all be read in the plan's unit are read in current prices. A share of money is
+denial of one kind chooses the other (`harness.pipeline.evidence.chosen_prices`). Amounts
+compared or added that cannot all be read in the plan's unit are read in current prices. A
+share of money, or a ratio of two amounts of money such as aid over national income, is
 calculated in current prices, for one year, for each of several, and pooled over years,
 whatever prices the user, the conversation, or the plan gives its amounts: the constant prices
-of each donor use that donor's own price index, so a share of them differs. An amount the plan
+of each donor use that donor's own price index, so a share of them differs. It decides no
+prices for later reads. An amount of money per person, or per any other count, keeps its
+prices, and so does one amount divided by itself, a change over time. An amount the plan
 also shows keeps its own prices, and the share reads a copy of it
 (`harness.plan.model.plan.Plan.share_copies`). The plan card and the answer say so
 (`harness.agents.planner.translate.asked_prices.share_prices`). Where an amount of the share
-has no current prices, the share follows the plan's rule for amounts it combines. An edit that moves
+has no current prices, the share follows the plan's rule for amounts it combines, and the
+answer says why (`harness.plan.model.plan.Plan.money_shares`). An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
 reader hears why. The model writes the words of a search and the unit of a read, so prices they name count only

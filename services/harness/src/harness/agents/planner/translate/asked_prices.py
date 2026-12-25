@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from harness.cards.units.offer import offered_unit_refusal, unit_offer, unit_phrase
+from harness.pipeline.evidence.named_prices import named_prices
 from harness.pipeline.evidence.spoken import PricesSaid
+from harness.pipeline.evidence.units import UnitReading
 from harness.pipeline.prices import shares_of_money
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import upstream
+from harness.plan.model.requirements import QuotientRequirement, upstream
 from harness.plan.state.slot import SessionState
 from harness.turn.price_gate import plan_money, prices_asked
 from harness.turn.slots.units import PartMoney, held_currency_offers
@@ -33,15 +35,21 @@ def _offers(offer: UnitOffer, currency: str, said: PricesSaid) -> bool:
     return any(offered_unit_refusal(offer, unit) is None for unit in units)
 
 
-def share_prices(
-    state: SessionState, plan: Plan, stopped: Collection[str] = (), *, only_why: bool = False
-) -> tuple[str, ...]:
-    """A sentence on the prices the shares of money in `plan` are calculated in, less those of
-    the answering steps `stopped`: current ones, with why where the user asked for constant
-    prices or an amount beside them is in constant ones, else the prices their amounts have.
-    With `only_why`, nothing where there is no reason to give."""
+def _opening(shares: Collection[str], ratios: Collection[str]) -> str:
+    """How a sentence on `shares`, those of them in `ratios` ratios, starts."""
+    if len(shares) == 1:
+        return "The ratio is" if ratios else "The share is"
+    if len(ratios) == len(shares):
+        return "The ratios are"
+    return "The shares and ratios are" if ratios else "The shares are"
+
+
+def _shares_shown(plan: Plan, stopped: Collection[str]) -> dict[str, frozenset[UnitReading]]:
+    """The units of the shares and ratios of money in `plan`
+    (`harness.pipeline.prices.shares_of_money`) that its answers show or are calculated from,
+    less those of the answering steps `stopped`."""
     if plan.translation is None:
-        return ()
+        return {}
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     ran = {
         each
@@ -49,35 +57,51 @@ def share_prices(
         if operation.id in plan.translation.terminal and operation.id not in stopped
         for each in upstream(operation.requirement_id, by_id)
     }
-    shares = [units for share, units in shares_of_money(plan).items() if share in ran]
-    if not shares:
-        return ()
-    opening = "The share is" if len(shares) == 1 else "The shares are"
-    apart = {
+    return {share: units for share, units in shares_of_money(plan).items() if share in ran}
+
+
+def share_prices(
+    state: SessionState, plan: Plan, stopped: Collection[str] = (), *, only_why: bool = False
+) -> tuple[str, ...]:
+    """A sentence on the prices the shares and ratios of money in `plan` are calculated in, less
+    those of the answering steps `stopped`: current ones, with why where the user asked for
+    constant prices or an amount beside them is in constant ones, else the prices their amounts
+    have, with why where pricing found that not all of these have current ones
+    (`harness.plan.model.requirements.MoneyShare`). With `only_why`, nothing where there is no
+    reason to give."""
+    shares = _shares_shown(plan, stopped)
+    units = {unit for each in shares.values() for unit in each}
+    constant = {
         unit_phrase(
             UnitChoice(currency=unit.currency, prices=unit.prices, base_year=unit.base_year)
         )
-        for units in shares
         for unit in units
         if unit.currency is not None and unit.prices == "constant" and unit.base_year is not None
     }
-    if apart:
-        return (
-            f"{opening} calculated in {' and '.join(sorted(apart))}, because not all of the "
-            f"amounts are published in {CURRENT_PRICES}.",
-        )
-    if any(unit.prices != "current" for units in shares for unit in units):
+    if not shares or (not constant and any(unit.prices != "current" for unit in units)):
         return ()
-    asked = prices_asked(state)
-    beside = plan_money(state, plan, stopped)
-    if (asked is not None and asked.names("constant")) or any(
-        each.shown.unit.prices is UnitPrices.CONSTANT for each in beside
-    ):
-        return (
-            f"{opening} calculated in {CURRENT_PRICES}, because each donor's constant prices "
-            "use their own price index.",
-        )
-    return () if only_why else (f"{opening} calculated in {CURRENT_PRICES}.",)
+    ratios = {each for each in shares if isinstance(plan.requirement(each), QuotientRequirement)}
+    why = None
+    if constant:
+        if any(not each.in_current and each.requirement_id in shares for each in plan.money_shares):
+            why = f"not all of the amounts are published in {CURRENT_PRICES}"
+    else:
+        # The user's words, whichever amount they are bound to: a share follows them for none.
+        named = named_prices()
+        if (named is not None and named.names("constant")) or any(
+            each.shown.unit.prices is UnitPrices.CONSTANT
+            for each in plan_money(state, plan, stopped)
+        ):
+            why = (
+                "the constant prices of each amount can use a price index of their own"
+                if ratios
+                else "each donor's constant prices use their own price index"
+            )
+    if why is None and only_why:
+        return ()
+    said = f"{_opening(shares, ratios)} calculated in "
+    said += " and ".join(sorted(constant)) or CURRENT_PRICES
+    return (f"{said}, because {why}." if why else f"{said}.",)
 
 
 def prices_not_as_asked(state: SessionState, plan: Plan) -> tuple[str, ...]:

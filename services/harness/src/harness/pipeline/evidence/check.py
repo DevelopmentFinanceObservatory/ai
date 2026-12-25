@@ -54,8 +54,6 @@ records a check that passed and is worth showing.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
     coverage_severity,
@@ -64,16 +62,10 @@ from harness.pipeline.evidence.entities import (
 )
 from harness.pipeline.evidence.matching import source_issues
 from harness.pipeline.evidence.period_scope import period_issues, scope_issues
-from harness.pipeline.evidence.series import evidence_from_source, series_issues
+from harness.pipeline.evidence.series import series_issues
 from harness.pipeline.evidence.source_checks import drift_issues
 from harness.pipeline.evidence.units import unit_issues
-from harness.plan.model.plan import Plan, read_by_shares
-from harness.plan.model.requirements import (
-    DatasetRequirement,
-    Entity,
-    EvidenceRequirement,
-    SearchUnit,
-)
+from harness.plan.model.requirements import DatasetRequirement, Entity
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 
@@ -150,35 +142,6 @@ def check_evidence(
 def errors(issues: list[EvidenceIssue]) -> list[EvidenceIssue]:
     """Return the issues that mean the requirement is not met."""
     return [issue for issue in issues if issue.severity is Severity.ERROR]
-
-
-def requirements_as_read(
-    plan: Plan, sources: Mapping[str, SelectedSource]
-) -> dict[str, EvidenceRequirement]:
-    """`plan`'s requirements by id, as their data is checked against `sources`, the source each
-    dataset requirement is read from, by its id.
-
-    A share is worked out in current prices whatever its amounts were asked in, so a
-    requirement only shares read (`read_by_shares`) is held to the currency of its unit alone
-    where its source is in other prices. One whose source meets its unit keeps it, so a plan
-    approved with its amounts in the prices it states submits the work it was approved with.
-    """
-    shares = read_by_shares(plan)
-
-    def as_read(requirement: EvidenceRequirement) -> EvidenceRequirement:
-        source = sources.get(requirement.id)
-        if (
-            requirement.id not in shares
-            or not isinstance(requirement, DatasetRequirement)
-            or requirement.unit is None
-            or source is None
-            or not errors(unit_issues(requirement, evidence_from_source(source)))
-        ):
-            return requirement
-        searched = SearchUnit.model_validate(requirement.unit.model_dump())
-        return requirement.model_copy(update={"unit": None, "search_unit": searched})
-
-    return {requirement.id: as_read(requirement) for requirement in plan.evidence_requirements}
 
 
 def sets_on_role(

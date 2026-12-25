@@ -13,7 +13,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import render_validation_errors_without_input
 from pydantic import ValidationError
 
-from harness.pipeline.evidence.check import requirements_as_read
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
 from harness.pipeline.execution.completion import ResultPublisher, publish_results
 from harness.pipeline.execution.ledger import (
@@ -77,9 +76,8 @@ from harness.pipeline.execution.statistics import (
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision, requirements_as_read
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.state.held_plan import stored_source
 from harness.plan.terms.workflow import Workflow
 
 logger = logging.getLogger(__name__)
@@ -622,19 +620,12 @@ def approved_work(
                 detail="this plan carries no approval time, so it needs approving again",
             ),
         )
-    sources = {
-        requirement.id: source
-        for requirement in running.evidence_requirements
-        if (source := stored_source(running, requirement.id)) is not None
-    }
     # The plan validated its own workflow and requirements.
     submission = Submission.model_construct(
         revision=plan_revision(running),
         workflow=running.workflow,
         requirements=tuple(
-            r
-            for r in requirements_as_read(running, sources).values()
-            if isinstance(r, DatasetRequirement)
+            r for r in requirements_as_read(running).values() if isinstance(r, DatasetRequirement)
         ),
     )
     try:

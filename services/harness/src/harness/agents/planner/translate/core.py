@@ -72,7 +72,7 @@ from harness.pipeline.translation.referral import (
 )
 from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.model.text import Restatement
+from harness.plan.model.text import Restatement, authored_words
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import PRICES_MOVED_SLOT, discovery_time_left
 from harness.plan.state.slot import SessionState, Slot, valid_entries
@@ -420,8 +420,11 @@ def build_translator_core(
                 )
 
             result = compiled(plan, translation)
+            # The state holds the plan unpriced, so what is told of the priced one names a
+            # share's copies by the requirements they copy.
+            of_share = {copy.copy_id: copy.origin_id for copy in plan.share_copies}
             if result.workflow is None:
-                return not_compiled(result, translation, state)
+                return authored_words(not_compiled(result, translation, state), of_share)
             stated = await stated_from_the_data(
                 plan,
                 translation,
@@ -430,7 +433,7 @@ def build_translator_core(
                 state=state,
             )
             if isinstance(stated, dict):
-                return stated
+                return authored_words(stated, of_share)
             # Nothing awaits between this comparison and the record.
             if not (moved := priced.moved(state)):
                 break

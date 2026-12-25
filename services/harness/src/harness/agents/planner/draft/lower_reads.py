@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from typing import Any
 
 from common.reading.lists import joined
@@ -371,12 +371,12 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     constant prices in, where it states another unit or covers several years."""
     drafted = [each for each in state.draft.steps if each.op is Op.READ]
     pinned = {each.id: each for each in drafted if each.spec is not None}
-    combined, divided = _operations(state)
-    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined, divided)
+    combined = _combined(state)
+    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined)
     if (own := settled.get(step.id)) is None:
         return False
     held = own[0]
-    if _only_for_shares(state, step):
+    if _only_for_shares(state, step, settled):
         return unit.currency == held.currency
     if (unit.currency, unit.prices) != (held.currency, held.prices.value) or unit.base_year not in (
         None,
@@ -396,8 +396,24 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     return not constant or len(beside) < 2 or (len(words) == 1 and None not in words)
 
 
-def _only_for_shares(state: Lowering, step: Step) -> bool:
-    """Whether nothing but shares reads `step`, and no ask is answered with it."""
+def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
+    """Whether `step` is a share, or a ratio of two of the amounts `money`, in current prices as
+    a share is (`harness.turn.price_gate.price_plan_reads`)."""
+    if step.op not in _SHARES or step.how != "ratio":
+        return step.op in _SHARES
+    if step.of is None or step.per is None:
+        return False
+    top, bottom = (
+        {read.spec for read in state.reads_of(side) if read.id in money}
+        for side in (step.of, step.per)
+    )
+    return bool(top and bottom) and len(top | bottom) > 1
+
+
+def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool:
+    """Whether nothing but shares of the amounts `money` (`_shares_money`) reads `step`, and no
+    ask is answered with it."""
+    shares = {each.id for each in state.draft.steps if _shares_money(state, each, money)}
     pending = [step]
     seen: set[str] = set()
     while pending:
@@ -406,15 +422,9 @@ def _only_for_shares(state: Lowering, step: Step) -> bool:
             continue
         seen.add(read.id)
         readers = [
-            each
-            for each in state.draft.steps
-            if read.id in inputs(each) and not (each.op in _SHARES and each.how != "ratio")
+            each for each in state.draft.steps if read.id in inputs(each) and each.id not in shares
         ]
-        shared = any(
-            read.id in inputs(each)
-            for each in state.draft.steps
-            if each.op in _SHARES and each.how != "ratio"
-        )
+        shared = any(read.id in inputs(each) for each in state.draft.steps if each.id in shares)
         if read.ask or not (readers or shared):
             return False
         pending += readers
@@ -442,26 +452,15 @@ def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
     return reads
 
 
-def _operations(
-    state: Lowering,
-) -> tuple[list[frozenset[str]], list[tuple[frozenset[str], frozenset[str]]]]:
-    """The reads each step of the draft holds to one unit, and those on each side of each
-    ratio, as the plan's operations do (`harness.pipeline.compilation.unit_pairs`)."""
-    combined: list[frozenset[str]] = []
-    divided: list[tuple[frozenset[str], frozenset[str]]] = []
-    for step in state.draft.steps:
-        other = step.with_ or step.per
-        if step.op not in (Op.COMPARE, Op.SHARE_OF) or step.of is None or other is None:
-            continue
-        if step.op is Op.SHARE_OF and step.how != "ratio":
-            # A share's amounts are in current prices, apart from the plan's other money.
-            continue
-        sides = tuple(frozenset(r.id for r in state.reads_of(side)) for side in (step.of, other))
-        if step.op is Op.SHARE_OF:
-            divided.append((sides[0], sides[1]))
-        else:
-            combined.append(sides[0] | sides[1])
-    return combined, divided
+def _combined(state: Lowering) -> list[frozenset[str]]:
+    """The reads each comparison of the draft holds to one unit, as the plan's operations do
+    (`harness.pipeline.compilation.unit_pairs`). The amounts of a share are in current prices,
+    apart from the plan's other money."""
+    return [
+        frozenset(read.id for side in (step.of, step.with_) for read in state.reads_of(side))
+        for step in state.draft.steps
+        if step.op is Op.COMPARE and step.of is not None and step.with_ is not None
+    ]
 
 
 def _years(step: Step, reading: Reading) -> tuple[int, int] | None:
