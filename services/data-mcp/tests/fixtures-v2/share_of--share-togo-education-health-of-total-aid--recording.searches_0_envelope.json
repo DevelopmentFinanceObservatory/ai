@@ -1001,7 +1001,7 @@
         "from": 2016,
         "gaps_known": true,
         "kind": "exact",
-        "places": 21,
+        "places": 1,
         "rows": 925,
         "rows_exact": true,
         "series": 261,

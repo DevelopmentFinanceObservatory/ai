@@ -353,7 +353,7 @@
           }
         ],
         "kind": "exact",
-        "places": 34,
+        "places": 1,
         "rows": 2313,
         "rows_exact": true,
         "series": 469,
@@ -1032,7 +1032,7 @@
           }
         ],
         "kind": "exact",
-        "places": 30,
+        "places": 1,
         "rows": 2803,
         "rows_exact": true,
         "series": 601,

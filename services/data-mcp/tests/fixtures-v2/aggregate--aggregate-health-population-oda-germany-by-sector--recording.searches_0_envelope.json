@@ -60,31 +60,6 @@
             }
           },
           "relation": "scope"
-        },
-        {
-          "active": false,
-          "available": true,
-          "axis": "unit",
-          "edit": {
-            "base": "spec_05ef9128f896b1ba7dd7d24b8fc8277b",
-            "set": {
-              "unit": {
-                "base_year": 2024,
-                "currency": "EUR",
-                "prices": "constant"
-              }
-            }
-          },
-          "label": "Constant 2024 euros",
-          "params": {
-            "unit": {
-              "base_year": 2024,
-              "currency": "EUR",
-              "noun": "euros",
-              "prices": "constant"
-            }
-          },
-          "relation": "scope"
         }
       ],
       "alternatives_truncated": false,

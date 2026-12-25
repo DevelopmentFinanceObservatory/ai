@@ -212,7 +212,6 @@
       "coverage": {
         "from": 2018,
         "kind": "breadth",
-        "places": 117,
         "rows": 3950,
         "rows_exact": true,
         "series": 1481,

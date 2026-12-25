@@ -628,7 +628,6 @@
       "coverage": {
         "from": 2015,
         "kind": "exact",
-        "places": 1,
         "rows": 9,
         "rows_exact": false,
         "series": 2,

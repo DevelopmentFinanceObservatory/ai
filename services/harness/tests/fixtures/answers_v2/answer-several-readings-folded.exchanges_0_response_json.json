@@ -405,6 +405,7 @@
    "coverage": {
     "from": 1997,
     "kind": "breadth",
+    "places": 1,
     "to": 2024
    },
    "dataset": {
@@ -1034,6 +1035,7 @@
    "coverage": {
     "from": 1997,
     "kind": "breadth",
+    "places": 1,
     "to": 2024
    },
    "dataset": {
@@ -1299,6 +1301,7 @@
    "coverage": {
     "from": 1960,
     "kind": "exact",
+    "places": 1,
     "rows": 66,
     "rows_exact": true,
     "series": 1,

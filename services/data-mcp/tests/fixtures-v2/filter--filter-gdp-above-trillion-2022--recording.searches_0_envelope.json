@@ -17,6 +17,7 @@
       "coverage": {
         "from": 2022,
         "kind": "exact",
+        "places": 1,
         "rows": 1,
         "rows_exact": true,
         "series": 1,

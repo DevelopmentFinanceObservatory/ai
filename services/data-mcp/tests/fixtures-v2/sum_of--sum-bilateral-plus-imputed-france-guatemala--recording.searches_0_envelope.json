@@ -47,31 +47,6 @@
             "base": "spec_db3a061aee8c44a564d96549e62224f0",
             "set": {
               "unit": {
-                "base_year": 2024,
-                "currency": "GTQ",
-                "prices": "constant"
-              }
-            }
-          },
-          "label": "Constant 2024 Guatemalan quetzales",
-          "params": {
-            "unit": {
-              "base_year": 2024,
-              "currency": "GTQ",
-              "noun": "Guatemalan quetzales",
-              "prices": "constant"
-            }
-          },
-          "relation": "scope"
-        },
-        {
-          "active": false,
-          "available": true,
-          "axis": "unit",
-          "edit": {
-            "base": "spec_db3a061aee8c44a564d96549e62224f0",
-            "set": {
-              "unit": {
                 "currency": "EUR",
                 "prices": "current"
               }
@@ -83,31 +58,6 @@
               "currency": "EUR",
               "noun": "euros",
               "prices": "current"
-            }
-          },
-          "relation": "scope"
-        },
-        {
-          "active": false,
-          "available": true,
-          "axis": "unit",
-          "edit": {
-            "base": "spec_db3a061aee8c44a564d96549e62224f0",
-            "set": {
-              "unit": {
-                "base_year": 2024,
-                "currency": "EUR",
-                "prices": "constant"
-              }
-            }
-          },
-          "label": "Constant 2024 euros",
-          "params": {
-            "unit": {
-              "base_year": 2024,
-              "currency": "EUR",
-              "noun": "euros",
-              "prices": "constant"
             }
           },
           "relation": "scope"
