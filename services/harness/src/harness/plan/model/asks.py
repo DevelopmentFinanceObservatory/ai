@@ -6,6 +6,7 @@ from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, field_validator, model_validator
 
 from harness.plan.model.requirements import MAX_PLAN_ASKS
+from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.terms.parties import (
     BREAKDOWN_WORDS,
     PARTY_ROLES,
@@ -14,7 +15,15 @@ from harness.plan.terms.parties import (
     without_repeated_country,
     words_for_one_party,
 )
-from harness.plan.terms.records import StrictModel
+from harness.plan.terms.records import Period, StrictModel
+
+
+class ServedYears(StrictModel):
+    """The years the results answering one ask, known by its words, covered in the first version
+    of the plan to answer it. Two asks of the same words share a record holding the years of both."""
+
+    ask: str = Field(min_length=1, max_length=MAX_ASK_CHARS)
+    periods: tuple[Period, ...]
 
 
 class AskBreakdown(StrictModel):

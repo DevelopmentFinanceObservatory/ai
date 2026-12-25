@@ -57,7 +57,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
-from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.asks import AskBreakdown, ServedYears
 from harness.plan.model.decisions import (
     MAX_REQUIREMENT_CAVEATS,
     Decision,
@@ -101,7 +101,6 @@ from harness.plan.model.requirements import (
     RankRequirement,
     ResultScopeGap,
     RollingCopy,
-    ServedYears,
     ShareOfRequirement,
     SumOfRequirement,
     UnsupportedOperation,
@@ -164,6 +163,7 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import (
     COMBINED_PHRASES,
     MAX_ASK_CHARS,
+    MAX_FIRST_SERVED,
     MAX_HELD_REQUIREMENTS,
     MAX_NAMED_YEARS,
     MAX_PLAN_RECORD_CHARS,
@@ -676,24 +676,21 @@ def served_periods(plan: Plan, outputs: Iterable[str]) -> tuple[Period, ...]:
     return tuple(sorted(covered, key=lambda period: (period.start, period.end)))
 
 
-def _first_served(plan: Plan, asks: Sequence[str]) -> tuple[ServedYears, ...] | None:
-    """`Plan.first_served` of an amendment of `plan` that accounts for `asks`: what `plan`
-    holds, and, where it was translated, the years it serves each other ask over. An ask is
-    known by its words. `None` where `plan` is an amendment holding none."""
+def _first_served(plan: Plan) -> tuple[ServedYears, ...] | None:
+    """`Plan.first_served` of an amendment of `plan`: what `plan` holds, and the years it covers
+    for each other ask it answers, translated or not. Asks that left the plan keep their record.
+    `None`, the years not known, where `plan` is an amendment holding none, or past
+    `MAX_FIRST_SERVED` records."""
     if plan.first_served is None and plan.previous_version is not None:
         return None
-    served = (
-        {answer.ask: served_periods(plan, answer.outputs) for answer in plan.answered}
-        if plan.translation is not None
-        else {}
-    )
-    served |= {years.ask: years.periods for years in plan.first_served or ()}
-    by_words = {plan.asks[number]: periods for number, periods in served.items()}
-    return tuple(
-        ServedYears(ask=number, periods=by_words[ask])
-        for number, ask in enumerate(asks)
-        if ask in by_words
-    )
+    held = {years.ask: years for years in plan.first_served or ()}
+    outputs: dict[str, list[str]] = {}
+    for answer in plan.answered:
+        outputs.setdefault(plan.asks[answer.ask], []).extend(answer.outputs)
+    for ask, answering in outputs.items():
+        if ask not in held:
+            held[ask] = ServedYears(ask=ask, periods=served_periods(plan, answering))
+    return tuple(held.values()) if len(held) <= MAX_FIRST_SERVED else None
 
 
 def frame_shapes(plan: Plan) -> dict[str, FrameShape]:
@@ -1332,11 +1329,11 @@ class Plan(StrictModel):
         max_length=MAX_PLAN_ASKS,
         exclude_if=lambda dropped: not dropped,
     )
-    # The years each ask was first served, in a version that was translated, which `Plan.amend`
-    # keeps while the ask keeps its words. `None` on a first draft and where they are not known,
-    # as in an amended plan stored without them.
+    # The years the first version to answer each ask covered, which `Plan.amend` keeps under the
+    # ask's words. `None` on a first draft and where they are not known, as in an amended plan
+    # stored without them.
     first_served: Annotated[tuple[ServedYears, ...] | None, HASHED_WHEN_SET] = Field(
-        default=None, max_length=MAX_PLAN_ASKS, exclude_if=lambda served: served is None
+        default=None, max_length=MAX_FIRST_SERVED, exclude_if=lambda served: served is None
     )
     # Parties each ask breaks its answer down by.
     ask_breakdowns: Annotated[tuple[AskBreakdown, ...], HASHED_WHEN_SET] = Field(
@@ -1713,7 +1710,7 @@ class Plan(StrictModel):
         applies to the plan the model wrote (`authored`), so the amended plan
         carries no `rolling_copies` or `party_copies`, and its validation and
         `propose_plan` split it again. It records in `first_served` the years this
-        plan served each ask it keeps, unless an earlier version did.
+        plan covers for each ask it answers, unless an earlier version did.
 
         Args:
             decisions: The decisions this patch adds or replaces, keyed by
@@ -1792,7 +1789,7 @@ class Plan(StrictModel):
                     dropped=dropped,
                 ),
                 "asks": asks,
-                "first_served": _first_served(self, asks),
+                "first_served": _first_served(self),
                 "ask_breakdowns": breakdowns,
                 "asks_across_years": across_years,
                 "period_licences": (),

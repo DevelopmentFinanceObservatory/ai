@@ -141,7 +141,7 @@ def _served_as_asked(plan: Plan, number: int, steps: Sequence[str]) -> bool:
     it: the money their figures are in, or are worked out from where they are in none
     (`harness.pipeline.evidence.spoken.money_agrees`), and the years they cover
     (`harness.pipeline.evidence.spoken.years_agree`). Its years count as edited where they are
-    not those it was first served (`Plan.first_served`), and in any amended plan that does not
+    not those first covered for it (`Plan.first_served`), and in any amended plan that does not
     know them."""
     ask = plan.asks[number]
     assert plan.translation is not None, "an answered ask needs a plan carrying a translation"
@@ -164,7 +164,7 @@ def _served_as_asked(plan: Plan, number: int, steps: Sequence[str]) -> bool:
     edited = (
         plan.version > 1
         if first is None
-        else any(years.ask == number and years.periods != covered for years in first)
+        else any(years.ask == ask and years.periods != covered for years in first)
     )
     return years_agree(ask, [(period.start, period.end) for period in covered], edited=edited)
 

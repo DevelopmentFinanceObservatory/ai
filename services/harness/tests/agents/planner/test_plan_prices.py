@@ -56,6 +56,7 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
+from harness.plan.model.asks import ServedYears
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
@@ -68,7 +69,6 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     QuotientRequirement,
     RequirementSide,
-    ServedYears,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
@@ -2352,19 +2352,56 @@ async def test_an_ask_keeps_its_words_while_the_plan_reads_the_years_it_was_firs
     assert unknown.amend().first_served is None
 
 
-async def test_the_years_an_ask_was_first_served_are_those_of_a_translated_version() -> None:
-    """A draft nobody was shown records none, and an ask put in other words starts afresh."""
+async def test_a_draft_moved_before_it_was_translated_goes_by_its_step() -> None:
+    """The words made the period of the first draft, whose translation was refused."""
+    ask = "US aid over the last thirteen years"
+    answered = [AskAnswer(ask=0, outputs=("us_oda",))]
     conversation = await _conversation(_US)
-    ASKS_SLOT.write(conversation.state, ["US aid"])
+    ASKS_SLOT.write(conversation.state, [ask])
     await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
     shown = conversation.plan
     draft = shown.model_copy(update={"translation": None, "workflow": None})
-    answered = [AskAnswer(ask=number, outputs=("us_oda",)) for number in range(2)]
+    later = Period(start=_TREND_YEARS.start + 5, end=_TREND_YEARS.end)
 
-    assert shown.first_served is None
-    assert draft.amend().first_served == ()
-    moved = shown.amend(asks=["Aid, by year", "US aid"], answered=answered)
-    assert moved.first_served == (ServedYears(ask=1, periods=(_TREND_YEARS,)),)
+    def titled(amended: Plan, served: Plan) -> str:
+        update = {"first_served": amended.first_served, "version": amended.version}
+        return card_title(served.model_copy(update=update))
+
+    await conversation.propose([_dataset(period=later)], amends_version=shown.version)
+    moved = draft.amend(evidence_requirements=[_dataset(period=later)], answered=answered)
+    assert titled(moved, conversation.plan) == "Fetch US total ODA for USA"
+    assert titled(draft.amend(), shown) == ask
+
+
+async def test_the_first_years_of_an_ask_are_kept_by_its_words() -> None:
+    """An ask that leaves and returns has the years it first had, and two asks of the same words
+    have those of both."""
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, ["US aid"])
+    await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
+    later = Period(start=_TREND_YEARS.start + 1, end=_TREND_YEARS.end)
+    one = [AskAnswer(ask=0, outputs=("us_oda",))]
+
+    left = conversation.plan.amend(
+        asks=["Aid, by year"], answered=one, evidence_requirements=[_dataset(period=later)]
+    )
+    back = left.amend(asks=["US aid"], answered=one).amend()
+    assert back.first_served == (
+        ServedYears(ask="US aid", periods=(_TREND_YEARS,)),
+        ServedYears(ask="Aid, by year", periods=(later,)),
+    )
+
+    twice = conversation.plan.model_copy(
+        update={
+            "asks": ("US aid", "US aid"),
+            "answered": (*one, AskAnswer(ask=1, outputs=("later",))),
+            "evidence_requirements": (
+                _dataset(),
+                _dataset(requirement_id="later", period=later),
+            ),
+        }
+    )
+    assert twice.amend().first_served == (ServedYears(ask="US aid", periods=(_TREND_YEARS, later)),)
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:

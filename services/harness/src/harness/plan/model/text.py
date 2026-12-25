@@ -241,6 +241,10 @@ def serialised_chars(value: Any) -> int:
 # handful. Past this, the newest are kept (`harness.pipeline.stated_scope.turn_licence`).
 MAX_NAMED_YEARS = 64
 
+# The most asks a plan keeps the first years of (`Plan.first_served`): ten times the asks one
+# version may list.
+MAX_FIRST_SERVED = 60
+
 # The most provider options one turn's words are read to name. Search names at most
 # one per provider scope, four today; the limit sits several times above that.
 MAX_SCOPE_MENTIONS = 16
