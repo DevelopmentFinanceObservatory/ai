@@ -117,7 +117,7 @@ async def resubmit_unit(
 
 
 def _unserved(label: str, error: DefinitionNotResolvedError | PartNotResolvedError) -> str:
-    """That Search cannot serve `label` in the unit asked for, with dfo-apis' reason where
+    """That Search cannot serve `label` in the unit asked for, with the engine's reason where
     `error` states one (`engine_refusal`)."""
     why = engine_refusal(error)
     return f"Search cannot serve {label} in that unit.{f' {why}' if why else ''}"

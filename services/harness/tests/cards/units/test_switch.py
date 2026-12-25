@@ -15,7 +15,11 @@ from harness.cards.units.series import Refused, Served, resolve_series, unit_edi
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_definition import held_currency_map, read_currency_offer
+from harness.plan.search.dataset_definition import (
+    ENGINE_SENTENCES,
+    held_currency_map,
+    read_currency_offer,
+)
 from harness.wire.units import UnitChoice
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
@@ -262,6 +266,40 @@ def _refusing(code: str) -> _Search:
 
 
 @pytest.mark.parametrize(
+    "code", ["recipe_not_declared", "facet_not_available", "facet_binding_unsupported"]
+)
+async def test_a_unit_refused_for_another_engine_reason_names_no_id_or_code(code: str) -> None:
+    """dfo-apis' own words for these codes name provenances and facets by id. The reader is
+    told the harness's sentence for the code, on a card and in a fetch."""
+    detail = "no conversionRecipe declared on provenance 'dc/base/OECD' or its dataset"
+    search = _Search(
+        refusal={"code": "upstream_error", "upstream_code": code, "fix": {"detail": detail}}
+    )
+
+    card = await resubmit_unit(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
+        reading=None,
+        block=_block(_PART),
+        unit=_CONSTANT,
+        label="aid",
+    )
+    fetched = await resolve_series(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
+        part=_DATASET,
+        part_block=_block(_PART),
+        unit=UnitChoice.model_validate(_CONSTANT),
+        scope=None,
+    )
+
+    assert isinstance(card, UnitRefused)
+    assert isinstance(fetched, Refused)
+    assert fetched.reason == ENGINE_SENTENCES[code]
+    assert card.reason.endswith(fetched.reason)
+
+
+@pytest.mark.parametrize(
     ("search", "told"),
     [
         (_refusing("rate_coverage_gap"), True),
@@ -299,6 +337,8 @@ async def test_a_unit_the_engine_refuses_is_refused_in_its_words(
     assert isinstance(fetched, Refused)
     assert (card.retryable, fetched.retryable) == (False, False)
     assert [_NO_RATE in reason for reason in (card.reason, fetched.reason)] == [told, told]
+    assert "_" not in card.reason
+    assert ("_" in fetched.reason) is not told
     assert "«" not in card.reason
 
 

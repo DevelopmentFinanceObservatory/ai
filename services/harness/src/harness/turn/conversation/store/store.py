@@ -210,9 +210,10 @@ logger = logging.getLogger(__name__)
 _OWNER_ID = uuid.uuid4().hex[:12]
 
 # The seconds a load waits for the imports and describes converting a conversation
-# (`StudioStore._convert`) before it refuses the request as retryable. Each call runs
-# once per dataset, all at once, so the bound covers one import and one describe with
-# the client's retries.
+# (`StudioStore._convert`) before it refuses the request as retryable. Each dataset takes
+# an import, then a describe, and `convert.CONVERSATION_CONCURRENCY` of a conversation's
+# calls run at once, so a large history can pass the bound. The currencies read beside
+# them never do: they hold a conversion up to `convert.CURRENCY_OFFER_DEADLINE_S` at most.
 CONVERSION_DEADLINE_S = 30.0
 
 # Identity and the process-local runtime objects, which `serialize_durable`

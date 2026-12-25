@@ -174,8 +174,7 @@ def build_search(
         and an `entity_ambiguous` row is resent with the chosen candidate's
         `dcid`, keeping its `text` and `role`.
 
-        `data_mcp.search.tool.SEARCH_PARTS_RULE`, which the orchestrator's
-        instruction states, says when several categories or parties share a part.
+        The instruction says when several categories or parties share a part.
 
         Returns `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and

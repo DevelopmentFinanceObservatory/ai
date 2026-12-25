@@ -464,13 +464,15 @@ def held_part_records(state: SessionState) -> PartRecords:
 def hold_currencies(state: SessionState, read: Mapping[str, Any] | None) -> None:
     """Hold `read`, route 7's currency items as JSON by dataset id, in this turn's
     `ORCHESTRATOR_CURRENCIES_KEY`, each dataset the conversation holds none for
-    (`held_currency_offers`), so the conversation keeps one copy of each."""
+    (`held_currency_offers`), so the conversation keeps one copy of each. An entry that
+    does not read is not held, and `read`'s stands in its place."""
     if not read:
         return
-    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
-    turn = ORCHESTRATOR_CURRENCIES_SLOT.read(state)
-    if new := {key: items for key, items in read.items() if key not in earlier and key not in turn}:
-        ORCHESTRATOR_CURRENCIES_SLOT.write(state, {**turn, **new})
+    held = held_currency_offers(state)
+    if new := {key: items for key, items in read.items() if key not in held}:
+        ORCHESTRATOR_CURRENCIES_SLOT.write(
+            state, {**ORCHESTRATOR_CURRENCIES_SLOT.read(state), **new}
+        )
 
 
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:

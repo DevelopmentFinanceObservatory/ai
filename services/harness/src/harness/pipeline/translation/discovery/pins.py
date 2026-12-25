@@ -88,10 +88,10 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dic
 
 
 def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> str | None:
-    """Why the engine cannot serve the unit asked for, in dfo-apis' words
+    """Why the engine cannot serve the unit asked for, in words for a reader
     (`engine_reason`): `error`'s own refusal, or that of the part it answered with. `None`
     where neither states one, and for an edit refused `requested_option_unavailable`,
-    whose detail is of the edit's options and says nothing of the unit."""
+    which is of the edit's options and says nothing of the unit."""
     if isinstance(error, DefinitionNotResolvedError):
         code, detail = error.code, error.detail
     else:
@@ -101,10 +101,10 @@ def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> 
 
 
 def unserved_cause(error: DefinitionNotResolvedError) -> str:
-    """`error`'s message, which names its code, with the engine's reason where it states
-    one (`engine_refusal`)."""
-    why = engine_refusal(error)
-    return f"{error}: {why}" if why else str(error)
+    """Why `error` left a unit unserved, as a fetch or a plan tells its model: the engine's
+    reason alone where it states one (`engine_refusal`), which the model can repeat to the
+    reader, else `error`'s message, which names its code."""
+    return engine_refusal(error) or str(error)
 
 
 def definition_on_record(

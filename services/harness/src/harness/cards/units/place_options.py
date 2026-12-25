@@ -103,7 +103,7 @@ class PlacesNotServedError(PlacesUnavailableError):
 class PlacesRefusedError(Exception):
     """Route 7 refused the dataset and role it was asked for with a 400, 404 or 422,
     which it answers again for the same request. `told` is what the reader is told, with
-    dfo-apis' own reason where `refusal` states one (`engine_reason`)."""
+    the engine's reason where `refusal` states one (`engine_reason`)."""
 
     def __init__(self, asked: str, refusal: LiveApisError | None = None) -> None:
         super().__init__(asked)

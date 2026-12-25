@@ -2211,14 +2211,14 @@ async def test_a_places_read_that_cannot_answer_is_refused(
 
 @pytest.mark.parametrize(
     ("code", "told"),
-    [("recipe_not_declared", True), ("dataset_unknown", False)],
+    [("rate_coverage_gap", True), ("recipe_not_declared", False), ("dataset_unknown", False)],
 )
 async def test_places_the_engine_refuses_to_list_are_refused_in_its_words(
     pg_engine: AsyncEngine, code: str, told: bool
 ) -> None:
     """The list of a card's places, and a change to one, are refused for good with the
-    engine's reason. Another refusal's detail, which names the dataset, is not shown."""
-    reason = "The conversion of these figures has no recipe."
+    engine's reason. Another refusal's detail, which can name an id, is not shown."""
+    reason = "There is no exchange rate for these figures in 2024."
     app = _changes_app(pg_engine)
     app.state.studio.place_options = Places()
     async with app_client(app) as client:

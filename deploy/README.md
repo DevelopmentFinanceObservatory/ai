@@ -58,7 +58,7 @@ targets does.
 | `JOB_LANGFUSE_EXPORT`      | var    | `dfo-prod-langfuse-export` (production only)                                                                            | the infra repository's handoff, once the job exists               |
 | `JOBS_HARNESS_MAINTENANCE` | var    | `dfo-prod-ai-plan-rewrite dfo-prod-ai-price-key-rewrite dfo-prod-ai-conversion-restore dfo-prod-ai-cited-frames-export` | the infra repository's handoff, once the jobs exist               |
 
-`JOBS_HARNESS_MAINTENANCE` names the Cloud Run Jobs of the harness's one-off tools, separated by spaces. Each deploy points them at its image before it moves the service, with `.github/scripts/move_maintenance_jobs.sh`, and executes none. An Environment without the variable moves none, and the step says so. A named job that is missing, or that the deployer may not update, stops the deploy before the service moves. The deployer needs `roles/run.developer` on each job and `roles/iam.serviceAccountUser` on the service account the jobs run as.
+`JOBS_HARNESS_MAINTENANCE` names the Cloud Run Jobs of the harness's one-off tools, separated by spaces. Each deploy points them at its image before it moves the service, with `.github/scripts/move_maintenance_jobs.sh`, and executes none. An Environment without the variable moves none, and the step says so. After adding the variable, or a job to it, dispatch a deploy by hand: a push that changes neither the image nor the deploy skips the step, and the jobs keep the image they had. A named job that is missing, or that the deployer may not update, stops the deploy before the service moves. The deployer needs `roles/run.developer` on each job and `roles/iam.serviceAccountUser` on the service account the jobs run as.
 
 The Cloud Run service itself also needs `STUDIO_API_TOKEN` mounted as a
 secret (infra, in the service definition next to `GOOGLE_API_KEY`). It
@@ -487,6 +487,8 @@ What the previous image does with each conversation, before the restore job and 
 | Born on `/v2`                                         | opens with its text, cards and canvas; cards offer no unit switch, and a later turn starts without the earlier readings                | the same (`v2_born`)       |
 | Born on `/v2`, paused on a question                   | the question is open, a unit question as a pick of its whole units; an answer can end the turn in an error, and the next message works | the same                   |
 | Born on `/v2`, paused on a plan card                  | the card is open, with no unit switch; approval starts the plan, and dfo-apis' `/api` data path refuses its datasets                   | the same                   |
+
+The previous image does not read a pick on a unit question that was open at the rollback: it answers the question with the unit the question started on, and tells the reader's agent that the choice was left to it. It also cannot read the base years the `/v2` image stored for a currency, so those datasets offer no change of unit while it serves; the stored rows stay whole, and the offers return with the `/v2` image.
 
 A turn the previous image runs on a converted conversation before the restore makes the conversation `written_since`, so no restore puts it back. It also leaves the conversation's conversion stamp in place, so when `/v2` returns, neither the sweep nor a load converts the version 1 datasets that turn stored. Run the restore as soon as its wait ends.
 

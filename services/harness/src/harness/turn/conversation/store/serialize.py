@@ -897,19 +897,17 @@ def _currencies_stamped(state: ConversationState) -> dict[str, Any] | None:
     return {"turn_index": state.turn_index, "currencies": state.turn.currencies}
 
 
-def _currencies_back(value: Any, *, turn_index: int) -> dict[str, list[dict[str, Any]]]:
+def _currencies_back(value: Any, *, turn_index: int) -> dict[str, list[Any]]:
     """The route 7 currencies a stored `turn_currencies` holds for turn `turn_index`,
-    none for one stamped for another turn or an unstamped one (`_identities_back`)."""
+    none for one stamped for another turn or an unstamped one (`_identities_back`). Each
+    list is whole as stored: `harness.plan.search.dataset_definition.held_currency_map`
+    decides whether it reads."""
     if not isinstance(value, dict) or value.get("turn_index") != turn_index:
         return {}
     held = value.get("currencies")
     if not isinstance(held, dict):
         return {}
-    return {
-        str(k): [dict(item) for item in v if isinstance(item, dict)]
-        for k, v in held.items()
-        if isinstance(v, list)
-    }
+    return {str(k): list(v) for k, v in held.items() if isinstance(v, list)}
 
 
 def _history_assignment(value: Any) -> dict[str, Any] | None:

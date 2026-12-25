@@ -5,8 +5,10 @@ prompt, and on no frame but the unit offer built from them."""
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+import pytest
 from harness.agents.planner.prompt.brief import render_brief
 from harness.cards.units.offer import unit_offer
 from harness.pipeline.answer_digest import answer_digest, recorded_answer_digest
@@ -14,8 +16,10 @@ from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.serialize import KEY_TURN_CURRENCIES, apply_delta
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_CURRENCIES_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
@@ -115,30 +119,87 @@ def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
     assert json.dumps(conversation.turns).count(_NOUN) == 1
 
 
-async def test_a_second_search_of_a_held_dataset_reads_no_route_7() -> None:
-    """The conversation holds the dataset's currencies after the first search, so the
-    second search's digest reads route 7 for no dataset, where the first read it once."""
-    dataset = "spec_" + "a" * 32
-    part = described_part(dataset, "aid")
-    apis = SearchStub(
-        [StubDataset(part=part, definition=identity_v2.made(), currencies=(_zorkmids(dataset),))]
-    )
+def _search_tool(part: dict[str, Any]) -> Callable[..., Awaitable[Any]]:
+    """The orchestrator's `search`, each answer the one part `part`, its digest reading
+    dfo-apis for what the conversation does not hold."""
 
     async def resolver(
         *, parts: list[dict[str, Any]], context: Any = None, held: Any = None
     ) -> dict[str, Any]:
         return await recorded_answer_digest({"parts": [part]}, skill_descriptions={}, held=held)
 
-    tools = {
-        fn.__name__: fn
-        for fn in build_orchestrator_tools(resolver=resolver, executor=FakeExecutor())
-    }
+    tools = build_orchestrator_tools(resolver=resolver, executor=FakeExecutor())
+    return next(tool for tool in tools if tool.__name__ == "search")
+
+
+_DATASET = "spec_" + "a" * 32
+
+
+@pytest.mark.parametrize("listed", [(_zorkmids(_DATASET),), ()], ids=["one", "none"])
+async def test_a_second_search_of_a_held_dataset_reads_no_route_7(
+    listed: tuple[dict[str, Any], ...],
+) -> None:
+    """The conversation holds the dataset's currencies after the first search, an empty
+    list among them, so the second search's digest reads route 7 for no dataset, where the
+    first read it once."""
+    dataset = _DATASET
+    part = described_part(dataset, "aid")
+    apis = SearchStub([StubDataset(part=part, definition=identity_v2.made(), currencies=listed)])
+    search = _search_tool(part)
     ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
 
     async with serving_apis(apis):
-        await tools["search"](ctx, [{"variable": "aid"}])
+        await search(ctx, [{"variable": "aid"}])
         assert apis.options == [(dataset, "currency")]
-        await tools["search"](ctx, [{"variable": "aid"}])
+        await search(ctx, [{"variable": "aid"}])
 
     assert apis.options == [(dataset, "currency")]
     assert list(held_part_records(ctx.state).currencies) == [dataset]
+
+
+@pytest.mark.parametrize("stored_in", ["earlier-turn", "open-turn"])
+async def test_a_stored_entry_that_does_not_read_whole_is_read_again_and_replaced(
+    stored_in: str,
+) -> None:
+    """An entry holding one currency that reads and one that does not is no offer: the
+    next search of its dataset asks route 7, and the conversation keeps what it lists."""
+    dataset = "spec_" + "a" * 32
+    part = described_part(dataset, "aid")
+    partial = {dataset: [_zorkmids(dataset), {"id": "GBP"}]}
+    conversation = ConversationState(conversation_id="conv")
+    if stored_in == "earlier-turn":
+        conversation.turns = [{"user": "Aid?", "assistant": "Here.", "currencies": partial}]
+    conversation.begin_turn()
+    state: dict[str, Any] = {
+        "surface": "studio",
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state() or {},
+    }
+    if stored_in == "open-turn":
+        state[ORCHESTRATOR_CURRENCIES_KEY] = partial
+    ctx = OrchestratorCall(state=state, turn_id="turn-1")
+    assert dict(held_currency_offers(ctx.state)) == {}
+    apis = SearchStub(
+        [StubDataset(part=part, definition=identity_v2.made(), currencies=(_zorkmids(dataset),))]
+    )
+
+    async with serving_apis(apis):
+        await _search_tool(part)(ctx, [{"variable": "aid"}])
+
+    assert apis.options == [(dataset, "currency")]
+    keep_turn_records(conversation, ctx.state)
+    conversation.close_turn(final_text="done")
+    assert list(conversation.held_currencies()[dataset]) == ["ZMK"]
+
+
+def test_an_open_turn_s_entry_is_loaded_whole_so_one_that_does_not_read_is_not_held() -> None:
+    """A stored list of values that are no items is no offer, where an empty list is one:
+    route 7 listed no currency."""
+    conversation = ConversationState(conversation_id="conv")
+    held = {"spec_a": ["USD"], "spec_b": []}
+
+    apply_delta(
+        conversation,
+        {"turn_index": 1, KEY_TURN_CURRENCIES: {"turn_index": 1, "currencies": held}},
+    )
+
+    assert dict(conversation.held_currencies()) == {"spec_b": {}}

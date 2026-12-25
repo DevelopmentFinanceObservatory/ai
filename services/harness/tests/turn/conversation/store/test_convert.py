@@ -587,6 +587,42 @@ def _windowed(start_year: int) -> _Json:
     return block
 
 
+async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_import(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Six datasets convert while route 7 answers nothing, one call of each kind at a time:
+    the conversion waits one deadline for all six, not one each, and logs each as unread."""
+    monkeypatch.setattr(convert_module, "CURRENCY_OFFER_DEADLINE_S", 0.4)
+    monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 1)
+    monkeypatch.setattr(convert_module, "CONVERSATION_CONCURRENCY", 1)
+    monkeypatch.setattr(convert_module, "_REMOTE_PERMITS", weakref.WeakKeyDictionary())
+    blocks = [_windowed(2000 + 3 * n) for n in range(6)]
+    datasets = [
+        replace(_IMPORTED, part=described_part("spec_" + str(n) * 32, "aid")) for n in range(6)
+    ]
+    search = _UnlistedStub(
+        silent=True,
+        imports={
+            block["spec_id"]: dataset for block, dataset in zip(blocks, datasets, strict=True)
+        },
+    )
+
+    async with serving_apis(search), asyncio.timeout(1.6):
+        with caplog.at_level(logging.WARNING):
+            conversion = await converted(_values(_record(*blocks)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    # Each block names the dataset it was made from too, which converts beside the six.
+    imported = set(conversion.aliases.values())
+    assert {dataset.id for dataset in datasets} < imported
+    unread = [
+        entry.__dict__["dataset_id"]
+        for entry in caplog.records
+        if entry.__dict__.get("code") == CURRENCY_OFFER_UNREAD
+    ]
+    assert sorted(unread) == sorted(imported)
+
+
 async def test_a_large_history_leaves_a_small_conversation_its_share_of_the_permits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
