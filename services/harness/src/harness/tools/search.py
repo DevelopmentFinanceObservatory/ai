@@ -25,7 +25,7 @@ from harness.tools.call import OrchestratorCall
 from harness.tools.early import StartEarlyLoad
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
-from harness.turn.slots.units import held_part_records
+from harness.turn.slots.units import held_part_records, prices_in_words
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -229,6 +229,9 @@ def build_search(
             asked=[asked_roles(part) for part in parts] if tied else [],
             held_open=[open_roles(part) for part in parts] if tied else [],
         )
+        for part in digests:
+            if part.get("spec_id") and part.get("spec_block"):
+                prices_in_words(call.state, part["spec_id"], part["spec_block"])
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
         # The digest's `skills`: every skill the result names, as

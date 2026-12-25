@@ -993,6 +993,8 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
+        if self.turn.money_shown and not error:
+            record["money_shown"] = list(self.turn.money_shown)
         if self.turn.currencies:
             record["currencies"] = dict(self.turn.currencies)
         if new_question:
@@ -1214,7 +1216,8 @@ class ConversationState:
         each series a fetch or a card change served by default
         (`earlier_decisions`), and `currencies` route 7's currencies
         of each dataset those turns read them for (`earlier_currencies`), each left out
-        when empty.
+        when empty. `money_shown` holds the units of money the newest turn that showed
+        any used (`TurnDraft.money_shown`), left out when none did.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1224,7 +1227,10 @@ class ConversationState:
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
         currencies = self.earlier_currencies()
-        if not (readings or decisions or defaults or before or currencies):
+        shown = next(
+            (held for turn in reversed(self.turns) if (held := turn.get("money_shown"))), None
+        )
+        if not (readings or decisions or defaults or before or currencies or shown):
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1238,6 +1244,7 @@ class ConversationState:
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
             **({"currencies": currencies} if currencies else {}),
+            **({"money_shown": shown} if shown else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:

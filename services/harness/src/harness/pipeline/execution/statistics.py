@@ -177,7 +177,8 @@ async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Map
     (`common.reading.breakdown_labels.code_label`), and any other cell its node's label.
     In a calculation, the label its rows give a breakdown cell comes first (`_row_labels`):
     a code whose row stands beside those of the codes below it holds the amounts recorded on
-    the code itself ("education, not split further"), where the graph names the whole."""
+    the code itself ("education, not split further"), where the graph names the whole. A code
+    the graph does not hold takes that label alone."""
     nodes, stated = await asyncio.gather(
         describe_nodes(list(dict.fromkeys(dcid for _, dcid in cells))),
         _row_labels(retrieved, cells),
@@ -186,8 +187,9 @@ async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Map
     for role, dcid in cells:
         node = nodes.get(dcid)
         if node is None or isinstance(node, NotHeldEntry):
-            continue
-        if (axis := breakdown_axis(role)) is not None:
+            # A code the graph does not hold takes the name its rows give.
+            label = stated.get((role, dcid))
+        elif (axis := breakdown_axis(role)) is not None:
             label = code_label(
                 node.model_dump(mode="json"), axis=axis, stated=stated.get((role, dcid))
             )

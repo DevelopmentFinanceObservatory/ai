@@ -27,6 +27,7 @@ from harness.cards.plan_card.sentence_tables import (
     FAILURE_SENTENCES,
     GAP_REASONS,
     MAX_SENTENCE_CHARS,
+    NO_SHARED_UNIT,
     ONE_SECTOR,
     REFERRAL_REASONS,
     STOP_REASONS,
@@ -97,7 +98,12 @@ def test_a_reason_is_a_clause_another_sentence_can_carry(clause: str) -> None:
     assert not clause.endswith(".")
 
 
-@pytest.mark.parametrize("reason", [*Gap, "units_apart", "unstated", "a_reason_of_a_later_release"])
+_UNIT_REASONS = ("units_apart", "no_shared_unit", "unit_refused: There is no rate for 2024.")
+
+
+@pytest.mark.parametrize(
+    "reason", [*Gap, *_UNIT_REASONS, "unstated", "a_reason_of_a_later_release"]
+)
 def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(reason: str) -> None:
     code = UnsupportedOperation.UNSUPPORTED_ASK
     said = decline_reason(code, reason)
@@ -105,10 +111,10 @@ def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(rea
     refused = {"code": ProblemCode.NOTHING_TO_PLAN, "detail": {"declined": [declined]}}
 
     assert said != DECLINE_REASONS[code]
-    assert (said == decline_reason(code, "unstated")) is (reason not in {*Gap, "units_apart"})
+    assert (said == decline_reason(code, "unstated")) is (reason not in {*Gap, *_UNIT_REASONS})
     assert f"debt to exports ({said})" in refusal_sentence(refused)
     assert declined_because(refused["detail"]) == (
-        said if reason in {*Gap, "units_apart"} else None
+        said if reason in {*Gap, *_UNIT_REASONS} else None
     )
     step = failure_sentence(ProblemCode.NOTHING_TO_PLAN, fix={"because": said})
     assert said in step
@@ -122,7 +128,8 @@ _VERB = re.compile(
 
 
 @pytest.mark.parametrize(
-    "cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values(), ONE_SECTOR, UNITS_APART]
+    "cause",
+    [*GAP_REASONS.values(), *DECLINE_REASONS.values(), ONE_SECTOR, UNITS_APART, NO_SHARED_UNIT],
 )
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
     """A reason with no verb of its own ("no data for a series it needs") reads as broken

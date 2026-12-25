@@ -180,13 +180,13 @@ from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
     DECLINE_REASONS_SLOT,
+    EDITED_PRICES_SLOT,
     ONE_SECTOR_REASON,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
-    UNITS_APART_REASON,
     UNSTATED_REASON,
     clear_plan,
     windowed_origins,
@@ -195,6 +195,7 @@ from harness.plan.state.slot import Slot
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.price_gate import plan_prices
 from harness.turn.slots.asks import AskQuestion
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -1052,7 +1053,9 @@ class _Run:
             translation.get("kind") == ReferralKind.REQUIREMENT_UNMEETABLE.value
             and translation.get("stop_code") == HarnessCode.UNIT_NOT_SERVED.value
         ):
-            gap = UNITS_APART_REASON
+            gap = (mapping(translation.get("unit_refused")) or {}).get(
+                "gap"
+            ) or Gap.UNIT_NOT_AVAILABLE.value
         if gap:
             requirement_id = str(translation.get("requirement_id") or "")
             self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))
@@ -1426,6 +1429,7 @@ def on_record(
     (`harness.agents.planner.submit.pins._decline_unearned`)."""
     arguments = proposal_arguments(proposal)
     PLAN_ROUNDS_SLOT.write(state, 0)
+    edited_prices = plan_prices(state, prior_plan)
     if prior_plan is None and not proposal.removed_asks:
         clear_plan(state)
         return arguments
@@ -1440,6 +1444,7 @@ def on_record(
         ]
     base = patched_whole(prior_plan)
     save_plan(state, base)
+    EDITED_PRICES_SLOT.write(state, edited_prices)
     return replacing(arguments, base)
 
 

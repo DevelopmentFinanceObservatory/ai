@@ -48,7 +48,6 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
-    UnitRead,
     wire_form,
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
@@ -87,6 +86,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.searches import conversation_readings, store_search
 from harness.turn.slots.units import definitions_on_record
+from harness.wire.units import UnitChoice
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
@@ -1923,6 +1923,7 @@ def test_a_read_that_loses_its_prices_or_its_split_goes_back_to_the_planner(
 
 
 _CONSTANT = Unit(currency="USD", prices="constant", base_year=2024)
+_CONSTANT_CHOICE = UnitChoice.model_validate(_CONSTANT.model_dump(mode="json"))
 _CURRENT = Unit(currency="USD", prices="current")
 
 
@@ -1932,15 +1933,24 @@ _CURRENT = Unit(currency="USD", prices="current")
         ({"measure": "oda to  Kenya"}, None),
         ({"measure": "Bilateral aid"}, None),
         ({"measure": "Remittances to Kenya"}, "measure_not_in_reading"),
+        # What nothing in the conversation is known by contradicts nothing.
+        ({"measure": "Official development assistance for Kenya"}, None),
         ({"code": "dt.oda.alld.cd"}, None),
         ({"code": "SP.POP.TOTL"}, "code_not_in_reading"),
         ({"source": "World Bank"}, None),
+        ({"source": "World Development Indicators"}, None),
         ({"source": "UNICEF"}, "source_not_in_reading"),
+        ({"across": ["donor"]}, None),
+        ({"across": ["recipient"]}, "split_not_in_reading"),
+        ({"who": [{"name": "Kenya", "role": "debtor"}]}, None),
+        ({"who": [{"name": "Kenya", "role": "donor"}]}, "party_not_in_reading"),
         ({"unit": _CONSTANT.model_dump()}, None),
+        ({"unit": {"currency": "USD", "prices": "constant"}}, None),
+        ({"unit": {**_CONSTANT.model_dump(), "base_year": 2015}}, "unit_not_in_reading"),
         ({"unit": _CURRENT.model_dump()}, "unit_not_in_reading"),
     ],
 )
-def test_a_read_that_repeats_its_reading_is_taken_and_one_that_differs_goes_back(
+def test_a_read_goes_back_only_where_it_names_what_its_reading_is_not(
     source: Callable[..., SelectedSource], stated: dict[str, Any], code: str | None
 ) -> None:
     held = source(
@@ -1951,10 +1961,18 @@ def test_a_read_that_repeats_its_reading_is_taken_and_one_that_differs_goes_back
     )
     readings = _oda_readings()
     reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=held)
+    remittances = Reading(
+        spec_id=f"spec_{'2' * 32}",
+        text="Remittances to Kenya",
+        across=("recipient",),
+        source=held.model_copy(
+            update={"provenance_ref": "dc/s/UNICEF", "provenance_label": "UNICEF"}
+        ),
+    )
     readings = dataclasses.replace(
         readings,
-        readings={_ODA["spec"]: reading},
-        unit_read={_ODA["spec"]: UnitRead(_CONSTANT, "donor prices")}.get,
+        readings={_ODA["spec"]: reading, remittances.spec_id: remittances},
+        plan_units=lambda *_: {_ODA["id"]: (_CONSTANT_CHOICE, "donor prices")},
     )
     draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
 
@@ -1968,11 +1986,19 @@ def test_a_read_that_repeats_its_reading_is_taken_and_one_that_differs_goes_back
         assert [p["code"] for p in found] == [code]
 
 
-def test_a_read_that_differs_in_several_fields_hears_of_each_at_once() -> None:
+def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
+    source: Callable[..., SelectedSource],
+) -> None:
     stated = {"measure": "Remittances", "code": "SP.POP.TOTL", "source": "UNICEF"}
     draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
+    held = source(exact_codes=("SP.POP.TOTL",), provenance_label="UNICEF")
+    other = Reading(spec_id=f"spec_{'2' * 32}", text="Remittances", source=held)
+    readings = _oda_readings()
 
-    found, _, _ = lower_settling(draft, _oda_readings())
+    found, _, _ = lower_settling(
+        draft,
+        dataclasses.replace(readings, readings={**readings.readings, other.spec_id: other}),
+    )
 
     assert isinstance(found, list)
     assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
@@ -1995,11 +2021,11 @@ def test_a_stated_unit_is_taken_beside_another_read_only_where_both_are_read_in_
     oda = readings.readings[_ODA["spec"]]
     debt = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
     reads = {
-        oda.spec_id: UnitRead(_CONSTANT, "donor prices"),
-        debt.spec_id: UnitRead(other, words),
+        _ODA["id"]: (_CONSTANT_CHOICE, "donor prices"),
+        "debt": (UnitChoice.model_validate(other.model_dump(mode="json")), words),
     }
     readings = dataclasses.replace(
-        readings, readings={r.spec_id: r for r in (oda, debt)}, unit_read=reads.get
+        readings, readings={r.spec_id: r for r in (oda, debt)}, plan_units=lambda *_: reads
     )
     steps = [
         {**_ODA, "unit": _CONSTANT.model_dump()},

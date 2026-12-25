@@ -4908,6 +4908,9 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
     conversation.begin_turn()
     user = {"unit": _CURRENT, "route": None, "source": "user", "reason": None}
     assert [conversation.price_decision(spec) for spec in (series, SPEC)] == [user, user]
+    assert (conversation.prior_ledger_state() or {})["money_shown"] == [
+        {"unit": user["unit"], "by_default": False}
+    ]
     (drawn,) = [args["spec_id"] for args in changer.asked()]
     assert gated == [(drawn, user)]
 
@@ -5004,6 +5007,7 @@ async def test_a_place_change_of_a_card_fetched_over_facets_keeps_its_series(
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     (link,) = conversation.unit_defaults()[series]
     assert (link["part"], link["facets"]) == (SPEC, _PROVENANCE)
+    assert conversation.turns[-1]["money_shown"] == [{"unit": link["unit"], "by_default": False}]
     assert frame_of(again, "component.created")
     record = conversation.turns[-1]
     assert series not in record["user"]

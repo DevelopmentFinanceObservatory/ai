@@ -9,6 +9,7 @@ from collections.abc import (
     Collection,
     Iterable,
     Mapping,
+    Sequence,
 )
 from dataclasses import dataclass
 from typing import Any, cast
@@ -68,7 +69,11 @@ from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
-from harness.plan.state.plan_slots import DECLINE_REASONS_SLOT, windowed_origins
+from harness.plan.state.plan_slots import (
+    DECLINE_REASONS_SLOT,
+    PRICES_MOVED_SLOT,
+    windowed_origins,
+)
 from harness.plan.terms.records import Severity
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
@@ -282,11 +287,13 @@ def _kept_asks(
     plan: PlannerPlan,
     revision: str,
     reasons: Mapping[int, str],
+    moved: Sequence[str] = (),
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
     executed (`plan_revision`), whose steps the step ids name, per answering
-    step its id, tool, frame ref, store ref, digest and list lines, the notes on how
+    step its id, tool, frame ref, store ref, digest and list lines, the sentences on prices
+    the plan `moved` (`PRICES_MOVED_SLOT`) and the notes on how
     those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
     its reason (`reasons`, `ask_rows`), as `_ask_status` reports it. A plan call's asks are fixed
@@ -314,7 +321,10 @@ def _kept_asks(
                 }
                 for step in steps
             ],
-            "totals": answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            "totals": [
+                *moved,
+                *answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
+            ],
         }
         if row["declined"] is not None:
             kept[str(number)]["not_computed"] = {
@@ -655,9 +665,10 @@ def execute_node(
                         for step in presentable_steps(outcome, published=published)
                         if step.digest
                     ],
-                    "stat_var_totals": answer_notes(
-                        tool_surface, outcome, plan=finished, terminals=answers
-                    ),
+                    "stat_var_totals": [
+                        *PRICES_MOVED_SLOT.read(ctx.state),
+                        *answer_notes(tool_surface, outcome, plan=finished, terminals=answers),
+                    ],
                     **({"run": run_hand_back(run)} if run is not None else {}),
                 },
             )
@@ -690,6 +701,7 @@ def execute_node(
                     plan=finished,
                     revision=revision,
                     reasons=DECLINE_REASONS_SLOT.read(ctx.state),
+                    moved=PRICES_MOVED_SLOT.read(ctx.state),
                 ),
             )
         replans = int(ctx.state.get("replans", 0))
@@ -729,7 +741,10 @@ def execute_node(
                 "step_summaries": [
                     StepSummary.of_record(step)._asdict() for step in presentable if step.digest
                 ],
-                "stat_var_totals": answer_notes(tool_surface, outcome, plan=finished),
+                "stat_var_totals": [
+                    *PRICES_MOVED_SLOT.read(ctx.state),
+                    *answer_notes(tool_surface, outcome, plan=finished),
+                ],
                 "failed_step": _failed_step(outcome),
             },
         )

@@ -654,10 +654,15 @@ def translation_problems(
         apart = next(
             (_apart_problem(drafted, kind) for drafted in steps if drafted.id == paired), None
         )
-        say = (
-            f"{step} cannot be served as written: {reason}. Read a listed reading that "
-            "holds what the ask needs, or decline the ask."
+        head, tail = (
+            f"{step} cannot be served as written: ",
+            (". Read a listed reading that holds what the ask needs, or decline the ask."),
         )
+        if told := _mapping(translation.get("unit_refused")):
+            # What the planner can do reaches it whole, after as much of the cause as fits.
+            tail = f". {told['way_on']}."
+            reason = str(told["cause"]).rstrip(". ")[: max(SAY_CHARS - len(head) - len(tail), 0)]
+        say = f"{head}{reason}{tail}"
         fix = [{"id": step, "op": "read", "spec": c["spec"]} for c in candidates]
         return [apart or problem(step, "", kind, say, fix)]
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR:

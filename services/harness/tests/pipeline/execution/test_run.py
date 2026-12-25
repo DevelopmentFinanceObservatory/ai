@@ -1860,12 +1860,13 @@ _WHOLE = "civilian peace-building, conflict prevention and resolution"
 
 
 @pytest.mark.parametrize(
-    ("calculation", "readable", "label"),
+    ("calculation", "readable", "in_graph", "label"),
     [
-        pytest.param(True, True, _ITSELF, id="calculation"),
-        pytest.param(True, False, _WHOLE, id="calculation-with-unreadable-rows"),
+        pytest.param(True, True, True, _ITSELF, id="calculation"),
+        pytest.param(True, False, True, _WHOLE, id="calculation-with-unreadable-rows"),
         # The code of a stored dataset's row is never read beside the codes below it.
-        pytest.param(False, True, _WHOLE, id="stored-dataset"),
+        pytest.param(False, True, True, _WHOLE, id="stored-dataset"),
+        pytest.param(True, True, False, f"{_ITSELF} (CRS Purpose)", id="code-the-graph-lacks"),
     ],
 )
 async def test_a_code_is_named_as_the_rows_of_a_calculation_name_it(
@@ -1873,10 +1874,11 @@ async def test_a_code_is_named_as_the_rows_of_a_calculation_name_it(
     monkeypatch: pytest.MonkeyPatch,
     calculation: bool,
     readable: bool,
+    in_graph: bool,
     label: str,
 ) -> None:
     async def describe(dcids: list[str]) -> dict[str, Any]:
-        return dict.fromkeys(dcids, _CODE_NODE)
+        return dict.fromkeys(dcids, _CODE_NODE) if in_graph else {}
 
     async def row_labels(
         _version: object, *, columns: Collection[str], **_: Any

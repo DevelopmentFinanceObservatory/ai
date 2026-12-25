@@ -147,7 +147,8 @@ ORCHESTRATOR_UNIT_REREAD_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # (`harness.cards.units.price_decisions.decided`): the one record of the unit a part is
 # served in, read on every path that reads a part's data
 # (`harness.turn.price_gate.serve_part`). A part's first read writes `default` or
-# `default_refused` once (`decide_price`); a user's pick of prices writes
+# `default_refused` once (`decide_price`); a plan that reads a `default_refused` part in
+# another unit writes `default` (`keep_price_decision`); a user's pick of prices writes
 # `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
 # decisions are kept with the turn (`harness.turn.conversation.store.writes.keep_turn_records`)
 # and reach later turns as the prior ledger's `price_decisions`.
@@ -165,6 +166,20 @@ ORCHESTRATOR_PRICE_DECISIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
+)
+# Each unit of money this turn's fetches, plans and card changes showed, as
+# `harness.turn.slots.units.ShownMoney` JSON, oldest first (`show_money`). An amount that only a ratio or
+# a share reads is not shown. The turn keeps them, and a later turn reads the newest turn's
+# that has any as the prior ledger's `money_shown`.
+ORCHESTRATOR_MONEY_SHOWN_KEY = "orchestrator:money_shown"
+ORCHESTRATOR_MONEY_SHOWN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_MONEY_SHOWN_KEY, load=tuple_of
+)
+# The units this turn's fetches chose and may still be reading, as `ShownMoney` JSON, oldest
+# first, so fetches made together agree (`harness.turn.slots.units.last_money`).
+ORCHESTRATOR_MONEY_CHOSEN_KEY = "orchestrator:money_chosen"
+ORCHESTRATOR_MONEY_CHOSEN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_MONEY_CHOSEN_KEY, load=tuple_of
 )
 # The definition dfo-apis stores for each `/v2` dataset a read this turn fetched
 # it for (`harness.plan.search.dataset_definition.read_dataset_definition`), by

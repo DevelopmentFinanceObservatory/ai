@@ -46,6 +46,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
+from harness.turn.price_gate import plan_money
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_AMENDMENTS_SLOT,
@@ -62,7 +63,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
-from harness.turn.slots.units import own_block, record_user_priced, unit_defaults
+from harness.turn.slots.units import own_block, record_user_priced, show_money, unit_defaults
 
 logger = logging.getLogger(__name__)
 
@@ -1255,6 +1256,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 stopped=stopped,
                 run_id=run.get("run_id") if run else None,
             )
+            if not unfinished:
+                show_money(ctx.state, plan_money(ctx.state, plan, stopped))
             failed = shown_failure(failed, plan, stopped)
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]

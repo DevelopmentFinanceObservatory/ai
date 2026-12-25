@@ -634,6 +634,8 @@ async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_t
     assert result["code"] == "compile_failed"
     refusal = result["detail"]["refusal"]
     assert refusal["requirement_id"] == "annual_debt_service"
+    told = result["action"]["arguments"]["unit_refused"]
+    assert told["cause"] and told["way_on"]
     assert result["action"] == {
         "call": "return_to_planner",
         "arguments": {
@@ -641,12 +643,14 @@ async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_t
             "requirement_id": "annual_debt_service",
             "reason": refusal["reason"],
             "stop_code": "unit_not_served",
+            "unit_refused": told,
         },
     }
     handed_back = core.return_to_planner(state=context.state, **result["action"]["arguments"])
     referral = handed_back["referral"]
     assert referral["kind"] == "requirement_unmeetable"
     assert referral["candidates"] == []
+    assert referral["unit_refused"] == told
 
 
 async def test_a_proposal_failing_only_on_structure_closes_as_an_internal_failure(

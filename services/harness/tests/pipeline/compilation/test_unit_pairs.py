@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
-from harness.pipeline.compilation.unit_pairs import unit_groups
+from harness.pipeline.compilation.unit_pairs import money_read, unit_groups
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.requirements import (
@@ -219,6 +219,27 @@ def test_the_groups_are_the_compilers_unit_pairings(
     for group in groups:
         moved = {**unit_of, min(group): spare}
         assert _unit_issues(build, decision, requirement, source, graph, moved), sorted(group)
+
+
+@pytest.mark.parametrize(
+    ("graph", "money", "shown"),
+    [
+        ([("compare", "end", "a", "b")], "ab", "ab"),
+        ([("sum_of", "end", "a", "b")], "ab", "ab"),
+        ([("share_of", "end", "a", "b")], "ab", ""),
+        ([("quotient_of", "end", "a", "b")], "ab", ""),
+        # Aid per person.
+        ([("quotient_of", "end", "a", "b")], "a", "a"),
+        ([("share_of", "ab", "a", "b"), ("compare", "end", "ab", "c")], "abc", "c"),
+    ],
+    ids=["compare", "sum", "share", "ratio", "per-person", "share-beside-an-amount"],
+)
+def test_the_figures_of_an_answer_are_in_the_money_it_carries(
+    graph: Graph, money: str, shown: str
+) -> None:
+    operations = {operation.id: operation for operation in _operations(graph)}
+
+    assert money_read(operations, "end", money=set(money)) == set(shown)
 
 
 def test_two_quotients_pair_numerators_and_denominators() -> None:

@@ -133,6 +133,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.conversation.store.convert import converted
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
@@ -150,7 +151,9 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
+    ShownMoney,
     decide_price,
+    last_money,
     open_parts,
     price_decision,
     spec_price_decision,
@@ -9363,8 +9366,8 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
 async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_the_default():
     """The user answered current prices for US total ODA in turn 1. A typed
     turn 2 fetching it over several years serves it in current prices, with
-    no unit named, while US bilateral ODA, which the user set no unit for,
-    still defaults to constant prices."""
+    no unit named, and so is US bilateral ODA, which the user set no unit for and the same
+    answer shows."""
     search = _UnitSearch()
     bilateral = _hold_us_bilateral(search)
     tools, first, executor = await _searched_us_total(search, bilateral)
@@ -9375,11 +9378,9 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     other = await tools["fetch"](bilateral, second, edit=_edit(_TREND))
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
-    (posted,) = _unit_requests(search)
-    assert posted["base"] == bilateral
-    assert other["spec_id"] == bilateral
-    assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, *stored_copies(search)]
+    assert (other["spec_id"], "unit_served" in other) == (bilateral, False)
+    assert _unit_requests(search) == []
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, bilateral]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
@@ -9489,8 +9490,8 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     the same part (`harness.cards.units.price_decisions.part_identity`): a fetch over
     several years serves it in the unit the pick left it in, current US
     dollars as searched, or constant 2024 US dollars through its series,
-    with no default named. US bilateral ODA, searched beside it, still
-    defaults."""
+    with no default named. US bilateral ODA, searched beside it, is read in
+    the same unit."""
     search = _UnitSearch()
     other, definition = over_window(US_TOTAL_DEFINITION, (2000, 2009))
     search.hold(oda_dataset(other, definition, years=(2000, 2009)))
@@ -9508,7 +9509,7 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     assert found["spec_id"] == other
     assert "unit_served" not in found
     assert (_fetched_ids(executor, search)[fetched] != other) is constant
-    assert defaulted["unit_served"]["source"] == "default"
+    assert ("unit_served" in defaulted) is constant
 
 
 @pytest.mark.parametrize(
@@ -9892,6 +9893,61 @@ class _NamingExecutor(FakeExecutor):
         if tool == "describe_frame":
             return {**data, "view": {**data["view"], "spec_id": self.fetched}}
         return data
+
+
+async def test_a_later_turn_reads_the_unit_of_the_last_turn_that_showed_money() -> None:
+    """A fetch served a trend in constant prices; the turn after it showed no money."""
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [{"money_shown": [{"unit": _CURRENT_USD}], "price_decisions": {}}]
+    for state in (ctx.state, {}):
+        keep_turn_records(conversation, state)
+        stored = ConversationState(conversation_id="c1")
+        apply_delta(stored, serialize_durable(conversation))
+        conversation = stored
+        conversation.close_turn(final_text="Here it is.")
+        conversation.begin_turn()
+
+    later = _next_turn(conversation, {}, 4)
+
+    assert last_money(later.state) == [ShownMoney(unit=UnitChoice.model_validate(_CONSTANT_2024))]
+
+
+@pytest.mark.parametrize("together", [False, True])
+async def test_the_fetches_of_one_turn_show_one_unit(together: bool) -> None:
+    """A year fetched after a trend, or beside it before Search has served the trend."""
+    search = _UnitSearch()
+    bilateral = _hold_us_bilateral(search)
+    tools, ctx, _ = await _searched_us_total(search, bilateral)
+    reads = [(_US_TOTAL_ID, _TREND), (bilateral, _ONE_YEAR)]
+    if together:
+        calls = _sibling_calls(ctx.state, 2)
+        found = await asyncio.gather(
+            *(
+                tools["fetch"](spec_id, call, edit=_edit(scope))
+                for (spec_id, scope), call in zip(reads, calls, strict=True)
+            )
+        )
+    else:
+        found = [await tools["fetch"](one, ctx, edit=_edit(scope)) for one, scope in reads]
+
+    assert [each["unit_served"]["unit"] for each in found] == [_CONSTANT_2024] * 2
+    assert not any("prices_note" in each for each in found)
+
+
+async def test_a_trend_fetched_after_a_year_in_current_prices_says_they_changed() -> None:
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    last = {"unit": _CURRENT_USD, "by_default": True}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert found["unit_served"]["unit"] == _CONSTANT_2024
+    now, before = found["prices_note"].split(", while ")
+    assert "constant 2024" in now and "current" in before
 
 
 async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:

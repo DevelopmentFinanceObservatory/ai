@@ -17,7 +17,7 @@ from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 
 
-def _stored_source(plan: Plan, requirement_id: str) -> SelectedSource | None:
+def stored_source(plan: Plan, requirement_id: str) -> SelectedSource | None:
     """The source `plan`'s workflow stores for the step retrieving `requirement_id`,
     `None` before compile or where no step retrieves it."""
     if plan.workflow is None:
@@ -44,7 +44,7 @@ def rests_on_stale_whole(plan: Plan, state: SessionState) -> bool:
     for requirement in plan.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement) or requirement.whole_of is None:
             continue
-        source = _stored_source(plan, requirement.id)
+        source = stored_source(plan, requirement.id)
         pinned = {requirement.source_spec_id, source.spec_id if source is not None else None}
         if any(origins.get(spec_id, spec_id) in stale for spec_id in pinned if spec_id):
             return True

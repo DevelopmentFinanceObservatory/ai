@@ -20,7 +20,9 @@ from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import (
     MAX_PLAN_ROUNDS,
+    NO_SHARED_UNIT_REASON,
     ONE_SECTOR_REASON,
+    UNIT_REFUSED_REASON,
     UNITS_APART_REASON,
     UNSTATED_REASON,
 )
@@ -58,7 +60,11 @@ _NO_CALCULATION = "the system has no calculation that does this"
 # none below it (`ONE_SECTOR_REASON`).
 ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
 # Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
-UNITS_APART = "the figures it needs are not all in the same prices, and current prices may work"
+UNITS_APART = (
+    "the figures it needs are not all in the same prices, and you can ask for current prices"
+)
+# Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
+NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
 _OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
@@ -240,6 +246,17 @@ GAP_REASONS: Mapping[Gap, str] = {
 }
 
 
+_UNIT_REASONS = {UNITS_APART_REASON: UNITS_APART, NO_SHARED_UNIT_REASON: NO_SHARED_UNIT}
+
+
+def _clause(sentence: str) -> str:
+    """`sentence`, one dfo-apis words for a reader, as it follows "because": with no closing stop,
+    and a lower-case first word where that word opens a sentence only."""
+    first, _, rest = sentence.strip().rstrip(".").partition(" ")
+    opens = first in {"A", "An", "Constant", "Current", "No", "The", "There", "These", "This"}
+    return f"{first.lower() if opens else first} {rest}".strip()
+
+
 def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
     """Why a plan declines an ask, as a clause: `code`'s, unless `reason`, kept beside
     the plan (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`), says it. A reason
@@ -248,8 +265,10 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
         return DECLINE_REASONS[code]
     if reason == ONE_SECTOR_REASON:
         return ONE_SECTOR
-    if reason == UNITS_APART_REASON:
-        return UNITS_APART
+    if reason in _UNIT_REASONS:
+        return _UNIT_REASONS[reason]
+    if reason.startswith(UNIT_REFUSED_REASON):
+        return _clause(reason.removeprefix(UNIT_REFUSED_REASON))
     if reason != UNSTATED_REASON:
         with suppress(ValueError):
             return GAP_REASONS[Gap(reason)]

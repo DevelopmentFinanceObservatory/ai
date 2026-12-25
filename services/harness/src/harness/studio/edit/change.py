@@ -52,7 +52,7 @@ from harness.cards.units.card import (
     unlike_series,
 )
 from harness.cards.units.moves import UNIT_GONE_NOTE, ChangeMove, UnitMove, stored_reading
-from harness.cards.units.offer import unit_words
+from harness.cards.units.offer import served_unit, unit_words
 from harness.cards.units.price_decisions import merged_links
 from harness.cards.units.switch import UnitRefused
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -90,6 +90,8 @@ from harness.studio.edit.reads import (
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState, block_index
 from harness.turn.slots.frames import frame_store_ref
+from harness.turn.slots.units import ShownMoney, with_money
+from harness.wire.units import UnitChoice, WindowChange
 
 logger = logging.getLogger(__name__)
 
@@ -447,6 +449,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 ],
                 move.unit,
             )
+        work.turn.money_shown = with_money(work.turn.money_shown, _changed_money(work, move, read))
         if held:
             work.turn.identities = {**work.turn.identities, **held}
         if read.served is not None:
@@ -534,3 +537,30 @@ async def _read_copy_currencies(conversation: ConversationState, read: Read) -> 
             **conversation.turn.currencies,
             copy.spec_id: currency_items(currencies),
         }
+
+
+def _changed_money(
+    work: ConversationState, move: UnitMove | ChangeMove, read: Read
+) -> list[ShownMoney]:
+    """The money the card shows after `move`. A change of years or places leaves its unit, only
+    the default for one year where the last turn's was and the card still draws one."""
+    if isinstance(move, UnitMove):
+        return [ShownMoney(unit=move.unit)]
+    if read.served is not None:
+        return [ShownMoney(unit=UnitChoice.model_validate(read.served.link["unit"]))]
+    block = stored_block(work.turn.specs, work.turns, move.card.spec_id)
+    unit = served_unit(block) if block else None
+    if unit is None:
+        return []
+    earlier = [
+        ShownMoney.model_validate(each)
+        for each in (work.prior_ledger_state() or {}).get("money_shown") or ()
+    ]
+    change = move.change
+    years = (change.start_year, change.end_year) if isinstance(change, WindowChange) else move.drawn
+    by_default = (
+        years is not None
+        and years[0] == years[1]
+        and any(each.unit == unit and each.by_default for each in earlier)
+    )
+    return [ShownMoney(unit=unit, by_default=by_default)]

@@ -68,7 +68,7 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.conversation.store.standing import ConversationStale
 from harness.turn.segment import SegmentLost
 from harness.turn.slots.frames import frame_id_for
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from pydantic import JsonValue
 
 from ...support.plan.requirement_builders import growth_of
@@ -844,8 +844,14 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
     real_schemas: list[ToolSchema],
 ) -> None:
     """A carried-on run returning a value and its growth registers the growth's frame
-    with `change_of` naming the value's, as `plan_done` registers it."""
-    plan = _value_and_growth_plan(decision, requirement, source, real_schemas)
+    with `change_of` naming the value's, as `plan_done` registers it, and says that its money
+    is in another unit than the last shown."""
+    nominal = {"stat_var": "DebtServicePaid", "shape": {"measurement_qualifier": "Nominal"}}
+
+    def in_current_dollars() -> SelectedSource:
+        return source(unit_ref="CurrencyUSD", identity=nominal)
+
+    plan = _value_and_growth_plan(decision, requirement, in_current_dollars, real_schemas)
     ledger = InMemoryRunLedger()
     assert plan.approved_revision is not None
     await ledger.store_plan(plan.approved_revision, plan.model_dump_json())
@@ -879,8 +885,13 @@ async def test_a_carried_on_run_registers_its_growth_as_the_change_of_its_value(
         label_refs=default_label_refs,
     )
     ctx = _Context()
-    await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
+    last = {"unit": {"currency": "EUR", "prices": "current"}}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+    handed_back = await resume(ctx)  # type: ignore[arg-type] -- reads only `state` and `emit`
 
+    assert handed_back is not None
+    (run,) = _runs(handed_back.hand_back["text"])
+    assert "while the last ones shown were in current EUR" in run["totals"][0]
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     changes = {key: entry.get("change_of") for key, entry in frames.items()}
     value = frame_id_for({"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION})
