@@ -340,6 +340,8 @@ def _part_summary(
     for entry, warning in zip(offered, withheld, strict=True):
         spec_id = str(dataset_id(entry))
         candidate: dict[str, Any] = {"spec_id": spec_id, "label": entry_sentence(entry) or spec_id}
+        if why := text(entry.get("reason")):
+            candidate["reason"] = why
         if warning:
             candidate["warnings"] = _wire_warnings([warning])
         candidates.append(candidate)
@@ -364,7 +366,7 @@ def _part_summary(
         summary = {
             "status": "candidates",
             "spec_id": None,
-            SENTENCE_KEY: None,
+            SENTENCE_KEY: text(part.get("sentence")),
             "warnings": warnings,
             "candidates": candidates,
             "spec_block": None,

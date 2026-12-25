@@ -41,14 +41,17 @@ from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
+    budgets,
     licensed_window,
     spend,
     stated_frames,
+    used,
     within,
 )
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
 from harness.turn.price_gate import fetched_money, lacked_prices, moved_prices, serve_part
+from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.frames import (
     DescribedFrame,
     forget_plan_steps,
@@ -58,6 +61,7 @@ from harness.turn.slots.frames import (
 )
 from harness.turn.slots.keys import (
     CONVERSATION_IDS_SLOT,
+    ORCHESTRATOR_ASKED_MENUS_SLOT,
     ORCHESTRATOR_COPY_BLOCKS_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
@@ -367,37 +371,10 @@ def _attach_fetch(
     """
     spec_id = result["spec_id"]
     state = call.state
+    gain_reading(call, spec_id)
     searches = [
         SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
-    newest_first = _newest_first(state)
-    block = _spec_block(call, spec_id)
-    found = _offering(newest_first, spec_id)
-    if block and found is not None and all(r.spec_id != spec_id for r in searches):
-        offered, link = found
-        if link is not None:
-            root = _elected_count(newest_first, offered)
-            elected = root == spec_id or any(
-                r.spec_id == spec_id and r.other_count_of is None for r in newest_first
-            )
-            link = None if elected else link.model_copy(update={"spec_id": root})
-        warnings = ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state).get(spec_id)
-        if warnings is None:
-            warnings = [w.model_dump() for w in offered.warnings_of(spec_id)]
-        chosen = SearchReading.from_part(
-            {**chosen_part(block, variable=offered.text), "warnings": warnings},
-            skills=offered.skills,
-            observed_at=datetime.now(UTC),
-        )
-        update: dict[str, Any] = {
-            "separate": offered.separate,
-            "departures": offered.departures,
-            "asked_roles": offered.asked_roles,
-            "open_roles": offered.open_roles,
-        }
-        if link is not None:
-            update |= {"sibling_of": link, "counted_as": link.label}
-        searches.append(chosen.model_copy(update=update))
     series_options = settled_alternatives(_spec_block(call, series)) if series else None
     ORCHESTRATOR_SEARCHES_SLOT.write(
         state,
@@ -410,6 +387,75 @@ def _attach_fetch(
             for reading in searches
         ],
     )
+
+
+def gain_reading(call: OrchestratorCall, spec_id: str) -> None:
+    """Give `spec_id`, offered as a candidate or as another count, a reading of its own this
+    turn (`_attach_fetch`), where it has a block and no reading holds it."""
+    state = call.state
+    searches = [
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
+    ]
+    newest_first = _newest_first(state)
+    block = _spec_block(call, spec_id)
+    found = _offering(newest_first, spec_id)
+    if not block or found is None or any(r.spec_id == spec_id for r in searches):
+        return
+    offered, link = found
+    if link is not None:
+        root = _elected_count(newest_first, offered)
+        elected = root == spec_id or any(
+            r.spec_id == spec_id and r.other_count_of is None for r in newest_first
+        )
+        link = None if elected else link.model_copy(update={"spec_id": root})
+    warnings = ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state).get(spec_id)
+    if warnings is None:
+        warnings = [w.model_dump() for w in offered.warnings_of(spec_id)]
+    chosen = SearchReading.from_part(
+        {**chosen_part(block, variable=offered.text), "warnings": warnings},
+        skills=offered.skills,
+        observed_at=datetime.now(UTC),
+    )
+    update: dict[str, Any] = {
+        "separate": offered.separate,
+        "departures": offered.departures,
+        "asked_roles": offered.asked_roles,
+        "open_roles": offered.open_roles,
+    }
+    if link is not None:
+        update |= {"sibling_of": link, "counted_as": link.label}
+    searches.append(chosen.model_copy(update=update))
+    ORCHESTRATOR_SEARCHES_SLOT.write(state, [r.model_dump(mode="json") for r in searches])
+
+
+def _choice_unsettled(call: OrchestratorCall, spec_id: str) -> dict[str, Any] | None:
+    """The refusal of a `fetch` of one meaning of a name the user wrote
+    (`SearchReading.users_choice`), before they answered a question asked since the search offered
+    it. `None` for any other dataset, and for one with a reading of its own, this turn's or an
+    earlier turn's."""
+    readings = _newest_first(call.state)
+    this_turn = readings[: len(ORCHESTRATOR_SEARCHES_SLOT.read(call.state))]
+    menus = [r for r in this_turn if r.users_choice]
+    menu = next((r for r in menus if spec_id in {c.spec_id for c in r.candidates}), None)
+    if menu is None or any(r.spec_id == spec_id for r in readings):
+        return None
+    asked = spec_id in ORCHESTRATOR_ASKED_MENUS_SLOT.read(call.state)
+    if asked and pending_action(call.state) is None:
+        return None
+    can_ask = used(call, "ask_user") < budgets(call)["ask_user"]
+    step = (
+        "ask with ask_user, these candidates as its options"
+        if can_ask
+        else "no question is left this turn, so end it by telling them what the name can mean"
+    )
+    return {
+        "spec_id": spec_id,
+        "refusal": f"{menu.sentence or 'A name in the question has several meanings.'} Which one "
+        f"is meant is the user's choice: {step}. Only where the user's own "
+        "words, now or earlier, name one, search again with that name.",
+        "code": HarnessCode.CHOICE_IS_THE_USERS.value,
+        "candidates": [{"spec_id": c.spec_id, "label": c.label} for c in menu.candidates],
+    }
 
 
 def _newest_first(state: Any) -> list[SearchReading]:
@@ -875,7 +921,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         cannot do what the call asked; `empty_result` means the data holds no
         observations for the places and period asked; `unit_not_served` means
         the data is served in one unit in this conversation and could not be
-        fetched in it under this edit. A fetch of the same data
+        fetched in it under this edit; `choice_is_the_users` means the user has
+        to say which of the `candidates` they mean. A fetch of the same data
         as an earlier fetch this turn returns that fetch's result, with
         `same_data_as` naming its spec_id.
         """
@@ -886,6 +933,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             spec_id = canonical_in(CONVERSATION_IDS_SLOT.read(call.state), spec_id)
         except HistoryOnlyError as exc:
             return _history_only_refusal(exc)
+        if (unsettled := _choice_unsettled(call, spec_id)) is not None:
+            return unsettled
         fetched = await _fetch_once(spec_id, call, edit, stat_vars, breakdown)
         # The one point a fetch returns: no surface the model reads names a
         # default's series, every mention of it naming the part.

@@ -89,7 +89,10 @@ from harness.pipeline.stated_scope import (
     TextReading,
     read_stated_scope,
 )
-from harness.pipeline.surface.context import current_conversation_id, current_user_message
+from harness.pipeline.surface.context import (
+    current_conversation_id,
+    current_user_message,
+)
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.asks import AskBreakdown
@@ -1375,6 +1378,64 @@ async def test_fetch_adds_its_summary_or_refusal_to_the_reading_of_its_spec_id()
     assert life.fetch is not None and life.fetch.summary == "64 observations"
     assert refused.fetch is not None and refused.fetch.refusal_code == "over_ceiling"
     assert aid.fetch is None
+
+
+_MENU_OTHER = "spec_" + "7" * 32
+
+
+async def _menu(reason: str = "name_ambiguous") -> tuple[dict[str, Any], OrchestratorCall]:
+    """The tools after a search that offered two datasets, each for `reason`."""
+    other = {"dataset": _dataset(_MENU_OTHER), "sentence": "Life expectancy in Niger"}
+    part = {
+        "status": "candidates",
+        "question": "life expectancy",
+        "sentence": '"Niger" can mean two places.',
+        "candidates": [{**each, "reason": reason} for each in (_LIFE_CANDIDATE, other)],
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
+    await tools["search"](ctx, [{"variable": "life expectancy"}])
+    return tools, ctx
+
+
+_WHICH = [{"question": "Which?", "options": [{"label": "Nigeria", "spec_id": SPEC_LIFE}]}]
+
+
+@pytest.mark.parametrize(
+    ("reason", "before", "refused"),
+    [
+        pytest.param("name_ambiguous", "nothing", True, id="unasked"),
+        pytest.param("name_ambiguous", "asking", True, id="asked-and-not-answered"),
+        pytest.param("name_ambiguous", "answered", False, id="answered"),
+        pytest.param("name_ambiguous", "searched-again", True, id="a-menu-after-the-answer"),
+        pytest.param("name_ambiguous", "read-earlier", False, id="read-in-an-earlier-turn"),
+        pytest.param("name_ambiguous", "no-question-left", True, id="no-question-left"),
+        pytest.param("nominated", "nothing", False, id="another-reason"),
+    ],
+)
+async def test_a_fetch_of_one_meaning_of_a_name_waits_for_the_user(
+    reason: str, before: str, refused: bool
+) -> None:
+    tools, ctx = await _menu(reason)
+    if before == "searched-again":
+        menu = ctx.state.pop(ORCHESTRATOR_SEARCHES_KEY)
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+        ctx.state[ORCHESTRATOR_SEARCHES_KEY] = menu
+    elif before in ("asking", "answered"):
+        assert HANDED_OFF in tools["ask_user"](_WHICH, ctx)
+    elif before == "no-question-left":
+        ctx.state[ORCHESTRATOR_CALLS_KEY] = {"ask_user": 2}
+    elif before == "read-earlier":
+        read = SearchReading(text="life", status="definite", spec_id=SPEC_LIFE)
+        ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": [read.model_dump(mode="json")]}
+    if before != "asking":
+        ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
+
+    found = await tools["fetch"](SPEC_LIFE, ctx)
+
+    assert (found.get("code") == HarnessCode.CHOICE_IS_THE_USERS.value) is refused
+    if refused:
+        assert [c["spec_id"] for c in found["candidates"]] == [SPEC_LIFE, _MENU_OTHER]
+        assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("fetch") is None
 
 
 async def test_fetch_of_a_nearest_series_adds_a_settled_reading_for_it():

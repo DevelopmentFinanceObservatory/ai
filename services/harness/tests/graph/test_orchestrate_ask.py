@@ -19,19 +19,29 @@ from data_mcp.refusals.codes import ToolErrorCode
 from google.genai import types
 from harness.agents.orchestrator.run import ToolsAnswered
 from harness.agents.planner.call import _picks
+from harness.agents.planner.draft.model import Readings
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import unit_offer
+from harness.graph.nodes import orchestrate as orchestrate_module
 from harness.graph.nodes.approve import offer
 from harness.graph.nodes.orchestrate import answer_replies, ask_node, orchestrate_node
 from harness.pipeline.prices import prices_slot, unit_slot
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
+from harness.plan.search import dataset_edit
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_edit import DescribedAnswer, EditNotAppliedError
 from harness.plan.terms.records import Period
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.slots.asks import AskQuestion, ask_questions
-from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.budgets import BUDGETS
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 from harness.turn.slots.units import (
     ServedUnit,
     card_unit_offers,
@@ -587,6 +597,58 @@ async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_n
     assert {FK_GROSS, _FK_NET} <= set(unit_settled(state))
     assert unit_reads(state) == {FK_GROSS: [read_as]}
     assert units_served(state)[FK_GROSS].spec_id == read_as
+
+
+@pytest.mark.parametrize("read", ["full", "refused", "late", "another", "no-budget"])
+async def test_a_candidate_picked_is_a_reading_the_planner_reads(
+    read: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The planner reads the candidate the user picked, by its id, and still refuses the
+    others. The dataset is described in full once, as one fetch, and a pick whose read fails
+    is a reading without its years."""
+    search = UnitSearch()
+    state = search.searched()
+    state[ORCHESTRATOR_SPECS_KEY] = {
+        FK_GROSS: spec_block_view({"dataset": {"id": FK_GROSS}, "sentence": "gross"})
+    }
+    described: list[str] = []
+
+    async def described_answer(spec_id: str) -> DescribedAnswer:
+        described.append(spec_id)
+        if read == "refused":
+            raise EditNotAppliedError("refused", code="upstream_unavailable")
+        if read == "late":
+            raise TimeoutError
+        return await dataset_edit.described_answer(_FK_NET if read == "another" else spec_id)
+
+    monkeypatch.setattr(orchestrate_module, "described_answer", described_answer)
+    if read == "no-budget":
+        state[ORCHESTRATOR_CALLS_KEY] = {"fetch": BUDGETS["fetch"]}
+    offered = [{"spec_id": FK_GROSS, "label": "gross"}, {"spec_id": _FK_NET, "label": "net"}]
+    menu = SearchReading.from_part(
+        {"variable": "aid", "status": "candidates", "candidates": offered}
+    )
+    state[ORCHESTRATOR_SEARCHES_KEY] = [menu.model_dump(mode="json")]
+    before = Readings.from_state(state)
+    questions = [{"question": "Which?", "options": offered}]
+    node = ask_node(definition_surface=UnitSearch())
+    assert node.resume is not None
+
+    await node.resume(
+        _node_ctx(state),
+        {"questions": questions},
+        _answers(q1={"kind": "option", "spec_id": FK_GROSS}),
+    )
+
+    after = Readings.from_state(state)
+    assert (set(before.readings), set(after.readings)) == (set(), {FK_GROSS})
+    assert after.candidates == {_FK_NET}
+    own = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"]]
+    assert [r["spec_id"] for r in own] == [FK_GROSS]
+    assert (own[0]["window"] is not None, own[0]["text"]) == (read == "full", "aid")
+    assert described == ([] if read == "no-budget" else [FK_GROSS])
+    spent = BUDGETS["fetch"] if read == "no-budget" else 1
+    assert state[ORCHESTRATOR_CALLS_KEY]["fetch"] == spent
 
 
 async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served_in() -> None:

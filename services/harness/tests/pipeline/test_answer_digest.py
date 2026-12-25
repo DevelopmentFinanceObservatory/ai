@@ -97,25 +97,31 @@ def test_a_definite_part_states_the_count_it_serves_and_the_others_by_dataset() 
 
 def test_a_candidates_part_offers_each_candidate_with_its_block() -> None:
     candidates = [
-        {"dataset": {"id": "spec_a"}, "sentence": "Aid to the Republic of the Congo."},
+        {
+            "dataset": {"id": "spec_a"},
+            "sentence": "Aid to the Republic of the Congo.",
+            "reason": "name_ambiguous",
+        },
         {"dataset": {"id": "spec_b"}},
     ]
-    answer = {
-        "status": "candidates",
-        "parts": [
-            {"index": 0, "status": "candidates", "question": "aid", "candidates": candidates}
-        ],
-    }
+    said = '"Congo" matches more than one entity.'
+    part = {"index": 0, "status": "candidates", "question": "aid", "sentence": said}
+    answer = {"status": "candidates", "parts": [{**part, "candidates": candidates}]}
 
     digest = answer_digest(answer, skill_descriptions={})
 
     assert digest["status"] == "candidates"
     assert digest["choice_points"] == 2
     assert digest["candidates"] == [
-        {"spec_id": "spec_a", "label": "Aid to the Republic of the Congo."},
+        {
+            "spec_id": "spec_a",
+            "label": "Aid to the Republic of the Congo.",
+            "reason": "name_ambiguous",
+        },
         {"spec_id": "spec_b", "label": "spec_b"},
     ]
     (summary,) = digest["part_digests"]
+    assert summary["resolved"] == said
     assert summary["spec_block"] is None
     assert [b[ANSWER_ENTRY_KEY] for b in summary["candidate_blocks"].values()] == candidates
 

@@ -1197,6 +1197,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "not_approved",
             "authorisation_expired",
             HarnessCode.HAND_OFF_PENDING,
+            HarnessCode.CHOICE_IS_THE_USERS,
             ProblemCode.PLAN_REJECTED,
             ProblemCode.APPROVAL_DECLINED,
             ProblemCode.PERIOD_PARTIAL_UNNAMED,
@@ -1425,6 +1426,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.FRAME_UNKNOWN: MODEL_MAY_CORRECT,
     HarnessCode.CARD_NOT_FOUND: FailureText(
         "No card matched the one that was to be taken off", "and asking for it again may work"
+    ),
+    HarnessCode.CHOICE_IS_THE_USERS: FailureText(
+        "A name in the question has several meanings", "so say which one you mean"
     ),
     HarnessCode.HAND_OFF_PENDING: FailureText(
         "This request is already waiting on your answer or on a plan"

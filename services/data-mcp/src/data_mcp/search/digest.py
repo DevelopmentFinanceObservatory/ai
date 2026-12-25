@@ -171,11 +171,13 @@ class DefiniteEntry:
 @dataclass(frozen=True, slots=True)
 class CandidatesEntry:
     """A candidates part: the specs shown, how many matched, and whether Search held
-    more than it sent."""
+    more than it sent. `open_name` says which name in the question has several meanings,
+    where the specs are those meanings."""
 
     specs: tuple[SpecSummary, ...]
     matched: int
     truncated: bool
+    open_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,6 +453,10 @@ def _part_label(index: int, text: str | None) -> str:
     return f"Part {index + 1}: {quoted_value(text)}" if text else f"Part {index + 1}:"
 
 
+# What a menu of the meanings of one name says of who chooses.
+ASK_WHICH = "Ask the user which one is meant before you read any of them."
+
+
 def _render_candidates_part(entry: CandidatesEntry) -> str:
     shown, matched, truncated = len(entry.specs), entry.matched, entry.truncated
     if shown == 1 and not truncated and matched == 1:
@@ -463,6 +469,8 @@ def _render_candidates_part(entry: CandidatesEntry) -> str:
             f"{count} definitions match; the {shown} closest follow. Pass the chosen "
             "one's spec_id to get_data."
         )
+    if entry.open_name:
+        header = f"{entry.open_name} {ASK_WHICH} {header}"
     blocks = [_spec_summary(index + 1, spec) for index, spec in enumerate(entry.specs)]
     return "\n\n".join([header, *blocks])
 

@@ -240,6 +240,17 @@ def withheld_text(warning: Mapping[str, Any] | None) -> str | None:
     return str(warning.get("detail") or warning.get("code")) if warning else None
 
 
+def open_name(part: Mapping[str, Any]) -> str | None:
+    """The sentence saying which name in the question has several meanings, where the part's
+    candidates are those meanings: which one is meant is for a person to say."""
+    offered = part.get("candidates") or ()
+    if part.get("status") != "candidates" or not any(
+        candidate.get("reason") == "name_ambiguous" for candidate in offered
+    ):
+        return None
+    return str(part.get("sentence") or "A name in the question has several meanings.")
+
+
 def _body(part: Mapping[str, Any], *, years_asked: bool) -> PartBody:
     status = part.get("status")
     if status == "definite":
@@ -254,6 +265,7 @@ def _body(part: Mapping[str, Any], *, years_asked: bool) -> PartBody:
             ),
             matched=total if isinstance(total, int) else len(candidates),
             truncated=isinstance(total, int) and total > len(candidates),
+            open_name=open_name(part),
         )
     if status == "no_data":
         return _no_data(part)

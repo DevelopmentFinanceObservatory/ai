@@ -42,11 +42,19 @@ from harness.graph.nodes.expected_card import CardWatch
 from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.search.dataset_edit import described_count
+from harness.plan.search.dataset_edit import (
+    EditNotAppliedError,
+    described_answer,
+    described_count,
+)
 from harness.plan.search.part_reads import count_block
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.slot import SessionState
+from harness.tools.budgets import spend, within
+from harness.tools.call import OrchestratorCall
+from harness.tools.fetch import gain_reading
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
+from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.asks import (
     AskOption,
     AskQuestion,
@@ -418,6 +426,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
                 for index, ask in enumerate(units)
                 if ask is not None
             }
+            await _read_picks(OrchestratorCall(state=state, turn_id=turn_id(ctx.key)), picked)
             replies = answer_replies(questions, answers, settled=settled)
             closing = _SETTLED
             # The user answered, and may ask for other outputs than a plan call
@@ -441,6 +450,48 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         return Next("next", hand_back.model_dump(mode="json"))
 
     return Node(run=_ask, resume=answered)
+
+
+async def _read_picks(call: OrchestratorCall, picked: Sequence[str]) -> None:
+    """Give each candidate among `picked` a reading of its own, which a plan then reads.
+
+    A candidate states only its dataset and sentence, so its dataset is described by its id
+    (`described_answer`) and stored as a search's `definite` part is (`store_search`), with
+    the menu's text and flow parties. The read counts as a `fetch` and takes the turn's time
+    left. One that fails, or that no budget or time is left for, leaves the reading a `fetch`
+    of the candidate would give (`gain_reading`)."""
+    menus = [SearchReading.model_validate(r) for r in ORCHESTRATOR_SEARCHES_SLOT.read(call.state)]
+    offered = {c.spec_id: menu for menu in menus for c in menu.candidates}
+    for spec_id in dict.fromkeys(one for one in picked if one in offered):
+        if spend(call, "fetch") is None:
+            try:
+                digest = await within(_described_digest(call.state, spec_id), turn_time_left())
+            except (EditNotAppliedError, TimeoutError, ValueError) as exc:
+                logger.warning("the picked dataset %s was not read: %r", spec_id, exc)
+            else:
+                menu = offered[spec_id]
+                digest["part_digests"][0] |= {"variable": menu.text, "separate": menu.separate}
+                store_search(
+                    call.state, digest, asked=[menu.asked_roles], held_open=[menu.open_roles]
+                )
+        gain_reading(call, spec_id)
+
+
+async def _described_digest(state: SessionState, spec_id: str) -> dict[str, Any]:
+    """The digest of the dataset `spec_id` as dfo-apis describes it.
+
+    Raises:
+        EditNotAppliedError: As `described_answer` does.
+        ValueError: If the answer cannot be read, or describes another dataset.
+    """
+    answer, definition = await described_answer(spec_id)
+    held = held_part_records(state)
+    if definition is not None:
+        held = held.model_copy(update={"definitions": {**held.definitions, spec_id: definition}})
+    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
+    if [part.get("spec_id") for part in digest["part_digests"]] != [spec_id]:
+        raise ValueError("the answer describes another dataset")
+    return digest
 
 
 def answered_unit(offer: UnitOffer, answer: Mapping[str, Any]) -> UnitChoice:

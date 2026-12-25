@@ -139,6 +139,8 @@ class HarnessCode(StrEnum):
     FRAME_UNKNOWN = "frame_unknown"
     # A hand-off called while the turn already waits on one.
     HAND_OFF_PENDING = "hand_off_pending"
+    # A `fetch` of one meaning of a name the user has not said the meaning of.
+    CHOICE_IS_THE_USERS = "choice_is_the_users"
     # An exception that states no refusal: a tool call that raised, recorded
     # as its failed step, or one that ended the turn's stream.
     RAISED = "raised"
@@ -169,6 +171,7 @@ _RETRY_MODES: Mapping[str, RetryMode] = {
     HarnessCode.STATE_NOT_SAVED: RetryMode.RETRY_AFTER_DELAY,
     HarnessCode.FRAME_UNKNOWN: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.CARD_NOT_FOUND: RetryMode.CORRECT_AND_RETRY,
+    HarnessCode.CHOICE_IS_THE_USERS: RetryMode.CORRECT_AND_RETRY,
 }
 
 
