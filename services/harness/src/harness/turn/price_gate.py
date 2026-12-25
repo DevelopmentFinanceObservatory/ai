@@ -17,7 +17,7 @@ import asyncio
 import itertools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Container, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
@@ -142,11 +142,6 @@ logger = logging.getLogger(__name__)
 # stale (`_held_series`).
 PRICE_SERIES_KEY = "orchestrator:price_series"
 PRICE_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(PRICE_SERIES_KEY, load=view_of)
-
-# The series this turn's plans pin as a copy of their part: spec_id -> `True`. Held apart
-# from `PRICE_SERIES_KEY`, whose entries a fetch of the same series replaces or drops.
-PRICE_COPIES_KEY = "orchestrator:price_copies"
-PRICE_COPIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(PRICE_COPIES_KEY, load=view_of)
 
 # `get_data` for a part: its arguments and the seconds it may take (`None`
 # for no bound); raises as the caller's executor does.
@@ -671,7 +666,7 @@ class PricedPlan:
     part in its part's one unit (`price_plan_reads`), and what to keep once
     the plan compiles (`keep`): the `decisions` its reads make, by part key,
     the `copies` that move a pin to its series, and the `series` that serve
-    the moved reads. A series that is a dataset on record is pinned as
+    the moved reads. A series the plan states as a dataset of its own is pinned as
     itself, with no copy, and its block is held as a found source (`found`),
     so a later round's translation reads the pin as one on record. `repriced` tells the reader
     which figures of an edited plan are in other prices than before (`_repriced`). `assumed`
@@ -728,10 +723,6 @@ class PricedPlan:
         if self.repriced or PRICES_MOVED_SLOT.read(state):
             PRICES_MOVED_SLOT.write(state, list(self.repriced))
         if self.copies:
-            PRICE_COPIES_SLOT.write(
-                state,
-                {**PRICE_COPIES_SLOT.read(state), **{copy.spec_id: True for copy in self.copies}},
-            )
             pinned = {
                 requirement.source_spec_id
                 for requirement in plan.evidence_requirements
@@ -1814,7 +1805,6 @@ async def _series_source(
     if held is not None:
         with suppress(ValueError):
             source = await moved_source(read.source, held)
-    on_record = source is not None
     if source is None:
         try:
             resolved = resolved_spec(await edited_part(surface, edit))
@@ -1846,21 +1836,16 @@ async def _series_source(
                 read, unit, because, str(exc), by_request=by_request, currencies=currencies
             )
         kept = scope_unread(resolved)
-        on_record = own_block(state, source.spec_id) is not None
-    on_record = on_record and not _known_as_copy(state, source.spec_id)
     link = _wanted_link(read.part.spec_id, None, unit)
-    return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
+    return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit))
 
 
 class _SeriesRead(NamedTuple):
-    """A plan read moved to a series (`_series_source`): the series' `source`, the
-    `served` series to keep, with the route 5 edit that stores it (`Served.edit`), and
-    whether it is a dataset `on_record` in its own right, which a copy an earlier round of
-    the plan or an earlier turn stored is not (`_known_as_copy`)."""
+    """A plan read moved to a series (`_series_source`): the series' `source`, and the
+    `served` series to keep, with the route 5 edit that stores it (`Served.edit`)."""
 
     source: SelectedSource
     served: Served
-    on_record: bool
 
 
 def _by_request(source: SelectedSource) -> bool:
@@ -1875,8 +1860,10 @@ class _Moves:
     """The reads a plan's pricing moves to another series, and what keeping
     each move needs: `moved` sources by requirement, `pins` by pinned
     requirement, the `copies` and `series` and the `found` blocks of series
-    on record (`PricedPlan`), and each moved requirement's series' block (`blocks`)."""
+    the plan states (`PricedPlan`), and each moved requirement's series' block (`blocks`).
+    `stated` holds the datasets the plan's requirements state."""
 
+    stated: Collection[str | None]
     moved: dict[str, SelectedSource] = field(default_factory=dict)
     pins: dict[str, str] = field(default_factory=dict)
     copies: list[WindowedPin] = field(default_factory=list)
@@ -1909,7 +1896,7 @@ class _Moves:
         )
         if isinstance(priced, UnitNotServed):
             return priced
-        source, served, on_record = priced
+        source, served = priced
         self.moved[read.requirement.id] = source
         block = served.block if served.block is not None else own_block(state, source.spec_id)
         if block is not None:
@@ -1919,9 +1906,9 @@ class _Moves:
         if read.requirement.source_spec_id is None:
             return served
         self.pins[read.requirement.id] = source.spec_id
-        # A series on record is that dataset, pinned as itself, as admission
-        # pins a copy equal to a dataset on record (`_window_pins`).
-        if on_record:
+        # A series the plan itself states is that dataset, pinned as itself, since the plan
+        # holds one origin for each pin. Any other is a copy of the read's part.
+        if source.spec_id in self.stated:
             if block is not None:
                 self.found[source.spec_id] = block
         else:
@@ -2155,6 +2142,9 @@ async def _read_in_units(
     currencies = held_currency_offers(state)
     operations = {operation.id: operation for operation in translation.operations}
     combined, divided = unit_groups(operations), quotient_sides(operations)
+    origins = windowed_origins(state)
+    pins = {read.requirement.source_spec_id for read in reads} - {None}
+    stated = {origins.get(pin, pin) for pin in pins}
     barred: _Barred = {}
     while True:
         keyed = _key_units(state, reads)
@@ -2172,7 +2162,7 @@ async def _read_in_units(
         )
         if apart is not None:
             return apart
-        moves = _Moves()
+        moves = _Moves(stated)
         refused = await _moved(state, groups, keyed, moves, surface, choosing=choosing)
         refused = refused or _priced_apart(divisions, groups, keyed, moves)
         if refused is None:
@@ -2393,19 +2383,6 @@ def _held_series(
         if wanted in links:
             return Served(series, None, series_scope(scope), wanted)
     return None
-
-
-def _known_as_copy(state: SessionState, spec_id: str) -> bool:
-    """Whether the series `spec_id` is on record only as a copy of its part: this turn's
-    plans pin it as one (`PRICE_COPIES_KEY`), or an earlier turn served it for its part
-    (the prior ledger's `unit_defaults`) and no search of those turns names it
-    (`spec_ids`)."""
-    if spec_id in PRICE_COPIES_SLOT.read(state):
-        return True
-    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state)
-    return spec_id in (earlier.get("unit_defaults") or {}) and spec_id not in (
-        earlier.get("spec_ids") or ()
-    )
 
 
 def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None:
