@@ -86,6 +86,7 @@ KEY_TURN_RECORDED = "turn_recorded"
 KEY_TURN_PLANS = "turn_plans"
 KEY_TURN_PROJECTION_ASKED = "turn_projection_asked"
 KEY_TURN_READINGS = "turn_readings"
+KEY_TURN_CHARTED = "turn_charted"
 KEY_TURN_SKILLS = "turn_skills"
 KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
 KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
@@ -1091,6 +1092,7 @@ _DURABLE: tuple[_Durable, ...] = (
     _draft_field(KEY_TURN_PLANS, "plans", load=list),
     _draft_field(KEY_TURN_PROJECTION_ASKED, "projection_asked", load=lambda value: value is True),
     _draft_field(KEY_TURN_READINGS, "readings", load=list),
+    _draft_field(KEY_TURN_CHARTED, "charted", load=lambda value: list(value or ())),
     _draft_field(KEY_TURN_SKILLS, "skills", load=lambda value: dict(value or {})),
     _draft_field(
         KEY_TURN_PRICE_DECISIONS,

@@ -865,6 +865,21 @@ class ConversationState:
                 shown.setdefault(str(component_id), card)
         return list(shown.values())
 
+    def turn_cards_described(self) -> list[dict[str, Any]]:
+        """The cards the open turn's lines speak for: those it made (`turn_cards_shown`), and
+        each card of an earlier turn on the canvas whose figures the turn read back for its
+        reply (`TurnDraft.charted`)."""
+        shown = self.turn_cards_shown()
+        made = {card.get("component_id") for card in self.turn.components}
+        on_canvas = set(_block_ids(self.composition)) if self.auto_add else None
+        return shown + [
+            card
+            for card in self.turn.charted
+            if (component_id := card.get("component_id")) is not None
+            and component_id not in made
+            and (on_canvas is None or component_id in on_canvas)
+        ]
+
     def cards_answer(self) -> str:
         """The answer the record keeps for an open turn its cards answered, the
         agent closing with no text (`harness.studio.translate.translator`): the

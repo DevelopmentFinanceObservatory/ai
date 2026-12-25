@@ -9,7 +9,12 @@ from typing import Any
 from common.telemetry.tracing import record_event
 
 from harness.cards.records.chips import basis_line, chip_kept, scope_chips
-from harness.cards.records.text import held_back_line, loose_match_notes, projection_chip
+from harness.cards.records.text import (
+    drawn_datasets,
+    held_back_line,
+    loose_match_notes,
+    projection_chip,
+)
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import SET_ASIDE_REPLY
 from harness.wire.frames import (
@@ -55,6 +60,13 @@ def closing_frames(
     notes, basis, held = None, None, None
     # A set-aside turn's reply is the code's own, with no figures to note.
     answered = (bool(final_text) or shown_cards) and not set_aside
+    # Every line on the turn's data speaks for the parts its cards draw, or for every part
+    # used where there is no card or one draws data no part names.
+    drawn = drawn_datasets(
+        conversation.turn_cards_described(),
+        conversation.turn.readings,
+        plans=conversation.turn.plans,
+    )
     if answered or final_text:
         notes = (
             None
@@ -64,6 +76,8 @@ def closing_frames(
                     conversation.turn.readings,
                     specs=conversation.turn.specs,
                     plans=conversation.turn.plans,
+                    drawn=drawn,
+                    charted=conversation.turn.charted,
                 )
             )
             or None
@@ -73,7 +87,7 @@ def closing_frames(
                 conversation.turn.readings,
                 specs=conversation.turn.specs,
                 plans=conversation.turn.plans,
-                cards=conversation.turn_cards_shown(),
+                drawn=drawn,
             )
             if answered
             else None
@@ -108,7 +122,9 @@ def closing_frames(
     chips = (
         [
             ApplyChoiceSuggestion(kind="apply_choice", turn=turn, **chip._asdict())
-            for chip in scope_chips(conversation.turn.readings, specs=conversation.turn.specs)
+            for chip in scope_chips(
+                conversation.turn.readings, specs=conversation.turn.specs, drawn=drawn
+            )
         ]
         if answered
         else []

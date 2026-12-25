@@ -46,6 +46,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_CHARTED_KEY,
+    ORCHESTRATOR_CHARTED_SLOT,
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -414,7 +416,7 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, skill descriptions, spec blocks,
+    """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
     the turn's lasting decisions on prices, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
     as `turn.identities`), the currencies route 7 lists for the datasets it read
@@ -442,6 +444,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
         conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
+    if ORCHESTRATOR_CHARTED_KEY in state:
+        conversation.turn.charted = list(ORCHESTRATOR_CHARTED_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
         conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
     # The spec blocks, price decisions and defaulted series are read as stored,

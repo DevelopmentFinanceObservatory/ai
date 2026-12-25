@@ -2388,6 +2388,33 @@ async def test_make_charts_draws_several_charts_in_one_call():
     )
     assert "already_on_canvas" in again["charts"][0]
     assert again["charts"][0]["warnings"] == read
+    # The turn keeps the part it asked charts of, and the card it read back.
+    asked = {"component_id": None, "reads": [SPEC_LIFE]}
+    assert ctx.state["orchestrator:charted"] == [
+        asked,
+        {**asked, "component_id": "cmp_01j9zc3aqwm4p7q9r1sv"},
+    ]
+
+
+async def test_a_chart_that_is_not_drawn_keeps_the_part_it_was_asked_of() -> None:
+    tools, ctx = _tools()
+    await tools["fetch"](SPEC_LIFE, ctx)
+    assert "orchestrator:charted" not in ctx.state
+
+    refused = await tools["make_charts"](
+        [
+            {
+                "frame": frame_id_for(REF),
+                "type": "line_chart",
+                "title": "Over time",
+                "select_json": "{",
+            }
+        ],
+        ctx,
+    )
+
+    assert "error" in refused["charts"][0]
+    assert ctx.state["orchestrator:charted"] == [{"component_id": None, "reads": [SPEC_LIFE]}]
 
 
 @pytest.mark.parametrize(

@@ -4876,6 +4876,68 @@ async def test_the_basis_line_speaks_for_the_datasets_the_turns_cards_draw(
     assert "spec_" not in json.dumps(digest)
 
 
+@pytest.mark.parametrize(
+    ("ghana", "noted", "described"),
+    [
+        pytest.param("fetched", False, False, id="only-fetched"),
+        pytest.param("charted", True, False, id="chart-refused-or-taken-off"),
+        pytest.param("planned", True, False, id="read-by-a-plan"),
+        pytest.param("read-back", True, True, id="earlier-card-read-back"),
+        pytest.param("read-back-of-a-plan", True, True, id="read-back-of-a-plans-frame"),
+        pytest.param("off-canvas", True, False, id="earlier-card-since-taken-off"),
+        pytest.param("no-card", True, True, id="no-card"),
+    ],
+)
+async def test_every_closing_line_speaks_for_the_data_the_reply_shows_or_states(
+    ghana: str, noted: bool, described: bool
+) -> None:
+    """Aid to Kenya is drawn, and aid to Ghana, a loose match, was fetched beside it. The
+    basis line and the chips take Ghana in where a card on the canvas draws it. Its
+    loose-match note stays too where the reply may state its figures with no card: a chart
+    of it was asked for, or a plan read it."""
+    kenya, other = (
+        {
+            **example_part(place, measure_basis=basis),
+            "spec_id": f"spec_{place}",
+            "choice_base": f"spec_{place}",
+        }
+        for place, basis in (("Kenya", "measure_basis:gross"), ("Ghana", "measure_basis:net"))
+    )
+    current_conversation_id.set("c1")
+    translator = _translator()
+    conversation = translator._conversation
+    conversation.turn.user_message = "aid to Kenya and Ghana"
+    loose = {"departures": [{"code": "closest_match", "text": "This shows Ghana."}]}
+    conversation.turn.readings = [fetched_part(kenya), {**fetched_part(other), **loose}]
+    if ghana == "planned":
+        conversation.turn.plans = [{"sources": [{"spec_id": "spec_Ghana"}], "steps": []}]
+    held = _held_card(7, [])
+    if ghana.startswith("read-back"):
+        land_component(conversation, held, lineage=_held_lineage(7, []), part="spec_Ghana")
+        conversation.turn.components = []
+    if ghana != "no-card":
+        land_component(
+            conversation, _held_card(8, []), lineage=_held_lineage(8, []), part="spec_Kenya"
+        )
+    asked = {"component_id": None, "reads": ["spec_Ghana"]}
+    conversation.turn.charted = {
+        "charted": [asked],
+        "off-canvas": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back": [asked, {**asked, "component_id": held["component_id"]}],
+        "read-back-of-a-plan": [{"component_id": held["component_id"], "reads": []}],
+    }.get(ghana, [])
+    translator._final_text += "Aid rose."
+
+    frames = await translator.finish()
+
+    text = next(f for f in frames if isinstance(f, MessageComplete)).text
+    chips = next(f for f in frames if isinstance(f, Suggestions)).items
+    assert "gross disbursements" in text
+    assert ("is a loose match" in text) is noted
+    assert ("net disbursements" in text) is described
+    assert ("spec_Ghana" in {chip.choice_id.split(":")[0] for chip in chips}) is described
+
+
 async def test_an_answer_using_no_part_with_scope_choices_states_no_basis_line() -> None:
     unscoped = fetched_part({**example_part(), "scope_options": None})
 

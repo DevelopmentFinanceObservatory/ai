@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple, cast
 
 from data_mcp.search.scope import REASON_COPY
@@ -16,7 +16,6 @@ from harness.cards.records.text import (
     HeldChoice,
     SearchReading,
     aligned_bases,
-    drawn_datasets,
     part_name,
     used_readings,
 )
@@ -29,13 +28,13 @@ def basis_line(
     *,
     specs: Mapping[str, Mapping[str, Any]],
     plans: Sequence[Mapping[str, Any]],
-    cards: Sequence[Mapping[str, Any]] = (),
+    drawn: Collection[str] | None = None,
 ) -> str | None:
     """One line on how the turn's figures were counted, from its stored readings.
 
     `None` when the turn used no part with scope choices or an elected
-    count. The line speaks for the parts `cards` draw (`drawn_datasets`), and for every
-    part used where the turn drew no card or a card's data cannot be placed.
+    count. The line speaks for the parts the turn's cards draw (`drawn`), and for every
+    part used where that is `None`.
     A part is used as `used_readings` reads it; its newest reading
     speaks for it. A part a plan read states the scope of the dataset the plan read, since
     its cards draw that one, whatever a fetch of the part returned (`_read_axes`). A compile
@@ -65,10 +64,8 @@ def basis_line(
         readings: The turn's search readings, as `SearchReading` JSON.
         specs: The spec blocks the turn's searches returned, by spec_id.
         plans: The turn's plan records, as `PlanRecord` JSON.
-        cards: The cards the turn drew that the user still sees
-            (`harness.turn.conversation.state.ConversationState.turn_cards_shown`).
+        drawn: The datasets the turn's cards draw (`harness.cards.records.text.drawn_datasets`).
     """
-    drawn = drawn_datasets(cards, readings, plans=plans)
     used = newest_per_spec_id(
         [
             reading
@@ -155,13 +152,16 @@ def is_count_choice(choice_id: str) -> bool:
 
 
 def scope_chips(
-    readings: Sequence[Mapping[str, Any]], *, specs: Mapping[str, Mapping[str, Any]]
+    readings: Sequence[Mapping[str, Any]],
+    *,
+    specs: Mapping[str, Mapping[str, Any]],
+    drawn: Collection[str] | None = None,
 ) -> list[ScopeChip]:
     """The chips an answer offers: one per other option of each choice on
     the parts its fetches used, at most `MAX_SCOPE_CHIPS`.
 
-    A part is used when a `fetch` of its spec_id returned data; its newest
-    reading speaks for it. A plan step's retrieval is no fetch, and the plan card
+    A part is used when a `fetch` of its spec_id returned data and, where `drawn` is given,
+    a card draws it; its newest reading speaks for it. A plan step's retrieval is no fetch, and the plan card
     switches those. A scope choice offers chips only on the newest of
     `readings` holding it (`stored_choice`), the one a chip applies to, so a
     reading a switch compiled again offers none on the choices it shares.
@@ -181,6 +181,7 @@ def scope_chips(
         readings: The turn's search readings, as `SearchReading` JSON.
         specs: The spec blocks the turn's searches returned, by spec_id,
             which name a part `part_name` does not name by its words.
+        drawn: The datasets the turn's cards draw (`harness.cards.records.text.drawn_datasets`).
     """
     used = newest_per_spec_id(
         [
@@ -190,6 +191,7 @@ def scope_chips(
             and reading.fetch is not None
             and reading.fetch.refusal_code is None
             and not reading.fetch.plan_step
+            and (drawn is None or reading.spec_id in drawn)
         ]
     )
     # Each chip offered: its axis's rank, the reading, the choice and the option's id and label.
