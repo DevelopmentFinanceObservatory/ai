@@ -141,15 +141,19 @@ def kept_card(
 
 def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The first and last year `block`'s spec holds data, with the years
-    between them it holds none of: the years the part the block keeps states its
-    series hold data in, whatever window it reads (`years_with_data`), so a part of
-    one year holds the others too. A part stating none holds the span its coverage
-    serves (`served_span`), with no year between known to be missing. `None` where it
-    states neither."""
-    if (held := years_with_data(block)) is not None:
-        return held
-    span = served_span(block)
-    return (span[0], span[1], []) if span is not None else None
+    between them it holds none of. The part the block keeps states the years its series
+    hold data in, whatever window it reads (`years_with_data`), so a part of one year
+    holds the others too, and the span its coverage serves (`served_span`), which alone
+    reaches the partly reported and projected years a dataset serves. The span runs from
+    the earlier start to the later end of the two, with the missing years the first
+    lists. `None` where the part states neither."""
+    held, span = years_with_data(block), served_span(block)
+    if held is None:
+        return (*span, []) if span is not None else None
+    first, last, gaps = held
+    if span is not None:
+        first, last = min(first, span[0]), max(last, span[1])
+    return first, last, gaps
 
 
 def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]] | None:

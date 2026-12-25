@@ -1293,6 +1293,51 @@ def test_a_card_of_one_year_offers_the_years_its_series_hold(
     ) == window
 
 
+@pytest.mark.parametrize(
+    ("served", "last_held"),
+    [
+        pytest.param((1980, 2030), 2024, id="projections"),
+        pytest.param((1980, 2025), 2024, id="partial-last-year"),
+    ],
+)
+def test_a_narrowed_card_offers_the_years_its_dataset_serves_beyond_the_reported(
+    served: tuple[int, int], last_held: int
+) -> None:
+    """The years with data leave out the projected and partly reported ones, which the
+    dataset serves. A card of it narrowed to 2020 to 2024 offers them, and a change
+    outside the offer is refused with the span the offer names."""
+    part = with_years_held(described_part(_BASE, "Aid", years=served), 1980, last_held, [1988])
+    part["names"] = [_KENYA, _FRANCE]
+    block = spec_block_view(part)
+    card = card_unit.encoded(
+        card_unit.UnitCard(spec_id=_BASE, args={}),
+        block,
+        intent={"type": "line_chart", "select": {"stat_var": "dcid:Aid"}},
+        component={"payload": {"component": {"type": "line_chart"}}},
+    )
+    offer = changes.card_changes(
+        card, block, fact_summary={"window": {"start": "2020", "end": "2024"}}
+    )
+
+    assert offer is not None
+    assert offer.window is not None
+    assert (offer.window.first_year, offer.window.last_year) == served
+    assert offer.window.missing_years == [1988]
+
+    def moved(start: int, end: int) -> tuple[Any, str]:
+        change = WindowChange(kind="window", start_year=start, end_year=end)
+        return moves._window_move(card, None, offer, change)
+
+    edit, words = moved(2020, served[1])
+    assert isinstance(edit, DatasetEdit)
+    assert words == f"2020 to {served[1]}"
+    assert moved(1980, served[1] + 1) == (
+        "change_not_offered",
+        f"The data runs from {served[0]} to {served[1]}.",
+    )
+    assert moved(1988, 1988) == ("change_no_data", "The data holds no figures for 1988.")
+
+
 _PROJECTED = {"kind": "all", "include": ["projected"]}
 
 

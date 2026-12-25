@@ -358,6 +358,7 @@ def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cann
     if window is None:
         return "change_not_offered", "This card's years cannot change."
     start, end = change.start_year, change.end_year
+    words = str(start) if start == end else f"{start} to {end}"
     if window.single and start != end:
         return "change_not_offered", "This card shows one year at a time."
     if start < window.first_year or end > window.last_year:
@@ -366,10 +367,10 @@ def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cann
             f"The data runs from {window.first_year} to {window.last_year}.",
         )
     if (start, end) == (window.start_year, window.end_year):
-        return "change_not_offered", f"The card already shows {start} to {end}."
+        return "change_not_offered", f"The card already shows {words}."
     missing = set(window.missing_years or ())
     if all(year in missing for year in range(start, end + 1)):
-        return "change_no_data", f"The data holds no figures from {start} to {end}."
+        return "change_no_data", f"The data holds no figures for {words}."
     window = {"kind": "range", "from": start, "to": end, **window_include(definition)}
     try:
         edit = DatasetEdit.model_validate({"base": card.drawn, "set": {"window": window}})
