@@ -31,6 +31,7 @@ from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
+    held_base_year_refusal,
     held_edit,
     offered_unit,
     served_unit,
@@ -217,12 +218,18 @@ async def read_unit_edit(
     no edit at that year, `unit_edit`'s.
 
     Raises:
-        ValueError: As `unit_edit` raises it.
+        ValueError: As `unit_edit` raises it, and for a base year the held currency does
+            not serve (`harness.cards.units.offer.held_base_year_refusal`) and no unit
+            alternative of `block` lists.
     """
     request = unit_request(unit)
     choice = UnitChoice.model_validate(request)
     held = (dataset_currencies(block, currencies) or {}).get(choice.currency)
     base = block.get("spec_id")
+    if (
+        refusal := held_base_year_refusal(block, choice, currencies=currencies)
+    ) is not None and _offered_edit(block, request) is None:
+        raise ValueError(refusal)
     if (
         held_edit(block, choice, currencies=currencies) is None
         and held is not None
@@ -241,7 +248,18 @@ def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[s
     Raises:
         ValueError: If neither reads: `block` names no dataset.
     """
-    offered = next(
+    if (offered := _offered_edit(block, request)) is not None:
+        return dict(offered)
+    base = block.get("spec_id")
+    if not isinstance(base, str):
+        raise ValueError("the part names no dataset")
+    return {"base": base, "set": {"unit": dict(request)}}
+
+
+def _offered_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The ready edit of the unit alternative in `request` that the `/v2` part `block`
+    keeps lists, `None` where it lists none."""
+    return next(
         (
             alternative.edit
             for alternative in unit_options(block)
@@ -249,12 +267,6 @@ def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[s
         ),
         None,
     )
-    if offered is not None:
-        return dict(offered)
-    base = block.get("spec_id")
-    if not isinstance(base, str):
-        raise ValueError("the part names no dataset")
-    return {"base": base, "set": {"unit": dict(request)}}
 
 
 def _with_facets(edit: Mapping[str, Any], facets: Mapping[str, Any] | None) -> dict[str, Any]:

@@ -363,7 +363,7 @@ def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> 
         "current": {"coverage": {"from": 2010, "to": 2024}, "active": True},
         "constant": {
             "coverage": {"from": 2010, "to": 2024},
-            "base_years": {"from": base_years[0], "to": base_years[1]},
+            "base_years": [{"from": base_years[0], "to": base_years[1]}],
             "base_year": base_years[1],
             "edit": {"base": dataset_id, "set": {"unit": constant}},
             "active": False,

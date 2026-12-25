@@ -162,7 +162,8 @@ class YearSpan(BaseModel):
 
 class ConversionPrices(BaseModel):
     """One price basis a currency converts a dataset at: the years a request at it shows
-    (`coverage`), at constant prices the base years it converts at (`base_years`) and
+    (`coverage`), at constant prices the base years it converts at (`base_years`, spans
+    earliest first, a year between two of them converting at none) and
     the one a request naming none completes to (`base_year`), the route 5 edit
     stating it (`edit`), absent where route 5 refuses it, as it refuses the unit in
     force, and whether it is the unit in force (`active`)."""
@@ -170,7 +171,7 @@ class ConversionPrices(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     coverage: YearSpan
-    base_years: YearSpan | None = None
+    base_years: tuple[YearSpan, ...] | None = None
     base_year: int | None = None
     edit: dict[str, Any] | None = None
     active: bool = False

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from harness.wire.base import WireModel
 
@@ -20,27 +21,40 @@ def base_year_goes_with_constant(prices: UnitPrices, base_year: int | None) -> N
         raise ValueError("base_year is set when prices is constant, and only then")
 
 
+class BaseYearSpan(WireModel):
+    """Consecutive base years, `from` the first and `to` the last, both included."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+
+    first: int = Field(alias="from")
+    last: int = Field(alias="to")
+
+    @model_validator(mode="after")
+    def _runs_forward(self) -> BaseYearSpan:
+        if self.first > self.last:
+            raise ValueError("from exceeds to")
+        return self
+
+
 class UnitCurrency(WireModel):
     """One currency a unit offer lists. `name` is the noun Search uses
-    ("US dollars"); `prices` are the bases it serves; the base-year bounds
-    are set together, and only when `constant` is among `prices`."""
+    ("US dollars"); `prices` are the bases it serves; `base_years` are the
+    base years constant prices can state, in spans, earliest first, set when
+    `constant` is among `prices`, and only then. A year between two spans
+    has no exchange rate or deflator, so no unit can state it."""
 
     code: str = Field(min_length=1)
     name: str = Field(min_length=1)
     prices: list[UnitPrices] = Field(min_length=1)
-    base_year_min: int | None = None
-    base_year_max: int | None = None
+    base_years: list[BaseYearSpan] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
-    def _base_year_bounds_go_together(self) -> UnitCurrency:
-        if (self.base_year_min is None) != (self.base_year_max is None):
-            raise ValueError("base_year_min and base_year_max are set together")
-        if self.base_year_min is None or self.base_year_max is None:
-            return self
-        if UnitPrices.CONSTANT not in self.prices:
-            raise ValueError("base-year bounds need constant among prices")
-        if self.base_year_min > self.base_year_max:
-            raise ValueError("base_year_min exceeds base_year_max")
+    def _base_years_go_with_constant(self) -> UnitCurrency:
+        if (self.base_years is not None) != (UnitPrices.CONSTANT in self.prices):
+            raise ValueError("base_years is set when constant is among prices, and only then")
+        spans = self.base_years or []
+        if any(later.first <= earlier.last for earlier, later in pairwise(spans)):
+            raise ValueError("base_years ascend and do not overlap")
         return self
 
 

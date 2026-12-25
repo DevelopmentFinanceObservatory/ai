@@ -966,8 +966,7 @@ _EUR = UnitCurrency(
     code="EUR",
     name="euros",
     prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
-    base_year_min=2015,
-    base_year_max=2023,
+    base_years=[{"from": 2015, "to": 2023}],
 )
 _USD = _EUR.model_copy(update={"code": "USD", "name": "US dollars"})
 _XOF = UnitCurrency(code="XOF", name="CFA francs", prices=[UnitPrices.CURRENT])

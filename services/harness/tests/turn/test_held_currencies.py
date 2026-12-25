@@ -52,7 +52,7 @@ def _zorkmids(dataset: str) -> dict[str, Any]:
         },
         "constant": {
             "coverage": {"from": 2010, "to": 2022},
-            "base_years": {"from": 2015, "to": 2022},
+            "base_years": [{"from": 2015, "to": 2022}],
             "base_year": 2022,
             "edit": edit(prices="constant", base_year=2022),
             "active": False,

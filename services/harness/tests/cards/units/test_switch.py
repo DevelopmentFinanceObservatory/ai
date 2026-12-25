@@ -270,7 +270,7 @@ _HELD_EUROS = {
     },
     "constant": {
         "coverage": {"from": 2010, "to": 2022},
-        "base_years": {"from": 2015, "to": 2023},
+        "base_years": [{"from": 2015, "to": 2023}],
         "base_year": 2021,
         "edit": _HELD_EUROS_CONSTANT,
     },
@@ -353,3 +353,28 @@ async def test_the_years_search_refuses_are_none() -> None:
     )
 
     assert years is None
+
+
+async def test_a_base_year_in_a_gap_of_the_held_currency_posts_no_edit() -> None:
+    """Euros convert at 2015 to 2019 and at 2021, so 2020 is refused with both neighbours,
+    and neither route 5 nor route 7 is asked."""
+    search = _Search()
+    constant = {
+        **_HELD_EUROS["constant"],
+        "base_years": [{"from": 2015, "to": 2019}, {"from": 2021, "to": 2021}],
+    }
+    apis = SearchStub()
+
+    async with serving_apis(apis):
+        result = await resubmit_unit(
+            search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            currencies=held_currency_map({_DATASET: [{**_HELD_EUROS, "constant": constant}]}),
+            reading=None,
+            block=_block(_offering(*_UNIT_ALTERNATIVES)),
+            unit={"currency": "EUR", "prices": "constant", "base_year": 2020},
+            label="aid",
+        )
+
+    assert isinstance(result, UnitRefused)
+    assert "2019 and 2021" in result.reason
+    assert (search.posted, apis.options) == ([], [])

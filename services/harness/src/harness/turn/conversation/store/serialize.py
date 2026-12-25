@@ -477,6 +477,22 @@ def _frames_apart(frames: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _stored_offer(offer: Mapping[str, Any]) -> dict[str, Any]:
+    """The unit offer a pending entry keeps, as `UnitOffer` reads it. A conversation
+    stored before Studio read `/v2` holds each currency's base years as its first
+    and last, `base_year_min` and `base_year_max`, which become one span of
+    `base_years`."""
+    currencies = []
+    for stored in offer["currencies"]:
+        currency = dict(stored)
+        first = currency.pop("base_year_min", None)
+        last = currency.pop("base_year_max", None)
+        if first is not None and last is not None:
+            currency["base_years"] = [{"from": first, "to": last}]
+        currencies.append(currency)
+    return {**offer, "currencies": currencies}
+
+
 def _units_back(frame: dict[str, Any], units: Mapping[str, Any] | None) -> dict[str, Any]:
     """`frame` with each decision's `unit` from `units`, by the decision's id."""
     if not units:
@@ -484,7 +500,7 @@ def _units_back(frame: dict[str, Any], units: Mapping[str, Any] | None) -> dict[
     return {
         **frame,
         "decisions": [
-            {**d, "unit": units[d["id"]]} if d.get("id") in units else d
+            {**d, "unit": _stored_offer(units[d["id"]])} if d.get("id") in units else d
             for d in frame.get("decisions") or ()
         ],
     }
@@ -539,7 +555,9 @@ def _loaded_question(stored: Mapping[str, Any]) -> PendingQuestion:
         input=ElicitationInput.UNIT
         if own
         else ElicitationInput(stored.get("input", ElicitationInput.SINGLE_SELECT)),
-        unit=UnitOffer.model_validate(stored["unit"]) if stored.get("unit") else None,
+        unit=UnitOffer.model_validate(_stored_offer(stored["unit"]))
+        if stored.get("unit")
+        else None,
         native_input=(
             ElicitationInput(stored["native_input"])
             if stored.get("native_input") and not own
@@ -592,7 +610,10 @@ def _unit_questions_back(frame: dict[str, Any], offers: Mapping[str, Any] | None
         **frame,
         "questions": [
             {k: v for k, v in question.items() if k != "options"}
-            | {"input": ElicitationInput.UNIT.value, "unit": offers[question["id"]]}
+            | {
+                "input": ElicitationInput.UNIT.value,
+                "unit": _stored_offer(offers[question["id"]]),
+            }
             if question.get("id") in offers
             else question
             for question in frame.get("questions") or ()
