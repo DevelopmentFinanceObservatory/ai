@@ -749,6 +749,8 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by = SECTOR
             elif "entity" in group_by:
                 by = _role_word(by_id, ref(requirement["input_id"]))
+            elif "period" not in group_by and _adds_named(by_id, step_id):
+                by = NO_PARTY
             return Step(
                 id=step_id,
                 op=Op.AGGREGATE,
@@ -823,6 +825,21 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 over=_step_over(requirement),
             )
     raise InexpressibleError(f"{step_id}: no op for kind {kind!r}")
+
+
+def _adds_named(by_id: Mapping[str, Mapping[str, Any]], step_id: str) -> bool:
+    """Whether a share reads the total `step_id` and a read under it names several parties in one
+    role, which lowering keeps apart unless the total states otherwise."""
+    shared = any(
+        each["kind"] in ("share_of", "quotient_of") and step_id in requirement_inputs(each)
+        for each in by_id.values()
+    )
+    return shared and any(
+        len({party["name"] for party in parties if party.get("role") == role}) > 1
+        for read in _dataset_roots(by_id, step_id)
+        if (parties := by_id[read].get("entities") or ())
+        for role in {party.get("role") for party in parties}
+    )
 
 
 def _read_step(requirement: Mapping[str, Any]) -> Step:

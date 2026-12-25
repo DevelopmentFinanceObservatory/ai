@@ -42,6 +42,7 @@ from harness.agents.planner.draft.lower_reads import (
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
+    NO_PARTY,
     PICK_OPS,
     PICKED_FIXES,
     PLACE_WORD,
@@ -377,11 +378,13 @@ def _several_named(
     state: Lowering, step: Step, part: str, whole: str | None = None
 ) -> dict[str, frozenset[str]]:
     """The parties `part` names several of in one role, each with a share of its own in share
-    `step`, by role and read through a total over the years (`_under_total`). A role is summed
-    instead where the draft states it: a total over that role, or a share_of over the role whose
-    two sides name the same parties of it."""
+    `step`, by role and read through a total over the years (`_under_total`). Parties are summed
+    instead where the draft states it: a total by no party (`NO_PARTY`) or over their role, or a
+    share_of over the role whose two sides name the same parties of it."""
     whole_named = _named_parties(state, _under_total(state, whole)) if whole else {}
     total = state.steps.get(part)
+    if total is not None and total.op is Op.AGGREGATE and total.by == NO_PARTY:
+        return {}
     summed = total.over if total is not None and total.op is Op.AGGREGATE else None
     return {
         role: names
@@ -488,7 +491,7 @@ def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
     labelled = (collapses and step.ask) or any(
         reader.op is Op.JOIN for reader in state.consumers.get(step.id, ())
     )
-    if (step.by is not None and step.by != SECTOR) or (
+    if step.by not in (None, NO_PARTY, SECTOR) or (
         step.by is None and labelled and _one_party_per_side(state, step.of)
     ):
         group_by.append("entity")

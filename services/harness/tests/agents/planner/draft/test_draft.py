@@ -4604,6 +4604,32 @@ def test_each_party_named_has_its_own_share_over_years(
     assert again.evidence_requirements == lowered.evidence_requirements
 
 
+@pytest.mark.parametrize(
+    ("share", "whole"),
+    [({"op": "share_of_total", "over": "recipient"}, ()), ({"op": "share_of"}, (_US,))],
+    ids=["of-the-whole", "of-a-read"],
+)
+@pytest.mark.parametrize("over", [{"over": "years"}, {}], ids=["over-years", "years-unsaid"])
+def test_parties_added_by_no_side_have_one_share_together(
+    share: dict[str, Any], whole: tuple[Party, ...], over: dict[str, str]
+) -> None:
+    readings = _named_sides(_TWO_OF_US, whole)
+    how = {"how": "share"} if whole else {}
+    draft = _share_draft(share | how, per=bool(whole), totalled=("of",), over={"by": "none"} | over)
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    made = by_id["share"]
+    assert made.get("axis") is None
+    assert [by_id[made[side]["input_id"]]["group_by"] for side in ("numerator", "denominator")] == [
+        [],
+        [],
+    ]
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
 @pytest.mark.parametrize("totalled", [(), ("of", "per")], ids=["by-the-server", "by-the-draft"])
 @pytest.mark.parametrize(
     ("part", "whole"),

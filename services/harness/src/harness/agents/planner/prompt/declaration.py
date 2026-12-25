@@ -43,7 +43,8 @@ PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
 read(spec, last?, from?, to?): a reading, by its id
 read(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits
-aggregate(of, by?, how=sum): total or average per period, by at most one side
+aggregate(of, by?, how=sum): total or average per period, by at most one side; for one share \
+of named parties "together" or "combined", total them first with by=none
 top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
 share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
