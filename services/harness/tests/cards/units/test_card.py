@@ -1194,14 +1194,40 @@ _FETCHED_2016_2024 = {"window": {"start": "2016", "end": "2024"}}
             {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2021"}},
             (2021, 2021, True),
         ),
+        (
+            {"type": "bar_chart", "select": {"stat_var": "dcid:Aid"}},
+            {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2021"}},
+            (2021, 2021, True),
+        ),
+        (
+            {"type": "bar_chart", "select": {"stat_var": "dcid:Aid"}},
+            {
+                "type": "bar_chart",
+                "category_axis": {"mode": "period", "window": {"start": "2016", "end": "2024"}},
+            },
+            (2016, 2024, None),
+        ),
         ({"type": "stat_card", "select": {"stat_var": "dcid:Aid"}}, {"type": "stat_card"}, None),
         (
             {"type": "line_chart", "select": {"stat_var": "dcid:Aid"}},
             {"type": "line_chart"},
             (2016, 2024, None),
         ),
+        (
+            {"type": "table", "select": {"destination": ["country/KEN", "country/UGA"]}},
+            {"type": "table"},
+            (2016, 2024, None),
+        ),
     ],
-    ids=["key-number", "bar-per-member", "key-number-period-unread", "line-chart"],
+    ids=[
+        "key-number",
+        "bar-per-listed-member",
+        "bar-per-unbound-member",
+        "bar-per-year",
+        "key-number-period-unread",
+        "line-chart",
+        "table",
+    ],
 )
 def test_a_card_showing_one_value_offers_the_year_it_draws(
     intent: dict[str, Any], drawn: dict[str, Any], window: tuple[int, int, bool | None] | None
@@ -1210,7 +1236,8 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
     one year, which its offer names as both bounds, read off the drawn
     payload, since the platform's fact summary states no window for it. One
     whose drawn year cannot be read offers no years. Other cards offer the
-    years their fact summary states."""
+    years their fact summary states. A change to a range is refused exactly
+    where the offer is of one year at a time."""
     block = _france_kenya_block()
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=block["spec_id"], args={}),
@@ -1226,6 +1253,11 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
     assert got == window
     if offered is not None and offered.single:
         assert offered.start_year == offered.end_year == card.drawn_year
+    if offer is not None:
+        change = WindowChange(kind="window", start_year=2016, end_year=2021)
+        moved = moves._window_move(card, None, offer, change)
+        one_year = ("change_not_offered", "This card shows one year at a time.")
+        assert (moved == one_year) is (offered is not None and offered.single is True)
 
 
 @pytest.mark.parametrize(
