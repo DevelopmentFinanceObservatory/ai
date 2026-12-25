@@ -35,6 +35,7 @@ from harness.plan.state.plan_slots import (
     earlier_block,
     recorded_identity,
     requested_window,
+    scope_unread,
 )
 from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
@@ -679,8 +680,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             data, copied = await within(read_as_stored(sent, stored), seconds)
             if copied is not None:
                 copies[copied.spec_id] = sent["spec_id"]
-                # The copy's definition is kept as a fetched dataset's is, so a card
-                # drawn on the copy reads it (`ConversationBlocks.definition`).
+                # The copy's definition and block are kept as a fetched dataset's are, so a
+                # card drawn on the copy reads its definition and offers its changes
+                # (`ConversationBlocks`, `harness.cards.units.changes.kept_card`).
                 ORCHESTRATOR_DEFINITIONS_SLOT.write(
                     call.state,
                     {
@@ -688,6 +690,14 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                         copied.spec_id: copied.identity,
                     },
                 )
+                if copied.block is not None:
+                    ORCHESTRATOR_SPECS_SLOT.write(
+                        call.state,
+                        with_blocks(
+                            ORCHESTRATOR_SPECS_SLOT.read(call.state),
+                            {copied.spec_id: scope_unread(copied.block)},
+                        ),
+                    )
             return data
 
         gated = await serve_part(

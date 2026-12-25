@@ -60,6 +60,7 @@ from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
@@ -110,7 +111,7 @@ from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.studio.clients.summaries import presentation_refusal_outcome, requested_spec
 from harness.studio.edit.decide import record_revision
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
@@ -172,7 +173,7 @@ from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
-from testkit.harness.data_mcp_definitions import serving_apis
+from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport
 
@@ -10922,3 +10923,59 @@ async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
     reads = [args for tool, args in executor.calls if tool == "get_data"]
     assert reads
     assert all("scope" not in args for args in reads), reads
+
+
+async def test_a_chart_over_other_years_in_default_prices_offers_its_changes() -> None:
+    """ODA to Ghana was found over 2022 alone. A fetch of 2015 to 2022 with no new search
+    reads route 5's copy, over those years, of the series in the default constant prices.
+    The recorded chart drawn on that copy offers other currencies, years and places."""
+    recorded = json.loads(
+        (Path(__file__).parents[1] / "fixtures/turn/years_of_a_priced_dataset.json").read_text()
+    )
+    search = _UnitSearch()
+    searched, _, copied = (
+        search.hold(StubDataset(**{**held, "made_by": tuple(held["made_by"])}))
+        for held in recorded["datasets"]
+    )
+    # Every edit is answered as recorded, by the dataset it made.
+    search.search._edits = None
+    tools, first, executor = await _searched_parts(search, searched)
+    conversation = ConversationState(conversation_id="c1")
+    ctx = _next_turn(conversation, first.state, 2)
+    years = {"kind": "range", "start_year": 2015, "end_year": 2022}
+
+    found = await tools["fetch"](searched, ctx, edit=_edit({"window": years}))
+
+    (read,) = [args for tool, args in executor.calls if tool == "get_data"]
+    assert read == {"spec_id": copied}
+    assert copied not in json.dumps(found)
+    keep_turn_records(conversation, ctx.state)
+    version, component = recorded["version"], recorded["card"]
+    frame = {"spec_id": copied, "content_version": version["id"]}
+    manifest = {"version": version, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
+    lineage = CardLineage(
+        component["component_id"],
+        (copied, version["id"]),
+        (ProvenanceInput(copied, version["id"], manifest, requested_spec(read)),),
+    )
+    blocks = card_unit.ConversationBlocks(
+        conversation.turn.specs, conversation.turns, definitions=conversation.held_definition
+    )
+    card = card_unit.unit_card(component, lineage, blocks)
+    assert card is not None
+    block = blocks.get(card.spec_id)
+    card = card_unit.encoded(card, block, intent=recorded["intent"], component=component)
+
+    unit = changes_.card_unit_change(card, block)
+    changes = changes_.card_changes(
+        card, block, fact_summary=component["fact_summary"], places=True
+    )
+
+    assert unit is not None
+    assert {currency.code for currency in unit.offer.currencies} == {"USD", "GHS"}
+    assert changes is not None
+    assert changes.window is not None
+    assert (changes.window.start_year, changes.window.end_year) == (2015, 2022)
+    assert [
+        (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
+    ] == [("destination", ["country/GHA"])]
