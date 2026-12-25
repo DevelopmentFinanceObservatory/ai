@@ -808,14 +808,20 @@ async def test_an_anchor_over_a_v2_frame_is_refused_for_relative_years(
     assert '{"anchor": "latest", "offset": 0}' in refusal["message"]
 
 
-async def test_a_place_level_is_refused_with_the_filter_that_stands_in(
+async def test_a_place_level_is_a_filter_that_a_refusal_names_by_its_argument(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
+    pointer = "/derive/steps/0/where/column"
+    apis.answer_next(*_POST, _step_refused("filter_predicate_type_mismatch", pointer=pointer))
+
     refusal = _refused(await verbs.aggregate(**_AGGREGATE, place_level="Country"))
 
-    assert (refusal["code"], refusal["fix"]["reason"]) == ("op_spec_invalid", "place_level")
-    assert f"category_match on {_RECIPIENT}" in refusal["message"]
-    assert _POST[1] not in [call.url.path for call in apis.calls]
+    [posted] = [json.loads(call.content) for call in apis.calls if call.url.path == _POST[1]]
+    assert posted["derive"]["steps"][0]["where"] == {
+        "column": "recipient",
+        "place_level": "Country",
+    }
+    assert refusal["fix"]["parameter"] == "place_level"
 
 
 async def test_a_form_v2_lacks_is_refused_by_the_argument_that_states_it(
@@ -885,15 +891,27 @@ def _step_refused(cause: str, *, pointer: str) -> httpx2.Response:
     )
 
 
-async def test_mixed_place_levels_are_mended_by_a_filter(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
+@pytest.mark.parametrize(
+    ("verb", "arguments", "edit"),
+    [
+        (verbs.aggregate, _AGGREGATE, "Set place_level"),
+        # `growth` takes no level, so its frame is filtered first.
+        (verbs.growth, _GROWTH, "Filter the frame with a place_level predicate"),
+    ],
+)
+async def test_mixed_place_levels_are_mended_by_naming_one(
+    apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    verb: Verb,
+    arguments: dict[str, Any],
+    edit: str,
 ) -> None:
     apis.answer_next(*_POST, _step_refused("place_levels_mixed", pointer="/derive/steps/0/by"))
 
-    refusal = _refused(await verbs.aggregate(**_AGGREGATE))
+    refusal = _refused(await verb(**arguments))
 
     assert refusal["code"] == "place_levels_mixed"
-    assert "category_match" in refusal["message"]
+    assert edit in refusal["message"]
 
 
 async def test_a_calculation_over_rank_positions_is_refused_as_version_1_does(

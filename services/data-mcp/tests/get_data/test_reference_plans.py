@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason, VerbStep, compile_derive
+from analysis_mcp.derive.compile import Derive, DeriveRefusal, VerbStep, compile_derive
 from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import DerivedApis, read_source
 from analysis_mcp.runner.verbs import op_spec_of
@@ -41,19 +41,6 @@ _ANALYSIS_TESTS = Path(__file__).parents[3] / "analysis-mcp" / "tests"
 _PLANS: list[dict[str, Any]] = json.loads(
     (_ANALYSIS_TESTS / "fixtures" / "reference_plan_calculations.json").read_text()
 )
-# The calculations that keep the places of one level, which `/v2` has no step for.
-_ONE_LEVEL = {
-    ("growth-dac-countries-cut-oda-2020-2024", "oda_cut_countries"),
-    ("growth-dac-countries-cut-oda-2024-2025", "cut_countries"),
-    ("rank-fastest-gdp-growth", "fastest"),
-    ("rank-gdp-every-country-2022", "top"),
-    ("rank-top-gdp-2022", "top"),
-    ("rank-us-top-recipients-2023", "top_10_recipients"),
-    ("share-gdp-each-country-of-world-2022", "share"),
-    ("quotient-gdp-per-person-every-country-2022", "per_person"),
-    ("quotient-oda-per-person-every-recipient-2021", "per_person"),
-    ("filter-gdp-above-trillion-2022", "above_trillion"),
-}
 _ROLES = {"origin", "destination", "observationAbout"}
 # The code systems whose codes add up, which a step may name where the definition does not.
 _ADDITIVE = {"crsPurpose", "financeType", "flowType"}
@@ -266,8 +253,4 @@ async def test_a_reference_plan_compiles_over_the_datasets_get_data_reads(
 
     for result in plan["results"]:
         outcome = await _compiled(apis, plan, refs, result)
-        if (plan["plan"], result) in _ONE_LEVEL:
-            assert isinstance(outcome, DeriveRefusal)
-            assert outcome.reason == Reason.PLACE_LEVEL
-        else:
-            assert isinstance(outcome, Derive), outcome
+        assert isinstance(outcome, Derive), outcome

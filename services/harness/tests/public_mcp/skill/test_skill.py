@@ -15,7 +15,6 @@ import pytest
 from analysis_mcp.derive.compile import (
     Derive,
     DeriveRefusal,
-    Reason,
     SourceFrame,
     VerbStep,
     compile_derive,
@@ -49,7 +48,6 @@ from harness.public_mcp.tools.steps.run import VersionFrame
 from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
-from jsonschema import ValidationError
 from mcp import types as mt
 from presentation_mcp.tools import ViewSupport
 from testkit import identity_v2
@@ -205,26 +203,22 @@ async def test_every_calculation_of_the_worked_plans_compiles(bundle: SkillBundl
             identity_v2.validate(_VERSION | derive.body["derive"])
 
 
-async def test_place_level_is_refused_as_the_skill_says(bundle: SkillBundle) -> None:
-    operations = bundle.file(OPERATIONS_FILE)
-    assert operations is not None
-    assert "`place_level`, as an argument or as a `filter` predicate, is not available" in (
-        operations.text
-    )
+async def test_a_plan_keeps_one_level_of_place_by_a_filter(bundle: SkillBundle) -> None:
     [plan] = [p for p in _printed_plans(bundle) if p["steps"][0]["op"] == "total_by"]
-    plan["steps"][0]["args"]["place_level"] = "Country"
+    plan["steps"][0]["args"] |= {"by": [_RECIPIENT], "place_level": "Country"}
 
-    [refusal] = (await _compiled(plan)).refused
+    compiled = await _compiled(plan)
 
-    assert refusal.reason == Reason.PLACE_LEVEL
+    assert not compiled.refused
+    wheres = [
+        step["where"]
+        for derive in compiled.derives
+        for step in derive.steps
+        if step["op"] == "filter"
+    ]
+    assert any(where.get("place_level") == "Country" for where in wheres)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValidationError,
-    reason="The contract has no filter by place level. When it has, the compiler writes one "
-    "(`analysis_mcp.derive.compile.Reason.PLACE_LEVEL`) and `operations.md.in` offers it.",
-)
 def test_the_contract_filters_by_place_level() -> None:
     where = {"column": "recipient", "place_level": "Country"}
     step = {"as": "step0", "op": "filter", "input": "in0", "where": where}

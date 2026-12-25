@@ -123,6 +123,8 @@ class CallWords:
     def _filter_argument(self, where: Mapping[str, Any]) -> str:
         if self.op_spec.verb is Verb.FILTER:
             return "predicates"
+        if "place_level" in where:
+            return "place_level"
         for name in _ENTITIES:
             if where["column"] in map(column_word, getattr(self.op_spec, name, {})):
                 return name
@@ -250,19 +252,15 @@ _READ_AGAIN = (
 )
 
 
-# The change that mends places of several levels. `/v2` has no step for `place_level`
-# (`Reason.PLACE_LEVEL`), so the call names the places.
-_ONE_LEVEL_EDIT = (
-    "Filter the frame with a category_match on that column naming places of one level, then "
-    "pass that result's frame_ref."
-)
+# The verbs whose tools take `place_level`.
+_LEVELLED = frozenset({Verb.AGGREGATE, Verb.RANK, Verb.SHARE_OF})
 
 
 def _edit(code: ToolErrorCode, argument: str | None, *, words: CallWords | None) -> str:
     """The change that mends a step refused under `code`. A derive has no step that picks a
     unit, so the data is read again in one."""
     if code is ToolErrorCode.PLACE_LEVELS_MIXED:
-        return _ONE_LEVEL_EDIT
+        return _one_level_edit(words)
     if code is ToolErrorCode.COVERAGE_INSUFFICIENT:
         return (
             "Filter the frame to the members or years that have data, then pass that result's "
@@ -279,6 +277,16 @@ def _edit(code: ToolErrorCode, argument: str | None, *, words: CallWords | None)
         argument = words.columns_argument
     changed = argument if argument is not None else "the call"
     return f"Change {changed}, then call again."
+
+
+def _one_level_edit(words: CallWords | None) -> str:
+    """The change that mends places of several levels."""
+    if words is not None and words.op_spec.verb in _LEVELLED:
+        return 'Set place_level to the level to keep, such as "Country", then call again.'
+    return (
+        "Filter the frame with a place_level predicate on that column's type, such as "
+        '"Country", then pass that result\'s frame_ref.'
+    )
 
 
 def _amounts_edit(verb: Verb) -> str:

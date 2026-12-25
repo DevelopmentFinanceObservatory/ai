@@ -669,6 +669,59 @@ def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
     ]
 
 
+def _level(name: str, source: str, column: str, **members: Any) -> dict[str, Any]:
+    return _where_step(name, source, column=column, place_level="Country", **members)
+
+
+@pytest.mark.parametrize(
+    ("call", "steps"),
+    [
+        pytest.param(
+            _ranked(place_level="Country", rank_by=["destination"], aggregation="sum", **_YEAR),
+            [
+                _level("step0", "in0", "recipient"),
+                _where_step("step1", "step0", column="period", comparison="=", value=2022),
+                _added("step2", "step1", "recipient"),
+                _rank("step3", "step2", 2022, "all"),
+            ],
+            id="rank",
+        ),
+        # A keyed total has the level of its own column, and a pooled one that of its places.
+        pytest.param(
+            (
+                "share_of",
+                {
+                    "frame_ref": _AID,
+                    "denominator_frame_ref": _PEOPLE,
+                    "numerator_by": ["destination"],
+                    "place_level": "Country",
+                },
+            ),
+            [
+                _level("step0", "in0", "recipient"),
+                _level("step1", "in1", "place"),
+                _share("step2", "step0", "step1", by="recipient", match="pooled"),
+            ],
+            id="share",
+        ),
+        pytest.param(
+            _where(
+                column="financingRecipient_type", kind="place_level", level="Country", strict=True
+            ),
+            [_level("step0", "in0", "recipient", strict=True)],
+            id="filter",
+        ),
+    ],
+)
+def test_the_places_of_one_level_are_kept_by_a_filter(
+    call: Call, steps: list[dict[str, Any]]
+) -> None:
+    derive = _compiled(call)
+
+    assert isinstance(derive, Derive), derive
+    assert derive.steps == steps
+
+
 def test_a_step_two_others_read_is_written_once_under_one_input() -> None:
     share = {"frame_ref": _result(1), "denominator_frame_ref": _result(0)}
 
@@ -815,17 +868,10 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.STAT_VAR,
         ),
-        ([_ranked(place_level="Country", limit=3, **_YEAR)], Reason.PLACE_LEVEL),
+        # A level of a place, over a frame of donors and recipients.
         (
-            [
-                _where(
-                    column="financingRecipient_type",
-                    kind="place_level",
-                    level="Country",
-                    strict=True,
-                )
-            ],
-            Reason.PLACE_LEVEL,
+            [("aggregate", {"frame_ref": _AID, "aggregation": "sum", "place_level": "Country"})],
+            Reason.COLUMN_UNKNOWN,
         ),
         ([_ranked(rank_by=["financingProvider_party_class"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
         (
@@ -976,8 +1022,7 @@ def test_each_form_with_no_step_is_refused_by_name(calls: list[Call], reason: st
 
     assert isinstance(refusal, DeriveRefusal), refusal
     assert refusal.reason == reason
-    if reason in API_GAPS and reason != Reason.PLACE_LEVEL:
-        # The edit of a level names the column to filter.
+    if reason in API_GAPS:
         assert API_GAPS[Reason(reason)][1] in refusal.detail
 
 
@@ -1131,12 +1176,10 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 146,
+        "compiled": 150,
         "no op-spec": 42,
-        # The forms here that `/v2` has no step for: a rank by the class of a provider, and
-        # the places of one level.
+        # The form here that `/v2` has no step for: a rank by the class of a provider.
         Reason.PARTY_ATTRIBUTE: 1,
-        Reason.PLACE_LEVEL: 4,
         # Version 1 refuses these too: a rate summed.
         Reason.RATE_SUM: 3,
         # Joins that name no key, over frames whose columns the recording does not hold.

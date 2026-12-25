@@ -19,7 +19,7 @@ which writes out some defaults and leaves others unsaid. A step two others read 
 One verb is one step, except where `/v2` reads a verb's input another way:
 
 - An op-spec entity narrows its side with a `filter` step for each column, and each predicate
-  of a `filter` is a step.
+  of a `filter` is a step. A verb's `place_level` is a `filter` step under each side it reads.
 - A `rank` over fewer columns than its input's lines have takes an `aggregate` first. Its mean
   over several years is one mean over every row, so that `aggregate` spans the years too. A
   `filter` to the rank's own years comes before it, so that dfo-apis counts those years alone
@@ -101,7 +101,6 @@ class Reason(StrEnum):
     PARTITION_EVERY_KEY = "partition_every_key"
     PARTY_ATTRIBUTE = "party_attribute"
     PERIOD_NOT_YEAR = "period_not_year"
-    PLACE_LEVEL = "place_level"
     RANK_PER_SPAN = "rank_per_span"
     STAT_VAR = "stat_var"
     # A frame or an argument the calculation cannot read as it is.
@@ -141,11 +140,6 @@ API_GAPS: Mapping[Reason, tuple[str, str]] = {
     Reason.PERIOD_NOT_YEAR: (
         "reads a period that is not a calendar year",
         "Write each period as a year of four digits, such as 2020.",
-    ),
-    Reason.PLACE_LEVEL: (
-        "keeps the places or parties of one level, such as Country",
-        "Filter the frame with a category_match on their column naming the ones to keep, then "
-        "pass that result's frame_ref and leave the level out.",
     ),
     Reason.RANK_PER_SPAN: (
         "ranks each period of lines that hold one figure for a span of years",
@@ -452,21 +446,24 @@ class _Compiler:
         """`node` filtered to the rows `where` keeps."""
         return self.write(op="filter", input=node.name, where=where)
 
-    def no_place_level(self, columns: Sequence[str]) -> None:
-        """Refuse the verb's own `place_level`, when it states one, which reads the first of
-        `columns` that holds a place or a party, and the place when none does."""
+    def at_level(self, node: _Node, columns: Sequence[str]) -> _Node:
+        """`node` cut to the verb's own `place_level`, when it states one. The level is of the
+        first of `columns` that holds a place or a party, and of the place when none does."""
         assert self.at is not None
-        if self.at.place_level is not None:
-            words = map(column_word, columns)
-            self.refuse_level(next((word for word in words if word in PLACE_WORDS), "place"))
+        if (level := self.at.place_level) is None:
+            return node
+        words = map(column_word, columns)
+        word = next((word for word in words if word in PLACE_WORDS), "place")
+        return self.level_kept(node, word, level)
 
-    def refuse_level(self, word: str) -> NoReturn:
-        self.refuse(
-            Reason.PLACE_LEVEL,
-            f"No calculation {API_GAPS[Reason.PLACE_LEVEL][0]}. Filter the frame with a "
-            f"category_match on {word} naming the ones to keep, then pass that result's "
-            "frame_ref and leave the level out.",
-        )
+    def level_kept(
+        self, node: _Node, word: str, level: PlaceLevel, *, strict: bool = False
+    ) -> _Node:
+        """`node` filtered to the places of `word` at `level`. `strict` refuses a place whose
+        level is not known."""
+        self.known([word], node)
+        stated = {"strict": True} if strict else {}
+        return self.kept(node, column=word, place_level=str(level), **stated)
 
     # --- Columns -----------------------------------------------------------------------
 
@@ -592,7 +589,7 @@ class _Compiler:
         options: dict[str, Any] = {"allow_sparse": True} if op_spec.allow_sparse_breakdowns else {}
         node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
-        self.no_place_level(op_spec.group_by)
+        node = self.at_level(node, op_spec.group_by)
         words = set(self.words(op_spec.group_by)) - {PERIOD}
         if TIME_PERIOD_COLUMN not in op_spec.group_by:
             options["period"] = "all"
@@ -605,7 +602,7 @@ class _Compiler:
         node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
         self.amounts(node.lines)
-        self.no_place_level(ranked)
+        node = self.at_level(node, ranked)
         window = self.window(op_spec.window_start, op_spec.window_end, op_spec.rolling)
         if op_spec.per_period:
             node, step = self.per_period(node, op_spec, words, window)
@@ -843,7 +840,7 @@ class _Compiler:
         each column."""
         node = self.source(ref, index)
         self.in_unit(node, pin)
-        self.no_place_level(keys)
+        node = self.at_level(node, keys)
         for word, code in sorted(zip(self.words(entity), entity.values(), strict=True)):
             node = self.cut(node, word, [code])
         return node
@@ -861,7 +858,7 @@ class _Compiler:
 
     def where(self, node: _Node, predicate: Predicate) -> _Node:
         match predicate:
-            case PlaceLevelPredicate(column=column):
+            case PlaceLevelPredicate(column=column, level=level, strict=strict):
                 word = column_word(column.removesuffix("_type"))
                 if word not in PLACE_WORDS:
                     self.refuse(
@@ -869,8 +866,7 @@ class _Compiler:
                         f"{column} is no place's or party's type. "
                         "Name the members to keep with a category_match.",
                     )
-                self.known([word], node)
-                self.refuse_level(word)
+                return self.level_kept(node, word, level, strict=strict)
             case CategoryMatchPredicate(column=column, values=values):
                 if column == VALUE_COLUMN:
                     self.refuse(
