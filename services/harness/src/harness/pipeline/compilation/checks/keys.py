@@ -13,7 +13,7 @@ from harness.pipeline.compilation.shapes import (
     log_shape_refused,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import named_members, named_parties, parties_on
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
@@ -145,8 +145,8 @@ class KeyChecks(BuildBase):
             retained = _narrowed_by_side(side, role, source, retained)
         return {
             entity.ref: entity.label
-            for entity in source.entities
-            if entity.role == role.column and entity.label.casefold() in retained
+            for entity in parties_on(source, role.column)
+            if entity.label.casefold() in retained
         }
 
     def _check_join_keys_overlap(self, operation: JoinOperation) -> None:
@@ -297,7 +297,7 @@ class KeyChecks(BuildBase):
         source = self._role_source(role)
         if source is None:
             return set()
-        retained = {e.label.casefold() for e in source.entities if e.role == role.column}
+        retained = {e.label.casefold() for e in parties_on(source, role.column)}
         seen: set[str] = set()
         while op_id in self.operations and op_id not in seen:
             seen.add(op_id)
@@ -362,13 +362,19 @@ def _narrowed_by_filter(
 def _member_labels(
     names: Sequence[str], phrase: str | None, role: ResolvedRole, source: SelectedSource
 ) -> set[str]:
-    """The case-folded labels of the members `names` name on `role`'s column (`named_members`)."""
-    return {
-        member.label.casefold()
-        for name in names
-        for member in named_members(Entity(name=name, role=phrase), source)
-        if member.role == role.column
-    }
+    """The case-folded labels of the parties `names` name on `role`'s column, a set's
+    published total or own members (`named_parties`), else every party on the column of a
+    set nothing says the members of (`named_members`)."""
+    labels: set[str] = set()
+    for name in names:
+        entity = Entity(name=name, role=phrase)
+        parties = named_parties(entity, source)
+        labels.update(
+            member.label.casefold()
+            for member in (named_members(entity, source) if parties is None else parties)
+            if member.role == role.column
+        )
+    return labels
 
 
 def _narrowed_by_side(

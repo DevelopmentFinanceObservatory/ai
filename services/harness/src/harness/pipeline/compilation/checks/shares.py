@@ -10,7 +10,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import named_members, named_parties, parties_on
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import countries_apart
 from harness.plan.search.groups import (
@@ -443,31 +443,32 @@ def _names_on_column(
     entity per role column, a donor and its recipient say, is one series,
     which a whole side reads as it is. Two on one column are two series a
     whole side would pool. A set's name counts once
-    (`harness.pipeline.evidence.entities.named_members`); its members still reaching the
+    (`harness.pipeline.evidence.entities.named_parties`); its members still reaching the
     reader are `_labels_on_column`'s to count.
     """
-    return [
-        entity.name
-        for entity in requirement.entities
+    names: list[str] = []
+    for entity in requirement.entities:
+        parties = named_parties(entity, source, requirement.entities)
         if any(
             member.role == column and member.label.casefold() in kept
-            for member in named_members(entity, source)
-        )
-    ]
+            for member in (named_members(entity, source) if parties is None else parties)
+        ):
+            names.append(entity.name)
+    return names
 
 
 def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> list[str]:
     """The labels `source` resolves under `column` that are in case-folded `kept`, duplicates once."""
     labels: dict[str, str] = {}
-    for entity in source.entities:
-        if entity.role == column and entity.label.casefold() in kept:
+    for entity in parties_on(source, column):
+        if entity.label.casefold() in kept:
             labels.setdefault(entity.label.casefold(), entity.label)
     return list(labels.values())
 
 
 def _resolved_refs(source: SelectedSource, column: str) -> frozenset[str]:
     """The refs of every entity `source` resolves on the role column `column`."""
-    return frozenset(entity.ref for entity in source.entities if entity.role == column)
+    return frozenset(entity.ref for entity in parties_on(source, column))
 
 
 def _held_side(

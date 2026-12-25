@@ -344,6 +344,78 @@ def named_members(
     return () if resolved is None else (resolved,)
 
 
+def named_parties(
+    entity: Entity,
+    source: SelectedSource | RetrievalEvidence,
+    beside: Sequence[Entity] = (),
+) -> tuple[ResolvedEntity, ...] | None:
+    """The parties of `source` that `entity` alone names, for a reader that keeps them and
+    drops every other party on their column.
+
+    A set read as its published total is that total, which `source.entities` leaves out or
+    states as the set's own node, unless the source states each of the set's members as
+    well. A set read as its members is every party on its column, unless one there belongs
+    to another name: a row Search bound for other words, or an entity of `beside`, the
+    entities the requirement names. The set is then the parties Search bound for it.
+    `None` where nothing says whether a party on the column belongs to the set. Any other
+    name is what `named_members` gives, which reads a set as every party on its column,
+    whoever else is named there.
+    """
+    group = resolve_group(entity, source)
+    if group is None:
+        return named_members(entity, source)
+    held = tuple(one for one in source.entities if one.role == group.role)
+    if group.total is not None:
+        if _states_each_member(group, held):
+            return tuple(one for one in held if one.ref in group.members)
+        node = next((one for one in held if one.ref in _set_keys(group)), None)
+        label = group.label if node is None else node.label
+        return (ResolvedEntity(role=group.role, ref=group.total, label=label),)
+    keys = _set_keys(group)
+    own = set(bound_refs_of(entity, source))
+    others: set[str] = set()
+    for row in source.bound_refs:
+        (own if keys & set(row.refs) else others).update(row.refs)
+    for other in beside:
+        if other != entity and (one := resolve_name(other, source)) is not None:
+            others.add(one.ref)
+    members = tuple(one for one in held if one.ref in own)
+    rest = {one.ref for one in held} - own
+    if not rest or (not members and not rest & others):
+        return held
+    return members if members and rest <= others else None
+
+
+def _set_keys(group: ResolvedGroup) -> set[str]:
+    """The refs that are `group` itself: its node, its published total and its registry id."""
+    return {key for key in (group.ref, group.total, group.group_id) if key is not None}
+
+
+def _states_each_member(group: ResolvedGroup, held: Sequence[ResolvedEntity]) -> bool:
+    """Whether `held` states every member Search lists for `group`, and it lists some. One
+    member of several is a party named beside the set ("Africa and Kenya")."""
+    return bool(group.members) and set(group.members) <= {one.ref for one in held}
+
+
+def parties_on(
+    source: SelectedSource | RetrievalEvidence, column: str
+) -> tuple[ResolvedEntity, ...]:
+    """The parties a read of `source` holds a series for on the role column `column`: its
+    entities there, and beside them each set read as its published total that no entity
+    there states, by its node or its members. Empty for a column binding no entity."""
+    held = tuple(one for one in source.entities if one.role == column)
+    refs = {one.ref for one in held}
+    totals = tuple(
+        ResolvedEntity(role=column, ref=group.total, label=group.label)
+        for group in source.groups
+        if group.role == column
+        and group.total is not None
+        and not refs & _set_keys(group)
+        and not _states_each_member(group, held)
+    )
+    return (*held, *totals) if held else ()
+
+
 def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:
     """The refs of every entity of `source` that one of `entities` names (`named_members`)."""
     return {one.ref for entity in entities for one in named_members(entity, source)}
@@ -352,7 +424,9 @@ def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvi
 def named_by_column(
     requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
 ) -> dict[str, frozenset[str]]:
-    """The refs `requirement`'s entities name on each role column of `source` (`named_members`).
+    """The refs `requirement`'s entities name on each role column of `source`: the parties
+    each names alone (`named_parties`), else, for a set nothing says the members of, every
+    party on its column (`named_members`).
 
     `harness.pipeline.compilation.shapes` marks a column binding a party outside them `surplus`
     (`binds_unnamed`), and a column absent here, where the requirement names
@@ -361,8 +435,12 @@ def named_by_column(
     """
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
-        for member in named_members(entity, source):
+        parties = named_parties(entity, source, requirement.entities)
+        for member in named_members(entity, source) if parties is None else parties:
             named.setdefault(member.role, set()).add(member.ref)
+        if (group := resolve_group(entity, source)) is not None and group.role in named:
+            # The set's own node is no other party.
+            named[group.role] |= _set_keys(group)
     return {column: frozenset(refs) for column, refs in named.items()}
 
 

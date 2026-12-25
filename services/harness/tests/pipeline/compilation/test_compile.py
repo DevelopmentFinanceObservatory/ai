@@ -39,6 +39,8 @@ from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
+from harness.cards.plan_card.display import card_rows
+from harness.cards.plan_card.populations import share_wholes
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
@@ -1223,6 +1225,274 @@ def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
     )
 
     assert result.ok, result.issues
+
+
+def _to(node: str, label: str) -> ResolvedEntity:
+    return ResolvedEntity(role="destination", ref=node, label=label)
+
+
+def _bound(text: str, *refs: str) -> BoundEntity:
+    return BoundEntity(identity=text, text=text, refs=refs)
+
+
+# A set beside another party on one side: the source's fields, and the names of the set and
+# of the other party.
+_AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
+    "entities": (
+        _to("country/KEN", "Kenya"),
+        _to("country/NGA", "Nigeria"),
+        _to("country/IND", "India"),
+    ),
+    "groups": (ResolvedGroup(role="destination", label="Africa", ref="africa"),),
+    "bound_refs": (
+        _bound("Africa", "africa", "country/KEN", "country/NGA"),
+        _bound("India", "country/IND"),
+    ),
+}
+_AFRICA_AS_TOTAL_AND_INDIA: dict[str, Any] = {
+    "entities": (_to("country/IND", "India"),),
+    "groups": (
+        ResolvedGroup(role="destination", label="Africa (DAC)", ref="africa", total="DACAfrica"),
+    ),
+    "bound_refs": (_bound("Africa", "DACAfrica"), _bound("India", "country/IND")),
+}
+_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS = ResolvedGroup(
+    role="destination",
+    label="Africa",
+    ref="africa",
+    total="DACAfrica",
+    members=("country/KEN", "country/NGA"),
+)
+_DONOR_TOTALS_AND_SAUDI_ARABIA: dict[str, Any] = {
+    "entities": (ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+    "groups": tuple(
+        ResolvedGroup(role="origin", label=label, ref=ref, total=ref)
+        for label, ref in (
+            ("official donors (DAC)", "DACOfficialDonors"),
+            ("private donors (DAC)", "DACPrivateDonors"),
+        )
+    ),
+    "bound_refs": (
+        _bound("official donors", "DACOfficialDonors"),
+        _bound("private donors", "DACPrivateDonors"),
+        _bound("Saudi Arabia", "country/SAU"),
+    ),
+}
+
+
+def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
+    return DatasetRequirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[Entity(name=name, role=role) for name in names],
+        period=Period(start=2022, end=2022),
+        source_spec_id=SPEC_KENYA,
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "names", "role", "kept", "column", "refs"),
+    [
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-by-its-members",
+        ),
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["DACAfrica"],
+            id="set-as-its-total",
+        ),
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa", "India"),
+            "destination",
+            ["DACAfrica", "country/IND"],
+            id="total-and-the-party-beside-it",
+        ),
+        pytest.param(
+            {
+                "entities": (_to("country/KEN", "Kenya"),),
+                "groups": (_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS,),
+            },
+            ("Africa", "Kenya"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["DACAfrica"],
+            id="set-as-its-total-beside-a-member",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            ("official donors", "private donors", "Saudi Arabia"),
+            "donor",
+            ("official donors",),
+            "origin",
+            ["DACOfficialDonors"],
+            id="one-total-of-two",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            ("official donors", "private donors", "Saudi Arabia"),
+            "donor",
+            ("Saudi Arabia",),
+            "origin",
+            ["country/SAU"],
+            id="the-party-beside-the-totals",
+        ),
+    ],
+)
+def test_a_filter_naming_a_set_keeps_no_party_beside_it(
+    build: Callable[..., CompileResult],
+    source: SourceFactory,
+    fields: dict[str, Any],
+    names: tuple[str, ...],
+    role: str,
+    kept: tuple[str, ...],
+    column: str,
+    refs: list[str],
+) -> None:
+    result = _compile_total(
+        build,
+        _reads_names(names, role),
+        source(**fields),
+        kept=EntityIn(names=kept, role=role),
+    )
+
+    assert result.workflow is not None, result.issues
+    (filtered,) = [step for step in result.workflow.steps if step.tool.name == "filter"]
+    assert filtered.args["predicates"] == [
+        {"kind": "category_match", "column": column, "values": refs}
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param((_bound("India", "country/IND"),), id="no-row-for-the-set"),
+        pytest.param(
+            (_bound("Africa", "africa", "country/KEN"), _bound("India", "country/IND")),
+            id="a-party-no-row-binds",
+        ),
+    ],
+)
+def test_a_filter_naming_a_set_of_unknown_members_beside_another_party_is_refused(
+    build: Callable[..., CompileResult], source: SourceFactory, rows: tuple[BoundEntity, ...]
+) -> None:
+    read = source(**_AFRICA_BY_MEMBER_AND_INDIA | {"bound_refs": rows})
+
+    result = _compile_total(
+        build,
+        _reads_names(("Africa", "India"), "recipient"),
+        read,
+        kept=EntityIn(names=("Africa",), role="recipient"),
+    )
+
+    assert _codes(result) == [Code.ENTITY_UNRESOLVED]
+
+
+_THREE_DONORS = ("official donors", "private donors", "Saudi Arabia")
+
+
+@pytest.mark.parametrize(
+    ("fields", "names", "role", "named", "entity", "wholes"),
+    [
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            "India",
+            {"destination": "country/IND"},
+            {"share": "to Africa and India"},
+            id="india",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            _THREE_DONORS,
+            "donor",
+            "official donors",
+            {"origin": "DACOfficialDonors"},
+            {},
+            id="official-donors",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            _THREE_DONORS,
+            "donor",
+            "Saudi Arabia",
+            {"origin": "country/SAU"},
+            {"share": "from official donors, private donors and Saudi Arabia"},
+            id="saudi-arabia",
+        ),
+    ],
+)
+def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
+    build: Callable[..., CompileResult],
+    source: SourceFactory,
+    fields: dict[str, Any],
+    names: tuple[str, ...],
+    role: str,
+    named: str,
+    entity: dict[str, str],
+    wholes: dict[str, str],
+) -> None:
+    """One party's share of the sum over every party of one read, the set's published total
+    or the party beside it. The card names the whole by every party, where it names one."""
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid", entity=named),
+        denominator=RequirementSide(input_id="total"),
+    )
+    total = AggregateRequirement(
+        id="total", input_id="aid", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+    )
+    plan = Plan(
+        question="What share of it all?",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[_reads_names(names, role), total, share],
+        asks=("The share",),
+        answered=(AskAnswer(ask=0, outputs=("share",)),),
+        status=PlanStatus.DRAFT,
+    )
+    translation = build_translation(plan, {"aid": SPEC_KENYA})
+
+    result = build(plan, translation, discovered={"aid": source(**fields)})
+
+    assert result.workflow is not None, result.issues
+    assert result.workflow.steps[-1].args == {"numerator_entity": entity}
+    compiled = plan.with_translation(translation=translation, workflow=result.workflow)
+    assert share_wholes(compiled) == wholes
+
+
+@pytest.mark.parametrize("fields", [_AFRICA_BY_MEMBER_AND_INDIA, _AFRICA_AS_TOTAL_AND_INDIA])
+def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
+    build: Callable[..., CompileResult], source: SourceFactory, fields: dict[str, Any]
+) -> None:
+    """The sum of aid to "Africa and India" keeps every party, and its fetch says so. A read
+    naming Africa alone over the same source is refused, since the sum would add India."""
+    both = _reads_names(("Africa", "India"), "recipient")
+    plan = _total_over(both)
+    translation = build_translation(plan, {both.id: SPEC_KENYA})
+    result = build(plan, translation, discovered={both.id: source(**fields)})
+
+    assert result.workflow is not None, result.issues
+    assert [step.tool.name for step in result.workflow.steps] == ["get_data", "aggregate"]
+    compiled = plan.with_translation(translation=translation, workflow=result.workflow)
+    fetch = next(row for row in card_rows(compiled) if row["id"] == "aid")
+    assert "Africa and India" in str(fetch["label"])
+
+    alone = _compile_total(build, _reads_names(("Africa",), "recipient"), source(**fields))
+    assert _codes(alone) == [Code.SOURCE_WIDER_THAN_REQUIREMENT]
 
 
 def test_a_filter_naming_a_group_keeps_its_members(

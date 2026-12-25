@@ -7,7 +7,14 @@ import typing
 from collections.abc import Mapping
 
 from harness.cards.plan_card.steps import selected_source
-from harness.pipeline.evidence.entities import open_axes_for, resolve_group, resolve_name
+from harness.pipeline.evidence.entities import (
+    named_members,
+    named_parties,
+    open_axes_for,
+    parties_on,
+    resolve_group,
+    resolve_name,
+)
 from harness.plan.model.phrasing import datasets_of, entities_phrase
 from harness.plan.model.plan import Plan, covered, frame_shapes
 from harness.plan.model.requirements import (
@@ -195,7 +202,8 @@ def _populations(requirement: EvidenceRequirement, plan: Plan) -> dict[str, _Pop
     or `None` when a step between narrows them (`_reads_whole`).
 
     A named set a source binds (`SelectedSource.groups`) is named by its
-    label, and an axis a source leaves open for an `across` word reads as
+    label, unless `requirement` names another party beside it there
+    (`_set_beside_others`), and an axis a source leaves open for an `across` word reads as
     `entities_phrase` writes it, uncounted: the whole sits in a card title that
     names a period, which an all-years count would read as. A column holding
     only entities the requirement names holds them by the refs its source
@@ -211,6 +219,9 @@ def _populations(requirement: EvidenceRequirement, plan: Plan) -> dict[str, _Pop
         source = selected_source(dataset.id, plan)
         if source is None:
             continue
+        for column in dict.fromkeys(group.role for group in source.groups):
+            if (mixed := _set_beside_others(dataset, source, column)) is not None:
+                populations.setdefault(column, mixed)
         for group in source.groups:
             identity = group.ref or group.total or group.label
             populations.setdefault(group.role, _Population(group.label, ("group", identity)))
@@ -231,6 +242,26 @@ def _populations(requirement: EvidenceRequirement, plan: Plan) -> dict[str, _Pop
         for column, population in _named_entities(dataset, source).items():
             populations.setdefault(column, population)
     return populations
+
+
+def _set_beside_others(
+    dataset: DatasetRequirement, source: SelectedSource, column: str
+) -> _Population | None:
+    """The population of a role column on which `dataset` names a set of `source` and
+    another party ("Africa and India"), by every name; `None` for a column holding one
+    name."""
+    names = []
+    for entity in dataset.entities:
+        parties = named_parties(entity, source, dataset.entities)
+        if any(
+            one.role == column
+            for one in (named_members(entity, source) if parties is None else parties)
+        ):
+            names.append(entity)
+    if len(names) < 2:
+        return None
+    refs = sorted({one.ref for one in parties_on(source, column)})
+    return _Population(entities_phrase(names), ("named", *refs), named=True)
 
 
 def _named_entities(dataset: DatasetRequirement, source: SelectedSource) -> dict[str, _Population]:

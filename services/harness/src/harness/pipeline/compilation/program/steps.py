@@ -27,7 +27,7 @@ from harness.pipeline.compilation.rolling import (
     with_population,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import named_members, named_parties
 from harness.pipeline.surface.arguments import (
     literal_argument_errors,
     op_spec_errors,
@@ -244,8 +244,10 @@ class StepBuilder(BuildBase):
         named: dict[str, tuple[str, ...]] = {}
         if isinstance(requirement, DatasetRequirement):
             for entity in requirement.entities:
-                for member in named_members(entity, source):
-                    if member.ref not in named.get(member.role, ()):
+                parties = named_parties(entity, source, requirement.entities)
+                for member in named_members(entity, source) if parties is None else parties:
+                    # A total alone on its column is the one party there.
+                    if member.role in columns and member.ref not in named.get(member.role, ()):
                         named[member.role] = (*named.get(member.role, ()), member.ref)
         return Root(spec_id=source.spec_id, columns=frozenset(columns), named=named)
 
