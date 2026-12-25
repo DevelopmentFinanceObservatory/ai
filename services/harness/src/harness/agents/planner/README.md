@@ -39,8 +39,11 @@ chose, else the one the plan being edited reads, else the one the conversation h
 of the plan in, else the one the last turn that showed money used, where every amount of
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
-for a single year bind no later plan over several, and the answer says that its prices
-differ. A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
+for a single year bind no later plan over several. An answer in other prices than the last
+one says so (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
+default give way to current ones over years they are not served for. A plan's default lasts
+the conversation once an answer has shown its figures (`harness.turn.slots.units.show_money`).
+A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
 and takes the unit another fetch of its turn chose. Words
 that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
 money by money is read in current prices unless the user chose a unit or the conversation
@@ -48,7 +51,8 @@ holds both amounts in one, and decides no prices for later reads. Amounts compar
 that cannot all be read in the plan's unit are read in current prices. An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
-reader hears why. A read of a reading that states a unit, measure, code or source goes back
+reader hears why. The words of a later search replace it only where the user's own message names
+prices (`harness.turn.slots.units.prices_in_words`). A read of a reading that states a unit, measure, code or source goes back
 only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,

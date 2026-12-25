@@ -42,6 +42,7 @@ from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentences import failure_cause
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
+from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.execute import (
     _failed_step,
     _log_stop,
@@ -1930,9 +1931,13 @@ async def test_a_growth_frame_is_registered_as_the_change_of_the_value_its_plan_
     assert frames[frame_id_for(_REF_GROWTH)]["change_of"] == frame_id_for(REF_A)
     assert "change_of" not in frames[frame_id_for(REF_A)]
     # The value's unit is the money the turn showed.
-    assert ctx.state[ORCHESTRATOR_MONEY_SHOWN_KEY] == with_money(
-        (), plan_money(ctx.state, _VALUE_AND_GROWTH, ())
-    )
+    money = plan_money(ctx.state, _VALUE_AND_GROWTH, ())
+    assert ctx.state[ORCHESTRATOR_MONEY_SHOWN_KEY] == with_money((), [each.shown for each in money])
+
+    # A run that stopped before its answers showed none.
+    stopped = node_ctx(state={"plan": _VALUE_AND_GROWTH.model_dump_json()})
+    await plan_done.run(stopped, {"frame_refs": [], "frame_ref_steps": []})
+    assert not stopped.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY)
 
 
 def test_a_report_names_an_added_sum_by_the_whole_it_sums(
@@ -1962,11 +1967,15 @@ def test_a_report_names_an_added_sum_by_the_whole_it_sums(
     }
 
 
+@pytest.mark.parametrize("edited", [True, False], ids=["edited", "since-the-last-answer"])
 async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    edited: bool,
 ) -> None:
-    """`execute` hands `plan_done` the notes `answer_notes` writes, after what pricing said of
-    figures an edit moved into other prices, and `plan_done` gives each to the agent under
+    """`execute` hands `plan_done` the notes `answer_notes` writes, after what is said of figures
+    in other prices than an edited plan's or the last answer's, and `plan_done` gives each to the agent under
     `totals`."""
     moved = (
         "The change to the plan moved the figures from constant 2024 US dollars to current ones."
@@ -1976,11 +1985,14 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
         "sum of 74 indicators."
     )
     monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [sentence])
+    if not edited:
+        monkeypatch.setattr(execute_module, "moved_prices", lambda *a: (moved,))
     plan = _planner_plan(schemas=real_schemas)
 
     class _Repricing(_Planner):
         async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-            PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved])
+            if edited:
+                PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved])
             return await super().__call__(**kwargs)
 
     planner = _Repricing([{"plan": plan.model_dump(mode="json"), "summary": {}}])

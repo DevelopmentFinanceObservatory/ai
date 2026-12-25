@@ -175,6 +175,12 @@ ORCHESTRATOR_MONEY_SHOWN_KEY = "orchestrator:money_shown"
 ORCHESTRATOR_MONEY_SHOWN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_MONEY_SHOWN_KEY, load=tuple_of
 )
+# The keys of the parts whose prices a plan decided `default` this turn and no answer has shown
+# money of yet (`harness.turn.slots.units.hold_unshown`), which the turn does not keep.
+ORCHESTRATOR_UNSHOWN_PRICES_KEY = "orchestrator:unshown_prices"
+ORCHESTRATOR_UNSHOWN_PRICES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_UNSHOWN_PRICES_KEY, load=tuple_of
+)
 # The units this turn's fetches chose and may still be reading, as `ShownMoney` JSON, oldest
 # first, so fetches made together agree (`harness.turn.slots.units.last_money`).
 ORCHESTRATOR_MONEY_CHOSEN_KEY = "orchestrator:money_chosen"

@@ -176,7 +176,7 @@ def changed_money(
         return []
     change = move.change
     years = (change.start_year, change.end_year) if isinstance(change, WindowChange) else move.drawn
-    return [edited_money(_price_view(conversation), PartRead(part, block=block), unit, years)]
+    return [edited_money(_price_view(conversation), PartRead(part, block=block), unit, years).shown]
 
 
 async def gated_fetch(

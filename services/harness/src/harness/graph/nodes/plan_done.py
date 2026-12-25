@@ -1257,7 +1257,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 run_id=run.get("run_id") if run else None,
             )
             if not unfinished:
-                show_money(ctx.state, plan_money(ctx.state, plan, stopped))
+                terminal = plan.translation.terminal if plan.translation is not None else ()
+                not_shown = {*stopped, *(step for step in terminal if step not in ran)}
+                show_money(ctx.state, plan_money(ctx.state, plan, not_shown))
             failed = shown_failure(failed, plan, stopped)
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]

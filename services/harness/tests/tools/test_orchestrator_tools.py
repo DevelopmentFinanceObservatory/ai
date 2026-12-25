@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx2
 import pyarrow as pa
@@ -10192,14 +10192,18 @@ class _SeriesSwitch(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this_turn() -> None:
-    """US total ODA was served in constant prices. A fetch over other facets
-    whose series Search refuses is refused, typed, with no data served as
-    searched, and a later fetch over the first facets is still served in
-    constant prices: one unit for the part all turn."""
+@pytest.mark.parametrize("source", ["default", "user"])
+async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_unless_chosen(
+    source: Literal["default", "user"],
+) -> None:
+    """US total ODA was served in constant prices. Search refuses them over other facets: a
+    default gives way there to current prices, saying why, and a unit the user chose is
+    refused. A later fetch over the first facets is still served in constant prices."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    if source == "user":
+        user_prices(ctx.state, [_US_TOTAL_ID], first["unit_served"]["unit"])
     search.refusal = {"code": "requested_option_unavailable"}
 
     other = await tools["fetch"](
@@ -10208,10 +10212,16 @@ async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this
     search.refusal = None
     later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
-    assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
-    assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
-    assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    assert later["frames"] and _fetched_ids(executor, search)[-1] == _served_series(
+        ctx.state, first
+    )
+    if source == "user":
+        assert other["code"] == HarnessCode.UNIT_NOT_SERVED.value
+        assert "frames" not in other
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert other["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
+        assert other["unit_served"]["reason"] and other["prices_note"]
 
 
 @pytest.mark.parametrize(
@@ -10807,17 +10817,17 @@ _PROVENANCE_SCOPE = {**_TREND, "facets": {"provenance": {"ref": "provenance/OECD
         ("first-fails", 1, 2, "default_refused"),
         ("later-headline", 0, 1, "default"),
         ("later-new-facets", 1, 1, "default"),
-        ("later-fails", 1, 1, None),
+        ("later-fails", 1, 2, "default_refused"),
         ("later-turn", 0, 1, "default"),
     ],
 )
 async def test_each_fetch_path_makes_the_calls_the_design_counts(
-    path: str, resolves: int, fetched: int, source: str | None
+    path: str, resolves: int, fetched: int, source: str
 ) -> None:
     """The Search resolves and `get_data` calls of the fetch each path ends
     on: a first trend fetch, one whose series fails, and after a trend
     fetch served in constant prices a headline over the same facets, a fetch
-    over new facets, one whose series fails, which is refused, and a later
+    over new facets, one whose series fails, read as searched, and a later
     turn's first fetch over the same facets, served through the series the
     earlier turn resolved."""
     search = _UnitSearch()
@@ -10839,10 +10849,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
         resolves,
         fetched,
     )
-    if source is None:
-        assert found["code"] == HarnessCode.UNIT_NOT_SERVED.value
-    else:
-        assert found["unit_served"]["source"] == source
+    assert found["unit_served"]["source"] == source
 
 
 class _UndescribedExecutor(_NamingExecutor):

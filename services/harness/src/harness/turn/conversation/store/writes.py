@@ -61,6 +61,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
+    ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
 from harness.turn.store import Cursor, TurnStatus
 
@@ -455,10 +456,16 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
-    # A card's unit change may have added to them this turn.
+    # A card's unit change may have added to them this turn. A default a plan decided is kept
+    # once an answer shows its figures.
+    unshown = set(ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state))
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,
-        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+        {
+            part: decision
+            for part, decision in lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}).items()
+            if part not in unshown or decision["source"] == "user"
+        },
     )
     conversation.turn.unit_defaults = merged_links(
         conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}

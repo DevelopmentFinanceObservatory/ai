@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Literal
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, Final, Literal, NamedTuple
 
 from common.apis.identity_view import is_version_2
 from pydantic import BaseModel, ValidationError
@@ -26,6 +27,7 @@ from harness.cards.units.price_decisions import (
 )
 from harness.cards.units.prices import open_prices
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
+from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.dataset_definition import (
@@ -58,6 +60,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_REREAD_SLOT,
     ORCHESTRATOR_UNIT_SERVED_SLOT,
     ORCHESTRATOR_UNIT_SETTLED_SLOT,
+    ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
 from harness.wire.units import UnitChoice, UnitOffer
 
@@ -236,7 +239,8 @@ def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, An
         ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     ).get(key)
     if turn_or_earlier is None or replaces(decision, turn_or_earlier):
-        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**held, key: dict(decision)})
+        others = {part: each for part, each in held.items() if part != key}
+        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**others, key: dict(decision)})
 
 
 def price_decision_order(state: SessionState) -> list[str]:
@@ -339,15 +343,31 @@ def user_prices(
     )
 
 
+# A message that names a price basis, as "in current dollars", "in 2022 US dollars", "real
+# GDP" or "adjusted for inflation" do. A message it misses leaves the user's earlier choice.
+_NAMES_PRICES: Final = re.compile(
+    r"\b(?:constant|nominal|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
+    r"|real[ -](?:terms|value|gdp|us|dollars?|euros?|pounds?)"
+    r"|(?:current|today's|\d{4})[ -](?:us[ -]?)?"
+    r"(?:dollars?|usd|euros?|eur|pounds?|gbp|prices))\b"
+    r"|\b(?:current|real|\d{4}) (?:us ?)?[$€£]",
+    re.IGNORECASE,
+)
+
+
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
     that search fixed (`prices_bound`), where the conversation holds it in others: the user's
-    newest words are their choice. A part held in none keeps none, since its block says it."""
+    newest words are their choice. The model writes a search, so it replaces a unit the user
+    chose only where the user's own message names prices (`_NAMES_PRICES`). A part held in none
+    keeps none, since its block says it."""
     if not prices_bound(block) or (unit := served_unit(block)) is None:
         return
     held = spec_price_decision(state, spec_id)
     wanted = unit.model_dump(mode="json", exclude_none=True)
     if held is None or held.get("source") not in ("user", "default") or held["unit"] == wanted:
+        return
+    if held["source"] == "user" and not _NAMES_PRICES.search(current_user_message.get() or ""):
         return
     user_prices(state, [spec_id], wanted)
 
@@ -456,11 +476,31 @@ def with_money(shown: Iterable[Any], money: Iterable[ShownMoney]) -> list[dict[s
     return [each.model_dump(mode="json", exclude_none=True) for each in kept.values()]
 
 
-def show_money(state: SessionState, money: Iterable[ShownMoney]) -> None:
-    """Record `money` as shown this turn (`ORCHESTRATOR_MONEY_SHOWN_KEY`)."""
+class PartMoney(NamedTuple):
+    """The money an answer showed a part in."""
+
+    part: Part
+    shown: ShownMoney
+
+
+def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
+    """Record `money` as shown this turn (`ORCHESTRATOR_MONEY_SHOWN_KEY`), and its parts as
+    no longer unshown (`hold_unshown`)."""
     shown = ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)
-    if (kept := with_money(shown, money)) != list(shown):
+    if (kept := with_money(shown, [each.shown for each in money])) != list(shown):
         ORCHESTRATOR_MONEY_SHOWN_SLOT.write(state, kept)
+    unshown = ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state)
+    seen = {each.part.key for each in money}
+    if seen.intersection(unshown):
+        ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, [key for key in unshown if key not in seen])
+
+
+def hold_unshown(state: SessionState, parts: Sequence[str]) -> None:
+    """Record `parts`, the keys of the parts whose prices a plan just decided `default`: no later
+    turn reads the decisions until an answer shows money of the part (`show_money`)."""
+    if parts:
+        unshown = ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state)
+        ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, list(dict.fromkeys([*unshown, *parts])))
 
 
 def last_shown(state: SessionState) -> list[ShownMoney]:

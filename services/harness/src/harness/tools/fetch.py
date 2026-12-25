@@ -814,7 +814,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         }
         if described:
             money = fetched_money(call.state, gated, spec_id, block)
-            if moved := moved_prices(call.state, money, block):
+            if moved := moved_prices(call.state, money):
                 found["prices_note"] = moved[0]
             show_money(call.state, money)
         if unavailable:
