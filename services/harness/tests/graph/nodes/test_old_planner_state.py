@@ -10,7 +10,7 @@ as its recorded answer does, and closes the open turn `abandoned`: its pause is
 dropped, so neither the ask nor the plan card can be answered, and the turn's
 readings are kept on the `/v2` datasets their blocks import to. No network.
 
-`unit_pauses.json` holds the `turn_state` rows of two pauses that offer units, as the
+`fixtures/turn/unit_pauses.json` holds the `turn_state` rows of two pauses that offer units, as the
 version 1 release stores them, each currency's base years as `base_year_min` and
 `base_year_max`: a unit question (`unit_question`) and a plan card with a unit row
 (`plan_card_with_a_unit_row`).
@@ -131,7 +131,7 @@ async def test_a_pause_that_offers_units_by_first_and_last_base_year_loads_and_c
     """The conversation converts, its open turn closed `abandoned`, and each offer of
     the pause loads with its base years as one span and is stored again in that form
     alone."""
-    turn_state = json.loads((FIXTURES / "unit_pauses.json").read_text())[pause]
+    turn_state = json.loads((FIXTURES.parent / "turn" / "unit_pauses.json").read_text())[pause]
     assert '"base_year_min": 1970, "base_year_max": 2024' in json.dumps(turn_state["pending"])
     held = _stored("paused_on_ask.json", PendingInterrupt(adk_id="ask", kind="elicitation"))
     values = StoredValues(turn_state=turn_state, open_turn=held.open_turn)
