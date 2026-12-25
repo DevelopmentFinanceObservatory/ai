@@ -118,6 +118,7 @@ from harness.agents.planner.submit.pins import (
     unrecordable,
     unwindowed_pins,
     unwindowed_slots,
+    with_breakdown_declines,
 )
 from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.sentence_tables import PlanWords
@@ -147,6 +148,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     MAX_DECISION_OPTIONS,
     MAX_DECISION_RATIONALE_CHARS,
@@ -814,7 +816,12 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         else ASK_BREAKDOWNS_SLOT.read(view.state)
     )
     breakdowns = breakdowns_to_keep(listed, answered, requirements_after, sources)
-    whole = sets_read_whole(breakdowns, answered, requirements_after, sources)
+    declining = _breakdowns_declined(patch.declined)
+    carried = _breakdowns_declined(previous.declined) if previous is not None else set()
+    if not in_code:
+        # An answer sent with no decline takes a carried one out (`Plan.amend`).
+        carried -= {answer.ask for answer in patch.answered} - declining
+    whole = sets_read_whole(breakdowns, answered, requirements_after, sources, declined=carried)
     as_stated = requirements_after
     evidence_requirements = _aligned_requirements(evidence_requirements, entries, on_record)
     requirements_after = _aligned_requirements(requirements_after, entries, on_record)
@@ -871,7 +878,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             }
         )
         if in_code:
-            stated = _with_sets_declined(stated, whole)
+            stated = with_breakdown_declines(stated, whole)
         check_asks_keep_their_parties(stated, read_whole=whole)
         check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
@@ -927,6 +934,12 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             view.record_unsupported(cause.operation)
         dropping = _role_dropped_cause(exc)
         if dropping is not None:
+            dropping = _with_sides_read_whole(
+                dropping,
+                ASKS_SLOT.read(view.state),
+                breakdowns,
+                {ask: words for ask, words in whole.items() if ask not in declining | carried},
+            )
             held_sides = sides_held(dropping.dropped, breakdowns, answered, as_stated, whole, pins)
             return _ask_role_dropped(dropping, held=held_sides)
         unknown = _first_year_unknown_cause(exc)
@@ -947,6 +960,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             previous=previous,
             proposer=proposer,
             sources=sources,
+            whole=whole,
         )
     )
     if blocked is not None:
@@ -1318,21 +1332,33 @@ def _asks_unaccounted(exc: AsksUnaccountedError, proposer: Proposer) -> dict[str
     )
 
 
-def _with_sets_declined(plan: Plan, whole: Mapping[int, Collection[BreakdownWord]]) -> Plan:
-    """`plan` with a `BREAKDOWN_NOT_KEPT` decline for each ask whose answer reads a set `whole`
-    (`sets_read_whole`) and that declines none: a plan recorded without one takes it when a
-    card switch revises it, since the switch has no model to add it."""
-    exempt = {
+def _breakdowns_declined(declined: Iterable[Decline]) -> set[int]:
+    """The asks `declined` declines the breakdown of."""
+    return {
         decline.ask_ref
-        for decline in plan.declined
-        if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT
+        for decline in declined
+        if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT and decline.ask_ref is not None
     }
-    added = tuple(
-        Decline(ask=plan.asks[ask], code=UnsupportedOperation.BREAKDOWN_NOT_KEPT, ask_ref=ask)
-        for ask in sorted(whole)
-        if ask not in exempt and ask < len(plan.asks)
-    )
-    return plan.model_copy(update={"declined": (*plan.declined, *added)}) if added else plan
+
+
+def _with_sides_read_whole(
+    exc: AskRoleDroppedError,
+    asks: Sequence[str],
+    breakdowns: Sequence[AskBreakdown],
+    whole: Mapping[int, Collection[BreakdownWord]],
+) -> AskRoleDroppedError:
+    """`exc`, which `Plan` validation raised on the plan's shape alone, naming too each side of
+    `whole` (`sets_read_whole`), so that one refusal states every side an answer drops."""
+    listed = {breakdown.ask: breakdown.by for breakdown in breakdowns}
+    dropped = {
+        ask: tuple(
+            word for word in by if word in exc.dropped.get(ask, ()) or word in whole.get(ask, ())
+        )
+        for ask, by in listed.items()
+        if ask in exc.dropped or ask in whole
+    }
+    together = {ask: listed[ask] for ask in dropped if len(listed[ask]) > 1}
+    return AskRoleDroppedError(asks=asks, dropped=dropped, together=together)
 
 
 def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:

@@ -808,7 +808,7 @@ async def test_the_draft_a_dropped_side_advises_is_admitted(
     one test of the side, so the draft the refusal advises is admitted: a set's own figure with
     its breakdown declined, and a comparison of two parties beside a figure for each."""
     if task_id == _UGANDA_PAIR[0]:
-        _second_flow_to_ghana(monkeypatch)
+        _uganda_served_as(monkeypatch, _UGANDA_PAIR[1][1], "Ghana", "country/GHA")
     ask = AskedOutput(text="figures by year", by=[by])
     refused, arguments_, drafted = await _proposed(task_id, steps, ask)
     assert refused["code"] == "ask_role_dropped"
@@ -886,6 +886,55 @@ def test_a_side_a_read_can_keep_is_not_offered_a_decline(held: list[str], declin
     assert ("breakdown_not_kept" in problem["say"]) is declines
 
 
+async def test_one_refusal_names_every_side_an_answer_drops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A region's own figure totalled by recipient drops the donors, and lists no recipient. One refusal says to keep the
+    donors and decline the rest, and the draft doing both is admitted."""
+    task_id, spec = _UGANDA_AID
+    _uganda_served_as(monkeypatch, spec, "Africa (DAC)", "africa")
+    ask = AskedOutput(text="aid from each donor to each recipient", by=["donor", "recipient"])
+    read = {"id": "read", "op": "read", "spec": spec}
+    total = {"id": "total", "op": "aggregate", "of": "read", "by": "recipient", "ask": [0]}
+
+    refused, body, drafted = await _proposed(task_id, [read, total], ask)
+
+    [dropped] = refused["detail"]["dropped"]
+    assert (dropped["by"], dropped["held"]) == (["donor", "recipient"], ["donor"])
+    [problem] = admission_problems(refused, body, ("read", "total"), drafted)
+    declined = [json.loads(re.findall(r"\{.*\}", problem["say"])[0])]
+    taken, *_ = await _proposed(task_id, [read | {"ask": [0]}], ask, declined=declined)
+    assert taken["outcome"] == "ok", taken
+
+
+@pytest.mark.parametrize(
+    ("alone", "declined", "whole"),
+    [(True, [0], {0: ("recipient",)}), (True, [], {}), (False, [0], {})],
+    ids=["declined", "not-declined", "side-open"],
+)
+def test_a_declined_side_no_source_names_stays_a_set_where_it_is_read_alone(
+    alone: bool, declined: list[int], whole: dict[int, tuple[str, ...]]
+) -> None:
+    draft = Draft.model_validate({"steps": [{**_HEALTH, "ask": [0]}]})
+    [read] = lower(draft, _two_flows("Africa", "Africa", "recipient")).evidence_requirements
+    donor = {"name": "France", "role": "donor"}
+    sides = (
+        {"entities": [donor, {"name": "Africa", "role": "recipient"}], "across": []}
+        if alone
+        else {"entities": [donor], "across": ["recipient"]}
+    )
+
+    found = sets_read_whole(
+        [AskBreakdown(ask=0, by=("recipient",))],
+        [AskAnswer(ask=0, outputs=("health",))],
+        [TypeAdapter(EvidenceRequirement).validate_python(read | sides)],
+        cast(SourceReadings, {}),
+        declined=declined,
+    )
+
+    assert found == whole
+
+
 async def test_a_decline_of_a_side_the_answer_can_list_is_refused() -> None:
     task_id, spec = _UGANDA_AID
     steps = [
@@ -931,34 +980,31 @@ async def _proposed(
     return run.calls[-1]["response"], body, draft.steps
 
 
-def _second_flow_to_ghana(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serve the second flow of `_UGANDA_PAIR` as one to Ghana."""
+def _uganda_served_as(monkeypatch: pytest.MonkeyPatch, spec: str, name: str, node: str) -> None:
+    """Serve the flow to Uganda whose spec_id starts `spec` as one to `name`, the node `node`."""
     served = validate.served_state
 
-    async def to_ghana(*args: Any, **kwargs: Any) -> Any:
+    def renamed(value: Any, *, inside: bool = False) -> Any:
+        if isinstance(value, Mapping):
+            inside = inside or any(
+                str(value.get(key) or "").startswith(spec) for key in ("spec_id", "dataset")
+            )
+            return {
+                key: renamed(one, inside=inside or str(key).startswith(spec))
+                for key, one in value.items()
+            }
+        if isinstance(value, list):
+            return [renamed(one, inside=inside) for one in value]
+        if inside and isinstance(value, str):
+            return value.replace("Uganda", name).replace("country/UGA", node)
+        return value
+
+    async def serve(*args: Any, **kwargs: Any) -> Any:
         found = await served(*args, **kwargs)
-        found.state.update(_to_ghana(found.state))
+        found.state.update(renamed(found.state))
         return found
 
-    monkeypatch.setattr(validate, "served_state", to_ghana)
-
-
-def _to_ghana(value: Any, *, inside: bool = False) -> Any:
-    """`value` with Uganda as Ghana in every entry of the second flow."""
-    second = _UGANDA_PAIR[1][1]
-    if isinstance(value, Mapping):
-        inside = inside or any(
-            str(value.get(key) or "").startswith(second) for key in ("spec_id", "dataset")
-        )
-        return {
-            key: _to_ghana(one, inside=inside or str(key).startswith(second))
-            for key, one in value.items()
-        }
-    if isinstance(value, list):
-        return [_to_ghana(one, inside=inside) for one in value]
-    if inside and isinstance(value, str):
-        return value.replace("Uganda", "Ghana").replace("country/UGA", "country/GHA")
-    return value
+    monkeypatch.setattr(validate, "served_state", serve)
 
 
 def _two_flows(health: str, education: str, side: str) -> Readings:

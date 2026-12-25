@@ -59,14 +59,16 @@ def program_key(plan: Plan) -> str:
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
     """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
     as lowering reads it (`without_removed`), so an edit of it and its lowering see
-    the same steps, and with each breakdown decline `plan` holds: admission adds one to a
-    plan a card switch revises (`harness.agents.planner.submit.chain.admit`)."""
+    the same steps, and with the declines of `plan`: admission adds and takes out breakdown
+    declines on a plan a card switch revises
+    (`harness.agents.planner.submit.pins.with_breakdown_declines`)."""
     draft = without_removed(draft)
+    held = {decline.ask_ref for decline in plan.declined}
     declined = {decline.ask for decline in draft.declined}
     draft = draft.model_copy(
         update={
             "declined": (
-                *draft.declined,
+                *(decline for decline in draft.declined if decline.ask in held),
                 *(
                     Declined(ask=decline.ask_ref, why=decline.code.value)
                     for decline in plan.declined

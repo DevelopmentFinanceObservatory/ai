@@ -226,7 +226,7 @@ def ask_list(asks: Sequence[int]) -> str:
 
 
 def _breakdown_decline_unearned(
-    plan: Plan, previous: Plan | None, view: SessionView, readings: SourceReadings
+    plan: Plan, view: SessionView, whole: Mapping[int, Collection[BreakdownWord]]
 ) -> dict[str, object] | None:
     """Return the refusal for a `BREAKDOWN_NOT_KEPT` decline the turn's search did not earn.
 
@@ -258,11 +258,14 @@ def _breakdown_decline_unearned(
     carried included: an amendment can move the ask's answer to a source
     that holds the parties, or to an output that keeps them. A carried
     decline whose answering pins are the ones it was recorded with gets the
-    answer it got then. A decline carried from `previous` stands where nothing on record
-    says whether the answer reads a set (`_names_unread`), as after a card switch to a
-    count Search has not described.
+    answer it got then. `whole` holds the sides each ask reads as a set's own figure
+    (`sets_read_whole`).
+
+    A revision in code is not checked: admission settles its declines
+    (`with_breakdown_declines`), and no model is there to take one out.
     """
-    carried = {decline.key for decline in previous.declined} if previous is not None else set()
+    if view.revised_in_code():
+        return None
     declines = [
         decline
         for decline in plan.declined
@@ -270,9 +273,6 @@ def _breakdown_decline_unearned(
     ]
     if not declines:
         return None
-    whole = sets_read_whole(
-        plan.ask_breakdowns, plan.answered, plan.evidence_requirements, readings
-    )
     dropped = roles_not_kept(plan, read_whole=whole)
     parties = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
     sources = PIN_SOURCES_SLOT.read(view.state)
@@ -288,8 +288,6 @@ def _breakdown_decline_unearned(
             continue
         outputs = next((a.outputs for a in plan.answered if a.ask == decline.ask_ref), ())
         if decline.ask_ref not in dropped:
-            if decline.key in carried and _names_unread(outputs, requirements, readings):
-                continue
             problems.append(
                 f"ask {decline.ask_ref}'s answer keeps every party the ask breaks down by, so "
                 "it has no breakdown to decline"
@@ -389,10 +387,14 @@ def sets_read_whole(
     answered: Sequence[AskAnswer],
     requirements: Sequence[EvidenceRequirement],
     sources: SourceReadings,
+    *,
+    declined: Collection[int] = (),
 ) -> dict[int, tuple[BreakdownWord, ...]]:
     """The words of each ask of `breakdowns` whose side its answer reads as one set's own
     figure, a region's or a group's: it lists none of the set's countries, whatever step
-    gives it."""
+    gives it. Each ask in `declined` carries a decline of its breakdown from the plan being
+    amended: a side it names one party on, in a source stating no party for the name, is
+    still a set, as after a card switch to a count Search has not described."""
     by_id = {requirement.id: requirement for requirement in requirements}
     outputs = {answer.ask: answer.outputs for answer in answered}
     whole: dict[int, tuple[BreakdownWord, ...]] = {}
@@ -401,11 +403,40 @@ def sets_read_whole(
         words = tuple(
             word
             for word in breakdown.by
-            if (lone := _lone_party(roots, word, sources)) is not None and _is_set(lone, word)
+            if (
+                _is_set(lone, word)
+                if (lone := _lone_party(roots, word, sources)) is not None
+                else breakdown.ask in declined and _party_unread(roots, word, sources)
+            )
         )
         if words:
             whole[breakdown.ask] = words
     return whole
+
+
+def with_breakdown_declines(plan: Plan, whole: Mapping[int, Collection[BreakdownWord]]) -> Plan:
+    """`plan`, a revision made in code, with the `BREAKDOWN_NOT_KEPT` declines its answers
+    call for: one for each ask whose answer drops a side it lists (`roles_not_kept` with
+    `whole`), and none for an ask whose answer keeps every side. The dataset a card switch
+    moves to decides which, a region's own figure or its countries, and no model is there to
+    add a decline or take one out."""
+    dropped = roles_not_kept(plan, read_whole=whole)
+    code = UnsupportedOperation.BREAKDOWN_NOT_KEPT
+    kept = [
+        decline
+        for decline in plan.declined
+        if decline.code is not code or decline.ask_ref is None or decline.ask_ref in dropped
+    ]
+    declining = {decline.ask_ref for decline in kept if decline.code is code}
+    added = [
+        Decline(ask=plan.asks[answer.ask], code=code, ask_ref=answer.ask)
+        for answer in plan.answered
+        if answer.ask in dropped and answer.ask not in declining
+    ]
+    if added:
+        # In the order of the asks, as a plan drafted with them states them.
+        kept = sorted([*kept, *added], key=lambda d: -1 if d.ask_ref is None else d.ask_ref)
+    return plan.model_copy(update={"declined": tuple(kept)})
 
 
 def sides_held(
@@ -477,30 +508,52 @@ def _is_set(lone: _LoneParty, word: BreakdownWord) -> bool:
     )
 
 
+def _named_alone(root: DatasetRequirement, word: BreakdownWord) -> Entity | None:
+    """The one entity `root` names on the side `word` is on, `None` where it names several, a
+    set for its members, or holds that side open. A place named with no role is on the side
+    receiving the flow."""
+    side = flow_word(word)
+    receiving = same_party(flow_word(COUNTRY), side)
+    named = [
+        entity
+        for entity in root.entities
+        if (receiving if entity.role is None else same_party(side, entity.role))
+    ]
+    opened = any(
+        same_party(side, held) or (receiving and across_party(held) == "place")
+        for held in root.across
+    )
+    return None if opened or len(named) != 1 or named[0].members else named[0]
+
+
+def _party_unread(
+    roots: Sequence[DatasetRequirement], word: BreakdownWord, sources: SourceReadings
+) -> bool:
+    """Whether every one of `roots` names one party on the side of `word` and the source of one
+    is not on record or states no party for the name, so nothing says what that party is."""
+    unread = False
+    for root in roots:
+        if (entity := _named_alone(root, word)) is None:
+            return False
+        source = sources.get(root.source_spec_id) if root.source_spec_id is not None else None
+        unread = unread or source is None or not _party_refs(entity, source)
+    return unread
+
+
 def _lone_party(
     roots: Sequence[DatasetRequirement], word: BreakdownWord, sources: SourceReadings
 ) -> _LoneParty | None:
     """The one party every one of `roots` names on the side `word` is on, as the source it pins
     resolves the name, `None` where they name several, or one holds that side open or pins a
-    source not on record. A place named with no role is on the side receiving the flow."""
-    side = flow_word(word)
-    receiving = same_party(flow_word(COUNTRY), side)
+    source not on record (`_named_alone`)."""
     refs: set[str] = set()
     is_set = False
     for root in roots:
-        named = [
-            entity
-            for entity in root.entities
-            if (receiving if entity.role is None else same_party(side, entity.role))
-        ]
-        opened = any(
-            same_party(side, held) or (receiving and across_party(held) == "place")
-            for held in root.across
-        )
+        entity = _named_alone(root, word)
         source = sources.get(root.source_spec_id) if root.source_spec_id is not None else None
-        if opened or len(named) != 1 or named[0].members or source is None:
+        if entity is None or source is None:
             return None
-        members = _party_refs(named[0], source)
+        members = _party_refs(entity, source)
         if len(members) != 1:
             return None
         [ref] = members
@@ -524,20 +577,6 @@ def _holding_dropped(
     members = tuple(word for word in by if word not in whole)
     kept = sum(word not in dropped for word in members)
     return _answer_pin_holding(requirements, outputs, pins, members, kept=kept)
-
-
-def _names_unread(
-    outputs: Sequence[str],
-    requirements: Mapping[str, EvidenceRequirement],
-    sources: SourceReadings,
-) -> bool:
-    """Whether a dataset requirement under `outputs` pins a source that is not on record, or
-    one resolving none of a name the requirement states: `sets_read_whole` then finds no set."""
-    for root in _roots_of(outputs, requirements):
-        source = sources.get(root.source_spec_id) if root.source_spec_id is not None else None
-        if source is None or not all(_party_refs(one, source) for one in root.entities):
-            return True
-    return False
 
 
 def _answer_pin_holding(
@@ -1336,6 +1375,7 @@ def unrecordable(
     previous: Plan | None,
     proposer: Proposer,
     sources: SourceReadings,
+    whole: Mapping[int, Collection[BreakdownWord]],
 ) -> dict[str, object] | None:
     """Return the refusal for a built plan `propose_plan` may not record, or `None`.
 
@@ -1386,7 +1426,7 @@ def unrecordable(
         or _choice_not_offered(statement, referral, view)
         or _combination_unasked(statement, view, previous=previous, sources=sources)
         or _decline_unearned(plan, previous, view)
-        or _breakdown_decline_unearned(statement, previous, view, sources)
+        or _breakdown_decline_unearned(statement, view, whole)
         or _decline_missing(plan, view, proposer)
         or _result_scope_unstated(plan)
         or _rank_roles_expand(stated, sources)
