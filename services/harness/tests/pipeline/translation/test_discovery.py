@@ -4699,7 +4699,15 @@ def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
         ),
         labels={served: label},
     )
-    [reading] = answer.readings(Unit(currency="USD", prices="constant", base_year=2024))
+    requirement = DatasetRequirement(
+        id="oda",
+        decision_ids=["measure"],
+        measure="net ODA",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2015, end=2024),
+        unit=Unit(currency="USD", prices="constant", base_year=2024),
+    )
+    [reading] = answer.readings(requirement)
     assert reading["label"] == expected
 
 
