@@ -214,7 +214,7 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         **({"parameter": argument} if argument is not None else {}),
         **({"cause": problem.cause} if problem.cause is not None else {}),
         **({"alternatives": list(problem.alternatives)} if problem.alternatives else {}),
-        **({"amounts": amounts} if amounts is not None else {}),
+        **({"amounts": amounts} if amounts else {}),
     }
     if problem.action == "fix" and problem.cause in _CODES:
         code = ToolErrorCode(problem.cause)
@@ -245,20 +245,12 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     )
 
 
-# What follows the amounts in the detail of a figure that counts them twice.
-_AMOUNTS_END: Mapping[str, str] = {
-    ToolErrorCode.SERIES_COUNTED_TWICE: ", so adding ",
-    ToolErrorCode.STOCK_ADDED_OVER_YEARS: " is an amount at one date",
-}
-
-
-def _amounts_named(problem: V2Problem) -> str | None:
-    """The amounts `problem` says would count twice, in dfo-apis' own names for them, for the
-    sentence a reader is told (`fix.amounts`). `None` for another cause, and for a detail
-    worded another way."""
-    end = _AMOUNTS_END.get(problem.cause or "")
-    named, found, _ = (problem.detail or "").partition(end) if end is not None else ("", "", "")
-    return fenced_detail(named) if found and named else None
+def _amounts_named(problem: V2Problem) -> list[str]:
+    """The amounts `problem` names (`params.amounts`), in dfo-apis' own words for them, for the
+    sentence a reader is told (`fix.amounts`). Empty where it names none."""
+    stated = problem.params.get("amounts")
+    amounts = stated if isinstance(stated, list) else []
+    return [fenced_detail(each) for each in amounts if isinstance(each, str) and each]
 
 
 _CODES = frozenset(ToolErrorCode)

@@ -770,6 +770,8 @@ class FailureText:
     advice: str | None = None
     # `cause` with a `{fill}` slot for the code's `_FILL_KEYS` value.
     filled: str | None = None
+    # `cause` with a slot for `{one}` and `{other}`, for a fill-in of two values.
+    filled_pair: str | None = None
 
 
 # The longest sentence Studio's Activity log shows whole. It cuts a step's
@@ -1265,17 +1267,22 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "series_counted_twice": FailureText(
         "Some of the figures added here cover the same amounts, and a sum counts them twice",
         "so ask for the total alone or the parts alone",
-        filled="{fill}, and a sum counts amounts twice",
+        filled="The sum has {fill} in it twice",
+        # Whether one includes the other or they overlap, they share amounts.
+        filled_pair="{one} and {other} share amounts, and a sum counts those twice",
     ),
     "stock_added_over_years": FailureText(
         "Adding years of a debt or another amount at one date counts the same money again",
         "so ask for one year or the change between years",
         filled="Adding years of {fill} counts the same money again",
+        # The second is a series inside the first.
+        filled_pair="Adding years of {one} counts the same money again",
     ),
-    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`.
+    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
     "share_part_outside": FailureText(
         PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
-        "so ask for a share of a total that does",
+        "so ask for a share of a total that includes it",
+        filled_pair="{one} is no part of {other}",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"

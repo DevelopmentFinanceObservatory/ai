@@ -397,7 +397,9 @@ def test_a_failure_code_sits_in_one_class_and_in_no_other_table() -> None:
 
 def test_a_code_with_a_sentence_of_its_own_is_a_classed_code() -> None:
     assert set(CODE_SENTENCES) <= set(FAILURE_CLASS)
-    assert set(_FILL_KEYS) == {code for code, text in CODE_SENTENCES.items() if text.filled}
+    assert set(_FILL_KEYS) == {
+        code for code, text in CODE_SENTENCES.items() if text.filled or text.filled_pair
+    }
     assert all(text.filled is None for text in FAILURE_SENTENCES.values())
 
 
@@ -459,12 +461,57 @@ def test_a_share_without_its_part_reads_as_the_compilers_check_of_it() -> None:
     assert failure_cause("share_part_outside").casefold() == f"{compiled}.".casefold()
 
 
-def test_the_amounts_a_figure_counts_twice_are_named_without_their_fence() -> None:
-    fix = {"amounts": "«External debt»"}
+@pytest.mark.parametrize(
+    ("code", "amounts", "said"),
+    [
+        (
+            SERIES_COUNTED_TWICE,
+            ['«"Debt"»', '«"Long-term debt"»'],
+            '"Debt" and "Long-term debt" share amounts',
+        ),
+        (SERIES_COUNTED_TWICE, ['«"Debt" in Kenya»'], 'has "Debt" in Kenya in it twice'),
+        ("stock_added_over_years", ['«"Debt stocks"»'], 'years of "Debt stocks" counts'),
+        (
+            "stock_added_over_years",
+            ['«"Debt stocks"»', '«"Long-term debt"»'],
+            'years of "Debt stocks" counts',
+        ),
+        (
+            "share_part_outside",
+            ['«"Debt stocks" in Kenya»', '«"Debt stocks" in Nigeria»'],
+            '"Debt stocks" in Kenya is no part of "Debt stocks" in Nigeria',
+        ),
+    ],
+)
+def test_the_amounts_of_a_wrong_figure_are_named_without_their_fence(
+    code: str, amounts: list[str], said: str
+) -> None:
+    for mode in _MODES:
+        sentence = failure_sentence(code, mode, {"amounts": amounts})
+        _assert_fits_the_activity_log(sentence)
+        assert said in sentence
 
-    said = failure_sentence("stock_added_over_years", RetryMode.CORRECT_AND_RETRY, fix)
 
-    assert "of External debt counts" in said
+@pytest.mark.parametrize(
+    "code", [SERIES_COUNTED_TWICE, "stock_added_over_years", "share_part_outside"]
+)
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        [],
+        ["«the numerator»", "«the denominator»"],
+        ['«"Debt"»', "«the denominator in Kenya»"],
+        ['«"Debt"»', '«"Debt"»'],
+        ['«"Debt"»', None],
+        ['«"Debt"»', '«"Loans"»', '«"Bonds"»'],
+        ['«"Debt"»', "«Amount_DebtStocks»"],
+        [f'«"{"x" * MAX_SENTENCE_CHARS}"»', f'«"{"y" * MAX_SENTENCE_CHARS}"»'],
+    ],
+)
+def test_amounts_a_sentence_cannot_name_leave_the_general_words(
+    code: str, amounts: list[object]
+) -> None:
+    assert failure_sentence(code, None, {"amounts": amounts}) == failure_sentence(code)
 
 
 @pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
@@ -491,7 +538,7 @@ def _fills(code: str) -> list[Mapping[str, object] | None]:
     """No fix, then fixes whose fill-in fits, overruns the sentence by one
     character or more, or holds what the Activity log cuts at or an identifier."""
     key = _FILL_KEYS.get(code)
-    if key is None:
+    if key is None or CODE_SENTENCES[code].filled is None:
         return [None]
     values: list[object] = ["Kenya", 2023, True, None, "Kenya. Uganda", "a\nb", "country/KEN"]
     values += ["stat_var", "0a1b2c3d4e5f", *("x" * size for size in range(1, MAX_SENTENCE_CHARS))]
