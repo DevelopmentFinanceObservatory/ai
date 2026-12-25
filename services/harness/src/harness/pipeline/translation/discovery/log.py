@@ -31,10 +31,13 @@ from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
     Entity,
+    EvidenceRequirement,
+    FilterRequirement,
     QuotientRequirement,
     RankRequirement,
     ShareOfRequirement,
     inputs_of,
+    keeps_years_alone,
     side_entities,
 )
 from harness.plan.search.envelope import DiscoveryStatus, PartWarning
@@ -1074,17 +1077,34 @@ def _sides_dividing_by_itself(
 def _dividers(
     plan: Plan, requirement_id: str
 ) -> tuple[ShareOfRequirement | QuotientRequirement, ...]:
-    """Each share_of or quotient_of of `plan` reading `requirement_id` as its denominator, directly or through aggregates."""
+    """Each share_of or quotient_of of `plan` reading `requirement_id` as its denominator, directly or through aggregates
+    and filters keeping years alone."""
     found: list[ShareOfRequirement | QuotientRequirement] = []
-    for reader in plan.evidence_requirements:
-        if requirement_id not in inputs_of(reader):
-            continue
+    for reader, read_id in party_readers(plan, requirement_id):
         if isinstance(reader, ShareOfRequirement | QuotientRequirement):
-            if reader.denominator.input_id == requirement_id:
+            if reader.denominator.input_id == read_id:
                 found.append(reader)
         elif isinstance(reader, AggregateRequirement):
             found.extend(_dividers(plan, reader.id))
     return tuple(found)
+
+
+def party_readers(plan: Plan, requirement_id: str) -> list[tuple[EvidenceRequirement, str]]:
+    """Each requirement of `plan` that takes the parties of `requirement_id`, with the id it
+    reads them by: a reader of it, or, past a filter keeping years alone
+    (`keeps_years_alone`), a reader of that filter. Such a filter nothing reads takes them
+    itself, as its rows are shown."""
+    found: list[tuple[EvidenceRequirement, str]] = []
+    for reader in plan.evidence_requirements:
+        if requirement_id not in inputs_of(reader):
+            continue
+        through = (
+            party_readers(plan, reader.id)
+            if isinstance(reader, FilterRequirement) and keeps_years_alone(reader)
+            else []
+        )
+        found += through or [(reader, requirement_id)]
+    return found
 
 
 def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
@@ -1094,13 +1114,12 @@ def summed_by_every_reader(plan: Plan, requirement_id: str) -> bool:
     whether a side is open or names a group's members. Any other reader
     treats the two apart: an aggregate grouped by entity keeps a named side
     per member where it summed an open one, and a rank, a share, a quotient,
-    a join or a filter keys or narrows by the side. True when nothing reads
+    a join or a filter on more than the year (`party_readers`) keys or narrows by the side. True when nothing reads
     `requirement_id`.
     """
     return all(
         isinstance(reader, AggregateRequirement) and GroupBy.ENTITY not in reader.group_by
-        for reader in plan.evidence_requirements
-        if requirement_id in inputs_of(reader)
+        for reader, _ in party_readers(plan, requirement_id)
     )
 
 
@@ -1116,9 +1135,7 @@ def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
     flow.
     """
     sides: set[FlowSide] = set()
-    for reader in plan.evidence_requirements:
-        if requirement_id not in inputs_of(reader):
-            continue
+    for reader, _ in party_readers(plan, requirement_id):
         if not isinstance(reader, RankRequirement):
             return frozenset()
         axis = reader.axis if reader.axis is not None else _sole_role(plan, reader.input_id)

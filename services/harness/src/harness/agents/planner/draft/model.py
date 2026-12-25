@@ -835,6 +835,17 @@ LATEST = re.compile(r"^(?:(\d+) years? before )?latest$")
 _COUNTED_BACK = re.compile(r"^(?:latest-[1-9]\d*|[1-9]\d* years? before latest)$")
 
 
+def year_of(text: str, *, latest: int | None) -> int | None:
+    """The year a draft states as `2019`, `latest` or `5 years before latest`, `latest`
+    being the newest year there is; `None` where `text` states none, or names the newest with
+    `latest` unknown."""
+    if text.isdigit():
+        return int(text)
+    if (match := LATEST.match(text)) is not None and latest is not None:
+        return latest - int(match.group(1) or 0)
+    return None
+
+
 def before_latest(years: int) -> str:
     """The year `years` before the newest, as a draft states it."""
     if years == 0:

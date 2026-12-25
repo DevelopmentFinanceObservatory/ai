@@ -1468,6 +1468,14 @@ def test_every_admission_code_is_said_in_draft_words(code: ProblemCode) -> None:
         assert not any(word in problem["say"] for word in _SERVED_WORDS)
 
 
+def test_a_refusal_of_rolling_years_names_the_first_step_it_covers() -> None:
+    detail = {"issue": "rolling_years_run_out", "requirement_ids": ["oda_years", "share"]}
+
+    [problem] = admission_problems({"code": "invalid_plan", "detail": detail}, {}, ("oda", "share"))
+
+    assert problem["step"] == "oda"
+
+
 @pytest.mark.parametrize("code", ["invalid_plan", "share_of_itself"])
 def test_a_refusal_listing_validation_errors_keeps_admissions_message_per_field(
     code: str,

@@ -55,6 +55,7 @@ from harness.agents.planner.draft.model import (
     inputs,
     share_over,
 )
+from harness.agents.planner.draft.paired_years import with_paired_years
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
@@ -159,13 +160,15 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     check(draft)
     uncovered = _declines_cover(draft, readings)
     draft = without_removed(draft)
-    steps = check(draft)
+    check(draft)
+    draft, unpaired = with_paired_years(draft, readings)
+    steps = {step.id: step for step in draft.steps}
     consumers: dict[str, list[Step]] = {}
     for step in draft.steps:
         for ref in dict.fromkeys(inputs(step)):
             consumers.setdefault(ref, []).append(step)
     state = Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
-    state.problems += uncovered
+    state.problems += uncovered + unpaired
     state.newest = newest_years(state)
     for step in draft.steps:
         _lower_step(state, step)
