@@ -145,8 +145,8 @@ def _by_ask_stored(texts: Mapping[int, str]) -> dict[str, str]:
 
 
 # The session-state slot holding why Search gave no series for a read of the entry's
-# last draft, a `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON` or `UNITS_APART_REASON`, by the number of each
-# ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
+# last draft, a `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNSPLIT_SECTOR_REASON` or
+# `UNITS_APART_REASON`, by the number of each ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
 READ_GAPS_STATE_KEY = "planner:read_gaps"
 READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
     READ_GAPS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
@@ -157,13 +157,17 @@ UNSTATED_REASON = "unstated"
 # What it holds where the ask is by sector and the reading it needs holds one sector with none
 # below it (`CompileIssueCode.SECTOR_UNDIVIDED`).
 ONE_SECTOR_REASON = "one_sector"
+# What it holds where the ask is by sector and the reading it needs names one sector with others
+# below it, and has all its amounts under one code (`CompileIssueCode.SECTOR_UNSPLIT`).
+UNSPLIT_SECTOR_REASON = "unsplit_sector"
 # What it holds where the reads the ask rests on cannot be had in one unit
 # (`HarnessCode.UNIT_NOT_SERVED`), as a ratio's two amounts in constant prices.
 UNITS_APART_REASON = "units_apart"
 
 # The session-state slot holding why the recorded plan declines an ask, by the ask's
 # number, where `UnsupportedOperation` has no code for it: a
-# `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNITS_APART_REASON` or `UNSTATED_REASON`. The plan states
+# `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON`, `UNSPLIT_SECTOR_REASON`,
+# `UNITS_APART_REASON` or `UNSTATED_REASON`. The plan states
 # `unsupported_ask` for such a decline. The reason sits beside the plan because a release rejects a stored plan
 # that holds a code or a field it does not know (`harness.plan.model.plan.stored_plan`),
 # and reads past a state key it does not know. Cleared with the plan (`clear_plan`).

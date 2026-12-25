@@ -51,8 +51,14 @@ from harness.plan.model.requirements import (
     RankRequirement,
     RequirementSide,
 )
-from harness.plan.search.answer import block_source
-from harness.plan.search.families import default_reading, is_family, stat_var_reading
+from harness.plan.search.answer import block_source, source_of_answer
+from harness.plan.search.breakdowns import unsplit_code
+from harness.plan.search.families import (
+    default_reading,
+    is_family,
+    stat_var_reading,
+    varies_along,
+)
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1505,6 +1511,85 @@ def test_a_breakdown_of_a_sector_with_none_below_it_is_a_repair(
     assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
         (CompileIssueCode.SECTOR_UNDIVIDED, "oda")
     ]
+
+
+_HEALTH_ALONE = {"crsPurpose": ("CRSPurposeCode120",)}
+_HEALTH_WIDENED = {"crsPurpose": ("CRSPurposeCode120", "CRSPurposeCode121")}
+
+
+@pytest.mark.parametrize(
+    ("codes", "pathed", "shown", "code"),
+    [
+        (("120",), True, {"served_count": 1}, CompileIssueCode.SECTOR_UNSPLIT),
+        (("120",), True, {"slot_codes": _HEALTH_ALONE}, CompileIssueCode.SECTOR_UNSPLIT),
+        (("120",), True, {"slot_codes": _HEALTH_WIDENED}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120",), True, {"slot_codes": None}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120",), False, {"served_count": 1}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120", "130"), True, {"served_count": 1}, CompileIssueCode.SOURCE_UNUSABLE),
+    ],
+    ids=["one-series", "one-code", "codes-below", "codes-unknown", "no-path", "two-codes"],
+)
+def test_a_breakdown_of_a_divided_sector_is_a_repair_where_its_amounts_sit_under_one_code(
+    compile_question: Callable[..., CompileResult],
+    codes: tuple[str, ...],
+    pathed: bool,
+    shown: dict[str, Any],
+    code: CompileIssueCode,
+) -> None:
+    """Health has sectors below it. A source that lists no purpose axis has all its amounts
+    under one code only where its one series, or the one code its slot admits, shows it."""
+    named = tuple(f"CRSPurposeCode{one}" for one in codes)
+    paths = {one: _PATHS[one] for one in named} if pathed else {}
+    source = _naming_sectors(named, paths, expanded=False)
+    source = source.model_copy(update={"open_axes": (), "served_count": 9, **shown})
+
+    result = _compile_top_sectors(compile_question, source)
+
+    assert [(issue.code, issue.requirement_id) for issue in result.issues] == [(code, "oda")]
+
+
+def test_a_part_stored_before_bound_axes_were_listed_is_not_said_to_hold_one_code() -> None:
+    """Education aid to Kenya as dfo-apis answered it before it listed the axes a definition
+    binds: its 89 variables state 15 purpose codes, and it lists no purpose axis."""
+
+    def axis(prop: str, distinct: int) -> dict[str, Any]:
+        return {"axis": prop, "values": [], "distinct": distinct, "unstated": 0, "summable": True}
+
+    below = ["CRSPurposeCode111", "CRSPurposeCode112", "CRSPurposeCode11110"]
+    spec_id = "spec_e7fca8f45fb677832b5ef1894ff4c6ea"
+    part = {
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": "Gross ODA disbursements to Kenya from 52 providers for education.",
+        "names": [
+            {
+                "kind": "slot",
+                "node": "CRSPurposeCode110",
+                "label": "education",
+                "origin": "asked",
+                "about": "how:crsPurpose",
+            }
+        ],
+        "assumptions": [
+            {
+                "code": "expanded_to_children",
+                "about": "how:crsPurpose",
+                "value": [{"id": code, "label": code} for code in below],
+            }
+        ],
+        "members": {"count": 89, "exact": True, "served": 263},
+        "open_axes": [axis("crsCooperationModality", 9), axis("crsTypeOfFinance", 4)],
+    }
+    definition = {
+        "identity_version": 2,
+        "shape": {"family": "crs", "slots": {"crsPurpose": "CRSPurposeCode110"}},
+    }
+    source = source_of_answer(part, definition=definition).model_copy(
+        update={"code_paths": {"CRSPurposeCode110": ("CRSPurposeCode100", "CRSPurposeCode110")}}
+    )
+
+    assert not varies_along(source, "crsPurpose")
+    assert unsplit_code(BreakdownDimension.SECTOR, source) is None
 
 
 def _unread_purpose(source: SelectedSource) -> SelectedSource:

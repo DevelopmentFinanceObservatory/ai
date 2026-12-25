@@ -43,6 +43,10 @@ class CompileIssueCode(StrEnum):
     # A breakdown by sector of a source that names one code the graph holds nothing
     # below (`harness.plan.search.breakdowns.leaf_code`), which the planner reads whole.
     SECTOR_UNDIVIDED = "sector_undivided"
+    # A breakdown by sector of a source that names one code with others below it, and shows
+    # that all its amounts sit under one (`harness.plan.search.breakdowns.unsplit_code`),
+    # which the planner reads whole.
+    SECTOR_UNSPLIT = "sector_unsplit"
     # A dataset requirement asks for a set's members and its source binds the
     # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
     # which the planner repairs by naming the members or stating `across`.

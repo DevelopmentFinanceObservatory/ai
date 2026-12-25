@@ -76,6 +76,7 @@ from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentence_tables import (
     ONE_SECTOR,
     UNITS_APART,
+    UNSPLIT_SECTOR,
     StopCode,
     decline_reason,
     refusal_sentence,
@@ -92,7 +93,10 @@ from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     DECLINE_REASONS_STATE_KEY,
+    ONE_SECTOR_REASON,
     PLAN_STATE_KEY,
+    READ_GAPS_SLOT,
+    UNSPLIT_SECTOR_REASON,
     current_earlier_blocks,
 )
 from harness.plan.terms.records import RollingIssue
@@ -1185,16 +1189,28 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
 
 
-async def test_a_split_of_a_sector_with_none_below_it_is_declined_for_that_reason(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("constraint", "reason", "words"),
+    [
+        (CompileIssueCode.SECTOR_UNDIVIDED, ONE_SECTOR_REASON, ONE_SECTOR),
+        (CompileIssueCode.SECTOR_UNSPLIT, UNSPLIT_SECTOR_REASON, UNSPLIT_SECTOR),
+    ],
+    ids=["none-below-it", "all-under-one-code"],
+)
+async def test_a_split_of_a_sector_with_no_parts_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch, constraint: CompileIssueCode, reason: str, words: str
 ) -> None:
     """Aid by sector over a reading that holds one sector, which the graph holds nothing
-    below: the program is refused, and the decline after it tells the reader why."""
+    below, or whose amounts all sit under one code: the program is refused, and the decline
+    after it tells the reader why."""
 
     async def describe_nodes(self: Any, dcids: Sequence[str]) -> dict[str, Any]:
-        return {dcid: _lowest_sector(dcid) for dcid in dcids}
+        return {dcid: _top_sector(dcid, divided=divided) for dcid in dcids}
 
+    divided = constraint is CompileIssueCode.SECTOR_UNSPLIT
     monkeypatch.setattr(entry.TranslationCalls, "describe_nodes", describe_nodes)
+    if divided:
+        monkeypatch.setattr(coverage, "unsplit_code", lambda *_: "CRSPurposeCode110")
     read = {"id": "aid", "op": "read", "spec": "spec_9b726782749ae6c578a60f94b37e0305"}
     split = {"id": "split", "op": "aggregate", "of": "aid", "by": "sector", "ask": [0]}
     declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
@@ -1205,13 +1221,14 @@ async def test_a_split_of_a_sector_with_none_below_it_is_declined_for_that_reaso
         task_id="aggregate-total-education-oda-kenya-all-providers",
     )
 
-    ((_, run),) = runs
+    ((state, run),) = runs
     (answered,) = _answers(model.requests[1])
     [problem] = answered["problems"]
     assert problem["step"] == "aid"
-    assert repair_words(CompileIssueCode.SECTOR_UNDIVIDED) in problem["say"]
+    assert repair_words(constraint) in problem["say"]
+    assert READ_GAPS_SLOT.read(state) == {0: reason}
     assert run.closing is not None
-    assert ONE_SECTOR in refusal_sentence(run.closing)
+    assert words in refusal_sentence(run.closing)
 
 
 async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_that_reason(
@@ -1237,8 +1254,9 @@ async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_tha
     assert UNITS_APART in refusal_sentence(run.closing)
 
 
-def _lowest_sector(dcid: str) -> CodeNode:
-    """`dcid` as the graph's node door answers a purpose code with no parent and no children."""
+def _top_sector(dcid: str, *, divided: bool) -> CodeNode:
+    """`dcid` as the graph's node door answers a purpose code with no parent, `divided` where
+    it has children."""
     return CodeNode.model_validate(
         {
             "built_from": {},
@@ -1253,7 +1271,7 @@ def _lowest_sector(dcid: str) -> CodeNode:
             "gaps": [],
             "kind": "code",
             "label": None,
-            "links": {},
+            "links": {"children": f"/api/graph/node/{dcid}/children"} if divided else {},
             "ref": dcid,
             "types": ["CRSPurposeCodeEnum"],
         }
@@ -1779,6 +1797,7 @@ _REPAIRED = {
     "rank_axis_required",
     "rank_reduction_required",
     "sector_undivided",
+    "sector_unsplit",
     "share_axis_required",
     "share_key_unknown",
     "window_outside_period",

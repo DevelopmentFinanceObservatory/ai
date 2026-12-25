@@ -71,6 +71,11 @@ KEPT_KINDS: frozenset[str] = frozenset(
     )
 )
 
+# The change to a program that asks a read for sectors it does not have.
+_TOTAL_NO_SECTORS = (
+    "total the read with no sector in by or over for the asks that need no sectors, and "
+    "decline the asks by sector"
+)
 # What a step can change for each compile issue a `requirement_needs_repair`
 # referral names, in the draft's words; the referral's own `repair` names the
 # lowered plan's fields.
@@ -93,10 +98,8 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "every member of a side, as World does for countries, name no party there and list "
         "the side in across"
     ),
-    CompileIssueCode.SECTOR_UNDIVIDED: (
-        "total the read with no sector in by or over for the asks that need no sectors, and "
-        "decline the asks by sector"
-    ),
+    CompileIssueCode.SECTOR_UNDIVIDED: _TOTAL_NO_SECTORS,
+    CompileIssueCode.SECTOR_UNSPLIT: _TOTAL_NO_SECTORS,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "use a reading open on the side receiving the flow, such as recipient, or read by "
         "measure across that side; where the ask is about the side giving it, decline the ask"
@@ -488,10 +491,7 @@ def _dropped_side_problems(
     comparison, which holds no side whatever it compares, or in place of the total. Where no
     read holds a side it drops, the ask keeps its step and declines the breakdown."""
     drafted = {step.id: step for step in steps}
-    reads = {
-        step.id: [ref for ref in (step.of, step.with_, step.per) if ref is not None]
-        for step in steps
-    }
+    reads = {step.id: _inputs(step) for step in steps}
     lowered = {str(r.get("id")): r for r in arguments.get("evidence_requirements") or ()}
     problems = []
     for dropped in detail.get("dropped") or ():
@@ -613,22 +613,51 @@ def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[
     return problems
 
 
-def _apart_problem(step: Step, code: str) -> dict[str, Any] | None:
-    """The problem of a `step` pairing two results whose prices or currencies no operation
-    states in one unit: its fix is a join of the two, which shows both by year and
-    computes nothing between them. None for a step that pairs no two results."""
+def _apart_problem(step: Step, code: str, steps: Sequence[Step]) -> dict[str, Any] | None:
+    """The problem of a `step` of a draft of `steps` pairing two results whose prices or
+    currencies no operation states in one unit: its fix is a join of the two, which shows both
+    by year and computes nothing between them. No step reads a join, so the words leave out
+    each step reading `step`, with those only they read (`_left_out`), and the join answers
+    their asks. None for a step that pairs no two results."""
     other = step.with_ or step.per
     if step.of is None or other is None:
         return None
+    left_out = _left_out(step, steps)
+    asks = sorted({*step.ask, *(ask for reader in left_out for ask in reader.ask)})
+    say = (
+        f"{step.id} computes between {step.of} and {other}, whose figures no operation can state "
+        "in one unit. Send the fix's join in its place"
+    )
+    if left_out:
+        names = " and ".join(reader.id for reader in left_out)
+        say += f" and leave out {names}, since no step can read a join"
+    say += ". It shows both side by side, by year."
     return problem(
         step.id,
         "",
         code,
-        f"{step.id} computes between {step.of} and {other}, whose figures no operation can state "
-        "in one unit. Send the fix's join in its place: it shows both side by side, year by "
-        "year, with no calculation between them.",
-        [{"id": step.id, "op": "join", "of": step.of, "with": other, "ask": list(step.ask)}],
+        say,
+        [{"id": step.id, "op": "join", "of": step.of, "with": other, "ask": asks}],
     )
+
+
+def _left_out(paired: Step, steps: Sequence[Step]) -> list[Step]:
+    """The steps of a draft that go when `paired` becomes a join: each one reading it, through
+    others too, and each step answering no ask that only those read."""
+    joined = {paired.of, paired.with_, paired.per}
+    gone = {paired.id}
+    for step in steps:
+        if not gone.isdisjoint(_inputs(step)):
+            gone.add(step.id)
+    for step in reversed(steps):
+        readers = [reader.id for reader in steps if step.id in _inputs(reader)]
+        if readers and not step.ask and step.id not in joined and gone.issuperset(readers):
+            gone.add(step.id)
+    return [step for step in steps if step.id in gone and step.id != paired.id]
+
+
+def _inputs(step: Step) -> list[str]:
+    return [ref for ref in (step.of, step.with_, step.per) if ref is not None]
 
 
 def translation_problems(
@@ -652,7 +681,8 @@ def translation_problems(
     if kind == ReferralKind.REQUIREMENT_UNMEETABLE:
         paired = draft_step(str(translation.get("unreconciled") or ""), ids)
         apart = next(
-            (_apart_problem(drafted, kind) for drafted in steps if drafted.id == paired), None
+            (_apart_problem(drafted, kind, steps) for drafted in steps if drafted.id == paired),
+            None,
         )
         say = (
             f"{step} cannot be served as written: {reason}. Read a listed reading that "

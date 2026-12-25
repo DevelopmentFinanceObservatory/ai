@@ -6081,7 +6081,13 @@ _IDA = Entity(name="IDA", role="creditor")
             id="places-summed-away",
         ),
         pytest.param(
-            ("creditor",), (_IDA,), (), None, (GroupBy.PERIOD,), (), id="one-creditor-totalled"
+            ("creditor",),
+            (_IDA,),
+            (),
+            None,
+            (GroupBy.PERIOD,),
+            ("creditor",),
+            id="one-creditor-totalled",
         ),
         pytest.param(
             ("creditor",),

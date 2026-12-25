@@ -187,6 +187,7 @@ from harness.plan.state.plan_slots import (
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
     UNITS_APART_REASON,
+    UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
     clear_plan,
     windowed_origins,
@@ -1048,6 +1049,8 @@ class _Run:
         gap = translation.get("gap")
         if translation.get("constraint") == CompileIssueCode.SECTOR_UNDIVIDED.value:
             gap = ONE_SECTOR_REASON
+        elif translation.get("constraint") == CompileIssueCode.SECTOR_UNSPLIT.value:
+            gap = UNSPLIT_SECTOR_REASON
         elif (
             translation.get("kind") == ReferralKind.REQUIREMENT_UNMEETABLE.value
             and translation.get("stop_code") == HarnessCode.UNIT_NOT_SERVED.value

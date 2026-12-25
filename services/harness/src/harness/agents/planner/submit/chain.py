@@ -111,6 +111,7 @@ from harness.agents.planner.submit.pins import (
     entity_refs,
     pinned_sources,
     repinned_decisions,
+    sets_read_whole,
     statement,
     unrecordable,
     unwindowed_pins,
@@ -173,6 +174,7 @@ from harness.plan.model.decisions import (
 from harness.plan.model.plan import (
     DecisionPick,
     Plan,
+    check_asks_keep_their_parties,
     check_shares_state_their_whole,
     check_wholes_span_their_totals,
     licensed_include,
@@ -793,12 +795,13 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         and requirement.id in targets
         and requirement.source_spec_id != targets[requirement.id].spec_id
     }
+    answered = patch.answered or (previous.answered if previous is not None else ())
+    # Read off the pins as stated: the source of an aligned one may not be on record.
+    breakdowns = breakdowns_to_keep(
+        ASK_BREAKDOWNS_SLOT.read(view.state), answered, requirements_after, sources
+    )
     evidence_requirements = _aligned_requirements(evidence_requirements, entries, on_record)
     requirements_after = _aligned_requirements(requirements_after, entries, on_record)
-    answered = patch.answered or (previous.answered if previous is not None else ())
-    breakdowns = breakdowns_to_keep(
-        ASK_BREAKDOWNS_SLOT.read(view.state), answered, requirements_after, on_record
-    )
     try:
         if previous is not None:
             plan = previous.amend(
@@ -851,6 +854,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 "projection_asked": licence.projection,
             }
         )
+        whole = sets_read_whole(statement(stated, to_origin={}, alignments=entries), sources)
+        check_asks_keep_their_parties(stated, read_whole=whole)
         check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
