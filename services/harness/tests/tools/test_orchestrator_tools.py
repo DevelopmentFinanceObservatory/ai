@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, override
 
 import httpx2
 import pyarrow as pa
@@ -66,6 +66,7 @@ from harness.cards.records.text import SearchReading, loose_match_notes, render_
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
 from harness.cards.units import changes as changes_
+from harness.cards.units import moves
 from harness.cards.units.offer import served_unit, unit_offer
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
@@ -113,6 +114,8 @@ from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.summaries import presentation_refusal_outcome, requested_spec
 from harness.studio.edit.decide import record_revision
+from harness.studio.edit.gate import gated_fetch, read_change
+from harness.studio.edit.reads import Read
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
 from harness.tools import budgets
@@ -148,6 +151,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
 )
 from harness.turn.slots.searches import store_search
@@ -163,10 +167,15 @@ from harness.turn.slots.units import (
     units_served,
     user_prices,
 )
-from harness.wire.cards import CompositionActor
+from harness.wire.cards import (
+    CompositionActor,
+    CompositionBlock,
+    CompositionCounts,
+    CompositionManifest,
+)
 from harness.wire.frames import StepStatus, component_revised
 from harness.wire.requests import AddOp, MutationOp
-from harness.wire.units import UnitChoice, UnitPrices
+from harness.wire.units import ApplyChange, UnitChoice, UnitPrices, WindowChange
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
@@ -213,6 +222,7 @@ from ..support.tools.orchestrator_tools import (
     _next_turn,
     _resolver,
     _searched_parts,
+    _set_on,
     _unit_requests,
     _UnitSearch,
     as_asked,
@@ -10925,32 +10935,104 @@ async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
     assert all("scope" not in args for args in reads), reads
 
 
-async def test_a_chart_over_other_years_in_default_prices_offers_its_changes() -> None:
-    """ODA to Ghana was found over 2022 alone. A fetch of 2015 to 2022 with no new search
-    reads route 5's copy, over those years, of the series in the default constant prices.
-    The recorded chart drawn on that copy offers other currencies, years and places."""
-    recorded = json.loads(
-        (Path(__file__).parents[1] / "fixtures/turn/years_of_a_priced_dataset.json").read_text()
-    )
-    search = _UnitSearch()
-    searched, _, copied = (
-        search.hold(StubDataset(**{**held, "made_by": tuple(held["made_by"])}))
-        for held in recorded["datasets"]
-    )
-    # Every edit is answered as recorded, by the dataset it made.
-    search.search._edits = None
-    tools, first, executor = await _searched_parts(search, searched)
+def _recorded_yearly_chart() -> dict[str, Any]:
+    """The recorded turn that charted ODA to Ghana from 2015 to 2022 on a search of 2022
+    alone: the three datasets it read, the version and the drawn card."""
+    path = Path(__file__).parents[1] / "fixtures/turn/years_of_a_priced_dataset.json"
+    return json.loads(path.read_text())
+
+
+class _RecordedEdits(_UnitSearch):
+    """`_UnitSearch` holding the recorded datasets of ODA to Ghana. An edit of one that the
+    recording lacks stores the dataset described as the recording describes one in the same
+    prices, over the years and recipient the edit sets."""
+
+    def __init__(self, recorded: Mapping[str, Any]) -> None:
+        super().__init__()
+        self.searched, self.priced, self.copied = (
+            self.hold(StubDataset(**{**held, "made_by": tuple(held["made_by"])}))
+            for held in recorded["datasets"]
+        )
+
+    @override
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
+        base = self.search.datasets[body["base"]]
+        definition = _set_on(base.definition, body.get("set") or {}, body.get("clear") or ())
+        dataset = minted_id(definition)
+        part = copy.deepcopy(dict(base.part))
+        if "unit" in (body.get("set") or {}):
+            part = copy.deepcopy(dict(self.search.datasets[self.priced].part))
+        part["dataset"] = {"id": dataset, "href": f"/v2/datasets/{dataset}"}
+        window = definition["window"]
+        part["coverage"] |= {"from": window["from"], "to": window["to"]}
+        (place,) = definition["roles"]["recipient"]
+        for name in part["names"]:
+            if name["kind"] == "recipient":
+                name |= {"node": place, "label": place.removeprefix("country/")}
+        return StubDataset(part=part, definition=definition, made_by=(dict(body),))
+
+
+_GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
+_TO_KENYA = {"entities": {"recipient": ["country/KEN"]}}
+_BY_METHOD = {"facets": {"measurementMethod": {"ref": "dcAggregate/Sum"}}}
+_IN_CURRENT = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize(
+    ("scope", "unit", "years", "place"),
+    [
+        pytest.param(_GHANA_YEARS, _CONSTANT_2024, (2015, 2022), "country/GHA", id="years-priced"),
+        pytest.param(
+            {"window": {"kind": "range", "start_year": 2021, "end_year": 2021}},
+            _IN_CURRENT,
+            (2021, 2021),
+            "country/GHA",
+            id="years",
+        ),
+        pytest.param(_TO_KENYA, _IN_CURRENT, (2022, 2022), "country/KEN", id="places"),
+        pytest.param(
+            {**_GHANA_YEARS, **_TO_KENYA},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/KEN",
+            id="places-priced",
+        ),
+        pytest.param(_BY_METHOD, _IN_CURRENT, (2022, 2022), "country/GHA", id="facets"),
+        pytest.param(
+            {**_GHANA_YEARS, **_BY_METHOD},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/GHA",
+            id="facets-priced",
+        ),
+    ],
+)
+async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it_draws(
+    scope: dict[str, Any], unit: dict[str, Any], years: tuple[int, int], place: str
+) -> None:
+    """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
+    reads route 5's copy, of the series in constant prices over several years. The card
+    drawn on the copy offers currencies, years and places of that copy, in its prices, and
+    no search is said to have found it. A change of its years then reads an edit of the
+    copy, so it keeps the prices shown."""
+    recorded = _recorded_yearly_chart()
+    search = _RecordedEdits(recorded)
+    tools, first, executor = await _searched_parts(search, search.searched)
     conversation = ConversationState(conversation_id="c1")
     ctx = _next_turn(conversation, first.state, 2)
-    years = {"kind": "range", "start_year": 2015, "end_year": 2022}
 
-    found = await tools["fetch"](searched, ctx, edit=_edit({"window": years}))
+    found = await tools["fetch"](search.searched, ctx, edit=_edit(scope))
 
     (read,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert read == {"spec_id": copied}
+    copied = read["spec_id"]
+    assert (copied == search.copied) is (scope == _GHANA_YEARS)
     assert copied not in json.dumps(found)
+    assert copied not in ctx.state.get(ORCHESTRATOR_SPECS_KEY, {})
     keep_turn_records(conversation, ctx.state)
     version, component = recorded["version"], recorded["card"]
+    version["dataset"]["id"] = copied
+    component["provenance"]["inputs"][0]["spec_id"] = copied
+    component["fact_summary"]["window"] = {"start": str(years[0]), "end": str(years[1])}
     frame = {"spec_id": copied, "content_version": version["id"]}
     manifest = {"version": version, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
     lineage = CardLineage(
@@ -10966,16 +11048,77 @@ async def test_a_chart_over_other_years_in_default_prices_offers_its_changes() -
     block = blocks.get(card.spec_id)
     card = card_unit.encoded(card, block, intent=recorded["intent"], component=component)
 
-    unit = changes_.card_unit_change(card, block)
+    offered_units = changes_.card_unit_change(card, block)
     changes = changes_.card_changes(
         card, block, fact_summary=component["fact_summary"], places=True
     )
 
-    assert unit is not None
-    assert {currency.code for currency in unit.offer.currencies} == {"USD", "GHS"}
+    assert offered_units is not None
     assert changes is not None
-    assert changes.window is not None
-    assert (changes.window.start_year, changes.window.end_year) == (2015, 2022)
+    assert offered_units.spec_id == changes.spec_id == card.drawn == copied
+    assert offered_units.offer.start.model_dump(mode="json", exclude_none=True) == unit
     assert [
         (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
-    ] == [("destination", ["country/GHA"])]
+    ] == [("destination", [place])]
+    if years[0] == years[1]:
+        assert changes.window is None
+        return
+    assert changes.window is not None
+    assert (changes.window.start_year, changes.window.end_year) == years
+
+    moved = await _years_changed(search, conversation, component, card, (2018, 2021))
+
+    assert moved["roles"]["recipient"] == [place]
+    assert moved["window"] == {"kind": "range", "from": 2018, "to": 2021}
+    assert moved["unit"] == unit
+
+
+async def _years_changed(
+    search: _UnitSearch,
+    conversation: ConversationState,
+    component: Mapping[str, Any],
+    card: card_unit.UnitCard,
+    years: tuple[int, int],
+) -> dict[str, Any]:
+    """The definition of the dataset a change of `card`, drawn as `component`, to `years`
+    reads through the price gate, as the user's change of the card does."""
+    component_id = component["component_id"]
+    canvas = CompositionManifest(
+        composition_id="cps_1",
+        revision=1,
+        actor=CompositionActor.MODEL,
+        blocks=[
+            CompositionBlock(
+                component_id=component_id, revision=1, type="line_chart", title="ODA to Ghana"
+            )
+        ],
+        counts=CompositionCounts(all=1, stats=0, tables=0, charts=1, notes=0),
+    )
+    entry = {
+        card_unit.CARD_UNIT_KEY: card.as_json(),
+        "fact_summary": component["fact_summary"],
+        "type": "line_chart",
+    }
+    pick = ApplyChange(
+        component_id=component_id,
+        spec_id=card.spec_id,
+        change=WindowChange(kind="window", start_year=years[0], end_year=years[1]),
+    )
+    move = await moves.change_move(
+        canvas,
+        {component_id: entry},
+        conversation.turn.specs,
+        conversation.turns,
+        "c1",
+        pick,
+        reader=None,
+        definitions=conversation.held_definition,
+    )
+    assert isinstance(move, moves.ChangeMove), move
+    read = await read_change(search, move, conversation)
+    assert isinstance(read, Read)
+    executor = FakeExecutor()
+    gated = await gated_fetch(search, executor, conversation, move, move.card, read, None)
+    assert not isinstance(gated, str), gated
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    return search.definition(sent["spec_id"])
