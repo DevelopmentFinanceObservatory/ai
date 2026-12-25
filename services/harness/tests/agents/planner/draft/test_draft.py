@@ -345,11 +345,12 @@ async def _lowered_and_compiled(
     spec: str,
     steps: list[dict[str, Any]],
     *asks: AskedOutput,
+    read: Mapping[str, Any] | None = None,
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """The requirements by id, and each compiled step's arguments by id, of a draft of
     `steps` for `asks` over task `task_id`'s recording, its read `oda` pinned to the
-    reading whose spec_id starts `spec`, the planner's calls answered by `surface` of the
+    reading whose spec_id starts `spec` and stating `read`, the planner's calls answered by `surface` of the
     recording where given. Fails where admission or the compiler refuses."""
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
@@ -357,7 +358,8 @@ async def _lowered_and_compiled(
     asked = task.model_copy(update={"asks": list(asks)})
     readings = Readings.from_state((await validate.served_state(asked, recording)).state)
     [pin] = [spec_id for spec_id in readings.readings if spec_id.startswith(spec)]
-    draft = Draft.model_validate({"steps": [{"id": "oda", "op": "read", "spec": pin}, *steps]})
+    oda = {"id": "oda", "op": "read", "spec": pin, **(read or {})}
+    draft = Draft.model_validate({"steps": [oda, *steps]})
     proposal = lower(draft, readings)
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
@@ -372,6 +374,28 @@ async def _lowered_and_compiled(
         {r["id"]: r for r in proposal.evidence_requirements},
         {step.id: step.args for step in plan.workflow.steps},
     )
+
+
+async def test_the_total_of_the_latest_five_years_plans_a_window_the_data_moves() -> None:
+    """A question for the total of the latest five years, with the read stating the count
+    alone: the plan is admitted and compiles to a filter whose two years are relative."""
+    ask = AskedOutput(text="total over the latest five years", over=("donor",), across_years=True)
+
+    requirements, steps = await _lowered_and_compiled(
+        "aggregate-total-aid-kenya-all-years",
+        "spec_4208b1033",
+        [{"id": "total", "op": "aggregate", "of": "oda", "ask": 0}],
+        ask,
+        read={"last": 5},
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+    )
+
+    assert requirements["total"]["input_id"] == "oda_years"
+    assert [
+        (predicate["op"], predicate["rolling"]["offset"])
+        for predicate in steps["oda_years"]["predicates"]
+    ] == [("gte", -4), ("lte", 0)]
+    assert steps["total"]["aggregation"] == "sum"
 
 
 class RoundTripWarning(UserWarning):
@@ -746,8 +770,8 @@ def _named_oda_readings() -> Readings:
     [
         (True, {}, {"window_start": 0, "window_end": 0}),
         (False, {}, None),
-        (True, {"from": "latest-4"}, {"window_start": -4, "window_end": 0}),
-        (False, {"from": "latest-4"}, None),
+        (True, {"last": 5}, {"window_start": -4, "window_end": 0}),
+        (False, {"last": 5}, None),
         (True, {"to": "2020"}, None),
     ],
     ids=[
@@ -777,6 +801,105 @@ def test_a_latest_bound_follows_the_newest_data(
     assert lower(project(lowered, readings), readings).evidence_requirements[1] == rank
 
 
+def _year_kept(op: str, year: int, offset: int) -> dict[str, Any]:
+    rolling = {"anchor": "latest", "offset": offset}
+    return {"kind": "period_threshold", "op": op, "year": year, "rolling": rolling}
+
+
+@pytest.mark.parametrize(
+    ("stated", "start", "back"),
+    [
+        ({"last": 5}, 2020, -4),
+        ({"last": 1}, 2024, 0),
+        ({"from": "latest", "to": "latest"}, 2024, 0),
+    ],
+    ids=["five", "one", "from-the-latest"],
+)
+@pytest.mark.parametrize("across", [("donor",), ("country",)], ids=["donors", "countries"])
+def test_a_read_of_its_latest_years_counts_them_from_the_newest_year(
+    stated: dict[str, Any], start: int, back: int, across: tuple[str, ...]
+) -> None:
+    """The server keeps the years by a filter whose two ends move with the newest year,
+    and every step reads through it."""
+    readings = _oda_readings()
+    (spec, reading), *_ = readings.readings.items()
+    held = dataclasses.replace(reading, across=across)
+    readings = dataclasses.replace(readings, readings={spec: held})
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": spec, **stated}],
+            "steps": [
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": 0},
+                {"id": "large", "op": "filter", "of": "oda", "keep": [">1e9"], "ask": 1},
+            ],
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    assert by_id["oda"]["period"] == {"start": start, "end": 2024}
+    assert by_id["oda"]["period_end_open"] is True
+    assert by_id["oda_years"]["input_id"] == "oda"
+    assert by_id["oda_years"]["predicates"] == [
+        _year_kept("gte", start, back),
+        _year_kept("lte", 2024, 0),
+    ]
+    reached = by_id["total"]["input_id"]
+    assert reached == ("oda_countries" if across == ("country",) else "oda_years")
+    assert by_id[reached]["input_id"] == ("oda_years" if across == ("country",) else "oda")
+    assert by_id["large"]["input_id"] == "oda_years"
+    projected = project(lowered, readings)
+    read = next(step for step in projected.steps if step.id == "oda")
+    assert (read.last, read.from_, read.to) == (1 - back, None, None)
+    assert lower(projected, readings).evidence_requirements == lowered.evidence_requirements
+
+
+def test_the_years_of_a_read_that_answers_alone_are_summed_through_its_filter() -> None:
+    readings = _oda_readings()
+    (spec, reading), *_ = readings.readings.items()
+    readings = dataclasses.replace(
+        readings,
+        asks=(Ask(text="total", across_years=True),),
+        readings={spec: dataclasses.replace(reading, across=())},
+    )
+
+    lowered = lower(
+        Draft.model_validate({"reads": [{"id": "oda", "spec": spec, "last": 5, "ask": 0}]}),
+        readings,
+    )
+
+    total = lowered.evidence_requirements[-1]
+    assert (total["kind"], total["input_id"]) == ("aggregate", "oda_years")
+
+
+@pytest.mark.parametrize(
+    ("years", "code"),
+    [
+        ({"from": "latest-5"}, ("from", "bad_year")),
+        ({"from": "4 years before latest", "to": "latest"}, ("from", "bad_year")),
+        ({"last": 5, "from": "2020"}, ("last", "bad_value")),
+        ({"last": 5, "to": "latest"}, ("last", "bad_value")),
+    ],
+)
+@pytest.mark.parametrize("counts", ["read", "ranking"])
+def test_a_first_year_counted_back_to_the_newest_is_refused(
+    years: dict[str, Any], code: tuple[str, str], counts: str
+) -> None:
+    """A read or a ranking states how many latest years it takes, by `last` alone."""
+    spec = "spec_00000000000000000000000000000000"
+    read = {"id": "oda", "spec": spec} | (years if counts == "read" else {})
+    top = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": 0}
+    draft = Draft.model_validate(
+        {"reads": [read], "steps": [top | (years if counts == "ranking" else {})]}
+    )
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    assert [(p.field, p.code) for p in raised.value.problems] == [code]
+
+
 @pytest.mark.parametrize(
     ("to", "rolling"),
     [
@@ -798,7 +921,13 @@ def test_a_growth_between_latest_bounds_rolls(to: str, rolling: dict[str, Any] |
         steps=(
             Step(id="oda", op="read", spec="spec_00000000000000000000000000000000", to=to),
             Step.model_validate(
-                {"id": "change", "op": "change_over", "of": "oda", "ask": 0, "from": "latest-5"}
+                {
+                    "id": "change",
+                    "op": "change_over",
+                    "of": "oda",
+                    "ask": 0,
+                    "from": "5 years before latest",
+                }
             ),
         )
     )

@@ -12,6 +12,7 @@ from harness.agents.planner.draft.lower_ops import (
     add,
     derived_breakdown,
     free_id,
+    latest_years,
     place_level,
     year_of,
 )
@@ -120,6 +121,10 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         open_end = step.to == "latest"
     if start is None or end is None:
         return
+    # A read from the newest year on is its one latest year, as `last` counts them.
+    last = step.last or (1 if open_end and step.from_ == "latest" else None)
+    if last is not None:
+        start, end, open_end = latest - last + 1, latest, True
     body: dict[str, Any] = {
         "kind": "dataset",
         "measure": reading.text or step.spec,
@@ -140,7 +145,13 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     if (option := _stated_option(state, step, reading)) is not None:
         body["scope_options"] = [option]
     _finish_read(
-        state, step, body, parties=reading.parties, across=reading.across, span=(start, end)
+        state,
+        step,
+        body,
+        parties=reading.parties,
+        across=reading.across,
+        span=(start, end),
+        last=last,
     )
     state.latest[step.id] = latest
     if open_end:
@@ -225,9 +236,11 @@ def _finish_read(
     parties: tuple[Party, ...],
     across: tuple[str, ...],
     span: tuple[int, int],
+    last: int | None = None,
 ) -> None:
-    """Add a lowered read: the sector breakdown a by-sector step over it needs, and the
-    place-level filter after a read over every country."""
+    """Add a lowered read: the sector breakdown a by-sector step over it needs, the
+    filter keeping its `last` latest years, and the place-level filter after a read over
+    every country."""
     if derived_breakdown(state, step) is not None:
         body["breakdown"] = {"dimension": SECTOR, "level": 0}
         body["stat_vars"] = "separate"
@@ -235,12 +248,24 @@ def _finish_read(
     add(state, step, body)
     state.periods[step.id] = span
     state.latest[step.id] = span[1]
+    if last is not None:
+        years = free_id(state, f"{step.id}_years")
+        predicates = latest_years(last, latest=span[1])
+        body = {"kind": "filter", "input_id": step.id, "predicates": predicates}
+        add(state, step, body, id_=years)
+        state.years[step.id] = years
+        state.periods[years] = span
+        state.latest[years] = span[1]
     if "country" in across and not _country_filter_follows(state, step):
         countries = free_id(state, f"{step.id}_countries")
         add(
             state,
             step,
-            {"kind": "filter", "input_id": step.id, "predicates": [place_level()]},
+            {
+                "kind": "filter",
+                "input_id": state.years.get(step.id, step.id),
+                "predicates": [place_level()],
+            },
             id_=countries,
         )
         state.countries[step.id] = countries
@@ -263,6 +288,20 @@ def is_place_level(predicate: Mapping[str, Any]) -> bool:
         and predicate.get("role") is None
         and not predicate.get("strict")
     )
+
+
+def latest_years_kept(requirement: Mapping[str, Any]) -> int | None:
+    """How many latest years `requirement` keeps where it is the filter lowering writes
+    after a read of them (`latest_years`), as a stored plan states it too; else `None`."""
+    predicates = requirement.get("predicates") or ()
+    if requirement["kind"] != "filter" or len(predicates) != 2:
+        return None
+    first, newest = predicates
+    offset = (first.get("rolling") or {}).get("offset")
+    if first["kind"] != "period_threshold" or not isinstance(offset, int):
+        return None
+    written = latest_years(1 - offset, latest=first["year"] - offset)
+    return 1 - offset if [first, newest] == written else None
 
 
 def party(party: Party) -> dict[str, Any]:

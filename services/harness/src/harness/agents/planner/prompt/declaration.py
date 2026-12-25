@@ -41,17 +41,18 @@ NOT_RUN = "not_run"
 
 PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
-read(spec, from?, to?): a reading, by its id
-read(measure, who?, across?, from?, to?, unit?, code?, source?): where no reading fits
+read(spec, last?, from?, to?): a reading, by its id
+read(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits
 aggregate(of, by?, how=sum): total or average per period, by at most one side
-top_n(of, by, n=10, how=largest, per_period?, from?, to?): n=0 keeps the whole ranking
+top_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
 share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
 change_over(of, from?, to?, change=relative)
 compare(of, with, how=difference): difference or sum of two results
 join(of, with)
 filter(of, keep): named members, a place level, or a threshold
-A period is "2019", "latest" or "latest-5"."""
+last=5, alone, is the latest five years. A period is "2019" or "latest"; in change_over \
+also "5 years before latest"."""
 
 
 def _text(description: str) -> dict[str, Any]:
@@ -113,6 +114,7 @@ _READ: dict[str, Any] = {
         "source": _text("Publisher the question names."),
         "from": _text("First period."),
         "to": _text("Last period."),
+        "last": {"type": "integer", "description": "Latest years to take."},
     },
     "required": ["id"],
 }
@@ -135,6 +137,7 @@ _STEP: dict[str, Any] = {
         "per_period": {"type": "boolean", "description": "True to rank each period apart."},
         "from": _text("First period."),
         "to": _text("Last period."),
+        "last": {"type": "integer", "description": "Latest years to take."},
         "how": _text("The variant its signature lists."),
         "change": _text("relative or absolute."),
         "keep": _texts("What it keeps."),

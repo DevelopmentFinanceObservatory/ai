@@ -736,6 +736,38 @@ def test_a_program_key_holding_anything_else_reads_as_no_program(held: Any) -> N
     assert load_program({PROGRAM_STATE_KEY: held}, plan) is None
 
 
+async def test_a_switch_reads_a_stored_program_in_a_refused_form_from_its_plan(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stored program stating years as drafts no longer do lowers to no plan. The card
+    still offers its rows, and a switch is applied and stores the plan's own program. The
+    log names the codes, and none of the program's words."""
+    caplog.set_level(logging.DEBUG, logger="harness")
+    words = "the loan my sister Amina took"
+    turn, plan = await _drafted_malawi()
+    held = turn.state[PROGRAM_STATE_KEY]
+    (read, *steps) = held["draft"]["steps"]
+    counted = {**read, "from": "latest-4", "to": "latest"}
+    stray = {"id": words, "op": "aggregate", "of": words}
+    old = {**held["draft"], "steps": [counted, *steps, stray]}
+    turn.state[PROGRAM_STATE_KEY] = {**held, "draft": old}
+
+    offered = offered_slots(turn.state, plan)
+    done = await turn.run(_pick_input(turn, plan, "top_donors_n", "5"))
+
+    assert "top_donors_n" in offered
+    assert "lowers to no plan: bad_year" in caplog.text
+    assert words not in caplog.text
+    assert isinstance(done, Next) and done.label == "ok", done
+    after = _plan(turn)
+    (top,) = [r for r in after.evidence_requirements if r.id == "top_donors"]
+    assert top.limit == 5
+    stored = load_program(turn.state, after)
+    assert stored is not None
+    readings = Readings.from_state(turn.state, plan=after)
+    _same_plan(readings, _stated_proposal(after, turn.state), lower(stored, readings))
+
+
 async def test_a_pick_whose_edit_takes_no_such_option_is_refused_before_any_write() -> None:
     """A pick whose edit of the stored program takes no such option is refused as
     final before the entry writes: the state after the entry equals the state

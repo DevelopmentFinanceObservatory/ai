@@ -30,6 +30,8 @@ from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Ask, Draft, Party, Reading, Readings
 from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
@@ -48,6 +50,7 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
+from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -99,7 +102,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from testkit import identity_v2
 
 from ...support.pipeline.version_results import version_facts, version_result
@@ -1498,6 +1501,106 @@ async def test_a_rolling_growth_counts_its_years_from_the_frames_newest(
         "window_end": {"anchor": "latest", "offset": 0},
         "entity_by": [PROVIDER, RECIPIENT],
     }
+
+
+def _latest_five_plan(plan_for: PlanFactory, donors: Sequence[ResolvedEntity]) -> Plan:
+    """The plan the planner's draft of "the total of the latest five years" lowers to,
+    over a reading of one year, 2023."""
+    source = _source(entities=(*donors, KENYA))
+    parties = [*((donor, "donor") for donor in donors), (KENYA, "recipient")]
+    reading = Reading(
+        spec_id=SPEC_CRS,
+        window=(2023, 2023),
+        parties=tuple(Party(name=party.label, role=role) for party, role in parties),
+    )
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": SPEC_CRS, "last": 5}],
+            "steps": [{"id": "total", "op": "aggregate", "of": "oda", "ask": 0}],
+        }
+    )
+    asks = (Ask(text="total ODA over the latest five years", across_years=True),)
+    lowered = lower(draft, Readings(question="q", asks=asks, readings={SPEC_CRS: reading}))
+    requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
+        [dict(requirement) for requirement in lowered.evidence_requirements]
+    )
+    stated = Plan(
+        question="q",
+        evidence_requirements=requirements,
+        first_years=[FirstYear(requirement_id="oda", year=2000)],
+        status=PlanStatus.DRAFT,
+    )
+    translation = build_translation(stated, {"oda": SPEC_CRS})
+    read, *steps = requirements
+    return plan_for(
+        [read.model_copy(update={"decision_ids": ["measure"]}), *steps],
+        translation.operations,
+        terminal=translation.terminal,
+        discovered={"oda": source},
+    )
+
+
+@pytest.mark.parametrize(
+    ("last_years", "added"),
+    [
+        ({GERMANY: 2023}, {GERMANY: range(2019, 2024)}),
+        ({GERMANY: 2024}, {GERMANY: range(2020, 2025)}),
+        (
+            {GERMANY: 2024, FRANCE: 2023, UNITED_STATES: 2023},
+            dict.fromkeys((GERMANY, FRANCE, UNITED_STATES), range(2019, 2024)),
+        ),
+        (
+            {GERMANY: 2023, FRANCE: 2021, UNITED_STATES: 2023},
+            {
+                GERMANY: range(2019, 2024),
+                FRANCE: range(2019, 2022),
+                UNITED_STATES: range(2019, 2024),
+            },
+        ),
+    ],
+    ids=["as-planned", "a-year-is-added", "one-donor-runs-ahead", "one-donor-ends-early"],
+)
+async def test_a_total_of_the_latest_five_years_adds_five_years_whatever_the_newest(
+    plan_for: PlanFactory,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+    retrieved: Retrieved,
+    last_years: dict[ResolvedEntity, int],
+    added: dict[ResolvedEntity, range],
+) -> None:
+    """The five years are counted back from the newest year at least half of the series
+    hold: a year a donor holds after it stays out, and a donor that ends before it adds
+    fewer years, with no earlier year in their place."""
+    donors = tuple(last_years)
+    plan = _latest_five_plan(plan_for, donors)
+    frame = _family_frame(providers=donors, last_years=last_years, kinds=True)
+    statistics = [
+        {
+            "stat_var": f"dcid:{_pinned(_source())}",
+            "entities": [
+                {"role": PROVIDER, "ref": donor.ref},
+                {"role": RECIPIENT, "ref": KENYA.ref},
+            ],
+            "facet": {"unit": "usd"},
+            "observations": year - 1999,
+            "first": {"value": 2100.0, "period": "2000"},
+            "latest": {"value": 100.0 + year, "period": str(year)},
+            "minimum": {"value": 2100.0, "period": "2000"},
+            "maximum": {"value": 100.0 + year, "period": str(year)},
+        }
+        for donor, year in last_years.items()
+    ]
+    oda = await retrieved(
+        _source(entities=(*donors, KENYA)), frame=frame, providers=donors, statistics=statistics
+    )
+
+    outcome = await _run(plan, surface_for(get_data=_get_data_answers(plan, {SPEC_CRS: oda})))
+
+    assert isinstance(outcome, Accepted), outcome
+    (total,) = outcome.results.values()
+    assert [row["value"] for row in derives.rows(total)] == [
+        sum(100.0 + year for years in added.values() for year in years)
+    ]
 
 
 async def test_a_newest_year_before_the_plans_leaves_no_growth(
