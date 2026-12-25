@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import cast
 
+from harness.pipeline.compilation.shapes import operation_inputs
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -209,6 +210,22 @@ def money_read(
             shape = shape.numerator
         return frozenset(each for each in shape if each in money)
     return frozenset().union(*(money_read(operations, side, money=money) for side in sides))
+
+
+def money_taken(
+    operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
+) -> frozenset[str]:
+    """The requirements of `money` that the figures at `op_id` are worked out from, whatever
+    unit the figures are in: both amounts of a ratio, whose own unit is none (`money_read`)."""
+    operation = operations.get(op_id)
+    if operation is None:
+        return frozenset()
+    if isinstance(operation, RetrieveOperation):
+        read = operation.requirement_id
+        return frozenset({read}) if read in money else frozenset()
+    return frozenset().union(
+        *(money_taken(operations, each, money=money) for each in operation_inputs(operation))
+    )
 
 
 def quotient_sides(

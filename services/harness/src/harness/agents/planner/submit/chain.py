@@ -46,13 +46,14 @@ from __future__ import annotations
 import functools
 import itertools
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain
 from types import MappingProxyType
-from typing import Annotated, Any, NamedTuple, cast
+from typing import Annotated, Any, Final, NamedTuple, cast
 
 from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
@@ -2685,6 +2686,10 @@ _PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
 }
 
 
+# The prices a basis label ends in, as in "net disbursements, constant 2024 USD, donor prices".
+_LABELLED_PRICES: Final = re.compile(r", (?:current|constant \d{4}) [A-Z]{3}(?:,.*)?$")
+
+
 def _scope_decision(
     pin: str,
     axis: AxisAlternatives,
@@ -2706,7 +2711,9 @@ def _scope_decision(
     the axes the planner's own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
     settled other than by default, is the planner's; one it moved to align a
     calculation's inputs (`switched` with `planner`, `aligned_bases`) says so and is
-    stated whatever else the pin could be served on.
+    stated whatever else the pin could be served on. A rationale that gives the choice as
+    the user's leaves out the prices a basis label ends in (`_LABELLED_PRICES`), which the
+    words that settled the basis do not settle.
     """
     active = axis.active
     if active is None or axis.axis not in _SCOPE_QUESTIONS:
@@ -2727,16 +2734,17 @@ def _scope_decision(
         )
     ):
         return None
+    theirs = _LABELLED_PRICES.sub("", active.label)
     if aligned:
         rationale = f"Counted as {active.label} {_ALIGNED_REASONS[axis.axis]}."
     elif by_planner:
         rationale = f"The plan's wording of this input asked for {active.label}."
     elif switched:
-        rationale = f"The user chose {active.label} on the plan."
+        rationale = f"The user chose {theirs} on the plan."
     elif provenance == "explicit":
-        rationale = f"The user's question asked for {active.label}."
+        rationale = f"The user's question asked for {theirs}."
     elif provenance == "carried":
-        rationale = f"The user chose {active.label} earlier in the conversation."
+        rationale = f"The user chose {theirs} earlier in the conversation."
     else:
         rationale = SEARCH_DEFAULT_RATIONALE
     try:

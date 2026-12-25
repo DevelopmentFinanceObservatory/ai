@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, cast
 
 from common.telemetry.tracing import record_span
@@ -58,6 +59,17 @@ logger = logging.getLogger(__name__)
 # The graph's planner states `resolved_by` as planner_default/user
 # (`harness.plan.model.decisions.ResolvedBy`); the wire vocabulary is default/user.
 _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
+
+
+def _ask_shown(row: Mapping[str, object], labels: Mapping[str, str]) -> str:
+    """The ask of `row` (`ask_rows`) as the card shows it: an answered one with no prices of its
+    own (`titles.without_prices`), or by the label of the step answering it, in `labels`, where
+    its words cannot do without them. An ask not answered keeps its words, which can be why."""
+    ask = str(row["ask"])
+    steps = [step for step in cast("list[str]", row["answered_by"]) if step in labels]
+    if not steps:
+        return ask
+    return titles.without_prices(ask) or labels[steps[-1]]
 
 
 def pause_frames(
@@ -228,7 +240,7 @@ def pause_frames(
         ]
         asks = [
             PlanAsk(
-                ask=str(row["ask"]),
+                ask=_ask_shown(row, step_labels),
                 answered_by=cast("list[str]", row["answered_by"]),
                 declined=DROPPED_REASON if row["dropped"] else cast("str | None", row["reason"]),
                 not_computed=cast("str | None", row["not_computed"])
@@ -285,7 +297,7 @@ def pause_frames(
             interrupt_id=frame_id,
             plan_version_id=plan_version_id,
             version=version,
-            title=titles.card_title(plan),
+            title=titles.card_title(plan, step_labels),
             summary=titles.card_summary(plan),
             steps=steps,
             decisions=decisions,

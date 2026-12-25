@@ -213,6 +213,20 @@ def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     assert provider.rationale.endswith("on the plan.")
 
 
+@pytest.mark.parametrize("how", [SWITCHED, "asked", "carried"])
+def test_a_basis_the_user_chose_claims_no_choice_of_the_prices_in_its_label(how: str) -> None:
+    part = _scenario_part("choose-part-by-mention.exchanges_1")
+    spec_id = part["dataset"]["id"]
+    block = {**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: {"measure_basis": how}}
+
+    decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
+
+    (basis,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "measure_basis"]
+    assert basis.resolved_by is ResolvedBy.USER
+    assert "USD" in basis.chosen
+    assert basis.chosen.split(",")[0] in basis.rationale and "USD" not in basis.rationale
+
+
 class _NoPicks:
     """A session in which the user picked no spec_id answering an ask."""
 
