@@ -1089,7 +1089,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "idempotency_key_reused",
             "response_invalid",
             "internal_error",
-            "request_invalid",
             "op_spec_invalid",
             "frame_ref_incomplete",
             "role_ambiguous",
@@ -1162,6 +1161,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
         {
             "step_refused",
             "unit_matches",
+            "request_invalid",
             HarnessCode.NO_SEARCH_PARTS,
             HarnessCode.TOOL_ARGUMENTS_INVALID,
             HarnessCode.UNSPECIFIED,
@@ -1187,6 +1187,12 @@ FAILURE_CLASS: Mapping[str, FailureClass] = {
 # has nothing to change.
 MODEL_MAY_CORRECT = FailureText(
     FAILURE_SENTENCES[FailureClass.CARD_REFUSED].cause, "and asking for it again may work"
+)
+
+# A call refused for its arguments, by its schema or by the tool that read them
+# (`request_invalid`). The model writes them, and a later try may write them well.
+ARGUMENTS_MAY_CORRECT = FailureText(
+    "This step was written in a form the system could not run", "and asking again may work"
 )
 
 # The text of a code the user can act on, read in place of its class's.
@@ -1319,11 +1325,8 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The series now chosen have another latest period than this card was made for",
         "so ask for a new card",
     ),
-    # The model writes a tool call's arguments, and a later try may write
-    # them well.
-    HarnessCode.TOOL_ARGUMENTS_INVALID: FailureText(
-        "This step was written in a form the system could not run", "and asking again may work"
-    ),
+    HarnessCode.TOOL_ARGUMENTS_INVALID: ARGUMENTS_MAY_CORRECT,
+    "request_invalid": ARGUMENTS_MAY_CORRECT,
     HarnessCode.NO_SEARCH_PARTS: FailureText(
         "The question could not be turned into a search", "so try wording it another way"
     ),

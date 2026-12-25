@@ -561,6 +561,7 @@ def test_a_harness_refusal_states_its_code_and_retry_mode_as_plain_strings(
     [
         (HarnessCode.SELECT_INVALID, "constraint_violation"),
         (HarnessCode.TOOL_ARGUMENTS_INVALID, "internal_error"),
+        ("request_invalid", "internal_error"),
     ],
 )
 def test_what_the_model_wrote_does_not_ask_the_user_to_change_the_question(

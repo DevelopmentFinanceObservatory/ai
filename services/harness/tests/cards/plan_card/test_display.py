@@ -3731,16 +3731,16 @@ _LONG_LABELS = [
             "long",
             "Health share of US ODA in 2023",
             f"Gross disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
         (
             "long_switched_to_net",
             "Health share of US ODA in 2023",
             f"Net disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
     ],
@@ -3798,6 +3798,46 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
         f"Total {named}",
     ]
     assert f"for {named}, from United States" in card_summary(plan)
+
+
+# A recorded `/v2` answer over education, health and population policy.
+_WIDENED_ANSWER = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
+)
+
+
+@pytest.mark.parametrize("scope_choice", [False, True])
+def test_the_summary_states_all_a_dataset_covers_whatever_the_plan_calls_it(
+    scope_choice: bool,
+) -> None:
+    """A dataset Search widened to three sectors: the summary names all three as the
+    answer's `slot` name does, where no sector decision governs the retrieval and the
+    ask names two, and where an active scope option states a narrower concept."""
+    part = json.loads(_WIDENED_ANSWER.read_text())["parts"][0]
+    covered = f"education, health, and {_POPULATION}"
+    if scope_choice:
+        option = {"relation": "scope", "axis": "sector", "active": True, "concept": "health"}
+        part = {**part, "alternatives": [*part.get("alternatives", []), option]}
+    payload = recorded_payload("short", search_labels=False)
+    payload["asks"] = ["Aid to health and education"]
+    if not scope_choice:
+        payload["decisions"] = [
+            d for d in payload["decisions"] if not d["slot"].startswith("scope_sector_")
+        ]
+        for requirement in payload["evidence_requirements"]:
+            requirement["decision_ids"] = [
+                cited
+                for cited in requirement["decision_ids"]
+                if not cited.startswith("scope_sector_")
+            ]
+    (source,) = payload["workflow"]["sources"]
+    source["concept_label"] = source_of_answer(part).concept_label
+    plan = Plan.model_validate(
+        {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
+    )
+
+    assert f"for {covered}, from United States" in card_summary(plan)
 
 
 def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None:

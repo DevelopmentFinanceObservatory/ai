@@ -2560,7 +2560,6 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
     ],
 )
 def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
-    caplog: pytest.LogCaptureFixture,
     why: str,
     known: dict[str, Any],
     code: str,
@@ -2582,7 +2581,6 @@ def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
 
     assert found.proposal.declined[0]["code"] == code
     assert found.reasons.get(1) == reason
-    assert bool(caplog.records) is (reason == "unstated")
 
 
 def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:

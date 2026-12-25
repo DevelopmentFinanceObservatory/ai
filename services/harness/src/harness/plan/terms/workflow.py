@@ -278,7 +278,8 @@ class SelectedSource(StrictModel):
 
     `concept_label` is `resolved.concept_label`, what the series count in a
     reader's words with no basis, codes, provider scope or dataset ("health"
-    for CRS 120 and 130, "official development assistance" for DAC1), and
+    for CRS 120, "official development assistance" for DAC1;
+    `harness.plan.search.answer.concept_label` for a `/v2` part), and
     `published_tables` is `resolved.published_tables`, the tables the figures
     are published in, a composite's joined ("OECD Creditor Reporting System
     (CRS) and ONE Imputed Multilateral Sectors"), or the sources a `/v2` part
