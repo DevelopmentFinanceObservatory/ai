@@ -1081,6 +1081,13 @@ class AskAnswer(StrictModel):
     )
 
 
+class ServedYears(StrictModel):
+    """The years the results answering one ask covered when the plan first served it."""
+
+    ask: int = Field(ge=0, lt=MAX_PLAN_ASKS)
+    periods: tuple[Period, ...] = Field(max_length=MAX_PLAN_REQUIREMENTS)
+
+
 class PeriodLicence(StrictModel):
     """A step the user's own words asked to combine its years, as `propose_plan` granted it.
 

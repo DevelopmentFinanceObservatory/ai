@@ -85,7 +85,7 @@ from harness.pipeline.evidence.spoken import money_agrees, years_agree
 from harness.pipeline.prices import source_unit
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
-from harness.plan.model.plan import Plan, answering_results, frame_shapes
+from harness.plan.model.plan import Plan, answering_results, frame_shapes, served_periods
 from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
@@ -121,7 +121,10 @@ def shown_asks(plan: Plan) -> list[str]:
     """
     rows = ask_rows(plan)
     asks = [(str(row["ask"]), typing.cast("list[str]", row["answered_by"])) for row in rows]
-    moved = [bool(steps) and not _served_as_asked(plan, ask, steps) for ask, steps in asks]
+    moved = [
+        bool(steps) and not _served_as_asked(plan, number, steps)
+        for number, (_, steps) in enumerate(asks)
+    ]
     if not any(moved):
         return [ask for ask, _ in asks]
     shown_as = shown_plan(plan)
@@ -133,11 +136,14 @@ def shown_asks(plan: Plan) -> list[str]:
     ]
 
 
-def _served_as_asked(plan: Plan, ask: str, steps: Sequence[str]) -> bool:
-    """Whether all `ask` says of money and years holds of each of `steps`, the steps answering
+def _served_as_asked(plan: Plan, number: int, steps: Sequence[str]) -> bool:
+    """Whether all the ask `number` says of money and years holds of each of `steps`, the steps answering
     it: the money their figures are in, or are worked out from where they are in none
     (`harness.pipeline.evidence.spoken.money_agrees`), and the years they cover
-    (`harness.pipeline.evidence.spoken.years_agree`)."""
+    (`harness.pipeline.evidence.spoken.years_agree`). Its years count as edited where they are
+    not those it was first served (`Plan.first_served`), and in any amended plan that does not
+    know them."""
+    ask = plan.asks[number]
     assert plan.translation is not None, "an answered ask needs a plan carrying a translation"
     units = {
         requirement.id: unit
@@ -153,10 +159,14 @@ def _served_as_asked(plan: Plan, ask: str, steps: Sequence[str]) -> bool:
     ]
     if not all(money_agrees(ask, [units[each] for each in of]) for of in read):
         return False
-    shapes = frame_shapes(plan)
-    covered = [shapes[operations[step].requirement_id].period for step in steps]
-    periods = [(period.start, period.end) for period in covered if period is not None]
-    return years_agree(ask, periods, edited=plan.version > 1)
+    covered = served_periods(plan, [operations[step].requirement_id for step in steps])
+    first = plan.first_served
+    edited = (
+        plan.version > 1
+        if first is None
+        else any(years.ask == number and years.periods != covered for years in first)
+    )
+    return years_agree(ask, [(period.start, period.end) for period in covered], edited=edited)
 
 
 def card_title(plan: Plan) -> str:

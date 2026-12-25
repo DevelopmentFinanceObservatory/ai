@@ -101,6 +101,7 @@ from harness.plan.model.requirements import (
     RankRequirement,
     ResultScopeGap,
     RollingCopy,
+    ServedYears,
     ShareOfRequirement,
     SumOfRequirement,
     UnsupportedOperation,
@@ -664,6 +665,34 @@ def _check_requirement_graph(
         origins=origins,
         summed=summed,
         kept_open=kept_open,
+    )
+
+
+def served_periods(plan: Plan, outputs: Iterable[str]) -> tuple[Period, ...]:
+    """The distinct periods the results `outputs` of `plan` cover, in order; a result no
+    dataset bounds has none."""
+    shapes = frame_shapes(plan)
+    covered = {period for output in outputs if (period := shapes[output].period) is not None}
+    return tuple(sorted(covered, key=lambda period: (period.start, period.end)))
+
+
+def _first_served(plan: Plan, asks: Sequence[str]) -> tuple[ServedYears, ...] | None:
+    """`Plan.first_served` of an amendment of `plan` that accounts for `asks`: what `plan`
+    holds, and, where it was translated, the years it serves each other ask over. An ask is
+    known by its words. `None` where `plan` is an amendment holding none."""
+    if plan.first_served is None and plan.previous_version is not None:
+        return None
+    served = (
+        {answer.ask: served_periods(plan, answer.outputs) for answer in plan.answered}
+        if plan.translation is not None
+        else {}
+    )
+    served |= {years.ask: years.periods for years in plan.first_served or ()}
+    by_words = {plan.asks[number]: periods for number, periods in served.items()}
+    return tuple(
+        ServedYears(ask=number, periods=by_words[ask])
+        for number, ask in enumerate(asks)
+        if ask in by_words
     )
 
 
@@ -1303,6 +1332,12 @@ class Plan(StrictModel):
         max_length=MAX_PLAN_ASKS,
         exclude_if=lambda dropped: not dropped,
     )
+    # The years each ask was first served, in a version that was translated, which `Plan.amend`
+    # keeps while the ask keeps its words. `None` on a first draft and where they are not known,
+    # as in an amended plan stored without them.
+    first_served: Annotated[tuple[ServedYears, ...] | None, HASHED_WHEN_SET] = Field(
+        default=None, max_length=MAX_PLAN_ASKS, exclude_if=lambda served: served is None
+    )
     # Parties each ask breaks its answer down by.
     ask_breakdowns: Annotated[tuple[AskBreakdown, ...], HASHED_WHEN_SET] = Field(
         default=(),
@@ -1677,7 +1712,8 @@ class Plan(StrictModel):
         amending turn holds (`harness.pipeline.stated_scope.turn_licence`). The patch
         applies to the plan the model wrote (`authored`), so the amended plan
         carries no `rolling_copies` or `party_copies`, and its validation and
-        `propose_plan` split it again.
+        `propose_plan` split it again. It records in `first_served` the years this
+        plan served each ask it keeps, unless an earlier version did.
 
         Args:
             decisions: The decisions this patch adds or replaces, keyed by
@@ -1756,6 +1792,7 @@ class Plan(StrictModel):
                     dropped=dropped,
                 ),
                 "asks": asks,
+                "first_served": _first_served(self, asks),
                 "ask_breakdowns": breakdowns,
                 "asks_across_years": across_years,
                 "period_licences": (),

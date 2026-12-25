@@ -68,6 +68,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     QuotientRequirement,
     RequirementSide,
+    ServedYears,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
@@ -2322,6 +2323,48 @@ async def test_an_edit_of_the_years_titles_the_plan_by_its_step() -> None:
         shown.append(card_title(plan))
 
     assert shown == [ask, "Fetch US total ODA for USA"]
+
+
+async def test_an_ask_keeps_its_words_while_the_plan_reads_the_years_it_was_first_served() -> None:
+    """A change of prices keeps them, a later start does not, and the first years bring them back.
+    An amended plan stored without those years goes by its step."""
+    ask, label = f"US aid since {_TREND_YEARS.start}", "Fetch US total ODA for USA"
+    later = Period(start=_TREND_YEARS.start + 1, end=_TREND_YEARS.end)
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, [ask])
+    shown = []
+    for years, unit in [
+        (_TREND_YEARS, _SERVED_CURRENT),
+        (_TREND_YEARS, _CONSTANT_2024),
+        (later, _CONSTANT_2024),
+        (_TREND_YEARS, _CONSTANT_2024),
+    ]:
+        await conversation.propose(
+            [_dataset(period=years, unit=unit)],
+            answered=[{"ask": 0, "outputs": ["us_oda"]}],
+            amends_version=conversation.plan.version if shown else None,
+        )
+        shown.append(card_title(conversation.plan))
+
+    assert shown == [ask, ask, label, ask]
+    unknown = conversation.plan.model_copy(update={"first_served": None})
+    assert card_title(unknown) == label
+    assert unknown.amend().first_served is None
+
+
+async def test_the_years_an_ask_was_first_served_are_those_of_a_translated_version() -> None:
+    """A draft nobody was shown records none, and an ask put in other words starts afresh."""
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, ["US aid"])
+    await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
+    shown = conversation.plan
+    draft = shown.model_copy(update={"translation": None, "workflow": None})
+    answered = [AskAnswer(ask=number, outputs=("us_oda",)) for number in range(2)]
+
+    assert shown.first_served is None
+    assert draft.amend().first_served == ()
+    moved = shown.amend(asks=["Aid, by year", "US aid"], answered=answered)
+    assert moved.first_served == (ServedYears(ask=1, periods=(_TREND_YEARS,)),)
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
