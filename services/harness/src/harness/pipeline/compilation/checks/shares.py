@@ -10,7 +10,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members, named_parties, parties_on
+from harness.pipeline.evidence.entities import own_parties, parties_on
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import countries_apart
 from harness.plan.search.groups import (
@@ -443,18 +443,17 @@ def _names_on_column(
     entity per role column, a donor and its recipient say, is one series,
     which a whole side reads as it is. Two on one column are two series a
     whole side would pool. A set's name counts once
-    (`harness.pipeline.evidence.entities.named_parties`); its members still reaching the
+    (`harness.pipeline.evidence.entities.own_parties`); its members still reaching the
     reader are `_labels_on_column`'s to count.
     """
-    names: list[str] = []
-    for entity in requirement.entities:
-        parties = named_parties(entity, source, requirement.entities)
+    return [
+        entity.name
+        for entity in requirement.entities
         if any(
             member.role == column and member.label.casefold() in kept
-            for member in (named_members(entity, source) if parties is None else parties)
-        ):
-            names.append(entity.name)
-    return names
+            for member in own_parties(entity, source, requirement.entities)
+        )
+    ]
 
 
 def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> list[str]:

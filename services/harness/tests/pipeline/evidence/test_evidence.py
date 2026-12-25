@@ -3694,6 +3694,29 @@ def test_a_retrieval_of_a_set_bound_as_its_total_holds_the_total_party(
 
 
 @pytest.mark.parametrize(
+    ("returned", "codes"), [("GroupOfSeven", []), ("country/SAU", ["entity_missing"])]
+)
+def test_a_retrieval_of_the_party_beside_a_set_is_no_proof_of_the_set(
+    requirement: RequirementFactory, source: SourceFactory, returned: str, codes: list[str]
+) -> None:
+    """The approved source leaves the G7's total out of its entities and lists Saudi Arabia
+    beside it."""
+    approved = source(
+        entities=(ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+        groups=(ResolvedGroup(role="origin", label="G7", total="GroupOfSeven"),),
+        identity=None,
+    )
+
+    issues = check_evidence(
+        requirement(entities=[Entity(name="G7", role="donor")]),
+        _g7_retrieval(returned),
+        approved=approved,
+    )
+
+    assert _entity_codes(issues) == codes
+
+
+@pytest.mark.parametrize(
     "entities",
     [
         (ResolvedEntity(role="origin", ref="groups/G7", label="G7"),),

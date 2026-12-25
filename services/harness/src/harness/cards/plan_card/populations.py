@@ -8,9 +8,8 @@ from collections.abc import Mapping
 
 from harness.cards.plan_card.steps import selected_source
 from harness.pipeline.evidence.entities import (
-    named_members,
-    named_parties,
     open_axes_for,
+    own_parties,
     parties_on,
     resolve_group,
     resolve_name,
@@ -250,14 +249,11 @@ def _set_beside_others(
     """The population of a role column on which `dataset` names a set of `source` and
     another party ("Africa and India"), by every name; `None` for a column holding one
     name."""
-    names = []
-    for entity in dataset.entities:
-        parties = named_parties(entity, source, dataset.entities)
-        if any(
-            one.role == column
-            for one in (named_members(entity, source) if parties is None else parties)
-        ):
-            names.append(entity)
+    names = [
+        entity
+        for entity in dataset.entities
+        if any(one.role == column for one in own_parties(entity, source, dataset.entities))
+    ]
     if len(names) < 2:
         return None
     refs = sorted({one.ref for one in parties_on(source, column)})

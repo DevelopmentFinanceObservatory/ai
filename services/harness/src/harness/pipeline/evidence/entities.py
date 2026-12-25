@@ -344,22 +344,22 @@ def named_members(
     return () if resolved is None else (resolved,)
 
 
-def named_parties(
+def own_parties(
     entity: Entity,
     source: SelectedSource | RetrievalEvidence,
     beside: Sequence[Entity] = (),
-) -> tuple[ResolvedEntity, ...] | None:
-    """The parties of `source` that `entity` alone names, for a reader that keeps them and
-    drops every other party on their column.
+) -> tuple[ResolvedEntity, ...]:
+    """The parties of `source` that `entity` alone names, for a reader that tells them from
+    every other party on their column.
 
     A set read as its published total is that total, which `source.entities` leaves out or
     states as the set's own node, unless the source states each of the set's members as
-    well. A set read as its members is every party on its column, unless one there belongs
-    to another name: a row Search bound for other words, or an entity of `beside`, the
-    entities the requirement names. The set is then the parties Search bound for it.
-    `None` where nothing says whether a party on the column belongs to the set. Any other
+    well. A set read as its members is the parties Search bound for it, else, where Search
+    bound none, every party on its column that no other name takes: a row Search bound for
+    other words, or an entity of `beside`, the entities the requirement names. Any other
     name is what `named_members` gives, which reads a set as every party on its column,
-    whoever else is named there.
+    whoever else is named there. A reader that keeps a set's parties and drops the rest
+    asks `unproven_parties` first.
     """
     group = resolve_group(entity, source)
     if group is None:
@@ -371,19 +371,67 @@ def named_parties(
         node = next((one for one in held if one.ref in _set_keys(group)), None)
         label = group.label if node is None else node.label
         return (ResolvedEntity(role=group.role, ref=group.total, label=label),)
-    keys = _set_keys(group)
+    own, others = _bound_for(group, entity, source, beside)
+    return tuple(one for one in held if one.ref in own) or tuple(
+        one for one in held if one.ref not in others
+    )
+
+
+def compared_parties(
+    entity: Entity, source: SelectedSource | RetrievalEvidence
+) -> tuple[ResolvedEntity, ...]:
+    """The parties `entity` alone names (`own_parties`), for a reader that compares them by
+    ref with what another name or another source holds (`parties_on`). A set the source
+    states by its own node is that node, as a source naming the set as a plain party has
+    it."""
+    group = resolve_group(entity, source)
+    if group is not None and group.total is not None:
+        keys = _set_keys(group)
+        if node := tuple(
+            one for one in source.entities if one.role == group.role and one.ref in keys
+        ):
+            return node
+    return own_parties(entity, source)
+
+
+def unproven_parties(
+    entity: Entity,
+    source: SelectedSource | RetrievalEvidence,
+    beside: Sequence[Entity] = (),
+) -> tuple[ResolvedEntity, ...]:
+    """The parties on the column of the set `entity` names, read as its members, that
+    nothing says belong to it, so a filter to the set can neither keep nor drop them.
+
+    Search binds a set's row to the set's members. A party on the column that row leaves
+    out may be a member all the same ("Africa and Kenya"). Empty for a set read as its
+    total, for one whose every party its row binds, for one alone on its column with no
+    row stating its members, and for a name that is no set."""
+    group = resolve_group(entity, source)
+    if group is None or group.total is not None:
+        return ()
+    held = tuple(one for one in source.entities if one.role == group.role)
+    own, others = _bound_for(group, entity, source, beside)
+    if not any(one.ref in own or one.ref in others for one in held):
+        return ()
+    return tuple(one for one in held if one.ref not in own)
+
+
+def _bound_for(
+    group: ResolvedGroup,
+    entity: Entity,
+    source: SelectedSource | RetrievalEvidence,
+    beside: Sequence[Entity],
+) -> tuple[set[str], set[str]]:
+    """The refs Search bound for `group`, the set `entity` names, and those another name
+    takes: a row bound for other words, or an entity of `beside`."""
     own = set(bound_refs_of(entity, source))
     others: set[str] = set()
     for row in source.bound_refs:
-        (own if keys & set(row.refs) else others).update(row.refs)
+        (own if _set_keys(group) & set(row.refs) else others).update(row.refs)
     for other in beside:
         if other != entity and (one := resolve_name(other, source)) is not None:
             others.add(one.ref)
-    members = tuple(one for one in held if one.ref in own)
-    rest = {one.ref for one in held} - own
-    if not rest or (not members and not rest & others):
-        return held
-    return members if members and rest <= others else None
+    return own, others
 
 
 def _set_keys(group: ResolvedGroup) -> set[str]:
@@ -416,17 +464,11 @@ def parties_on(
     return (*held, *totals) if held else ()
 
 
-def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:
-    """The refs of every entity of `source` that one of `entities` names (`named_members`)."""
-    return {one.ref for entity in entities for one in named_members(entity, source)}
-
-
 def named_by_column(
     requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
 ) -> dict[str, frozenset[str]]:
     """The refs `requirement`'s entities name on each role column of `source`: the parties
-    each names alone (`named_parties`), else, for a set nothing says the members of, every
-    party on its column (`named_members`).
+    each names alone (`own_parties`).
 
     `harness.pipeline.compilation.shapes` marks a column binding a party outside them `surplus`
     (`binds_unnamed`), and a column absent here, where the requirement names
@@ -435,8 +477,7 @@ def named_by_column(
     """
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
-        parties = named_parties(entity, source, requirement.entities)
-        for member in named_members(entity, source) if parties is None else parties:
+        for member in own_parties(entity, source, requirement.entities):
             named.setdefault(member.role, set()).add(member.ref)
         if (group := resolve_group(entity, source)) is not None and group.role in named:
             # The set's own node is no other party.
@@ -756,12 +797,14 @@ def _group_present(
     evidence: RetrievalEvidence,
     approved: SelectedSource | None,
     group: ResolvedGroup,
+    beside: Sequence[Entity],
 ) -> bool:
     """Whether the retrieval holds `group`, the set `entity` names (`_named_group`), as its members or its published total.
 
     At discovery naming one of the source's sets is enough. A manifest names
     only refs, so at run time the retrieval has to hold one of the entities
-    the approved source resolved on the set's column (`named_members`), or
+    the approved source resolved as the set's own (`own_parties`), so a party
+    `beside` names is no proof of it, or
     the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
     definition binds the total, such as `DACCountriesTotal` for "DAC
     countries", while its source may resolve the set's node on the column,
@@ -770,7 +813,7 @@ def _group_present(
     if evidence.origin == "discovery":
         return True
     assert approved is not None  # `_named_group` finds no set without it at run time
-    refs = {one.ref for one in named_members(entity, approved)}
+    refs = {one.ref for one in own_parties(entity, approved, beside)}
     refs.update(ref for ref in (group.ref, group.total) if ref is not None)
     return any(one.ref in refs for one in evidence.entities)
 
@@ -1108,7 +1151,9 @@ def _entity_findings(
     missing: list[Entity] = []
     for entity in requirement.entities:
         group = _named_group(entity, evidence, approved)
-        if group is not None and _group_present(entity, evidence, approved, group):
+        if group is not None and _group_present(
+            entity, evidence, approved, group, requirement.entities
+        ):
             issues.extend(_group_reading_issues(requirement, entity, group))
             continue
         rows = _search_bound(entity, evidence, approved) if entity.members else ()

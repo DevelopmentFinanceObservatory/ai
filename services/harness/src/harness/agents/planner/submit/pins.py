@@ -22,10 +22,9 @@ from harness.agents.planner.submit.alignment.bases import (
     invalid_plan,
 )
 from harness.pipeline.evidence.entities import (
+    compared_parties,
     named_members,
-    named_refs,
     open_axes_for,
-    resolve_group,
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -490,13 +489,10 @@ class _LoneParty(NamedTuple):
 
 
 def _party_refs(entity: Entity, source: SelectedSource) -> tuple[str, ...]:
-    """The refs of the parties `entity` names in `source` (`named_members`). A source can state
+    """The refs of the parties `entity` names in `source` (`compared_parties`). A source can state
     a group read as its published total ("Group of Seven") and list no party for it: the
     entity then names that total."""
-    if members := named_members(entity, source):
-        return tuple(member.ref for member in members)
-    group = resolve_group(entity, source)
-    return (group.total,) if group is not None and group.total is not None else ()
+    return tuple(party.ref for party in compared_parties(entity, source))
 
 
 def _is_set(lone: _LoneParty, word: BreakdownWord) -> bool:
@@ -990,9 +986,9 @@ def entity_refs(
 
     A name is resolved against the source its dataset requirement pins
     (`_pinned_source`), by label or by the refs Search bound for it
-    (`named_refs`), as
-    `divides_its_member_by_itself` compares a pin's members; a group names every member the source
-    binds on its side. A name the pin does not resolve, or on a requirement pinning nothing on
+    (`_party_refs`), as
+    `divides_its_member_by_itself` compares a pin's members; a group names its published total,
+    or its own members. A name the pin does not resolve, or on a requirement pinning nothing on
     record, resolves no ref and is compared by its name.
     """
 
@@ -1006,7 +1002,7 @@ def entity_refs(
         if dataset is None or dataset.source_spec_id is None:
             return frozenset()
         pinned = source(dataset.source_spec_id)
-        return frozenset() if pinned is None else frozenset(named_refs((entity,), pinned))
+        return frozenset() if pinned is None else frozenset(_party_refs(entity, pinned))
 
     return refs
 

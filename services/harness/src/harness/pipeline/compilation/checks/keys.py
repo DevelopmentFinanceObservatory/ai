@@ -13,7 +13,7 @@ from harness.pipeline.compilation.shapes import (
     log_shape_refused,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members, named_parties, parties_on
+from harness.pipeline.evidence.entities import own_parties, parties_on
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
@@ -363,18 +363,13 @@ def _member_labels(
     names: Sequence[str], phrase: str | None, role: ResolvedRole, source: SelectedSource
 ) -> set[str]:
     """The case-folded labels of the parties `names` name on `role`'s column, a set's
-    published total or own members (`named_parties`), else every party on the column of a
-    set nothing says the members of (`named_members`)."""
-    labels: set[str] = set()
-    for name in names:
-        entity = Entity(name=name, role=phrase)
-        parties = named_parties(entity, source)
-        labels.update(
-            member.label.casefold()
-            for member in (named_members(entity, source) if parties is None else parties)
-            if member.role == role.column
-        )
-    return labels
+    published total or own members (`own_parties`)."""
+    return {
+        member.label.casefold()
+        for name in names
+        for member in own_parties(Entity(name=name, role=phrase), source)
+        if member.role == role.column
+    }
 
 
 def _narrowed_by_side(

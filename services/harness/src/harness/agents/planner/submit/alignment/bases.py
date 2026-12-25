@@ -27,7 +27,7 @@ from harness.agents.planner.submit.alignment.pins import (
     WindowWanted,
     unpinned,
 )
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import compared_parties
 from harness.pipeline.prices import AbsorbedRows, PricesAnswers
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -395,7 +395,7 @@ class Reads(NamedTuple):
 
     `period` is the requirement's period and whether its end is open.
     `entities` holds each entity it names as the refs of the members its pin's
-    source resolves the name to (`named_members`), so
+    source resolves the name to (`compared_parties`), so
     "United States" and "United States of America" bound to one ref read
     alike, or as its case-folded name where the source resolves none.
     `across`, `breakdown` and `stat_vars` are what else shapes the frame its
@@ -419,7 +419,7 @@ class Reads(NamedTuple):
             period=(requirement.period.model_dump_json(), requirement.period_end_open),
             entities=frozenset(
                 frozenset((member.role, member.ref) for member in members)
-                if source is not None and (members := named_members(entity, source))
+                if source is not None and (members := compared_parties(entity, source))
                 else entity.name.casefold()
                 for entity in requirement.entities
             ),

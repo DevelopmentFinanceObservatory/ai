@@ -38,6 +38,7 @@ from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
+from harness.agents.planner.submit.alignment.bases import Reads
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
 from harness.cards.plan_card.display import card_rows
 from harness.cards.plan_card.populations import share_wholes
@@ -46,6 +47,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.log import divides_its_member_by_itself
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.checks.references import AnswerMode, WholeSum
@@ -1297,10 +1299,26 @@ def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
             _AFRICA_BY_MEMBER_AND_INDIA,
             ("Africa", "India"),
             "recipient",
+            ("India",),
+            "destination",
+            ["country/IND"],
+            id="the-party-beside-the-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA
+            | {
+                "entities": _AFRICA_BY_MEMBER_AND_INDIA["entities"][:2],
+                "bound_refs": (
+                    _bound("Africa", "africa", "country/KEN", "country/NGA"),
+                    _bound("Kenya", "country/KEN"),
+                ),
+            },
+            ("Africa", "Kenya"),
+            "recipient",
             ("Africa",),
             "destination",
             ["country/KEN", "country/NGA"],
-            id="set-by-its-members",
+            id="set-and-a-member-its-row-states",
         ),
         pytest.param(
             _AFRICA_AS_TOTAL_AND_INDIA,
@@ -1377,18 +1395,29 @@ def test_a_filter_naming_a_set_keeps_no_party_beside_it(
 
 
 @pytest.mark.parametrize(
-    "rows",
+    ("rows", "unproven"),
     [
-        pytest.param((_bound("India", "country/IND"),), id="no-row-for-the-set"),
+        pytest.param(_AFRICA_BY_MEMBER_AND_INDIA["bound_refs"], ["India"], id="another-name"),
+        pytest.param(
+            (_bound("India", "country/IND"),),
+            ["Kenya", "Nigeria", "India"],
+            id="no-row-for-the-set",
+        ),
         pytest.param(
             (_bound("Africa", "africa", "country/KEN"), _bound("India", "country/IND")),
+            ["Nigeria", "India"],
             id="a-party-no-row-binds",
         ),
     ],
 )
-def test_a_filter_naming_a_set_of_unknown_members_beside_another_party_is_refused(
-    build: Callable[..., CompileResult], source: SourceFactory, rows: tuple[BoundEntity, ...]
+def test_a_filter_naming_a_set_beside_a_party_its_row_leaves_out_is_refused(
+    build: Callable[..., CompileResult],
+    source: SourceFactory,
+    rows: tuple[BoundEntity, ...],
+    unproven: list[str],
 ) -> None:
+    """A party the set's row leaves out may belong to it, so the filter is refused and names
+    each such party."""
     read = source(**_AFRICA_BY_MEMBER_AND_INDIA | {"bound_refs": rows})
 
     result = _compile_total(
@@ -1399,6 +1428,38 @@ def test_a_filter_naming_a_set_of_unknown_members_beside_another_party_is_refuse
     )
 
     assert _codes(result) == [Code.ENTITY_UNRESOLVED]
+    assert str(unproven) in result.issues[0].reason
+
+
+@pytest.mark.parametrize("named", ["official donors", "Saudi Arabia"])
+def test_a_total_and_the_party_beside_it_are_two_parties_to_a_comparison(
+    source: SourceFactory, named: str
+) -> None:
+    """A source binding two totals and Saudi Arabia is a whole for each of them, and a read
+    of the official donors is no read of Saudi Arabia."""
+    held = source(**_DONOR_TOTALS_AND_SAUDI_ARABIA)
+    part = _reads_names((named,), "donor")
+    whole = part.model_copy(update={"id": "whole", "entities": (), "across": ("donor",)})
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="total"),
+    )
+    total = AggregateRequirement(
+        id="total", input_id="whole", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+    )
+    plan = Plan(
+        question="What share of it all?",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[part, whole, total, share],
+        asks=("The share",),
+        answered=(AskAnswer(ask=0, outputs=("share",)),),
+        status=PlanStatus.DRAFT,
+    )
+
+    assert not divides_its_member_by_itself(plan, whole, held)
+    other = {"official donors": "Saudi Arabia", "Saudi Arabia": "official donors"}[named]
+    assert Reads.of(part, held) != Reads.of(_reads_names((other,), "donor"), held)
 
 
 _THREE_DONORS = ("official donors", "private donors", "Saudi Arabia")
