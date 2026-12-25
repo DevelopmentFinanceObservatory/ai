@@ -165,12 +165,16 @@ class StatedDropAnswer(NamedTuple):
             or option_id.partition(":")[2].replace("_", " ")
         )
 
-    def readings(self, unit: Unit | None) -> list[dict[str, JsonValue]]:
-        """The readings the question offers (the module docstring), each with its
-        option `id`, its `label` in the plan card's words for its options and `unit`,
-        the dataset it reads (`None` for one no search has found), the options it
-        counts, and whether Search's answer shows it is served. The unit is added unless
-        the served labels already name its currency."""
+    def readings(self, requirement: DatasetRequirement) -> list[dict[str, JsonValue]]:
+        """The readings the question offers for `requirement` (the module docstring), each
+        with its option `id`, its `label` in the plan card's words for its options and the
+        `unit` it states, the dataset it reads (`None` for one no search has found), the
+        options it counts, and whether Search's answer shows it is served. The unit is added
+        unless the served labels already name its currency. A `search_unit` names no unit for
+        the served reading, whose prices the plan settles, and Search can hold an option back
+        for its constant prices as for those of a `unit`."""
+        unit = requirement.unit
+        searched = unit or requirement.search_unit
         served = list(dict.fromkeys(drop.served for drop in self.drops if drop.served))
         readings: list[dict[str, JsonValue]] = []
         if served:
@@ -190,10 +194,10 @@ class StatedDropAnswer(NamedTuple):
             self.current_prices
             and only is not None
             and only.why == "constant_prices"
-            and unit is not None
-            and unit.prices == "constant"
+            and searched is not None
+            and searched.prices == "constant"
         ):
-            current = Unit(currency=unit.currency, prices="current")
+            current = Unit(currency=searched.currency, prices="current")
             readings.append(
                 {
                     "id": CURRENT_PRICES_READING,
@@ -220,7 +224,7 @@ class StatedDropAnswer(NamedTuple):
             else:
                 said.append(f"{stated} is not published for the data found.")
         said[0] = f"For {figure_words(requirement)}, {said[0][:1].lower()}{said[0][1:]}"
-        readings = self.readings(requirement.unit)
+        readings = self.readings(requirement)
         if len(readings) == 1:
             said.append(f"Use {readings[0]['label']} instead?")
         else:
@@ -236,7 +240,7 @@ class StatedDropAnswer(NamedTuple):
             f"The words of {requirement.id!r} state {stated}, which Search's answer "
             f"{self.spec_id} does not count; it counts {served}, so it is not selectable."
         )
-        readings = [str(reading["label"]) for reading in self.readings(requirement.unit)]
+        readings = [str(reading["label"]) for reading in self.readings(requirement)]
         if not readings:
             return f"{asked} No reading counts it as stated; ask the user how to proceed."
         return f"{asked} Ask the user which reading to use: {'; '.join(readings)}."
@@ -256,7 +260,7 @@ class StatedDropAnswer(NamedTuple):
                 }
                 for drop in self.drops
             ],
-            "readings": cast("list[JsonValue]", self.readings(requirement.unit)),
+            "readings": cast("list[JsonValue]", self.readings(requirement)),
         }
 
 

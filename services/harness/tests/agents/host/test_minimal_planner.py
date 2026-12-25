@@ -64,7 +64,11 @@ from harness.cards.plan_card.display import card_questions, decision_option_id, 
 from harness.cards.plan_card.sentence_tables import StopCode, refusal_reason, refusal_sentence
 from harness.cards.records.text import SearchReading, WindowReading
 from harness.pipeline.results import ProblemCode
-from harness.pipeline.surface.context import ModelCall, current_model_usage
+from harness.pipeline.surface.context import (
+    ModelCall,
+    current_model_usage,
+    current_user_message,
+)
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.pipeline.translation.discovery import resolution
 from harness.pipeline.translation.discovery.deadline import current_cut_calls
@@ -2296,9 +2300,12 @@ async def _g7_names(scope: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 async def _drop_turn(
-    answer: Any, *drafts: Mapping[str, Any], state: Mapping[str, Any] | None = None
+    answer: Any,
+    *drafts: Mapping[str, Any],
+    state: Mapping[str, Any] | None = None,
+    message: str = _G7_BRIEF,
 ) -> tuple[PlannerHarness, Any, _Searching, ScriptedGenai]:
-    """A turn whose planner drafts each of `drafts` in turn, over a surface answering
+    """A turn on the user's `message`, whose planner drafts each of `drafts` in turn, over a surface answering
     `search` with `answer`: the turn's harness, its adapter, which runs with route 6
     serving each dataset the surface answered (`route5_wholes`), the surface and the
     scripted model."""
@@ -2317,8 +2324,12 @@ async def _drop_turn(
     planner = served_planner(scripted, surface=surface, translate=translate)
 
     async def adapter(*, ctx: Any, **kwargs: Any) -> Any:
-        async with route5_wholes(surface, ctx.state):
-            return await planner(ctx=ctx, **kwargs)
+        words = current_user_message.set(message)
+        try:
+            async with route5_wholes(surface, ctx.state):
+                return await planner(ctx=ctx, **kwargs)
+        finally:
+            current_user_message.reset(words)
 
     return harness, adapter, surface, scripted
 
@@ -2381,6 +2392,24 @@ async def test_a_read_search_answered_without_its_stated_choice_asks_the_user_in
     assert question.allow_free_text is False
     assert [option.label for option in question.options or ()] == labels
     assert len(scripted.requests) == 1
+
+
+async def test_prices_only_the_planner_chose_still_offer_the_stated_choice_in_current_ones() -> (
+    None
+):
+    """The user named no prices, so the plan settles those of the served reading, whose
+    label names none."""
+    harness, adapter, _, _ = await _drop_turn(
+        _by_prices,
+        {"steps": [_g7_read()]},
+        message="G7 aid to Africa including imputed multilateral aid",
+    )
+
+    await harness.run(adapter, question=_G7_BRIEF, readings=[])
+
+    assert harness.pause is not None
+    labels = [option["label"] for option in harness.pause.payload["options"]]
+    assert labels == ["bilateral aid only", _CURRENT_LABEL]
 
 
 async def test_a_pick_of_the_served_reading_lands_the_unchanged_read_on_it() -> None:
