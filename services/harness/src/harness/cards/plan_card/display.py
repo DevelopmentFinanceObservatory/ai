@@ -245,7 +245,8 @@ def _concepts(
     Kenya in 2023". Any still alike that hold different options on the
     provider axis, then on the measure-basis axis (`_NAMING_AXES`), add the
     option each holds, as the source labels it: "health to Kenya, bilateral
-    flows only". Any still alike add a number no other name holds, "(1)",
+    flows only". Any still alike whose sources measure different things add the measure, "official
+    development assistance to Kenya, gross disbursements". Any still alike add a number no other name holds, "(1)",
     "(2)", each set of namesakes in the order the plan states them
     (`steps.card_order`). A retrieval in `carried` keeps the name, and the axes it
     states, given there. Namesakes are found by these facets, carried or not,
@@ -281,6 +282,13 @@ def _concepts(
                 if (held := namings[dataset.id].options[index]) is not None:
                     unnumbered[dataset.id] = f"{name}, {held}"
                     stated[dataset.id] |= {axis}
+    for name in dict.fromkeys(_alike(unnumbered).values()):
+        namesakes = [dataset for dataset in datasets if unnumbered[dataset.id] == name]
+        if len({namings[dataset.id].measure for dataset in namesakes}) < 2:
+            continue
+        for dataset in namesakes:
+            if measure := namings[dataset.id].measure:
+                unnumbered[dataset.id] = f"{name}, {measure}"
     names = {rid: carried.names.get(rid) or name for rid, name in unnumbered.items()}
     options = {rid: carried.options.get(rid, axes) for rid, axes in stated.items()}
     fresh = [dataset for dataset in datasets if dataset.id not in carried.names]
@@ -321,13 +329,15 @@ _NAMING_AXES = ("provider", "measure_basis")
 
 class _Naming(typing.NamedTuple):
     """What `_concepts` names a retrieval by: its concept, parties and period,
-    and the option it holds on each of `_NAMING_AXES`, `None` where no scope
-    decision it cites settles that axis."""
+    the option it holds on each of `_NAMING_AXES`, `None` where no scope
+    decision it cites settles that axis, and what its source measures, as Search
+    labels it (`SelectedSource.measure_label`)."""
 
     concept: str
     who: str
     period: Period
     options: tuple[str | None, ...]
+    measure: str | None
 
 
 def _namings(
@@ -342,6 +352,7 @@ def _namings(
             who(dataset, plan, sources=sources),
             dataset.period,
             _held_options(dataset, plan, sources=sources),
+            picked.measure_label if (picked := source(dataset.id, plan, sources)) else None,
         )
         for dataset in _datasets(plan).values()
     }

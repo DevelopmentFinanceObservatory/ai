@@ -4462,6 +4462,43 @@ def test_an_option_id_two_decisions_label_apart_never_shows_raw(
     )
 
 
+def test_net_and_gross_aid_of_the_same_parties_are_told_apart_by_their_measure(
+    decision: Callable[..., Decision],
+) -> None:
+    """Search names both by one concept, so only a pair of one measure is numbered."""
+    measures = {
+        "net": "net disbursements",
+        "gross": "gross disbursements",
+        "again": "gross disbursements",
+    }
+    plan = Plan(
+        question="Net and gross aid to Kenya",
+        decisions=[decision()],
+        evidence_requirements=[
+            DatasetRequirement(
+                id=rid,
+                decision_ids=["measure"],
+                measure="aid",
+                entities=[Entity(name="Kenya", role="recipient")],
+                period=Period(start=2023, end=2023),
+            )
+            for rid in measures
+        ],
+    )
+    sources = {
+        rid: SelectedSource(
+            spec_id=SPEC_A, sentence="", has_data=True, concept_label="ODA", measure_label=measure
+        )
+        for rid, measure in measures.items()
+    }
+
+    assert _concepts(plan, sources=sources).names == {
+        "net": "ODA to Kenya, net disbursements",
+        "gross": "ODA to Kenya, gross disbursements (1)",
+        "again": "ODA to Kenya, gross disbursements (2)",
+    }
+
+
 @pytest.mark.parametrize(
     ("ghana", "kenya", "names"),
     [
