@@ -73,6 +73,7 @@ from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     WINDOWED_PINS_SLOT,
     PinSource,
+    clear_plan,
     windowed_origins,
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
@@ -1125,7 +1126,7 @@ _IN_2022 = _CONSTANT_2022.model_dump(exclude_none=True)
         pytest.param(
             _BY_DEFAULT, decided(_CONSTANT_2022, source="default"), None, id="two-held-units"
         ),
-        pytest.param(_BY_DEFAULT, _BY_DEFAULT, None, id="one-base-year"),
+        pytest.param(_BY_DEFAULT, _BY_DEFAULT, _CONSTANT_2024, id="one-base-year"),
         pytest.param(_BY_USER, None, _IN_2022, id="the-users-pick-over-open"),
         pytest.param(_BY_DEFAULT, _BY_USER, _IN_2022, id="held-over-the-users-pick"),
         pytest.param(
@@ -1136,8 +1137,8 @@ _IN_2022 = _CONSTANT_2022.model_dump(exclude_none=True)
 async def test_a_ratio_reads_both_amounts_in_one_unit(
     top: dict[str, Any] | None, under: Any, read_in: dict[str, Any] | None
 ) -> None:
-    """Both sides of a division of money by money are read in current prices, whatever the
-    conversation holds them in by default, or in the unit the user picked for one."""
+    """Both sides of a division of money by money are read in the unit the user picked for
+    one, else in the unit the conversation holds both in, else in current prices."""
     french = _without_price_bases(_FR) if under == "unpriced" else _FR
     conversation = await _conversation(_US, french)
     for part, decision in ((_US, top), (french, under)):
@@ -1179,9 +1180,12 @@ async def test_a_ratio_the_users_pick_cannot_reach_is_refused_with_a_way_on(unde
     assert "current prices" in referral["reason"]
 
 
-async def test_a_ratio_of_amounts_deflated_by_different_prices_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("held", ["by-the-user", "by-default"])
+async def test_a_ratio_of_amounts_deflated_by_different_prices_reads_no_constant_ones(
+    monkeypatch: pytest.MonkeyPatch, held: str
 ) -> None:
+    """Donor prices over recipient prices make no ratio: held so by default, both are read
+    in current prices; picked by the user, the plan is refused."""
     described = orchestrator_tools.oda_part
 
     def deflated(dataset_id: str, *, unit_ref: str, provider: str, **facts: Any) -> Any:
@@ -1196,13 +1200,40 @@ async def test_a_ratio_of_amounts_deflated_by_different_prices_is_refused(
     monkeypatch.setattr(orchestrator_tools, "oda_part", deflated)
     conversation = await _conversation(_US, _FR)
     for part in (_US, _FR):
-        _decide(conversation.state, part, _BY_USER)
+        _decide(conversation.state, part, _BY_USER if held == "by-the-user" else _BY_DEFAULT)
+    if held == "by-default":
+        await conversation.propose([_dataset(), _fr(), _ratio()])
+        for name in ("us_oda", "fr_oda"):
+            identity = conversation.identity(conversation.retrieved(name))
+            assert _unit_requested(identity) is None, name
+        return
 
     answer = await conversation.propose([_dataset(), _fr(), _ratio()], translated=False)
 
     referral = answer["translation"]
     assert referral["stop_code"] == "unit_not_served"
     assert "donor prices" in referral["reason"] and "recipient prices" in referral["reason"]
+
+
+async def test_a_ratio_in_place_of_a_share_refused_for_its_prices_reads_current_ones() -> None:
+    french = _without_price_bases(_FR)
+    conversation = await _conversation(_US, french, fetches={_US_TOTAL_ID: _TREND})
+    conversation.translation.refused_donor = "FRA"
+    conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="us_oda"),
+        denominator=RequirementSide(input_id="fr_oda"),
+    )
+
+    refused = await conversation.propose([_dataset(), _fr(french), share], translated=False)
+    assert refused["translation"]["stop_code"] == "unit_not_served"
+    # The planner's next draft replaces the refused one whole.
+    clear_plan(conversation.state)
+    await conversation.propose([_dataset(), _fr(french), _ratio()])
+
+    for name in ("us_oda", "fr_oda"):
+        assert _unit_requested(conversation.identity(conversation.retrieved(name))) is None, name
 
 
 async def test_a_sum_under_a_ratio_is_read_in_the_ratios_prices() -> None:

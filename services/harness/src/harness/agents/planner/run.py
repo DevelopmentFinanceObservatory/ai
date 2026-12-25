@@ -159,11 +159,13 @@ from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
+from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -184,6 +186,7 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
+    UNITS_APART_REASON,
     UNSTATED_REASON,
     clear_plan,
     windowed_origins,
@@ -1045,6 +1048,11 @@ class _Run:
         gap = translation.get("gap")
         if translation.get("constraint") == CompileIssueCode.SECTOR_UNDIVIDED.value:
             gap = ONE_SECTOR_REASON
+        elif (
+            translation.get("kind") == ReferralKind.REQUIREMENT_UNMEETABLE.value
+            and translation.get("stop_code") == HarnessCode.UNIT_NOT_SERVED.value
+        ):
+            gap = UNITS_APART_REASON
         if gap:
             requirement_id = str(translation.get("requirement_id") or "")
             self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))

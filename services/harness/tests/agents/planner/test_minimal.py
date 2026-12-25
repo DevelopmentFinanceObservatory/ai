@@ -71,9 +71,11 @@ from harness.agents.planner.prompt.refusals import (
 from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
+from harness.agents.planner.translate import core as translate_core
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentence_tables import (
     ONE_SECTOR,
+    UNITS_APART,
     StopCode,
     decline_reason,
     refusal_sentence,
@@ -98,6 +100,7 @@ from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
+from harness.turn.price_gate import UnitNotServed
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -1209,6 +1212,29 @@ async def test_a_split_of_a_sector_with_none_below_it_is_declined_for_that_reaso
     assert repair_words(CompileIssueCode.SECTOR_UNDIVIDED) in problem["say"]
     assert run.closing is not None
     assert ONE_SECTOR in refusal_sentence(run.closing)
+
+
+async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A user's constant prices that only one side of a ratio has: the program is refused
+    with a way on, and the decline after it tells the reader why."""
+
+    task_id = "aggregate-total-education-oda-kenya-all-providers"
+    program = await base_program(task_id)
+
+    async def price_plan_reads(*_: Any, plan: Plan, **__: Any) -> UnitNotServed:
+        return UnitNotServed(plan.evidence_requirements[0].id, "no series serves it in them")
+
+    monkeypatch.setattr(translate_core, "price_plan_reads", price_plan_reads)
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    await run_minimal([[("plan", program)], [("plan", declined)]], task_id=task_id)
+
+    ((_, run),) = runs
+    assert run.closing is not None
+    assert UNITS_APART in refusal_sentence(run.closing)
 
 
 def _lowest_sector(dcid: str) -> CodeNode:

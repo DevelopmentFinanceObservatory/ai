@@ -535,7 +535,8 @@ class _KeyUnit:
     or its one stated unit; `pairs` the units operations pair a free key
     with, each beside the requirement it came from (`None` for a seed);
     `record` the decision the plan records on it, if any; `divided` whether its
-    unit is the one a division of two amounts reads both in (`_divided`)."""
+    unit is the one a division of two amounts reads both in (`_divided`); `alike` whether
+    a division left it in the unit the conversation holds both amounts in."""
 
     reads: list[_PlanRead]
     keys: tuple[str, ...]
@@ -549,6 +550,7 @@ class _KeyUnit:
     record: dict[str, Any] | None = None
     decided: bool = False
     divided: bool = False
+    alike: bool = False
 
     @property
     def unstated(self) -> list[_PlanRead]:
@@ -920,14 +922,15 @@ def _divided(
     keyed: Mapping[str, _KeyUnit],
     *,
     choosing: bool,
+    alike: bool,
 ) -> UnitNotServed | None:
     """Read both sides of each division of money by money in one unit, with every part an
     operation holds to one unit with either (`_groups`): the unit the user chose for one
-    of them (`_units_chosen`), else current prices, whatever the conversation defaults
-    the part to. Amounts of one year in current prices divide exactly, while constant
-    prices of one base year can come from different deflators, as aid's do from the
-    provider's and debt service's from the recipient's. Refuses parts the user chose two
-    units for."""
+    of them (`_units_chosen`); else, with `alike`, the one unit the conversation holds them
+    all in already (`_KeyUnit.alike`); else current prices. Amounts of one year in current
+    prices divide exactly, while constant prices of one base year can come from different
+    deflators, as aid's do from the provider's and debt service's from the recipient's.
+    Refuses parts the user chose two units for."""
     linked = [{key for key, _ in (*top, *bottom)} for top, bottom in divisions]
     for held in ({key for key, _ in group} for group in groups):
         touching = [keys for keys in linked if keys & held]
@@ -960,6 +963,10 @@ def _divided(
         if chosen:
             ((unit, read),) = chosen.values()
             beside = read.requirement.id
+        elif alike and entries and _held_alike(entries):
+            for entry in entries:
+                entry.alike = True
+            continue
         else:
             currencies = [entry.searched.currency for entry in entries if entry.searched]
             unit = UnitChoice(
@@ -978,6 +985,12 @@ def _divided(
     return None
 
 
+def _held_alike(entries: Sequence[_KeyUnit]) -> bool:
+    """Whether the conversation holds the parts of all `entries` in one unit."""
+    units = {entry.unit.model_dump_json() if entry.unit else None for entry in entries}
+    return len(units) == 1 and None not in units
+
+
 _CURRENT_BOTH = (
     "Ask the user whether to read both in current prices, or leave the ratio out and show "
     "the two amounts"
@@ -989,7 +1002,7 @@ def _priced_apart(
     keyed: Mapping[str, _KeyUnit],
     moves: _Moves,
 ) -> UnitNotServed | None:
-    """The refusal of the first division the user's choice puts in constant prices whose
+    """The refusal of the first division in constant prices whose
     two sides Search words in different ones, as "donor prices" on one and "recipient
     prices" on the other: dfo-apis divides no amounts deflated by different prices."""
 
@@ -1592,11 +1605,12 @@ def _solved(
     keyed: Mapping[str, _KeyUnit],
     *,
     choosing: bool,
+    alike: bool,
 ) -> UnitNotServed | None:
     """Settle the one unit each key is read in: the unit its divisions take (`_divided`),
     the unit its pairings give it (`_paired`), else its searched unit; or the refusal of
     the first part or operation no one unit fits."""
-    if (apart := _divided(divisions, groups, keyed, choosing=choosing)) is not None:
+    if (apart := _divided(divisions, groups, keyed, choosing=choosing, alike=alike)) is not None:
         return apart
     _paired(groups, keyed)
     for entry in keyed.values():
@@ -1609,6 +1623,62 @@ def _solved(
         else:
             entry.unit = entry.searched
     return _fixed_apart(groups, keyed)
+
+
+async def _read_in_units(
+    state: SessionState,
+    reads: Sequence[_PlanRead],
+    translation: Translation,
+    surface: ToolSurface,
+    *,
+    choosing: bool,
+) -> tuple[dict[str, _KeyUnit], _Moves] | UnitNotServed:
+    """Each key of `reads` with the unit it is read in (`_solved`) and the reads moved to
+    the series serving them in it, or the refusal of the first that cannot be. Where a
+    division left in the unit the conversation holds cannot be read so, as amounts
+    deflated by different prices cannot (`_priced_apart`), the plan is settled once more
+    with both its sides in current prices."""
+
+    async def settled(*, alike: bool) -> tuple[bool, _Moves | UnitNotServed, dict[str, _KeyUnit]]:
+        keyed = _key_units(state, reads, choosing=choosing)
+        if isinstance(keyed, UnitNotServed):
+            return False, keyed, {}
+        moves = _Moves()
+        found = await _moved(
+            state, translation, keyed, moves, surface, choosing=choosing, alike=alike
+        )
+        return any(entry.alike for entry in keyed.values()), found or moves, keyed
+
+    again, found, keyed = await settled(alike=True)
+    if isinstance(found, UnitNotServed) and again and not found.retryable:
+        _, found, keyed = await settled(alike=False)
+    return found if isinstance(found, UnitNotServed) else (keyed, found)
+
+
+async def _moved(
+    state: SessionState,
+    translation: Translation,
+    keyed: Mapping[str, _KeyUnit],
+    moves: _Moves,
+    surface: ToolSurface,
+    *,
+    choosing: bool,
+    alike: bool,
+) -> UnitNotServed | None:
+    """Settle the units of `keyed` and move its reads to them on `moves`, or the refusal
+    of the first read or division that cannot be."""
+    groups, divisions = _groups(translation, keyed), _divisions(translation, keyed)
+    if (apart := _solved(divisions, groups, keyed, choosing=choosing, alike=alike)) is not None:
+        return apart
+    targets = _targets(state, groups, keyed, choosing=choosing)
+    for entry in keyed.values():
+        for read in entry.reads:
+            if (target := targets.get(read.requirement.id)) is None:
+                continue
+            served = await moves.move(state, read, entry, target, surface)
+            if isinstance(served, UnitNotServed):
+                return served
+    return _priced_apart(divisions, keyed, moves)
 
 
 async def price_plan_reads(
@@ -1631,8 +1701,9 @@ async def price_plan_reads(
     open part, the one unit its stated reads state, else the units
     operations pair it with (`_paired`, seeded where free parts pair only
     each other), else its searched unit. A stated read keeps its own unit.
-    The two sides of a division of money by money are read in current prices whatever
-    was decided by default, or both in the unit the user chose for one (`_divided`).
+    The two sides of a division of money by money are read in the unit the user chose for
+    one, else in the unit the conversation holds both in where their prices match, else
+    both in current prices (`_divided`).
     An undecided part the plan reads records the decision the first fetch
     of it would: `default` in the unit its open reads take, `default_refused`
     for a part read as searched or stated only, and nothing for a part
@@ -1661,23 +1732,10 @@ async def price_plan_reads(
         if isinstance(requirement, DatasetRequirement) and requirement.id in discovered
     ]
     choosing = may_record(state, decides=True)
-    keyed = _key_units(state, reads, choosing=choosing)
-    if isinstance(keyed, UnitNotServed):
-        return keyed
-    groups, divisions = _groups(translation, keyed), _divisions(translation, keyed)
-    if (apart := _solved(divisions, groups, keyed, choosing=choosing)) is not None:
-        return apart
-    moves = _Moves()
-    targets = _targets(state, groups, keyed, choosing=choosing)
-    for entry in keyed.values():
-        for read in entry.reads:
-            if (target := targets.get(read.requirement.id)) is None:
-                continue
-            served = await moves.move(state, read, entry, target, surface)
-            if isinstance(served, UnitNotServed):
-                return served
-    if (apart := _priced_apart(divisions, keyed, moves)) is not None:
-        return apart
+    settled = await _read_in_units(state, reads, translation, surface, choosing=choosing)
+    if isinstance(settled, UnitNotServed):
+        return settled
+    keyed, moves = settled
     decisions: dict[str, dict[str, Any]] = {}
     for key, entry in keyed.items():
         if entry.decision is not None or not choosing:

@@ -18,7 +18,12 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, ONE_SECTOR_REASON, UNSTATED_REASON
+from harness.plan.state.plan_slots import (
+    MAX_PLAN_ROUNDS,
+    ONE_SECTOR_REASON,
+    UNITS_APART_REASON,
+    UNSTATED_REASON,
+)
 
 
 class StopCode(StrEnum):
@@ -52,6 +57,8 @@ _NO_CALCULATION = "the system has no calculation that does this"
 # Why an ask by sector has no answer where its data holds one sector with none below it
 # (`ONE_SECTOR_REASON`).
 ONE_SECTOR = "that sector has no smaller sectors in the data"
+# Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
+UNITS_APART = "the figures it needs are not all in the same prices, and current prices may work"
 _OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
@@ -241,6 +248,8 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
         return DECLINE_REASONS[code]
     if reason == ONE_SECTOR_REASON:
         return ONE_SECTOR
+    if reason == UNITS_APART_REASON:
+        return UNITS_APART
     if reason != UNSTATED_REASON:
         with suppress(ValueError):
             return GAP_REASONS[Gap(reason)]
