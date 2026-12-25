@@ -42,7 +42,6 @@ from harness.plan.search.breakdowns import breakdown_column
 from harness.plan.search.families import (
     cuts_party_totals,
     stat_var_count,
-    sums_over_bound_codes,
 )
 from harness.plan.shapes.roles import (
     SEVERAL,
@@ -548,37 +547,40 @@ def _resolve(  # noqa: PLR0911 -- one isinstance branch per operation kind narro
 
 
 def unsummable_axes(source: SelectedSource) -> tuple[str, ...] | None:
-    """The open axes of `source`'s family that apis may not sum over, or `None` when it has none.
+    """The axes `source`'s family varies along, open or bound, that apis may not sum over.
 
-    A family with no open axis that differs only on the codes its definition binds
-    (`harness.plan.search.families.sums_over_bound_codes`) has none. Any other with no
-    open axis differs in something no slot states, so whether apis can sum it is unknown.
+    `None` for a family that lists no axis: it differs in something no slot states, so
+    whether apis can sum it is unknown.
     """
     if not source.open_axes:
-        return () if sums_over_bound_codes(source) else None
+        return None
     return tuple(axis.property for axis in source.open_axes if not axis.summable)
 
 
+def binds_unsummable_axis(source: SelectedSource) -> bool:
+    """Whether `source`'s definition binds an axis apis may not sum its family over, such
+    as both sexes. The question already names those codes, so no refusal sends the user
+    a question about them."""
+    return any(axis.bound and not axis.summable for axis in source.open_axes)
+
+
 def sum_unstated(source: SelectedSource) -> bool:
-    """Whether `source`'s family has nothing apis may collapse it over: no open axis, no
-    set of codes its definition binds it to
-    (`harness.plan.search.families.sums_over_bound_codes`), and no declared composite
-    whose components the mint adds (`sums_components`) or splices by years
-    (`splices_components`).
+    """Whether `source`'s family has nothing apis may collapse it over: no axis its
+    members vary along, and no declared composite whose components the mint adds
+    (`sums_components`) or splices by years (`splices_components`).
 
     apis collapses a family's members over a summable axis it decodes or by
     the composite's declaration, and refuses any other sum
     `rollup_not_summable`. A family Search confirms at one member, a count it
     does not state as a floor (`harness.plan.search.families.stat_var_count_is_floor`),
-    has nothing to collapse. A source whose slots were never read
-    (`slot_codes` `None`) states no open axis either, so it is held to this.
+    has nothing to collapse.
     """
     one_member = (
         source.stat_var_member_count == 1 and source.stat_var_member_count_exact is not False
     )
     if one_member or source.sums_components or source.splices_components:
         return False
-    return not source.open_axes and not sums_over_bound_codes(source)
+    return not source.open_axes
 
 
 def _separate_measures(source: SelectedSource) -> MeasureCount:
@@ -730,6 +732,7 @@ def _retrieve_resolved(
         period=retrieved_period(requirement, first_year=first_year),
         measures=_separate_measures(source) if separate else 1,
         unsummable_axes=unsummable_axes(source) if separate else None,
+        binds_unsummable_axis=separate and binds_unsummable_axis(source),
         sum_unstated=separate and sum_unstated(source),
         end_open=requirement.period_end_open,
     )

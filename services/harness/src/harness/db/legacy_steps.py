@@ -319,12 +319,12 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "ElectedMeasure": _fields("label", alternatives="[MeasureAlternative]"),
         "ResolvedEntity": _fields("role ref label"),
         "ResolvedGroup": _fields(
-            "role label ref group_id total whole_of side_classes members left_out sum_differs holds_multilaterals"
+            "role label ref group_id total whole_of side_classes members outside inside left_out sum_differs holds_multilaterals"
         ),
         "BoundEntity": _fields("identity text role refs"),
         "OpenEntityAxis": _fields("column member_count"),
         "ResolvedSourceMention": _fields("text ref polarity"),
-        "OpenAxis": _fields("property summable"),
+        "OpenAxis": _fields("property summable bound"),
         "MeasureAlternative": _fields("spec_id label axis identity"),
         "UnitInForce": _fields("currency prices base_year"),
     }
@@ -448,11 +448,14 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "unit_in_force"): None,
         ("SelectedSource", "exact_codes"): [],
         ("SelectedSource", "slot_codes"): None,
+        ("OpenAxis", "bound"): False,
         ("ResolvedGroup", "group_id"): None,
         ("ResolvedGroup", "total"): None,
         ("ResolvedGroup", "whole_of"): [],
         ("ResolvedGroup", "side_classes"): [],
         ("ResolvedGroup", "members"): [],
+        ("ResolvedGroup", "outside"): [],
+        ("ResolvedGroup", "inside"): [],
         ("ResolvedGroup", "left_out"): [],
         ("ResolvedGroup", "sum_differs"): False,
         ("ResolvedGroup", "holds_multilaterals"): None,

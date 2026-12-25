@@ -158,11 +158,14 @@ from harness.agents.planner.translate.tool import Translate
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
+from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -177,11 +180,14 @@ from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
     DECLINE_REASONS_SLOT,
+    EDITED_PRICES_SLOT,
+    ONE_SECTOR_REASON,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
+    UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
     clear_plan,
     windowed_origins,
@@ -190,6 +196,7 @@ from harness.plan.state.slot import Slot
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.price_gate import plan_prices
 from harness.turn.slots.asks import AskQuestion
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -1035,19 +1042,32 @@ class _Run:
                 # The next entry on this plan edits this program.
                 store_program(self.state, self.record.plan, self.program)
             return {"outcome": Outcome.OK.value}
+        steps = self.draft.steps if self.draft is not None else ()
         if outcome != Outcome.OK.value:
-            return self._answer(admission_problems(answer, arguments, self.draft_ids))
+            return self._answer(admission_problems(answer, arguments, self.draft_ids, steps))
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
-        if gap := translation.get("gap"):
+        gap = translation.get("gap")
+        if translation.get("constraint") == CompileIssueCode.SECTOR_UNDIVIDED.value:
+            gap = ONE_SECTOR_REASON
+        elif translation.get("constraint") == CompileIssueCode.SECTOR_UNSPLIT.value:
+            gap = UNSPLIT_SECTOR_REASON
+        elif (
+            translation.get("kind") == ReferralKind.REQUIREMENT_UNMEETABLE.value
+            and translation.get("stop_code") == HarnessCode.UNIT_NOT_SERVED.value
+        ):
+            gap = (mapping(translation.get("unit_refused")) or {}).get(
+                "gap"
+            ) or Gap.UNIT_NOT_AVAILABLE.value
+        if gap:
             requirement_id = str(translation.get("requirement_id") or "")
             self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))
         if (gate := mapping(answer.get("submission"))) is not None:
             # The plan compiled, and the execution gate held it back.
             return self._answer(admission_problems(gate, arguments, self.draft_ids))
         return self._answer(
-            translation_problems(translation, self.draft_ids)
-            or admission_problems(answer, arguments, self.draft_ids)
+            translation_problems(translation, self.draft_ids, steps)
+            or admission_problems(answer, arguments, self.draft_ids, steps)
         )
 
     def _ending(self, answer: Mapping[str, Any], call: DraftCall) -> dict[str, Any] | None:
@@ -1249,7 +1269,7 @@ class _Run:
         )
 
     def _note_gap(self, step_id: str, gap: str) -> None:
-        """Record why Search gave no series for the read `step_id` of the last program,
+        """Record why Search gave no series the read `step_id` of the last program can use,
         by each ask that rests on it, for the decline a later program makes of the ask."""
         if self.draft is None:
             return
@@ -1412,6 +1432,7 @@ def on_record(
     (`harness.agents.planner.submit.pins._decline_unearned`)."""
     arguments = proposal_arguments(proposal)
     PLAN_ROUNDS_SLOT.write(state, 0)
+    edited_prices = plan_prices(state, prior_plan)
     if prior_plan is None and not proposal.removed_asks:
         clear_plan(state)
         return arguments
@@ -1426,6 +1447,7 @@ def on_record(
         ]
     base = patched_whole(prior_plan)
     save_plan(state, base)
+    EDITED_PRICES_SLOT.write(state, edited_prices)
     return replacing(arguments, base)
 
 

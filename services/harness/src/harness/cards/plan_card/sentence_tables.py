@@ -18,7 +18,15 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, UNSTATED_REASON
+from harness.plan.state.plan_slots import (
+    MAX_PLAN_ROUNDS,
+    NO_SHARED_UNIT_REASON,
+    ONE_SECTOR_REASON,
+    UNIT_REFUSED_REASON,
+    UNITS_APART_REASON,
+    UNSPLIT_SECTOR_REASON,
+    UNSTATED_REASON,
+)
 
 
 class StopCode(StrEnum):
@@ -49,10 +57,28 @@ class StopCode(StrEnum):
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
 _NO_BREAKDOWN = "the data found does not break this down by the party asked"
 _NO_CALCULATION = "the system has no calculation that does this"
-_OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
+# Why an ask by sector has no answer where its data holds one sector, and the code system has
+# none below it (`ONE_SECTOR_REASON`).
+ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
+# Why it has none where the sector has smaller ones and its data states one code for every
+# amount (`UNSPLIT_SECTOR_REASON`).
+UNSPLIT_SECTOR = "that sector has smaller sectors, but this data does not tell them apart"
+# Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
+UNITS_APART = (
+    "the figures it needs are not all in the same prices, and you can ask for current prices"
+)
+# Why, where current prices do not serve them either (`NO_SHARED_UNIT_REASON`).
+NO_SHARED_UNIT = "the figures it needs cannot be had in the same prices, current prices included"
+# A draft that calculates over a comparison or a join. Another draft can calculate from the
+# figures behind either, so this states what the plan lacks and no limit of the system.
+_OVER_COMBINED = "the plan drafted for this has no step that works it out"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
 )
+# Why a switch on the plan card did not apply where the compiled plan could not read the
+# option's dataset. The option is one Search offers for the same data, so the plan's own
+# reading of it failed, which says nothing of what the data covers.
+_NOT_SWITCHED = "the plan could not be changed to that option, so it stays as it was"
 _SOURCE_MISMATCH = "the source named holds none of this data, but other sources do"
 _PLAN_FAULT = "the drafted plan was malformed, a fault in the system rather than in the request"
 _ROLLING_FAULT = (
@@ -126,6 +152,8 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.MEMBERS_NOT_READ: (
         "the dataset found holds the group as one figure and none of its members"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: ONE_SECTOR,
+    CompileIssueCode.SECTOR_UNSPLIT: UNSPLIT_SECTOR,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "the dataset found does not list the countries the question asks for"
     ),
@@ -162,6 +190,10 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
         "it is not known whether the parts of a sum overlap, so adding them could count "
         "values twice"
+    ),
+    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
+        "the source does not list which countries a group or region in the sum holds, so "
+        "adding the parts could count some aid twice"
     ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
@@ -229,12 +261,33 @@ GAP_REASONS: Mapping[Gap, str] = {
 }
 
 
+# The clause for each reason of `harness.plan.state.plan_slots` that words nothing itself.
+_WORDED_REASONS: Mapping[str, str] = {
+    ONE_SECTOR_REASON: ONE_SECTOR,
+    UNSPLIT_SECTOR_REASON: UNSPLIT_SECTOR,
+    UNITS_APART_REASON: UNITS_APART,
+    NO_SHARED_UNIT_REASON: NO_SHARED_UNIT,
+}
+
+
+def _clause(sentence: str) -> str:
+    """`sentence`, one dfo-apis words for a reader, as it follows "because": with no closing stop,
+    and a lower-case first word where that word opens a sentence only."""
+    first, _, rest = sentence.strip().rstrip(".").partition(" ")
+    opens = first in {"A", "An", "Constant", "Current", "No", "The", "There", "These", "This"}
+    return f"{first.lower() if opens else first} {rest}".strip()
+
+
 def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str:
     """Why a plan declines an ask, as a clause: `code`'s, unless `reason`, kept beside
     the plan (`harness.plan.state.plan_slots.DECLINE_REASONS_SLOT`), says it. A reason
     this release does not know claims no cause."""
     if reason is None or code is not UnsupportedOperation.UNSUPPORTED_ASK:
         return DECLINE_REASONS[code]
+    if reason in _WORDED_REASONS:
+        return _WORDED_REASONS[reason]
+    if reason.startswith(UNIT_REFUSED_REASON):
+        return _clause(reason.removeprefix(UNIT_REFUSED_REASON))
     if reason != UNSTATED_REASON:
         with suppress(ValueError):
             return GAP_REASONS[Gap(reason)]
@@ -590,14 +643,21 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     return (template or _UNKNOWN_REFUSAL).format_map(_refusal_fields(refused, None))
 
 
-def refusal_reason(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
+def refusal_reason(
+    refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
+) -> str:
     """Why `refused` refused, as one sentence for the user (`STOP_REASONS`),
     naming the plan's requirements by `words`, since an id reads as a
     fault. A code in no table gives a plain clause that claims nothing
-    about why."""
+    about why. `switched` is a revision a switch on the plan card made in code,
+    whose `requirement_unmeetable` refusal states that the option was not
+    applied (`_NOT_SWITCHED`) and nothing about the data."""
     code = refused.get("code")
     template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
-    reason = template.format_map(_refusal_fields(refused, words))
+    fields = _refusal_fields(refused, words)
+    if switched and fields["why"] == _NOT_COVERED:
+        fields["why"] = _NOT_SWITCHED
+    reason = template.format_map(fields)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
 

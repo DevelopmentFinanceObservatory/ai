@@ -276,7 +276,7 @@ Set `after_turn` to the `turn.index` the page last read (0 before the first turn
 
 #### 4.1.4 `apply_unit`
 
-A card whose `component.created` frame carries `unit_change` can change its unit. `unit_change` is `{spec_id, offer}`; `offer` is `{currencies[], presets[], start}`, where each currency is `{code, name, prices[], base_year_min?, base_year_max?}` and `start` is the card's current unit `{currency, prices, base_year?}`. `prices` is `"current"` or `"constant"`; `base_year` is set exactly when `prices` is `"constant"`.
+A card whose `component.created` frame carries `unit_change` can change its unit. `unit_change` is `{spec_id, offer}`; `offer` is `{currencies[], presets[], start}`, where each currency is `{code, name, prices[], base_years?}` and `start` is the card's current unit `{currency, prices, base_year?}`. `prices` is `"current"` or `"constant"`; `base_year` is set exactly when `prices` is `"constant"`. `base_years` lists the base years the currency offers as spans `{from, to}`, both years included, earliest first; a year between two spans has no exchange rate or deflator and is refused.
 
 Send `turn.request` with `apply_unit: {component_id, spec_id, turn, unit}`: the card, the `spec_id` from `unit_change`, the turn that drew the card, and the new unit `{currency, prices, base_year?}`. It carries no `message`, `seed_spec`, `component_ref` or `apply_choice`; one beside any of them gets a 422.
 

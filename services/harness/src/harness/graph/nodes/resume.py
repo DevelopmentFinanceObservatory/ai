@@ -89,6 +89,8 @@ from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.executor import Executor
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import moved_prices, plan_money
+from harness.turn.slots.units import keep_shown_defaults, show_money
 
 logger = logging.getLogger(__name__)
 
@@ -239,12 +241,18 @@ def run_resumer(
             return standing, None
         await link_accepted_run(surface, outcome, workflow=submission.workflow, ledger=run_ledger)
         plan = await stored_run_plan(run_ledger, run_id=run.run_id, revision=submission.revision)
+        # The turn that ran the plan left no word of prices that changed, so they are compared
+        # with the money shown last.
+        money = plan_money(ctx.state, plan, ()) if plan is not None else []
+        moved = moved_prices(ctx.state, money)
+        show_money(ctx.state, money)
+        keep_shown_defaults(ctx.state, money)
         hand_back = HandBack(
             executor,
             summaries=[
                 StepSummary.of_record(step) for step in presentable_steps(outcome) if step.digest
             ],
-            totals=answer_notes(surface, outcome, plan=plan) if plan is not None else [],
+            totals=[*moved, *answer_notes(surface, outcome, plan=plan)] if plan is not None else [],
         )
         tools = {record.step_id: record.tool.name for record in outcome.steps}
         wholes = share_wholes(plan) if plan is not None else {}

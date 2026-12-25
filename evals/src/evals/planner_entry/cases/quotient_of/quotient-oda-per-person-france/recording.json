@@ -1,11 +1,13 @@
 {
   "answers": [
+    "08e6d96e7dd4c7a3",
     "0c8157714ca78ea6",
     "113a3dab98fca152",
     "1b41b09bf1c33bf0",
     "22a98b856e47644e",
     "35ac4713001f0723",
     "374720a2c05a89f7",
+    "4e7477c9ec003c9c",
     "6d14db50671ee538",
     "75abe6b9e928f332",
     "ab5e684a654376e0",
@@ -916,10 +918,20 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1997,
+                      "to": 2021
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -947,9 +959,32 @@
                       "unit": {
                         "currency": "AED",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1997,
+                        "kind": "range",
+                        "to": 2021
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1984
+                    },
+                    {
+                      "from": 1991,
+                      "to": 1996
+                    },
+                    {
+                      "from": 2022,
+                      "to": 2022
+                    },
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "AED",
                 "kind": "currency",
@@ -959,10 +994,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2002,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2002,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -990,9 +1027,20 @@
                       "unit": {
                         "currency": "AFN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2002,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2001
+                    }
+                  ]
                 },
                 "id": "AFN",
                 "kind": "currency",
@@ -1002,10 +1050,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1033,9 +1083,20 @@
                       "unit": {
                         "currency": "ALL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "ALL",
                 "kind": "currency",
@@ -1045,10 +1106,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1076,9 +1139,20 @@
                       "unit": {
                         "currency": "AMD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "AMD",
                 "kind": "currency",
@@ -1088,10 +1162,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1119,9 +1195,20 @@
                       "unit": {
                         "currency": "AOA",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1991,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1990
+                    }
+                  ]
                 },
                 "id": "AOA",
                 "kind": "currency",
@@ -1131,10 +1218,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1162,9 +1251,20 @@
                       "unit": {
                         "currency": "ARS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "ARS",
                 "kind": "currency",
@@ -1174,10 +1274,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1217,10 +1319,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1995,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1995,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1248,9 +1352,20 @@
                       "unit": {
                         "currency": "AWG",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1995,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1994
+                    }
+                  ]
                 },
                 "id": "AWG",
                 "kind": "currency",
@@ -1260,10 +1375,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 2014,
+                      "to": 2019
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1291,9 +1412,28 @@
                       "unit": {
                         "currency": "AZN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2014,
+                        "kind": "range",
+                        "to": 2019
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2013
+                    },
+                    {
+                      "from": 2020,
+                      "to": 2022
+                    },
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "AZN",
                 "kind": "currency",
@@ -1303,10 +1443,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1996,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1996,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1334,9 +1476,20 @@
                       "unit": {
                         "currency": "BAM",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1996,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1995
+                    }
+                  ]
                 },
                 "id": "BAM",
                 "kind": "currency",
@@ -1346,10 +1499,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1377,9 +1532,20 @@
                       "unit": {
                         "currency": "BBD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BBD",
                 "kind": "currency",
@@ -1389,10 +1555,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1420,9 +1588,20 @@
                       "unit": {
                         "currency": "BDT",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BDT",
                 "kind": "currency",
@@ -1432,10 +1611,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1463,9 +1644,20 @@
                       "unit": {
                         "currency": "BHD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BHD",
                 "kind": "currency",
@@ -1475,10 +1667,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1506,9 +1700,20 @@
                       "unit": {
                         "currency": "BIF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BIF",
                 "kind": "currency",
@@ -1518,10 +1723,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1985,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1549,9 +1756,20 @@
                       "unit": {
                         "currency": "BND",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1985,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1984
+                    }
+                  ]
                 },
                 "id": "BND",
                 "kind": "currency",
@@ -1561,10 +1779,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1592,9 +1812,20 @@
                       "unit": {
                         "currency": "BOB",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BOB",
                 "kind": "currency",
@@ -1604,10 +1835,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1986,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1986,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1635,9 +1868,20 @@
                       "unit": {
                         "currency": "BRL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1986,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1985
+                    }
+                  ]
                 },
                 "id": "BRL",
                 "kind": "currency",
@@ -1647,10 +1891,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1678,9 +1924,20 @@
                       "unit": {
                         "currency": "BSD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BSD",
                 "kind": "currency",
@@ -1690,10 +1947,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1721,9 +1980,20 @@
                       "unit": {
                         "currency": "BTN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BTN",
                 "kind": "currency",
@@ -1733,10 +2003,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1764,9 +2036,20 @@
                       "unit": {
                         "currency": "BWP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BWP",
                 "kind": "currency",
@@ -1776,10 +2059,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1807,9 +2092,20 @@
                       "unit": {
                         "currency": "BYN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "BYN",
                 "kind": "currency",
@@ -1819,10 +2115,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1850,9 +2148,20 @@
                       "unit": {
                         "currency": "BZD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "BZD",
                 "kind": "currency",
@@ -1862,10 +2171,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1905,10 +2216,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1936,9 +2249,20 @@
                       "unit": {
                         "currency": "CDF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1991,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1990
+                    }
+                  ]
                 },
                 "id": "CDF",
                 "kind": "currency",
@@ -1948,10 +2272,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -1991,10 +2317,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2022,9 +2350,20 @@
                       "unit": {
                         "currency": "CLP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "CLP",
                 "kind": "currency",
@@ -2034,10 +2373,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2065,9 +2406,20 @@
                       "unit": {
                         "currency": "CNY",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "CNY",
                 "kind": "currency",
@@ -2077,10 +2429,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2108,9 +2462,20 @@
                       "unit": {
                         "currency": "COP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "COP",
                 "kind": "currency",
@@ -2120,10 +2485,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2151,9 +2518,20 @@
                       "unit": {
                         "currency": "CRC",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "CRC",
                 "kind": "currency",
@@ -2163,10 +2541,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2194,9 +2574,20 @@
                       "unit": {
                         "currency": "CVE",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "CVE",
                 "kind": "currency",
@@ -2206,10 +2597,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1993,
+                      "to": 1994
+                    },
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2237,9 +2634,24 @@
                       "unit": {
                         "currency": "CZK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1998,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1992
+                    },
+                    {
+                      "from": 1995,
+                      "to": 1997
+                    }
+                  ]
                 },
                 "id": "CZK",
                 "kind": "currency",
@@ -2249,10 +2661,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2280,9 +2694,20 @@
                       "unit": {
                         "currency": "DJF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1990,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1989
+                    }
+                  ]
                 },
                 "id": "DJF",
                 "kind": "currency",
@@ -2292,10 +2717,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2335,10 +2762,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2366,9 +2795,20 @@
                       "unit": {
                         "currency": "DOP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "DOP",
                 "kind": "currency",
@@ -2378,10 +2818,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2409,9 +2851,20 @@
                       "unit": {
                         "currency": "DZD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "DZD",
                 "kind": "currency",
@@ -2421,10 +2874,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2452,9 +2907,20 @@
                       "unit": {
                         "currency": "EGP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "EGP",
                 "kind": "currency",
@@ -2464,10 +2930,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2019,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2019
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2019
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2495,9 +2963,24 @@
                       "unit": {
                         "currency": "ERN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2019
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    },
+                    {
+                      "from": 2020,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "ERN",
                 "kind": "currency",
@@ -2507,10 +2990,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2538,9 +3023,20 @@
                       "unit": {
                         "currency": "ETB",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "ETB",
                 "kind": "currency",
@@ -2550,10 +3046,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1973,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1973,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2581,9 +3079,20 @@
                       "unit": {
                         "currency": "EUR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1973,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1972
+                    }
+                  ]
                 },
                 "id": "EUR",
                 "kind": "currency",
@@ -2596,10 +3105,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2627,9 +3138,20 @@
                       "unit": {
                         "currency": "FJD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "FJD",
                 "kind": "currency",
@@ -2639,10 +3161,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2682,10 +3206,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1994,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1994,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2713,9 +3239,20 @@
                       "unit": {
                         "currency": "GEL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1994,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1993
+                    }
+                  ]
                 },
                 "id": "GEL",
                 "kind": "currency",
@@ -2725,10 +3262,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2756,9 +3295,20 @@
                       "unit": {
                         "currency": "GHS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "GHS",
                 "kind": "currency",
@@ -2768,10 +3318,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2799,9 +3351,20 @@
                       "unit": {
                         "currency": "GMD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "GMD",
                 "kind": "currency",
@@ -2811,10 +3374,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2842,9 +3407,20 @@
                       "unit": {
                         "currency": "GNF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "GNF",
                 "kind": "currency",
@@ -2854,10 +3430,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2885,9 +3463,20 @@
                       "unit": {
                         "currency": "GTQ",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "GTQ",
                 "kind": "currency",
@@ -2897,10 +3486,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2928,9 +3519,20 @@
                       "unit": {
                         "currency": "GYD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "GYD",
                 "kind": "currency",
@@ -2940,10 +3542,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -2971,9 +3575,20 @@
                       "unit": {
                         "currency": "HKD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "HKD",
                 "kind": "currency",
@@ -2983,10 +3598,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3014,9 +3631,20 @@
                       "unit": {
                         "currency": "HNL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "HNL",
                 "kind": "currency",
@@ -3026,10 +3654,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3057,9 +3687,20 @@
                       "unit": {
                         "currency": "HTG",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "HTG",
                 "kind": "currency",
@@ -3069,10 +3710,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2003,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 1992
+                    },
+                    {
+                      "from": 2003,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3100,9 +3747,24 @@
                       "unit": {
                         "currency": "HUF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2003,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1993,
+                      "to": 2002
+                    }
+                  ]
                 },
                 "id": "HUF",
                 "kind": "currency",
@@ -3112,10 +3774,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3143,9 +3807,20 @@
                       "unit": {
                         "currency": "IDR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "IDR",
                 "kind": "currency",
@@ -3155,10 +3830,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3186,9 +3863,20 @@
                       "unit": {
                         "currency": "ILS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1997,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1996
+                    }
+                  ]
                 },
                 "id": "ILS",
                 "kind": "currency",
@@ -3198,10 +3886,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3229,9 +3919,20 @@
                       "unit": {
                         "currency": "INR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "INR",
                 "kind": "currency",
@@ -3241,10 +3942,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2000,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2000,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3272,9 +3975,20 @@
                       "unit": {
                         "currency": "IQD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2000,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1999
+                    }
+                  ]
                 },
                 "id": "IQD",
                 "kind": "currency",
@@ -3284,10 +3998,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3315,9 +4031,20 @@
                       "unit": {
                         "currency": "IRR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "IRR",
                 "kind": "currency",
@@ -3327,10 +4054,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 1994
+                    },
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3358,9 +4091,24 @@
                       "unit": {
                         "currency": "ISK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1997,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1989
+                    },
+                    {
+                      "from": 1995,
+                      "to": 1996
+                    }
+                  ]
                 },
                 "id": "ISK",
                 "kind": "currency",
@@ -3370,10 +4118,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3401,9 +4151,20 @@
                       "unit": {
                         "currency": "JMD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "JMD",
                 "kind": "currency",
@@ -3413,10 +4174,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3444,9 +4207,20 @@
                       "unit": {
                         "currency": "JOD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "JOD",
                 "kind": "currency",
@@ -3456,10 +4230,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3499,10 +4275,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3530,9 +4308,20 @@
                       "unit": {
                         "currency": "KES",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "KES",
                 "kind": "currency",
@@ -3542,10 +4331,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3573,9 +4364,20 @@
                       "unit": {
                         "currency": "KGS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "KGS",
                 "kind": "currency",
@@ -3585,10 +4387,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1986,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1986,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3616,9 +4420,20 @@
                       "unit": {
                         "currency": "KHR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1986,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1985
+                    }
+                  ]
                 },
                 "id": "KHR",
                 "kind": "currency",
@@ -3628,10 +4443,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3659,9 +4476,20 @@
                       "unit": {
                         "currency": "KMF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "KMF",
                 "kind": "currency",
@@ -3671,10 +4499,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1987,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1987,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3702,9 +4532,20 @@
                       "unit": {
                         "currency": "KRW",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1987,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1986
+                    }
+                  ]
                 },
                 "id": "KRW",
                 "kind": "currency",
@@ -3714,10 +4555,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1995,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1995,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3745,9 +4592,28 @@
                       "unit": {
                         "currency": "KWD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1995,
+                        "kind": "range",
+                        "to": 2024
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1984
+                    },
+                    {
+                      "from": 1991,
+                      "to": 1994
+                    },
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "KWD",
                 "kind": "currency",
@@ -3757,10 +4623,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2013,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 2013,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3788,9 +4656,24 @@
                       "unit": {
                         "currency": "KZT",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2013,
+                        "kind": "range",
+                        "to": 2024
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2012
+                    },
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "KZT",
                 "kind": "currency",
@@ -3800,10 +4683,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3831,9 +4716,20 @@
                       "unit": {
                         "currency": "LAK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "LAK",
                 "kind": "currency",
@@ -3843,10 +4739,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3874,9 +4772,20 @@
                       "unit": {
                         "currency": "LBP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "LBP",
                 "kind": "currency",
@@ -3886,10 +4795,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3909,7 +4820,7 @@
                   "active": false,
                   "coverage": {
                     "from": 1980,
-                    "to": 2024
+                    "to": 2025
                   },
                   "edit": {
                     "base": "spec_4d3b0d74fb81d3b0057392619c182a22",
@@ -3917,9 +4828,20 @@
                       "unit": {
                         "currency": "LKR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "LKR",
                 "kind": "currency",
@@ -3929,10 +4851,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -3960,9 +4884,20 @@
                       "unit": {
                         "currency": "LSL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "LSL",
                 "kind": "currency",
@@ -3972,10 +4907,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4003,9 +4940,20 @@
                       "unit": {
                         "currency": "LYD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "LYD",
                 "kind": "currency",
@@ -4015,10 +4963,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4046,9 +4996,20 @@
                       "unit": {
                         "currency": "MAD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MAD",
                 "kind": "currency",
@@ -4058,10 +5019,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4089,9 +5052,20 @@
                       "unit": {
                         "currency": "MDL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "MDL",
                 "kind": "currency",
@@ -4101,10 +5075,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4132,9 +5108,20 @@
                       "unit": {
                         "currency": "MGA",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MGA",
                 "kind": "currency",
@@ -4144,10 +5131,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4175,9 +5164,20 @@
                       "unit": {
                         "currency": "MKD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "MKD",
                 "kind": "currency",
@@ -4187,10 +5187,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4218,9 +5220,20 @@
                       "unit": {
                         "currency": "MMK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1998,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1997
+                    }
+                  ]
                 },
                 "id": "MMK",
                 "kind": "currency",
@@ -4230,10 +5243,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4261,9 +5276,20 @@
                       "unit": {
                         "currency": "MNT",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MNT",
                 "kind": "currency",
@@ -4273,10 +5299,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2001,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2001,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4304,9 +5332,20 @@
                       "unit": {
                         "currency": "MOP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2001,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2000
+                    }
+                  ]
                 },
                 "id": "MOP",
                 "kind": "currency",
@@ -4316,10 +5355,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4347,9 +5388,20 @@
                       "unit": {
                         "currency": "MRU",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1990,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1989
+                    }
+                  ]
                 },
                 "id": "MRU",
                 "kind": "currency",
@@ -4359,10 +5411,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4390,9 +5444,20 @@
                       "unit": {
                         "currency": "MUR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MUR",
                 "kind": "currency",
@@ -4402,10 +5467,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4433,9 +5500,20 @@
                       "unit": {
                         "currency": "MVR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MVR",
                 "kind": "currency",
@@ -4445,10 +5523,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4476,9 +5556,20 @@
                       "unit": {
                         "currency": "MWK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MWK",
                 "kind": "currency",
@@ -4488,10 +5579,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4519,9 +5612,20 @@
                       "unit": {
                         "currency": "MXN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MXN",
                 "kind": "currency",
@@ -4531,10 +5635,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4562,9 +5668,20 @@
                       "unit": {
                         "currency": "MYR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MYR",
                 "kind": "currency",
@@ -4574,10 +5691,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4605,9 +5724,20 @@
                       "unit": {
                         "currency": "MZN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "MZN",
                 "kind": "currency",
@@ -4617,10 +5747,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1989,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1989,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4648,9 +5780,20 @@
                       "unit": {
                         "currency": "NAD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1989,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1988
+                    }
+                  ]
                 },
                 "id": "NAD",
                 "kind": "currency",
@@ -4660,10 +5803,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4691,9 +5836,20 @@
                       "unit": {
                         "currency": "NGN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1990,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1989
+                    }
+                  ]
                 },
                 "id": "NGN",
                 "kind": "currency",
@@ -4703,10 +5859,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1987,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1987,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4734,9 +5892,20 @@
                       "unit": {
                         "currency": "NIO",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1987,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1986
+                    }
+                  ]
                 },
                 "id": "NIO",
                 "kind": "currency",
@@ -4746,10 +5915,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4789,10 +5960,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4820,9 +5993,20 @@
                       "unit": {
                         "currency": "NPR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "NPR",
                 "kind": "currency",
@@ -4832,10 +6016,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1961,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1961,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4863,9 +6049,20 @@
                       "unit": {
                         "currency": "NZD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1961,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1960
+                    }
+                  ]
                 },
                 "id": "NZD",
                 "kind": "currency",
@@ -4875,10 +6072,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4906,9 +6105,20 @@
                       "unit": {
                         "currency": "OMR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "OMR",
                 "kind": "currency",
@@ -4918,10 +6128,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4949,9 +6161,20 @@
                       "unit": {
                         "currency": "PEN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "PEN",
                 "kind": "currency",
@@ -4961,10 +6184,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -4992,9 +6217,20 @@
                       "unit": {
                         "currency": "PGK",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "PGK",
                 "kind": "currency",
@@ -5004,10 +6240,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5035,9 +6273,20 @@
                       "unit": {
                         "currency": "PHP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "PHP",
                 "kind": "currency",
@@ -5047,10 +6296,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5078,9 +6329,20 @@
                       "unit": {
                         "currency": "PKR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "PKR",
                 "kind": "currency",
@@ -5090,10 +6352,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5121,9 +6385,20 @@
                       "unit": {
                         "currency": "PLN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1998,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1997
+                    }
+                  ]
                 },
                 "id": "PLN",
                 "kind": "currency",
@@ -5133,10 +6408,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5164,9 +6441,20 @@
                       "unit": {
                         "currency": "PYG",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "PYG",
                 "kind": "currency",
@@ -5176,10 +6464,20 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 2020,
+                      "to": 2020
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5207,9 +6505,32 @@
                       "unit": {
                         "currency": "QAR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1985,
+                        "kind": "range",
+                        "to": 1990
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1984
+                    },
+                    {
+                      "from": 1991,
+                      "to": 2019
+                    },
+                    {
+                      "from": 2021,
+                      "to": 2022
+                    },
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "QAR",
                 "kind": "currency",
@@ -5219,10 +6540,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2013,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2013,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5250,9 +6573,20 @@
                       "unit": {
                         "currency": "RON",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2013,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2012
+                    }
+                  ]
                 },
                 "id": "RON",
                 "kind": "currency",
@@ -5262,10 +6596,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5293,9 +6629,20 @@
                       "unit": {
                         "currency": "RSD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1997,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1996
+                    }
+                  ]
                 },
                 "id": "RSD",
                 "kind": "currency",
@@ -5305,10 +6652,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2020,
-                  "base_years": {
-                    "from": 2010,
-                    "to": 2020
-                  },
+                  "base_years": [
+                    {
+                      "from": 2010,
+                      "to": 2020
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5336,9 +6685,24 @@
                       "unit": {
                         "currency": "RUB",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2010,
+                        "kind": "range",
+                        "to": 2020
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2009
+                    },
+                    {
+                      "from": 2021,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "RUB",
                 "kind": "currency",
@@ -5348,10 +6712,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5379,9 +6745,20 @@
                       "unit": {
                         "currency": "RWF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "RWF",
                 "kind": "currency",
@@ -5391,10 +6768,24 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2000,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1995,
+                      "to": 1995
+                    },
+                    {
+                      "from": 2000,
+                      "to": 2023
+                    },
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5422,9 +6813,32 @@
                       "unit": {
                         "currency": "SAR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2000,
+                        "kind": "range",
+                        "to": 2023
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1984
+                    },
+                    {
+                      "from": 1991,
+                      "to": 1994
+                    },
+                    {
+                      "from": 1996,
+                      "to": 1999
+                    },
+                    {
+                      "from": 2024,
+                      "to": 2024
+                    }
+                  ]
                 },
                 "id": "SAR",
                 "kind": "currency",
@@ -5434,10 +6848,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5465,9 +6881,20 @@
                       "unit": {
                         "currency": "SBD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SBD",
                 "kind": "currency",
@@ -5477,10 +6904,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5508,9 +6937,20 @@
                       "unit": {
                         "currency": "SCR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SCR",
                 "kind": "currency",
@@ -5520,10 +6960,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5551,9 +6993,20 @@
                       "unit": {
                         "currency": "SDG",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SDG",
                 "kind": "currency",
@@ -5563,10 +7016,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5606,10 +7061,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5637,9 +7094,20 @@
                       "unit": {
                         "currency": "SGD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SGD",
                 "kind": "currency",
@@ -5649,10 +7117,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5680,9 +7150,20 @@
                       "unit": {
                         "currency": "SLE",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SLE",
                 "kind": "currency",
@@ -5692,10 +7173,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5723,9 +7206,20 @@
                       "unit": {
                         "currency": "SRD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SRD",
                 "kind": "currency",
@@ -5735,10 +7229,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2011,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2011,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5766,9 +7262,20 @@
                       "unit": {
                         "currency": "SSP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2011,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2010
+                    }
+                  ]
                 },
                 "id": "SSP",
                 "kind": "currency",
@@ -5778,10 +7285,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5809,9 +7318,20 @@
                       "unit": {
                         "currency": "STN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "STN",
                 "kind": "currency",
@@ -5821,10 +7341,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2010,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2010
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2010
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5852,9 +7374,24 @@
                       "unit": {
                         "currency": "SYP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2010
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    },
+                    {
+                      "from": 2011,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "SYP",
                 "kind": "currency",
@@ -5864,10 +7401,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5895,9 +7434,20 @@
                       "unit": {
                         "currency": "SZL",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "SZL",
                 "kind": "currency",
@@ -5907,10 +7457,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2018,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 2006,
+                      "to": 2016
+                    },
+                    {
+                      "from": 2018,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5938,9 +7494,28 @@
                       "unit": {
                         "currency": "THB",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2006,
+                        "kind": "range",
+                        "to": 2016
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2005
+                    },
+                    {
+                      "from": 2017,
+                      "to": 2017
+                    },
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "THB",
                 "kind": "currency",
@@ -5950,10 +7525,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -5981,9 +7558,20 @@
                       "unit": {
                         "currency": "TJS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "TJS",
                 "kind": "currency",
@@ -5993,10 +7581,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6024,9 +7614,20 @@
                       "unit": {
                         "currency": "TMT",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "TMT",
                 "kind": "currency",
@@ -6036,10 +7637,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6067,9 +7670,20 @@
                       "unit": {
                         "currency": "TND",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "TND",
                 "kind": "currency",
@@ -6079,10 +7693,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6110,9 +7726,20 @@
                       "unit": {
                         "currency": "TOP",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "TOP",
                 "kind": "currency",
@@ -6122,10 +7749,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6153,9 +7782,20 @@
                       "unit": {
                         "currency": "TRY",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1990,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1989
+                    }
+                  ]
                 },
                 "id": "TRY",
                 "kind": "currency",
@@ -6165,10 +7805,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6196,9 +7838,20 @@
                       "unit": {
                         "currency": "TTD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "TTD",
                 "kind": "currency",
@@ -6208,10 +7861,24 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1996,
+                      "to": 1996
+                    },
+                    {
+                      "from": 2006,
+                      "to": 2016
+                    },
+                    {
+                      "from": 2018,
+                      "to": 2021
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6239,9 +7906,32 @@
                       "unit": {
                         "currency": "TWD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2006,
+                        "kind": "range",
+                        "to": 2016
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1995
+                    },
+                    {
+                      "from": 1997,
+                      "to": 2005
+                    },
+                    {
+                      "from": 2017,
+                      "to": 2017
+                    },
+                    {
+                      "from": 2022,
+                      "to": 2022
+                    }
+                  ]
                 },
                 "id": "TWD",
                 "kind": "currency",
@@ -6251,10 +7941,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6282,9 +7974,20 @@
                       "unit": {
                         "currency": "TZS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "TZS",
                 "kind": "currency",
@@ -6294,10 +7997,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6325,9 +8030,20 @@
                       "unit": {
                         "currency": "UAH",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1991,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1990
+                    }
+                  ]
                 },
                 "id": "UAH",
                 "kind": "currency",
@@ -6337,10 +8053,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6368,9 +8086,20 @@
                       "unit": {
                         "currency": "UGX",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "UGX",
                 "kind": "currency",
@@ -6380,10 +8109,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6423,10 +8154,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6454,9 +8187,20 @@
                       "unit": {
                         "currency": "UYU",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "UYU",
                 "kind": "currency",
@@ -6466,10 +8210,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6497,9 +8243,20 @@
                       "unit": {
                         "currency": "UZS",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1992,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1991
+                    }
+                  ]
                 },
                 "id": "UZS",
                 "kind": "currency",
@@ -6509,10 +8266,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2017,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2017,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6540,9 +8299,20 @@
                       "unit": {
                         "currency": "VES",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2017,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2016
+                    }
+                  ]
                 },
                 "id": "VES",
                 "kind": "currency",
@@ -6552,10 +8322,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6583,9 +8355,20 @@
                       "unit": {
                         "currency": "VND",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "VND",
                 "kind": "currency",
@@ -6595,10 +8378,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6626,9 +8411,20 @@
                       "unit": {
                         "currency": "VUV",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "VUV",
                 "kind": "currency",
@@ -6638,10 +8434,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6669,9 +8467,20 @@
                       "unit": {
                         "currency": "WST",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "WST",
                 "kind": "currency",
@@ -6681,10 +8490,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6712,9 +8523,20 @@
                       "unit": {
                         "currency": "XAF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "XAF",
                 "kind": "currency",
@@ -6724,10 +8546,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6755,9 +8579,20 @@
                       "unit": {
                         "currency": "XCD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "XCD",
                 "kind": "currency",
@@ -6767,10 +8602,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6798,9 +8635,20 @@
                       "unit": {
                         "currency": "XOF",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "XOF",
                 "kind": "currency",
@@ -6810,10 +8658,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2014,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2014,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6841,9 +8691,20 @@
                       "unit": {
                         "currency": "YER",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2014,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 2013
+                    }
+                  ]
                 },
                 "id": "YER",
                 "kind": "currency",
@@ -6853,10 +8714,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6884,9 +8747,20 @@
                       "unit": {
                         "currency": "ZAR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "ZAR",
                 "kind": "currency",
@@ -6896,10 +8770,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 1960,
                     "to": 2025
@@ -6927,9 +8803,20 @@
                       "unit": {
                         "currency": "ZMW",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 1980,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 1960,
+                      "to": 1979
+                    }
+                  ]
                 },
                 "id": "ZMW",
                 "kind": "currency",
@@ -7014,7 +8901,10 @@
   ],
   "task": "quotient-oda-per-person-france",
   "translation": {
-    "answers": [],
+    "answers": [
+      "db755352ee392eee",
+      "ec4128b5cf0bf6f8"
+    ],
     "resolved": {}
   }
 }

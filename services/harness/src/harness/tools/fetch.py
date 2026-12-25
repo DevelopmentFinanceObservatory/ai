@@ -35,6 +35,7 @@ from harness.plan.state.plan_slots import (
     earlier_block,
     recorded_identity,
     requested_window,
+    scope_unread,
 )
 from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
@@ -47,10 +48,17 @@ from harness.tools.budgets import (
 )
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
-from harness.turn.price_gate import serve_part
-from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
+from harness.turn.price_gate import fetched_money, moved_prices, serve_part
+from harness.turn.slots.frames import (
+    DescribedFrame,
+    forget_plan_steps,
+    frame_id_for,
+    named_as,
+    register_frames,
+)
 from harness.turn.slots.keys import (
     CONVERSATION_IDS_SLOT,
+    ORCHESTRATOR_COPY_BLOCKS_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
@@ -59,6 +67,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_SLOT,
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
+from harness.turn.slots.units import show_money
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -239,7 +248,7 @@ class _Fetched:
     """What a `fetch` returns before the one rename at its return point:
     `result`; `series`, the spec_id `get_data` was called with where a price
     default served the part through one, every mention of which the result
-    names as the part (`_named_as`); and whether the result is added to the
+    names as the part (`named_as`); and whether the result is added to the
     part's readings (`attach`, `_attach_fetch`), with `args`."""
 
     result: dict[str, Any]
@@ -248,27 +257,27 @@ class _Fetched:
     args: Mapping[str, Any] | None = None
 
 
-def _named_as(value: Any, series: str, part: str) -> Any:
-    """`value`, part of a `fetch` result, with every mention of `series`, the
-    spec_id `get_data` was called with, naming `part`, the spec_id the model
-    fetched: no surface the model reads names a default's series."""
-    if series == part:
-        return value
-    if isinstance(value, str):
-        return value.replace(series, part)
-    if isinstance(value, Mapping):
-        return {key: _named_as(item, series, part) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_named_as(item, series, part) for item in value]
-    return value
-
-
 def _copies_named(value: Any, copies: Mapping[str, str]) -> Any:
     """`value`, part of a `fetch` result, with every mention of each copy over a window
     in `copies` naming the dataset it copies: no surface the model reads names a copy."""
     for copied, origin in copies.items():
-        value = _named_as(value, copied, origin)
+        value = named_as(value, copied, origin)
     return value
+
+
+def _held_values(view: Mapping[str, Any], shown: Mapping[str, Any]) -> dict[str, str]:
+    """Each dimension value of `view`, a frame's as described, that `shown`, the view the
+    model reads, names by another dataset (`named_as`): the value shown, and the value
+    the frame's rows hold. A summed indicator is one, a value naming its dataset."""
+    return {
+        str(named): str(held)
+        for before, after in zip(
+            view.get("dimensions") or (), shown.get("dimensions") or (), strict=True
+        )
+        if isinstance(before, Mapping)
+        for held, named in zip(before.get("values") or (), after.get("values") or (), strict=True)
+        if named != held
+    }
 
 
 def _unresolved_refusal(
@@ -320,6 +329,12 @@ def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
         "outcome": "refusal",
         "refusal": {"code": HarnessCode.EMPTY_RESULT.value, "message": message},
     }
+
+
+def _breakdown_note(outcome: Mapping[str, Any]) -> dict[str, str]:
+    """The note `outcome` states on a breakdown with one group, as a member of a result."""
+    note = outcome.get("breakdown_note")
+    return {} if note is None else {"breakdown_note": note}
 
 
 def _attach_fetch(
@@ -511,6 +526,13 @@ def _edited(definition: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str,
     return edited
 
 
+def _states_years(definition: Mapping[str, Any]) -> bool:
+    """Whether `definition`, a `/v2` definition, is of a range of stated years, and not of
+    every year or the latest."""
+    window = definition.get("window")
+    return isinstance(window, Mapping) and window.get("kind") == "range"
+
+
 def build_fetch(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `fetch` tool over `ctx`."""
     executor, definition_surface, stated_scope, deciding = (
@@ -582,6 +604,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 call.state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state), spec_id: definition}
             )
         window_note: dict[str, str] = {}
+        years_asked = _states_years(definition or {})
         if edit is not None:
             # The definition the edit applies to, read from route 6 where the block
             # keeps no `/v2` part. Route 5 applies the edit whatever is read here, so
@@ -600,6 +623,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # An edit that leaves the definition as it stands reads the dataset itself.
             if held is None or _edited(held, stated) != held:
                 args[EDIT_ARG] = stated
+            years_asked = _states_years(_edited(held or {}, stated))
         if stat_vars is not None:
             args["stat_vars"] = stat_vars
         if breakdown is not None:
@@ -624,6 +648,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 else {
                     "spec_id": spec_id,
                     "summary": earlier["summary"],
+                    **_breakdown_note(earlier),
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
                     **window_note,
@@ -656,8 +681,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             data, copied = await within(read_as_stored(sent, stored), seconds)
             if copied is not None:
                 copies[copied.spec_id] = sent["spec_id"]
-                # The copy's definition is kept as a fetched dataset's is, so a card
-                # drawn on the copy reads it (`ConversationBlocks.definition`).
+                # The copy's definition and block are kept as a fetched dataset's are, so a
+                # card drawn on the copy reads its definition and offers its changes
+                # (`ConversationBlocks`, `harness.cards.units.changes.kept_card`).
                 ORCHESTRATOR_DEFINITIONS_SLOT.write(
                     call.state,
                     {
@@ -665,6 +691,14 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                         copied.spec_id: copied.identity,
                     },
                 )
+                if copied.block is not None:
+                    ORCHESTRATOR_COPY_BLOCKS_SLOT.write(
+                        call.state,
+                        {
+                            **ORCHESTRATOR_COPY_BLOCKS_SLOT.read(call.state),
+                            copied.spec_id: scope_unread(copied.block),
+                        },
+                    )
             return data
 
         gated = await serve_part(
@@ -760,25 +794,40 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # A series' refusal names the part, as its frames would.
             return _Fetched(_copies_named(refused, copies), series=named)
         described: list[DescribedFrame] = []
+        held_values: dict[str, dict[str, str]] = {}
         unavailable: list[str] = []
         for ref, store_ref in stated_frames(data):
             view = await executor(tool="describe_frame", args={"frame_ref": ref})
             if view.get("outcome") == "ok":
                 # The view the turn keeps names the part the model fetched,
                 # as the result does (`fetch`).
-                shown = _copies_named(view.get("view") or {}, copies)
-                described.append(
-                    (ref, _named_as(shown, named, spec_id) if named else shown, store_ref)
-                )
+                as_held = view.get("view") or {}
+                shown = _copies_named(as_held, copies)
+                shown = named_as(shown, named, spec_id) if named else shown
+                described.append((ref, shown, store_ref))
+                held_values[frame_id_for(ref)] = _held_values(as_held, shown)
             else:
                 unavailable.append((view.get("refusal") or {}).get("message") or "not described")
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
-            "frames": register_frames(call.state, described, fetch_args=args),
+            **_breakdown_note(data),
+            "frames": register_frames(
+                call.state,
+                described,
+                fetch_args=args,
+                years_asked=years_asked,
+                held_values=held_values,
+                part=spec_id,
+            ),
             **window_note,
             **served_entry,
         }
+        if described:
+            money = fetched_money(call.state, gated, spec_id, block)
+            if moved := moved_prices(call.state, money):
+                found["prices_note"] = moved[0]
+            show_money(call.state, money)
         if unavailable:
             found["frames_unavailable"] = unavailable
         else:
@@ -786,6 +835,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
+                **_breakdown_note(found),
                 "frames": [entry["frame"] for entry in found["frames"]],
             }
             _FETCHES_SLOT.write(call.state, fetches)
@@ -810,10 +860,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         first time.
 
         Returns a one-line summary and the frames the data landed in, each
-        with an id to chart and a view listing its dimensions and their
-        values, a `window_note` when the window's `include` asked for years the
-        user's words do not, which were left out, and `unit_served`, naming the
-        unit served when the harness chose the prices; or
+        with an id to chart and a view listing its dimensions and their values,
+        a `breakdown_note` when a `breakdown` has one group, saying whether the
+        code system or only this data has nothing below it, a `window_note`
+        when the window's `include` asked for years the user's words do not,
+        which were left out, and `unit_served`, naming the unit served when the
+        harness chose the prices; or
         a refusal with its `code` and reason, and the platform's
         `retry_mode` and `fix` (its details and the values to change to) when
         it gave them. The code `capability_unavailable` means this deployment
@@ -835,7 +887,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # The one point a fetch returns: no surface the model reads names a
         # default's series, every mention of it naming the part.
         result = (
-            _named_as(fetched.result, fetched.series, spec_id)
+            named_as(fetched.result, fetched.series, spec_id)
             if fetched.series is not None
             else fetched.result
         )

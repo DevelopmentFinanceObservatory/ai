@@ -22,7 +22,7 @@ from common.apis.errors import LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
 from common.mcp.refusal import fenced_detail
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +151,32 @@ def importer_refused(exc: LiveApisError) -> bool:
     )
 
 
+# The code routes 4, 5 and 7 refuse a dataset with, answered 422, where no rate converts it
+# in some year. Its `detail` is written for a reader: it names the currency, the year and
+# the base years that convert, or says none does.
+_RATE_GAP: Final = "rate_coverage_gap"
+# What a reader is told where those routes refuse a dataset for something else the engine
+# cannot serve. The `detail` of these names provenances, facets or body members by id.
+ENGINE_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "recipe_not_declared": "These figures cannot be converted as asked.",
+        "facet_not_available": "No one set of figures covers everything asked for.",
+        "facet_binding_unsupported": "These figures cannot be read in the unit, or from the source, asked for.",
+        "requested_option_unavailable": "The data does not offer the choice asked for.",
+    }
+)
+
+
+def engine_reason(code: object, detail: object) -> str | None:
+    """Why the engine cannot serve a dataset, in words for a reader: `detail`, dfo-apis' own,
+    on one line and capped (`fenced_detail`) without the fence, for a
+    `rate_coverage_gap` that states one; the sentence `ENGINE_SENTENCES` gives `code`
+    otherwise. `None` for any other refusal."""
+    if code == _RATE_GAP and isinstance(detail, str):
+        return fenced_detail(detail).strip("«»").strip() or None
+    return ENGINE_SENTENCES.get(code) if isinstance(code, str) else None
+
+
 class YearSpan(BaseModel):
     """The first and last years of a span, as route 7 states them."""
 
@@ -162,7 +188,8 @@ class YearSpan(BaseModel):
 
 class ConversionPrices(BaseModel):
     """One price basis a currency converts a dataset at: the years a request at it shows
-    (`coverage`), at constant prices the base years it converts at (`base_years`) and
+    (`coverage`), at constant prices the base years it converts at (`base_years`, spans
+    earliest first, a year between two of them converting at none) and
     the one a request naming none completes to (`base_year`), the route 5 edit
     stating it (`edit`), absent where route 5 refuses it, as it refuses the unit in
     force, and whether it is the unit in force (`active`)."""
@@ -170,7 +197,7 @@ class ConversionPrices(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     coverage: YearSpan
-    base_years: YearSpan | None = None
+    base_years: tuple[YearSpan, ...] | None = None
     base_year: int | None = None
     edit: dict[str, Any] | None = None
     active: bool = False
@@ -232,25 +259,28 @@ order (`held_currency_map`)."""
 
 NO_HELD_CURRENCIES: Final[HeldCurrencies] = MappingProxyType({})
 
+_CURRENCY_LIST: Final = TypeAdapter(tuple[CurrencyOption, ...])
+
 
 def held_currency_map(held: Mapping[str, Any]) -> dict[str, dict[str, CurrencyOption]]:
-    """`held`, route 7's currency items as JSON by dataset id, as a `HeldCurrencies`. An
-    item that does not read as a `CurrencyOption`, or a dataset holding no list, is
-    left out and logged."""
+    """`held`, route 7's currency items as JSON by dataset id, as a `HeldCurrencies`.
+
+    This decides which datasets a conversation holds the currencies of: those whose
+    whole entry reads as a list of `CurrencyOption`s, an empty one included. An entry
+    that does not is logged and its dataset left out, so the next read of the dataset
+    asks route 7 again and what it lists replaces the entry."""
     currencies: dict[str, dict[str, CurrencyOption]] = {}
     for dataset_id, items in held.items():
-        if not isinstance(items, Sequence) or isinstance(items, str):
-            logger.warning("held currencies of %s are no list", dataset_id)
+        try:
+            options = _CURRENCY_LIST.validate_python(items)
+        except ValidationError as error:
+            logger.warning(
+                "held currencies of %s do not read, at %s",
+                dataset_id,
+                sorted({".".join(map(str, one["loc"])) for one in error.errors()}),
+            )
             continue
-        options: dict[str, CurrencyOption] = {}
-        for item in items:
-            try:
-                option = CurrencyOption.model_validate(item)
-            except ValidationError as error:
-                logger.warning("held currency %r of %s left out: %s", item, dataset_id, error)
-                continue
-            options[option.id] = option
-        currencies[str(dataset_id)] = options
+        currencies[str(dataset_id)] = {option.id: option for option in options}
     return currencies
 
 

@@ -53,7 +53,7 @@ dev = [
 [tool.uv.sources]
 testkit = { workspace = true }
 common = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/client-contract" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "65ed87c5e6a0bf738c59682a136f2521930f8572", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "65ed87c5e6a0bf738c59682a136f2521930f8572", subdirectory = "packages/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "65ed87c5e6a0bf738c59682a136f2521930f8572", subdirectory = "packages/client-contract" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "65ed87c5e6a0bf738c59682a136f2521930f8572", subdirectory = "packages/frame-grammar" }

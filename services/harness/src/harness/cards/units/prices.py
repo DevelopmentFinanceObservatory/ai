@@ -104,8 +104,8 @@ def price_default(
     euros", leaves the basis open. A part whose unit the user settled is the caller's to leave out, since a
     choice the user made replaces the default. The unit is constant prices in the
     currency the parts are served in (`harness.cards.units.offer.served_unit`), at
-    the base year the first part completes an unnamed one to, clamped into the base
-    years every part serves (`harness.cards.units.offer.constant_unit`, with
+    the base year the first part completes an unnamed one to, or the nearest
+    every part serves (`harness.cards.units.offer.constant_unit`, with
     `currencies`, the held map).
 
     The parts move together or not at all: one part closed, parts served in

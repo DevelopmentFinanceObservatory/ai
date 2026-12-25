@@ -72,6 +72,7 @@ from harness.turn.conversation.digest import (
     SERIES_IDS,
     TITLE_BYTE_CAP,
     block_title,
+    card_reads,
     card_runs,
     copied_sources,
     cut_text,
@@ -864,6 +865,21 @@ class ConversationState:
                 shown.setdefault(str(component_id), card)
         return list(shown.values())
 
+    def turn_cards_described(self) -> list[dict[str, Any]]:
+        """The cards the open turn's lines speak for: those it made (`turn_cards_shown`), and
+        each card of an earlier turn on the canvas whose figures the turn read back for its
+        reply (`TurnDraft.charted`)."""
+        shown = self.turn_cards_shown()
+        made = {card.get("component_id") for card in self.turn.components}
+        on_canvas = set(_block_ids(self.composition)) if self.auto_add else None
+        return shown + [
+            card
+            for card in self.turn.charted
+            if (component_id := card.get("component_id")) is not None
+            and component_id not in made
+            and (on_canvas is None or component_id in on_canvas)
+        ]
+
     def cards_answer(self) -> str:
         """The answer the record keeps for an open turn its cards answered, the
         agent closing with no text (`harness.studio.translate.translator`): the
@@ -977,6 +993,8 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
+        if self.turn.money_shown and not error:
+            record["money_shown"] = list(self.turn.money_shown)
         if self.turn.currencies:
             record["currencies"] = dict(self.turn.currencies)
         if new_question:
@@ -1198,7 +1216,8 @@ class ConversationState:
         each series a fetch or a card change served by default
         (`earlier_decisions`), and `currencies` route 7's currencies
         of each dataset those turns read them for (`earlier_currencies`), each left out
-        when empty.
+        when empty. `money_shown` holds the units of money the newest turn that showed
+        any used (`TurnDraft.money_shown`), left out when none did.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1208,7 +1227,10 @@ class ConversationState:
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
         currencies = self.earlier_currencies()
-        if not (readings or decisions or defaults or before or currencies):
+        shown = next(
+            (held for turn in reversed(self.turns) if (held := turn.get("money_shown"))), None
+        )
+        if not (readings or decisions or defaults or before or currencies or shown):
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1222,6 +1244,7 @@ class ConversationState:
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
             **({"currencies": currencies} if currencies else {}),
+            **({"money_shown": shown} if shown else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
@@ -1615,6 +1638,7 @@ def land_component(
     unit_card: dict[str, Any] | None = None,
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
+    part: str | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
     calls this at drain time for a write `make_charts` stamped through
@@ -1637,7 +1661,9 @@ def land_component(
     the digest entry resolved one (the `time` of `_digest_shows`) and the
     partial and projected runs of the card and of the manifests of its frame's
     `lineage` (`card_runs`), which the reply's closing line and projection
-    chip read (`harness.cards.records.text.held_back_line`).
+    chip read (`harness.cards.records.text.held_back_line`), and the datasets the card
+    draws (`card_reads`), by `part`, the spec_id its frame was fetched by, or its
+    `lineage`, which the basis line reads (`harness.cards.records.chips.basis_line`).
     `close_turn` folds it into `conversation.turns`, in landing order, where
     the conversation digest reads it without the runs.
 
@@ -1661,6 +1687,7 @@ def land_component(
             action="created",
             window=entry.get("time"),
             runs=card_runs(component, lineage),
+            reads=card_reads(part, lineage),
         )
     )
     if not conversation.auto_add:

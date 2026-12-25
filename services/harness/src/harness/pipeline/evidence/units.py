@@ -52,9 +52,9 @@ _NAMED_CURRENCY_DCIDS = {"USDollar": "USD"}
 # than as the currency beside it. A unit's text reads the same way when it
 # says "PPP", "purchasing power parity" or "international dollars", whatever
 # symbol it carries, before any symbol maps to a currency.
-_PPP = "PPP"
+PPP = "PPP"
 _PPP_DCIDS = frozenset({"InternationalDollar"})
-_PPP_TEXT = re.compile(
+PPP_TEXT = re.compile(
     r"\bPPP\b|purchasing[\s-]+power[\s-]+parity|international\s+(?:dollars?|\$)", re.IGNORECASE
 )
 
@@ -92,8 +92,8 @@ def read_unit(evidence: RetrievalEvidence, described: str) -> UnitReading:
         else _detect_price_basis(described)
     )
     currency = structured.currency or (
-        _PPP
-        if _PPP_TEXT.search(described)
+        PPP
+        if PPP_TEXT.search(described)
         else _detect_currency(evidence.unit_ref, evidence.unit_label)
     )
     return UnitReading(currency, prices, base_year)
@@ -117,8 +117,8 @@ def read_unit_dcid(ref: str | None) -> UnitReading:
     if ref is None:
         return UnitReading()
     dcid = bare_dcid(ref)
-    if dcid in _PPP_DCIDS or _PPP in _LETTER_RUNS.findall(dcid):
-        return UnitReading(currency=_PPP)
+    if dcid in _PPP_DCIDS or PPP in _LETTER_RUNS.findall(dcid):
+        return UnitReading(currency=PPP)
     if match := _CURRENCY_DCID.fullmatch(dcid):
         return UnitReading(currency=match["currency"])
     if match := _CONSTANT_PRICE_DCID.fullmatch(dcid):
@@ -136,7 +136,7 @@ def read_unit_currency(ref: str | None, label: str | None) -> str | None:
     power parity, then the first known ISO-4217 code in the id or `label`.
     """
     return read_unit_dcid(ref).currency or (
-        _PPP if label and _PPP_TEXT.search(label) else _detect_currency(ref, label)
+        PPP if label and PPP_TEXT.search(label) else _detect_currency(ref, label)
     )
 
 

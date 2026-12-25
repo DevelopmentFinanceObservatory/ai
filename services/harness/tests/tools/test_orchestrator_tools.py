@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast, override
 
 import httpx2
 import pyarrow as pa
@@ -60,11 +60,13 @@ from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
 from harness.cards.units import changes as changes_
+from harness.cards.units import moves
 from harness.cards.units.offer import served_unit, unit_offer
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
@@ -110,8 +112,10 @@ from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.studio.clients.summaries import presentation_refusal_outcome, requested_spec
 from harness.studio.edit.decide import record_revision
+from harness.studio.edit.gate import gated_fetch, read_change
+from harness.studio.edit.reads import Read
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
 from harness.tools import budgets
@@ -133,6 +137,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.conversation.store.convert import converted
+from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
@@ -146,11 +151,14 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
 )
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
+    ShownMoney,
     decide_price,
+    last_money,
     open_parts,
     price_decision,
     spec_price_decision,
@@ -159,17 +167,22 @@ from harness.turn.slots.units import (
     units_served,
     user_prices,
 )
-from harness.wire.cards import CompositionActor
+from harness.wire.cards import (
+    CompositionActor,
+    CompositionBlock,
+    CompositionCounts,
+    CompositionManifest,
+)
 from harness.wire.frames import StepStatus, component_revised
 from harness.wire.requests import AddOp, MutationOp
-from harness.wire.units import UnitChoice, UnitPrices
+from harness.wire.units import ApplyChange, UnitChoice, UnitPrices, WindowChange
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
-from testkit.harness.data_mcp_definitions import serving_apis
+from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport
 
@@ -209,6 +222,7 @@ from ..support.tools.orchestrator_tools import (
     _next_turn,
     _resolver,
     _searched_parts,
+    _set_on,
     _unit_requests,
     _UnitSearch,
     as_asked,
@@ -1138,6 +1152,7 @@ async def test_search_returns_a_refusal_as_an_error_and_stops_at_its_budget():
     spent = await tools["search"](ctx, [{"variable": "x"}])
 
     assert "limit" in spent["error"]
+    assert texts_.ASK_AGAIN not in spent["error"]
     assert _stated(spent) == (HarnessCode.TOOL_BUDGET_SPENT, "do_not_retry")
 
 
@@ -1513,6 +1528,8 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
                 "spec_id": _SPEC_OTHER,
                 "edit": {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}},
             },
+            "part": _SPEC_OTHER,
+            "years_asked": True,
         }
     }
 
@@ -2302,6 +2319,32 @@ async def test_fetch_leaves_a_breakdown_beside_a_sum_for_get_data_to_judge():
     assert (sent["stat_vars"], sent["breakdown"]) == ("sum", breakdown)
 
 
+async def test_fetch_gives_the_note_on_a_breakdown_with_one_group_each_time():
+    note = "The code system has codes below it, and this data has no amounts on them."
+
+    class Noted(FakeExecutor):
+        async def __call__(self, *, tool: str, args: dict[str, Any], **kwargs: Any) -> Any:
+            if tool != "get_data":
+                return await super().__call__(tool=tool, args=args, **kwargs)
+            self.calls.append((tool, args))
+            return {
+                "outcome": "ok",
+                "frame_refs": [REF],
+                "summary": "9 observations",
+                "breakdown_note": note,
+            }
+
+    executor = Noted()
+    tools, ctx = _tools(executor=executor)
+    breakdown = {"code_system": "crsPurpose", "level": 3}
+
+    found = [await tools["fetch"](SPEC_AID, ctx, breakdown=breakdown) for _ in range(2)]
+
+    assert [result["breakdown_note"] for result in found] == [note, note]
+    assert found[1]["same_data_as"] == SPEC_AID
+    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
+
+
 @pytest.mark.parametrize(
     ("stated", "sent"),
     [
@@ -2386,6 +2429,33 @@ async def test_make_charts_draws_several_charts_in_one_call():
     )
     assert "already_on_canvas" in again["charts"][0]
     assert again["charts"][0]["warnings"] == read
+    # The turn keeps the part it asked charts of, and the card it read back.
+    asked = {"component_id": None, "reads": [SPEC_LIFE]}
+    assert ctx.state["orchestrator:charted"] == [
+        asked,
+        {**asked, "component_id": "cmp_01j9zc3aqwm4p7q9r1sv"},
+    ]
+
+
+async def test_a_chart_that_is_not_drawn_keeps_the_part_it_was_asked_of() -> None:
+    tools, ctx = _tools()
+    await tools["fetch"](SPEC_LIFE, ctx)
+    assert "orchestrator:charted" not in ctx.state
+
+    refused = await tools["make_charts"](
+        [
+            {
+                "frame": frame_id_for(REF),
+                "type": "line_chart",
+                "title": "Over time",
+                "select_json": "{",
+            }
+        ],
+        ctx,
+    )
+
+    assert "error" in refused["charts"][0]
+    assert ctx.state["orchestrator:charted"] == [{"component_id": None, "reads": [SPEC_LIFE]}]
 
 
 @pytest.mark.parametrize(
@@ -2423,6 +2493,8 @@ async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
     )
 
     assert executor.landed_steps == [named, None]
+    # A plan's frame names no part, since its plan names its sources.
+    assert executor.landed_parts[0] is None
     # The second fetch read nothing again and gave back the frames of the first.
     assert [tool for tool, _ in executor.calls].count("get_data") == 1
 
@@ -4189,6 +4261,98 @@ async def test_make_charts_writes_the_period_a_card_shows_into_its_title(
     assert result["charts"][0]["title"] == title
 
 
+_BARS = {"type": "bar_chart", "select_json": _ten_select(["C", "D"])}
+
+
+@pytest.mark.parametrize(
+    ("window", "chart", "drawn"),
+    [
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, _BARS, "2024", id="years"),
+        pytest.param({"kind": "range", "from": 2023}, _BARS, "2024", id="open-ended"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart"},
+            "2023",
+            id="cut",
+        ),
+        pytest.param({"kind": "all"}, _BARS, None, id="no-years-asked"),
+        pytest.param({"kind": "range", "from": 2023, "to": 2025}, {}, None, id="table"),
+        pytest.param(
+            {"kind": "range", "from": 2023, "to": 2025},
+            {"type": "bar_chart", "select_json": _ten_select("D")},
+            None,
+            id="a-bar-a-year",
+        ),
+    ],
+)
+async def test_a_bar_chart_of_one_year_names_the_years_its_data_was_read_for(
+    monkeypatch: pytest.MonkeyPatch,
+    window: dict[str, Any],
+    chart: dict[str, Any],
+    drawn: str | None,
+) -> None:
+    """A bar chart comparing providers draws one year. On data read for several stated
+    years its entry says which it drew and which the data was read for. A chart that
+    draws every year, and one of data read for no years in particular, says nothing."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
+    _v2_definitions(monkeypatch, {SPEC_AID: window})
+    await tools["fetch"](SPEC_AID, ctx)
+
+    result = await tools["make_charts"]([_wide_chart(**chart)], ctx)
+
+    (entry,) = result["charts"]
+    assert "error" not in entry
+    assert entry.get("one_period") == (
+        None if drawn is None else {"drawn": drawn, "read_for": ["2023", "2025"]}
+    )
+    assert ("read for 2023 to 2025" in entry.get("note", "")) is (drawn is not None)
+
+
+@pytest.mark.parametrize("rolling", [False, True])
+async def test_make_charts_draws_one_bar_chart_for_each_named_year(
+    monkeypatch: pytest.MonkeyPatch, rolling: bool
+) -> None:
+    """`period` draws the year it names, so two bar charts of one frame show two years,
+    each title stating its own, on a frame that moves with the data too."""
+    bars = _wide_chart(type="bar_chart", select_json=_ten_select(["C", "D"]))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view={**TEN_VIEW, "rolling": rolling})
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    result = await tools["make_charts"]([bars | {"period": "2023"}, bars | {"period": "2024"}], ctx)
+
+    assert [intent["window"] for intent in _intents(executor)] == [
+        {"start": "2023", "end": "2023"},
+        {"start": "2024", "end": "2024"},
+    ]
+    assert [card["title"] for card in result["charts"]] == [
+        "Aid to Kenya, 2023",
+        "Aid to Kenya, 2024",
+    ]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"period": "2023", "latest_periods": 2}, {"period": "2026"}, {"period": "recent"}],
+    ids=["beside-latest-periods", "outside-the-frame", "no-period"],
+)
+async def test_make_charts_refuses_a_period_it_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, asked: dict[str, Any]
+) -> None:
+    """A period the frame does not hold, or one beside `latest_periods`, writes no card."""
+    executor, result = await _draw_wide(
+        monkeypatch, RowFrames(TEN_PROVIDERS), providers=10, view=TEN_VIEW, **asked
+    )
+
+    assert result["charts"][0]["code"] == HarnessCode.TOOL_ARGUMENTS_INVALID
+    assert _writes(executor) == 0
+
+
 # One provider's aid to Kenya over three fixed years, and the frame described over them.
 _KENYA_YEARS = {"K": {"2020": 8.0, "2021": 10.0, "2022": 12.0}}
 _YEARS_VIEW: dict[str, Any] = {**WIDE_VIEW, "coverage": ["2020", "2022"]}
@@ -5216,9 +5380,13 @@ class Landing:
         return written | {"component": component}
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
-        del plan_step
+        del plan_step, part
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
@@ -9133,9 +9301,10 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     (frame,) = found["frames"]
-    fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
+    registered = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]
+    fetched = registered["fetch_args"]
     series = fetched["spec_id"]
-    assert series != _US_TOTAL_ID
+    assert (series != _US_TOTAL_ID, registered["part"]) == (True, _US_TOTAL_ID)
     change = changes_.card_unit_change(
         card_unit.UnitCard(spec_id=series, args=fetched),
         ctx.state["orchestrator:specs"][series],
@@ -9209,8 +9378,8 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
 async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_the_default():
     """The user answered current prices for US total ODA in turn 1. A typed
     turn 2 fetching it over several years serves it in current prices, with
-    no unit named, while US bilateral ODA, which the user set no unit for,
-    still defaults to constant prices."""
+    no unit named, and so is US bilateral ODA, which the user set no unit for and the same
+    answer shows."""
     search = _UnitSearch()
     bilateral = _hold_us_bilateral(search)
     tools, first, executor = await _searched_us_total(search, bilateral)
@@ -9221,11 +9390,9 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     other = await tools["fetch"](bilateral, second, edit=_edit(_TREND))
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
-    (posted,) = _unit_requests(search)
-    assert posted["base"] == bilateral
-    assert other["spec_id"] == bilateral
-    assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, *stored_copies(search)]
+    assert (other["spec_id"], "unit_served" in other) == (bilateral, False)
+    assert _unit_requests(search) == []
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, bilateral]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
@@ -9335,8 +9502,8 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     the same part (`harness.cards.units.price_decisions.part_identity`): a fetch over
     several years serves it in the unit the pick left it in, current US
     dollars as searched, or constant 2024 US dollars through its series,
-    with no default named. US bilateral ODA, searched beside it, still
-    defaults."""
+    with no default named. US bilateral ODA, searched beside it, is read in
+    the same unit."""
     search = _UnitSearch()
     other, definition = over_window(US_TOTAL_DEFINITION, (2000, 2009))
     search.hold(oda_dataset(other, definition, years=(2000, 2009)))
@@ -9354,7 +9521,7 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     assert found["spec_id"] == other
     assert "unit_served" not in found
     assert (_fetched_ids(executor, search)[fetched] != other) is constant
-    assert defaulted["unit_served"]["source"] == "default"
+    assert ("unit_served" in defaulted) is constant
 
 
 @pytest.mark.parametrize(
@@ -9740,6 +9907,61 @@ class _NamingExecutor(FakeExecutor):
         return data
 
 
+async def test_a_later_turn_reads_the_unit_of_the_last_turn_that_showed_money() -> None:
+    """A fetch served a trend in constant prices; the turn after it showed no money."""
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [{"money_shown": [{"unit": _CURRENT_USD}], "price_decisions": {}}]
+    for state in (ctx.state, {}):
+        keep_turn_records(conversation, state)
+        stored = ConversationState(conversation_id="c1")
+        apply_delta(stored, serialize_durable(conversation))
+        conversation = stored
+        conversation.close_turn(final_text="Here it is.")
+        conversation.begin_turn()
+
+    later = _next_turn(conversation, {}, 4)
+
+    assert last_money(later.state) == [ShownMoney(unit=UnitChoice.model_validate(_CONSTANT_2024))]
+
+
+@pytest.mark.parametrize("together", [False, True])
+async def test_the_fetches_of_one_turn_show_one_unit(together: bool) -> None:
+    """A year fetched after a trend, or beside it before Search has served the trend."""
+    search = _UnitSearch()
+    bilateral = _hold_us_bilateral(search)
+    tools, ctx, _ = await _searched_us_total(search, bilateral)
+    reads = [(_US_TOTAL_ID, _TREND), (bilateral, _ONE_YEAR)]
+    if together:
+        calls = _sibling_calls(ctx.state, 2)
+        found = await asyncio.gather(
+            *(
+                tools["fetch"](spec_id, call, edit=_edit(scope))
+                for (spec_id, scope), call in zip(reads, calls, strict=True)
+            )
+        )
+    else:
+        found = [await tools["fetch"](one, ctx, edit=_edit(scope)) for one, scope in reads]
+
+    assert [each["unit_served"]["unit"] for each in found] == [_CONSTANT_2024] * 2
+    assert not any("prices_note" in each for each in found)
+
+
+async def test_a_trend_fetched_after_a_year_in_current_prices_says_they_changed() -> None:
+    search = _UnitSearch()
+    tools, ctx, _ = await _searched_us_total(search)
+    last = {"unit": _CURRENT_USD, "by_default": True}
+    ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": [last]}
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+
+    assert found["unit_served"]["unit"] == _CONSTANT_2024
+    now, before = found["prices_note"].split(", while ")
+    assert "constant 2024" in now and "current" in before
+
+
 async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     """A fetch served US total ODA in constant prices by default, through a
     series whose summary and frame view name it. Every surface the model
@@ -9772,6 +9994,57 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     )
     assert found["summary"] == f"64 observations of {_US_TOTAL_ID}"
     assert found["frames"][0]["view"]["spec_id"] == _US_TOTAL_ID
+
+
+class _SummedExecutor(WideFrameExecutor):
+    """A `WideFrameExecutor` whose frame holds the sum of the dataset fetched, under a
+    variable named for that dataset, as dfo-apis names one."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "get_data":
+            self.variable = f"dcid:{args['spec_id']}"
+            self.view["dimensions"][0]["values"] = [self.variable]
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+class _SummedFrames(HeldFrames):
+    """`HeldFrames`, its rows under the variable `executor` fetched."""
+
+    def __init__(self, executor: _SummedExecutor) -> None:
+        super().__init__(providers=3)
+        self.executor = executor
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [{**row, "stat_var": self.executor.variable} for row in super().rows()]
+
+
+@pytest.mark.parametrize("bound", [True, False], ids=["variable-named", "empty-select"])
+async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
+    monkeypatch: pytest.MonkeyPatch, bound: bool
+) -> None:
+    """A fetch served in constant prices by default shows the frame's variable under the
+    part's name, while its rows hold the served dataset's. A select of the name shown,
+    and an empty one, draw the variable the rows hold, and the answer names the part's."""
+    search = _UnitSearch()
+    executor = _SummedExecutor(providers=3)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _SummedFrames(executor))
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    (shown,) = found["frames"][0]["view"]["dimensions"][0]["values"]
+    assert shown == f"dcid:{_US_TOTAL_ID}" != executor.variable
+    select = {"stat_var": shown, "financingRecipient": "country/KEN"} if bound else {}
+
+    result = await tools["make_charts"](
+        [_wide_chart(select_json=json.dumps(select)), _wide_chart(select_json='{"stat_var": "x"}')],
+        ctx,
+    )
+
+    (intent, *_) = _intents(executor)
+    drawn, refused = result["charts"]
+    assert "error" not in drawn
+    assert intent["select"]["stat_var"] == executor.variable
+    assert "error" in refused
+    assert executor.variable not in json.dumps(result)
 
 
 async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> None:
@@ -9931,14 +10204,18 @@ class _SeriesSwitch(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this_turn() -> None:
-    """US total ODA was served in constant prices. A fetch over other facets
-    whose series Search refuses is refused, typed, with no data served as
-    searched, and a later fetch over the first facets is still served in
-    constant prices: one unit for the part all turn."""
+@pytest.mark.parametrize("source", ["default", "user"])
+async def test_a_fetch_its_constant_prices_do_not_reach_is_read_in_current_ones_unless_chosen(
+    source: Literal["default", "user"],
+) -> None:
+    """US total ODA was served in constant prices. Search refuses them over other facets: a
+    default gives way there to current prices, saying why, and a unit the user chose is
+    refused. A later fetch over the first facets is still served in constant prices."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    if source == "user":
+        user_prices(ctx.state, [_US_TOTAL_ID], first["unit_served"]["unit"])
     search.refusal = {"code": "requested_option_unavailable"}
 
     other = await tools["fetch"](
@@ -9947,10 +10224,16 @@ async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this
     search.refusal = None
     later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
-    assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
-    assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
-    assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    assert later["frames"] and _fetched_ids(executor, search)[-1] == _served_series(
+        ctx.state, first
+    )
+    if source == "user":
+        assert other["code"] == HarnessCode.UNIT_NOT_SERVED.value
+        assert "frames" not in other
+        assert _US_TOTAL_ID not in _fetched_ids(executor, search)
+    else:
+        assert other["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
+        assert other["unit_served"]["reason"] and other["prices_note"]
 
 
 @pytest.mark.parametrize(
@@ -10546,17 +10829,17 @@ _PROVENANCE_SCOPE = {**_TREND, "facets": {"provenance": {"ref": "provenance/OECD
         ("first-fails", 1, 2, "default_refused"),
         ("later-headline", 0, 1, "default"),
         ("later-new-facets", 1, 1, "default"),
-        ("later-fails", 1, 1, None),
+        ("later-fails", 1, 2, "default_refused"),
         ("later-turn", 0, 1, "default"),
     ],
 )
 async def test_each_fetch_path_makes_the_calls_the_design_counts(
-    path: str, resolves: int, fetched: int, source: str | None
+    path: str, resolves: int, fetched: int, source: str
 ) -> None:
     """The Search resolves and `get_data` calls of the fetch each path ends
     on: a first trend fetch, one whose series fails, and after a trend
     fetch served in constant prices a headline over the same facets, a fetch
-    over new facets, one whose series fails, which is refused, and a later
+    over new facets, one whose series fails, read as searched, and a later
     turn's first fetch over the same facets, served through the series the
     earlier turn resolved."""
     search = _UnitSearch()
@@ -10578,10 +10861,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
         resolves,
         fetched,
     )
-    if source is None:
-        assert found["code"] == HarnessCode.UNIT_NOT_SERVED.value
-    else:
-        assert found["unit_served"]["source"] == source
+    assert found["unit_served"]["source"] == source
 
 
 class _UndescribedExecutor(_NamingExecutor):
@@ -10653,3 +10933,192 @@ async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
     reads = [args for tool, args in executor.calls if tool == "get_data"]
     assert reads
     assert all("scope" not in args for args in reads), reads
+
+
+def _recorded_yearly_chart() -> dict[str, Any]:
+    """The recorded turn that charted ODA to Ghana from 2015 to 2022 on a search of 2022
+    alone: the three datasets it read, the version and the drawn card."""
+    path = Path(__file__).parents[1] / "fixtures/turn/years_of_a_priced_dataset.json"
+    return json.loads(path.read_text())
+
+
+class _RecordedEdits(_UnitSearch):
+    """`_UnitSearch` holding the recorded datasets of ODA to Ghana. An edit of one that the
+    recording lacks stores the dataset described as the recording describes one in the same
+    prices, over the years and recipient the edit sets."""
+
+    def __init__(self, recorded: Mapping[str, Any]) -> None:
+        super().__init__()
+        self.searched, self.priced, self.copied = (
+            self.hold(StubDataset(**{**held, "made_by": tuple(held["made_by"])}))
+            for held in recorded["datasets"]
+        )
+
+    @override
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
+        base = self.search.datasets[body["base"]]
+        definition = _set_on(base.definition, body.get("set") or {}, body.get("clear") or ())
+        dataset = minted_id(definition)
+        part = copy.deepcopy(dict(base.part))
+        if "unit" in (body.get("set") or {}):
+            part = copy.deepcopy(dict(self.search.datasets[self.priced].part))
+        part["dataset"] = {"id": dataset, "href": f"/v2/datasets/{dataset}"}
+        window = definition["window"]
+        part["coverage"] |= {"from": window["from"], "to": window["to"]}
+        (place,) = definition["roles"]["recipient"]
+        for name in part["names"]:
+            if name["kind"] == "recipient":
+                name |= {"node": place, "label": place.removeprefix("country/")}
+        return StubDataset(part=part, definition=definition, made_by=(dict(body),))
+
+
+_GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
+_TO_KENYA = {"entities": {"recipient": ["country/KEN"]}}
+_BY_METHOD = {"facets": {"measurementMethod": {"ref": "dcAggregate/Sum"}}}
+_IN_CURRENT = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize(
+    ("scope", "unit", "years", "place"),
+    [
+        pytest.param(_GHANA_YEARS, _CONSTANT_2024, (2015, 2022), "country/GHA", id="years-priced"),
+        pytest.param(
+            {"window": {"kind": "range", "start_year": 2021, "end_year": 2021}},
+            _IN_CURRENT,
+            (2021, 2021),
+            "country/GHA",
+            id="years",
+        ),
+        pytest.param(_TO_KENYA, _IN_CURRENT, (2022, 2022), "country/KEN", id="places"),
+        pytest.param(
+            {**_GHANA_YEARS, **_TO_KENYA},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/KEN",
+            id="places-priced",
+        ),
+        pytest.param(_BY_METHOD, _IN_CURRENT, (2022, 2022), "country/GHA", id="facets"),
+        pytest.param(
+            {**_GHANA_YEARS, **_BY_METHOD},
+            _CONSTANT_2024,
+            (2015, 2022),
+            "country/GHA",
+            id="facets-priced",
+        ),
+    ],
+)
+async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it_draws(
+    scope: dict[str, Any], unit: dict[str, Any], years: tuple[int, int], place: str
+) -> None:
+    """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
+    reads route 5's copy, of the series in constant prices over several years. The card
+    drawn on the copy offers currencies, years and places of that copy, in its prices, and
+    no search is said to have found it. A change of its years then reads an edit of the
+    copy, so it keeps the prices shown."""
+    recorded = _recorded_yearly_chart()
+    search = _RecordedEdits(recorded)
+    tools, first, executor = await _searched_parts(search, search.searched)
+    conversation = ConversationState(conversation_id="c1")
+    ctx = _next_turn(conversation, first.state, 2)
+
+    found = await tools["fetch"](search.searched, ctx, edit=_edit(scope))
+
+    (read,) = [args for tool, args in executor.calls if tool == "get_data"]
+    copied = read["spec_id"]
+    assert (copied == search.copied) is (scope == _GHANA_YEARS)
+    assert copied not in json.dumps(found)
+    assert copied not in ctx.state.get(ORCHESTRATOR_SPECS_KEY, {})
+    keep_turn_records(conversation, ctx.state)
+    version, component = recorded["version"], recorded["card"]
+    version["dataset"]["id"] = copied
+    component["provenance"]["inputs"][0]["spec_id"] = copied
+    component["fact_summary"]["window"] = {"start": str(years[0]), "end": str(years[1])}
+    frame = {"spec_id": copied, "content_version": version["id"]}
+    manifest = {"version": version, "frame_ref": frame, "role_keys": [], "stat_var_count": 1}
+    lineage = CardLineage(
+        component["component_id"],
+        (copied, version["id"]),
+        (ProvenanceInput(copied, version["id"], manifest, requested_spec(read)),),
+    )
+    blocks = card_unit.ConversationBlocks(
+        conversation.turn.specs, conversation.turns, definitions=conversation.held_definition
+    )
+    card = card_unit.unit_card(component, lineage, blocks)
+    assert card is not None
+    block = blocks.get(card.spec_id)
+    card = card_unit.encoded(card, block, intent=recorded["intent"], component=component)
+
+    offered_units = changes_.card_unit_change(card, block)
+    changes = changes_.card_changes(
+        card, block, fact_summary=component["fact_summary"], places=True
+    )
+
+    assert offered_units is not None
+    assert changes is not None
+    assert offered_units.spec_id == changes.spec_id == card.drawn == copied
+    assert offered_units.offer.start.model_dump(mode="json", exclude_none=True) == unit
+    assert [
+        (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
+    ] == [("destination", [place])]
+    if years[0] == years[1]:
+        assert changes.window is None
+        return
+    assert changes.window is not None
+    assert (changes.window.start_year, changes.window.end_year) == years
+
+    moved = await _years_changed(search, conversation, component, card, (2018, 2021))
+
+    assert moved["roles"]["recipient"] == [place]
+    assert moved["window"] == {"kind": "range", "from": 2018, "to": 2021}
+    assert moved["unit"] == unit
+
+
+async def _years_changed(
+    search: _UnitSearch,
+    conversation: ConversationState,
+    component: Mapping[str, Any],
+    card: card_unit.UnitCard,
+    years: tuple[int, int],
+) -> dict[str, Any]:
+    """The definition of the dataset a change of `card`, drawn as `component`, to `years`
+    reads through the price gate, as the user's change of the card does."""
+    component_id = component["component_id"]
+    canvas = CompositionManifest(
+        composition_id="cps_1",
+        revision=1,
+        actor=CompositionActor.MODEL,
+        blocks=[
+            CompositionBlock(
+                component_id=component_id, revision=1, type="line_chart", title="ODA to Ghana"
+            )
+        ],
+        counts=CompositionCounts(all=1, stats=0, tables=0, charts=1, notes=0),
+    )
+    entry = {
+        card_unit.CARD_UNIT_KEY: card.as_json(),
+        "fact_summary": component["fact_summary"],
+        "type": "line_chart",
+    }
+    pick = ApplyChange(
+        component_id=component_id,
+        spec_id=card.spec_id,
+        change=WindowChange(kind="window", start_year=years[0], end_year=years[1]),
+    )
+    move = await moves.change_move(
+        canvas,
+        {component_id: entry},
+        conversation.turn.specs,
+        conversation.turns,
+        "c1",
+        pick,
+        reader=None,
+        definitions=conversation.held_definition,
+    )
+    assert isinstance(move, moves.ChangeMove), move
+    read = await read_change(search, move, conversation)
+    assert isinstance(read, Read)
+    executor = FakeExecutor()
+    gated = await gated_fetch(search, executor, conversation, move, move.card, read, None)
+    assert not isinstance(gated, str), gated
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    return search.definition(sent["spec_id"])

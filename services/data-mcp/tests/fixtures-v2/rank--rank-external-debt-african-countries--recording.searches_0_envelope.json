@@ -17,7 +17,6 @@
       "coverage": {
         "from": 2020,
         "kind": "exact",
-        "places": 50,
         "rows": 250,
         "rows_exact": true,
         "series": 50,

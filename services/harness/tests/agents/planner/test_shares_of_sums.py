@@ -1,11 +1,11 @@
 """Shares of a sum of two datasets, from the planner's draft through lowering and
 admission to a compiled workflow, over the `/v2` parts and definitions dfo-apis answered
 for aid to Nepal by sector (`tests/fixtures/agents/aid_to_nepal_by_sector_parts.json`,
-without the options each part offers and the tokens of its sentence).
+without the question, guides, options, and sentence tokens of each part).
 
-Health aid binds its purpose to the set of the health and the population code. Germany's
-serves nine series that differ on the purpose alone, so its part states no open axis,
-where the other three state the cooperation modality their series also vary along."""
+Health aid binds its purpose to the set of the health and the population code. Each part
+lists that purpose as an axis its definition binds. Germany's nine health series differ on
+it alone, where the other three parts state the cooperation modality too."""
 
 from __future__ import annotations
 
@@ -21,7 +21,15 @@ from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.carried import proposal_arguments
 from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.model import Ask, Draft, Party, Reading, Readings
+from harness.agents.planner.draft.model import (
+    Ask,
+    Draft,
+    DraftError,
+    Party,
+    Problem,
+    Reading,
+    Readings,
+)
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.results import Outcome
@@ -37,14 +45,16 @@ from harness.plan.terms.records import StatVarReading
 
 from ...support.agents.planner_agent import _FakeToolContext, _pins, _SearchRefused
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.pipeline.converted_blocks import open_axis
+
+type Parts = Mapping[str, Mapping[str, Any]]
+
 
 _PARTS: dict[str, dict[str, Any]] = json.loads(
     (
         Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
     ).read_text()
 )
-
-type Parts = Mapping[str, Mapping[str, Any]]
 
 
 _NAMES = {"country/DEU": "Germany", "country/NPL": "Nepal"}
@@ -156,6 +166,9 @@ def _water(sector: Mapping[str, Any]) -> dict[str, Any]:
     held["part"]["dataset"]["id"] = f"spec_{'0' * 24}{_id(sector)[-8:]}"
     held["part"]["sentence"] = held["part"]["sentence"].replace("education", "water supply")
     held["part"]["assumptions"] = []
+    for name in held["part"]["names"]:
+        if name["label"] == "education":
+            name["label"] = "water supply"
     held["definition"]["shape"]["slots"]["crsPurpose"] = "CRSPurposeCode140"
     return held
 
@@ -254,14 +267,20 @@ async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
 ) -> None:
     """Germany's health aid bound to both netting bases: its series count one flow
     twice, so no sum of them is a side. The log names the step and the check, and no
-    word of the question."""
+    word of the question. The question names both bases, so the refusal sends the user
+    no question about them."""
     parts = copy.deepcopy(_PARTS)
     slots = parts["germany_health"]["definition"]["shape"]["slots"]
     slots["nettingBasis"] = {"set": ["Gross", "Net"]}
+    parts["germany_health"]["part"]["open_axes"].append(
+        open_axis("nettingBasis", summable=False, bound=True)
+    )
 
     result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
 
     assert [issue.code for issue in result.issues] == [CompileIssueCode.INPUT_SHAPE_UNSUPPORTED]
+    assert "cannot be summed over nettingBasis" in result.issues[0].reason
+    assert "ask the user" not in result.issues[0].reason
     logged = [r.getMessage() for r in caplog.records if "shape refused" in r.getMessage()]
     assert logged == [
         "translation: input shape refused step=sum_of rule=several_measures",
@@ -278,3 +297,91 @@ async def test_a_sum_of_two_sectors_that_share_one_stays_refused() -> None:
     result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
 
     assert [issue.code for issue in result.issues] == [CompileIssueCode.SUM_OVERLAP_UNDECIDED]
+
+
+def _problems(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> tuple[Problem, ...]:
+    """The problems of the draft `steps` after a read of each of `parts`; none when it
+    lowers."""
+    reads = [{"id": name, "op": "read", "spec": _id(held)} for name, held in parts.items()]
+    try:
+        lower(Draft.model_validate({"steps": [*reads, *steps]}), _readings(parts))
+    except DraftError as refused:
+        return refused.problems
+    return ()
+
+
+def _step(op: str, of: str, **fields: Any) -> dict[str, Any]:
+    return {"id": "each", "op": op, "of": of, "ask": [0], **fields}
+
+
+_OPEN_SUM = _sum("both", "donors_health", "donors_education")
+_OF_TOTALS = [*_ALL_DONORS[:2], _sum("both", "all_health", "all_education")]
+
+
+@pytest.mark.parametrize(
+    ("steps", "parts", "counted"),
+    [
+        ([_OPEN_SUM, _step("top_n", "both", by="donor")], _PARTS, 2),
+        ([_OPEN_SUM, _step("share_of_total", "both", over="donor")], _PARTS, 2),
+        (
+            [_OPEN_SUM, _step("share_of", "both", per="both", how="share", over="donor")],
+            _PARTS,
+            2,
+        ),
+        ([*_OF_TOTALS, _step("top_n", "both", by="donor")], _PARTS, 2),
+        (
+            [
+                _OPEN_SUM,
+                _sum("three", "both", "donors_water"),
+                _step("top_n", "three", by="donor"),
+            ],
+            _WITH_WATER,
+            3,
+        ),
+    ],
+    ids=["ranked", "share-of-total", "share-of-itself", "totals-ranked", "three-sectors"],
+)
+def test_a_sum_a_later_step_takes_by_donor_asks_for_one_read_of_both(
+    steps: Sequence[Mapping[str, Any]], parts: Parts, counted: int
+) -> None:
+    """A sum holds no donor, so the problem names what the reads count, for one measure
+    to name together, and offers no total, which holds no donor either."""
+    (problem,) = _problems(steps, parts)
+
+    assert (problem.code, problem.fix) == ("sum_drops_members", ())
+    donors = [held for name, held in parts.items() if name.startswith("donors")]
+    readings = _readings(parts).readings
+    labels = [cast(Any, readings[_id(held)].source).concept_label for held in donors]
+    assert len(labels) == counted
+    assert all(f'"{label}"' in problem.say for label in labels)
+
+
+@pytest.mark.parametrize(
+    ("steps", "codes"),
+    [
+        # Two reads compared or ranked apart hold every figure the question puts side by side.
+        (
+            [
+                *_ALL_DONORS[:2],
+                {"id": "gap", "op": "compare", "of": "all_health", "with": "all_education"},
+            ],
+            [],
+        ),
+        (
+            [
+                _step("top_n", "donors_health", by="donor"),
+                {**_step("top_n", "donors_education", by="donor"), "id": "other"},
+            ],
+            [],
+        ),
+        # A total of both for a share over every donor needs no donor of it.
+        ([_GERMANY, *_ALL_DONORS, _share("part", "whole")], []),
+        # A sum no step takes by donor keeps the fix that totals each read.
+        ([{**_OPEN_SUM, "ask": [0]}], ["side_read_whole"]),
+    ],
+    ids=["compared", "ranked-apart", "share-over-every-donor", "sum-alone"],
+)
+def test_a_draft_that_takes_no_donor_of_a_sum_is_not_asked_for_one_read(
+    steps: Sequence[Mapping[str, Any]], codes: Sequence[str]
+) -> None:
+    assert [problem.code for problem in _problems(steps)] == codes

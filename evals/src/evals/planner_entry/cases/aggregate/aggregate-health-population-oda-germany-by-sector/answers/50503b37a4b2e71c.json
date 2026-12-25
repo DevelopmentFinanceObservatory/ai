@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's gross ODA disbursements to 130 recipients and 18 unallocated amounts for health and population policy, programme, and reproductive health, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_2408b2983d6f9339b88c85c76fa1267d",
+      "status": "definite"
+    },
+    "text": "spec_2408b2983d6f9339b88c85c76fa1267d: Germany's gross ODA disbursements to 130 recipients and 18 unallocated amounts for health and population policy, programme, and reproductive health, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_ade8f5be5bc8c529297628578d57490f\"}"
+}

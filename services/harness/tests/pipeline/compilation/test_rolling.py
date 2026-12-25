@@ -113,6 +113,7 @@ from harness.plan.terms.workflow import (
     OpenAxis,
     OpenEntityAxis,
     ResolvedEntity,
+    ResolvedGroup,
     SelectedSource,
     ToolId,
     Workflow,
@@ -319,6 +320,39 @@ def test_a_rolling_growth_keeps_its_planned_years_and_adds_the_overlay(
     assert is_rolling(step)
     assert step.input_schema_hash == live["growth"].input_schema_hash
     assert schema_drift(CAPABILITIES, live) == []
+
+
+def test_a_rolling_step_over_a_total_and_another_party_reads_the_newest_year_of_both(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    """A source leaves out of its entities a set's total read beside India, and the
+    population a rolling growth follows still holds it."""
+    growth_req, change = _growth_pair()
+    india = ResolvedEntity(role="destination", ref="country/IND", label="India")
+    africa = ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica")
+
+    result = build(
+        [
+            requirement(
+                entities=[Entity(name=name, role="recipient") for name in ("Africa", "India")],
+                period_end_open=True,
+            ),
+            growth_req,
+        ],
+        [_retrieve(), change],
+        terminal=["change"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": source(entities=(india,), groups=(africa,))},
+    )
+
+    rolling = _step(result, "change").args["rolling"]
+    assert isinstance(rolling, dict)
+    assert rolling["population"] == [
+        {"spec_id": SPEC_DEBT, "bindings": {"destination": ["DACAfrica", "country/IND"]}}
+    ]
 
 
 def test_a_window_rolling_at_its_end_alone_writes_one_reference(

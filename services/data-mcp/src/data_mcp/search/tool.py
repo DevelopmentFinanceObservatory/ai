@@ -53,6 +53,19 @@ _MAX_PART_SOURCES = 8
 _MAX_SOURCE_TEXT_CHARS = 120
 _MAX_SOURCE_REF_CHARS = 200
 
+# How a question's words divide into parts, sent to the model as this tool's `parts`
+# description and in the harness orchestrator's instruction
+# (`harness.agents.orchestrator.instructions`).
+SEARCH_PARTS_RULE = (
+    "One part per measured variable. Sectors, donors or recipients the user wants as one "
+    'amount ("health and education together", "Germany and France combined") go in one '
+    'part naming them all. A share of that amount is two parts: "health and education '
+    'aid" from Germany, and the same from all donors. A figure for each ("a share of '
+    'each", "health compared with education", "side by side") is one part per category, '
+    "each with `separate: true`, as is every part of any other comparison sent as "
+    "several parts."
+)
+
 # The wall-clock budget for one call to the Search API's resolve route, retries
 # included. It sits above `Settings.upstream_read_timeout_s` (50 s, itself above
 # apis' 45 s search deadline) and below the harness's 60 s `search` call
@@ -273,7 +286,10 @@ class SearchContext(BaseModel):
 
 
 async def search(
-    parts: Annotated[list[SearchPart], Field(min_length=1, max_length=MAX_PARTS)],
+    parts: Annotated[
+        list[SearchPart],
+        Field(min_length=1, max_length=MAX_PARTS, description=SEARCH_PARTS_RULE),
+    ],
 ) -> ToolResult:
     """Find what data and indicators exist for the user's ask.
 
@@ -359,15 +375,6 @@ async def search(
     instead, the digest lists the entity with its candidates' dcids: ask the
     user which one is meant, then resend that row with the candidate's
     `dcid`, keeping its `text` and `role`.
-
-    A comparison of two categories of one measure ("health versus education
-    aid") is one part per category, each with `separate: true`, and so is
-    any other comparison sent as several parts. Search may otherwise merge
-    parts that differ in one category or place into one answer. A total
-    over several categories ("health and education aid") stays one part.
-
-    Args:
-        parts: One entry per variable asked about, 1..6.
 
     Returns:
         Search's reading of the question. For a question that names data, a

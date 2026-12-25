@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from harness.cards.records.text import Origin, SearchReading
+from harness.cards.units.offer import served_base_years, served_unit
 from harness.cards.units.prices import open_prices
 from harness.pipeline.contracts import (
     reading_facts,
@@ -27,6 +28,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.units import held_currency_offers, hold_currencies, unit_settled
+from harness.wire.units import UnitPrices
 
 if TYPE_CHECKING:
     from harness.turn.node import NodeCtx
@@ -65,7 +67,10 @@ def store_search(
     holds each part's asked flow parties by position, and `held_open` those it
     asked to hold open. Each is empty when no part's are known. A `definite`
     part whose prices are open over several years reads with `open_prices` (`harness.cards.units.prices.open_prices`), which tells the
-    model to ask its unit.
+    model to ask its unit. A `definite` part that names constant prices, as the unit it is
+    served in or among its `open_prices`, reads with `constant_prices`, the base years they
+    are offered at in its currency (`harness.cards.units.offer.served_base_years`), where
+    the conversation holds them.
 
     A spec_id a part holds as its own keeps that part's block and warnings
     against a later part offering it as a candidate, since a pin of it is
@@ -111,6 +116,11 @@ def store_search(
                 )
             ):
                 reading["open_prices"] = prices
+            unit = served_unit(part["spec_block"])
+            if ("open_prices" in reading or (unit and unit.prices is UnitPrices.CONSTANT)) and (
+                base_years := served_base_years(part["spec_block"], currencies=currencies)
+            ):
+                reading["constant_prices"] = base_years
         if mentions := reading.get("resolved_sources"):
             blocks = {
                 spec_id: {**block, "_resolved_sources": mentions}

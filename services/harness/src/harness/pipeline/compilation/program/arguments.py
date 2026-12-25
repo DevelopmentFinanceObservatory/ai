@@ -18,7 +18,7 @@ from harness.pipeline.compilation.shapes import (
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import own_parties
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
@@ -544,9 +544,10 @@ class ArgumentWriter(BuildBase):
     ) -> tuple[ResolvedEntity, ...] | CompileIssue | None:
         """The entities of `source` that the entity `requirement` states as `name` names, for `_frame_entity`.
 
-        One entity, or a named set's members on its role column
-        (`harness.pipeline.evidence.entities.named_members`). `None` when `requirement`
-        states no such entity, under `role` when one is given.
+        One entity, a named set's published total, or the set's own members
+        (`harness.pipeline.evidence.entities.own_parties`), so no other party on the
+        column is kept under the set's name. `None` when `requirement` states no such
+        entity, under `role` when one is given.
         """
         candidates = entities_named(requirement, name, role)
         if not candidates:
@@ -560,7 +561,7 @@ class ArgumentWriter(BuildBase):
                 operation_id=op_id,
                 requirement_id=requirement.id,
             )
-        members = named_members(candidates[0], source)
+        members = own_parties(candidates[0], source)
         if not members:
             return CompileIssue(
                 code=CompileIssueCode.ENTITY_UNRESOLVED,

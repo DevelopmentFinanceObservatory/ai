@@ -98,7 +98,7 @@
       "coverage": {
         "from": 2003,
         "kind": "exact",
-        "places": 11,
+        "places": 1,
         "rows": 157,
         "rows_exact": true,
         "series": 36,

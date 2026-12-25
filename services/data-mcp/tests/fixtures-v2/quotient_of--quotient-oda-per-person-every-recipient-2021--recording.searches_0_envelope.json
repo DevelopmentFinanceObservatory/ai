@@ -152,7 +152,6 @@
       "coverage": {
         "from": 2021,
         "kind": "exact",
-        "places": 167,
         "rows": 167,
         "rows_exact": false,
         "series": 167,
@@ -166,12 +165,18 @@
         {
           "about": "origin:",
           "code": "whole_total_read",
-          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
           "edit": {
             "base": "spec_ed766cdb6db1765a2b402019cbaf55f7",
             "clear": [
               "roles.provider"
-            ]
+            ],
+            "set": {
+              "open_roles": [
+                "provider",
+                "recipient"
+              ]
+            }
           }
         }
       ],
@@ -244,7 +249,7 @@
         }
       ],
       "question": "official development assistance",
-      "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+      "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
       "status": "definite",
       "tokens": [
         {
@@ -342,7 +347,7 @@
         {
           "kind": "text",
           "segment": "departure",
-          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note."
         }
       ],
       "warnings": [
@@ -585,6 +590,6 @@
   ],
   "question": "official development assistance population",
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
-  "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Total population across 216 countries in 2021. World Development Indicators. Assumed: every place.",
+  "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note. Total population across 216 countries in 2021. World Development Indicators. Assumed: every place.",
   "status": "definite"
 }

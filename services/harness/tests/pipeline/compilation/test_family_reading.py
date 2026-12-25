@@ -51,8 +51,14 @@ from harness.plan.model.requirements import (
     RankRequirement,
     RequirementSide,
 )
-from harness.plan.search.answer import block_source
-from harness.plan.search.families import default_reading, is_family, stat_var_reading
+from harness.plan.search.answer import block_source, source_of_answer
+from harness.plan.search.breakdowns import unsplit_code
+from harness.plan.search.families import (
+    default_reading,
+    is_family,
+    stat_var_reading,
+    varies_along,
+)
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -77,6 +83,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
+from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_block, converted_source
 
@@ -505,6 +512,74 @@ def test_a_family_with_no_open_axis_reads_separately() -> None:
     assert is_family(source)
     assert source.open_axes == ()
     assert default_reading(source) is StatVarReading.SEPARATE
+
+
+_PURPOSE = OpenAxis(property="crsPurpose", summable=True, bound=True)
+_MODALITY = OpenAxis(property="crsCooperationModality", summable=True)
+
+
+@pytest.mark.parametrize(
+    ("axes", "reading"),
+    [
+        ((_PURPOSE,), StatVarReading.SUM),
+        ((_PURPOSE, _MODALITY), StatVarReading.SUM),
+        *(
+            (
+                (*summable, OpenAxis(property=prop, summable=False, bound=True)),
+                StatVarReading.SEPARATE,
+            )
+            for prop in ("gender", "dac1AidType", "nettingBasis")
+            for summable in ((), (_PURPOSE,), (_MODALITY,))
+        ),
+    ],
+)
+def test_a_family_sums_only_over_axes_that_all_sum_bound_ones_included(
+    axes: tuple[OpenAxis, ...], reading: StatVarReading
+) -> None:
+    source = _source("germany_oda_to_kenya").model_copy(update={"open_axes": axes})
+
+    assert default_reading(source) is reading
+
+
+def test_a_plan_summing_over_a_bound_axis_that_does_not_sum_is_refused(
+    compile_question: Callable[..., CompileResult],
+) -> None:
+    """The definition binds both netting bases, so the refusal asks for no value of them."""
+    source = _source("germany_oda_to_kenya").model_copy(
+        update={"open_axes": (OpenAxis(property="nettingBasis", summable=False, bound=True),)}
+    )
+    oda = _dataset(
+        "oda",
+        [Entity(name="Germany", role="donor"), Entity(name="Kenya", role="recipient")],
+        Period(start=2000, end=2024),
+        stat_vars=StatVarReading.SUM,
+    )
+
+    result = compile_question(
+        [oda, _yearly_total("oda")],
+        [
+            RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id),
+            _yearly_total_op("oda_op"),
+        ],
+        terminal=["yearly_total"],
+        sources={"oda": source},
+    )
+
+    (issue,) = result.issues
+    assert issue.code is CompileIssueCode.FAMILY_UNSUMMABLE
+    assert "nettingBasis" in issue.reason
+    assert "have the question name" not in issue.reason
+
+
+def test_one_indicator_with_only_a_bound_axis_states_no_reading_clause() -> None:
+    source = converted_source(_place_open()).model_copy(
+        update={"open_axes": (OpenAxis(property="gender", summable=False, bound=True),)}
+    )
+
+    read = stat_var_reading(source, None)
+
+    assert read.stat_var_reading is StatVarReading.SEPARATE
+    assert _reading_clause(read) is None
 
 
 # --- Who sets the reading -----------------------------------------------------------
@@ -1325,8 +1400,8 @@ _PATHS = {
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", True, 2, 2),
         (("CRSPurposeCode120",), "value", True, 0, 2),
         (("CRSPurposeCode120",), "set", False, 0, 2),
-        (("CRSPurposeCode12220",), "set", False, 0, 3),
         (("CRSPurposeCode120", "CRSPurposeCode12220"), "set", True, 0, 2),
+        (("CRSPurposeCode130", "CRSPurposeCode12220"), "set", True, 0, 3),
         ((), "value", True, 0, 0),
     ],
     ids=[
@@ -1335,8 +1410,8 @@ _PATHS = {
         "a-finer-stated-level-is-kept",
         "one-code-reads-its-children",
         "one-code-with-no-expansion-stated-reads-its-children",
-        "a-leaf-in-an-open-slot-reads-its-own-level",
         "a-code-under-another-parts-below-it",
+        "no-code-is-read-above-its-own-level",
         "no-code-keeps-the-stated-level",
     ],
 )
@@ -1350,9 +1425,9 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
 ) -> None:
     """ "Health and population ODA to Kenya by sector": the two share social
     infrastructure (100) at the top level, so a breakdown there is one total; it reads
-    level 1, where they are two sectors. "Health ODA by sector" reads health's
-    subsectors, whether or not Search states the expansion, since the graph says health
-    has children; a leaf has none and reads itself."""
+    level 1, where they are two sectors. "Health ODA by sector" reads health's subsectors.
+    "Population and basic health care ODA by sector" reads the lowest level, since the
+    source holds only part of the health sector above basic health care."""
     source = (
         _naming_sectors(
             codes,
@@ -1391,14 +1466,18 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     expanded: bool,
     level: int,
 ) -> None:
-    """A `/v2` part lists no open axis on a property its definition binds, so health and
-    population ODA states none on its purpose; its members still differ on it, which
-    the definition's set binding says."""
+    """Health and population ODA lists its purpose as an axis its definition binds: no
+    choice is open on it, and its members still differ on it."""
     named = _naming_sectors(
         codes, {code: _PATHS[code] for code in codes}, binding="set", expanded=expanded
     )
     source = named.model_copy(
-        update={"open_axes": tuple(a for a in named.open_axes if a.property != "crsPurpose")}
+        update={
+            "open_axes": tuple(
+                axis.model_copy(update={"bound": axis.property == "crsPurpose"})
+                for axis in named.open_axes
+            )
+        }
     )
 
     result = _compile_top_sectors(compile_question, source)
@@ -1409,20 +1488,112 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     }
 
 
-def test_a_breakdown_of_one_leaf_as_search_binds_it_is_unusable(
+@pytest.mark.parametrize("stated", [0, 2], ids=["top-level", "level-below-the-code"])
+@pytest.mark.parametrize(
+    ("binding", "listed"), [("value", True), ("set", False)], ids=["one-value", "a-set"]
+)
+def test_a_breakdown_of_a_sector_with_none_below_it_is_a_repair(
     compile_question: Callable[..., CompileResult],
+    binding: str,
+    listed: bool,
+    stated: int,
 ) -> None:
-    """ "Basic health care ODA by sector": Search binds the leaf as one value with no
-    expansion, so the family holds one sector and has nothing to break down by."""
-    source = _naming_sectors(
-        ("CRSPurposeCode12220",), {"CRSPurposeCode12220": _BASIC_HEALTH_CARE_PATH}, expanded=False
+    """ "Basic health care ODA by sector": no code sits below basic health care, so it has a
+    breakdown at no level, whether or not the source lists the purpose as an axis."""
+    code = "CRSPurposeCode12220"
+    source = _naming_sectors((code,), {code: _PATHS[code]}, binding=binding, expanded=False)
+    if not listed:
+        source = source.model_copy(update={"open_axes": ()})
+
+    result = _compile_top_sectors(
+        compile_question, source, Breakdown(dimension=BreakdownDimension.SECTOR, level=stated)
     )
+
+    assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
+        (CompileIssueCode.SECTOR_UNDIVIDED, "oda")
+    ]
+
+
+_HEALTH_ALONE = {"crsPurpose": ("CRSPurposeCode120",)}
+_HEALTH_WIDENED = {"crsPurpose": ("CRSPurposeCode120", "CRSPurposeCode121")}
+
+
+@pytest.mark.parametrize(
+    ("codes", "pathed", "shown", "code"),
+    [
+        (("120",), True, {"served_count": 1}, CompileIssueCode.SECTOR_UNSPLIT),
+        (("120",), True, {"slot_codes": _HEALTH_ALONE}, CompileIssueCode.SECTOR_UNSPLIT),
+        (("120",), True, {"slot_codes": _HEALTH_WIDENED}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120",), True, {"slot_codes": None}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120",), False, {"served_count": 1}, CompileIssueCode.SOURCE_UNUSABLE),
+        (("120", "130"), True, {"served_count": 1}, CompileIssueCode.SOURCE_UNUSABLE),
+    ],
+    ids=["one-series", "one-code", "codes-below", "codes-unknown", "no-path", "two-codes"],
+)
+def test_a_breakdown_of_a_divided_sector_is_a_repair_where_its_amounts_sit_under_one_code(
+    compile_question: Callable[..., CompileResult],
+    codes: tuple[str, ...],
+    pathed: bool,
+    shown: dict[str, Any],
+    code: CompileIssueCode,
+) -> None:
+    """Health has sectors below it. A source that lists no purpose axis has all its amounts
+    under one code only where its one series, or the one code its slot admits, shows it."""
+    named = tuple(f"CRSPurposeCode{one}" for one in codes)
+    paths = {one: _PATHS[one] for one in named} if pathed else {}
+    source = _naming_sectors(named, paths, expanded=False)
+    source = source.model_copy(update={"open_axes": (), "served_count": 9, **shown})
 
     result = _compile_top_sectors(compile_question, source)
 
-    assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
-        (CompileIssueCode.SOURCE_UNUSABLE, "oda")
-    ]
+    assert [(issue.code, issue.requirement_id) for issue in result.issues] == [(code, "oda")]
+
+
+def test_a_part_stored_before_bound_axes_were_listed_is_not_said_to_hold_one_code() -> None:
+    """Education aid to Kenya as dfo-apis answered it before it listed the axes a definition
+    binds: its 89 variables state 15 purpose codes, and it lists no purpose axis."""
+
+    def axis(prop: str, distinct: int) -> dict[str, Any]:
+        return {"axis": prop, "values": [], "distinct": distinct, "unstated": 0, "summable": True}
+
+    below = ["CRSPurposeCode111", "CRSPurposeCode112", "CRSPurposeCode11110"]
+    spec_id = "spec_e7fca8f45fb677832b5ef1894ff4c6ea"
+    part = {
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": "Gross ODA disbursements to Kenya from 52 providers for education.",
+        "names": [
+            {
+                "kind": "slot",
+                "node": "CRSPurposeCode110",
+                "label": "education",
+                "origin": "asked",
+                "about": "how:crsPurpose",
+            }
+        ],
+        "assumptions": [
+            {
+                "code": "expanded_to_children",
+                "about": "how:crsPurpose",
+                "value": [{"id": code, "label": code} for code in below],
+            }
+        ],
+        "members": {"count": 89, "exact": True, "served": 263},
+        "open_axes": [axis("crsCooperationModality", 9), axis("crsTypeOfFinance", 4)],
+    }
+    definition = identity_v2.edited(
+        "no-family",
+        shape={
+            **identity_v2.vector("no-family")["shape"],
+            "slots": {"crsPurpose": "CRSPurposeCode110"},
+        },
+    )
+    source = source_of_answer(part, definition=definition).model_copy(
+        update={"code_paths": {"CRSPurposeCode110": ("CRSPurposeCode100", "CRSPurposeCode110")}}
+    )
+
+    assert not varies_along(source, "crsPurpose")
+    assert unsplit_code(BreakdownDimension.SECTOR, source) is None
 
 
 def _unread_purpose(source: SelectedSource) -> SelectedSource:

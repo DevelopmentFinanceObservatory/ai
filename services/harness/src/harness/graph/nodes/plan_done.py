@@ -21,9 +21,9 @@ from harness.agents.host.events import GraphEvent
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import decline_reason
+from harness.cards.plan_card.sentence_tables import StopCode, decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
-from harness.cards.records.plan import PlanAsk, PlanRecord
+from harness.cards.records.plan import PlanAsk, PlanRecord, PlanSeries
 from harness.cards.records.text import AlignedBasis, aligned_basis
 from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.nodes.orchestrate import AgentHandBack
@@ -33,6 +33,7 @@ from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, r
 from harness.pipeline.results import ProblemCode
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
+from harness.plan.search.alternatives import settled_alternatives
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
@@ -45,6 +46,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
+from harness.turn.price_gate import plan_money
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_AMENDMENTS_SLOT,
@@ -61,7 +63,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
-from harness.turn.slots.units import record_user_priced
+from harness.turn.slots.units import (
+    items_money,
+    own_block,
+    record_user_priced,
+    show_money,
+    unit_defaults,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -924,6 +932,7 @@ def record_plan(
         },
         aligned_from=aligned_stated_pins(state),
         aligned_bases=_aligned_bases(state),
+        series=_plan_series(state, plan),
     )
     ORCHESTRATOR_PLAN_RECORDS_SLOT.write(
         state,
@@ -935,6 +944,27 @@ def record_plan(
     # What the plan holds to the user's prices is the user's decision.
     record_user_priced(state, plan)
     return plan_record
+
+
+def _plan_series(state: SessionState, plan: Plan) -> dict[str, PlanSeries]:
+    """The part each source `plan` retrieves serves in the unit the conversation reads it
+    in, by the source's spec_id, for the sources that are such a series
+    (`harness.turn.slots.units.unit_defaults`), with the scope alternatives its block on
+    record states (`harness.plan.search.alternatives.settled_alternatives`)."""
+    assert plan.workflow is not None
+    links = unit_defaults(state)
+    series: dict[str, PlanSeries] = {}
+    for binding in plan.workflow.evidence_bindings:
+        source = plan.workflow.source_of(binding.step_id)
+        if source is None or source.spec_id in series:
+            continue
+        spec_id = source.spec_id
+        part = next(
+            (str(link["part"]) for link in links.get(spec_id, ()) if link["part"] != spec_id), None
+        )
+        if part is not None:
+            series[spec_id] = PlanSeries(part, settled_alternatives(own_block(state, spec_id)))
+    return series
 
 
 def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
@@ -960,12 +990,46 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     return bases
 
 
+# The bounds of a turn's budget a planner can end on.
+_TIME_SPENT = frozenset(
+    {
+        StopCode.TURN_MODEL_TIME_SPENT,
+        StopCode.TURN_MODEL_CALLS_SPENT,
+        StopCode.TURN_WALL_TIME_SPENT,
+    }
+)
+
+# What each refusal of a draft's own form says was wrong with it, for the orchestrator. A
+# refusal under another code may judge the data, as one over units or bases does.
+_DRAFT_FAULTS: Mapping[str, str] = {
+    ProblemCode.ASK_ROLE_DROPPED: "its steps kept no figure per member of a party an ask lists",
+    ProblemCode.ASKS_UNACCOUNTED: "its steps left an ask without an answer or gave it two",
+    ProblemCode.RESULT_SCOPE_UNSTATED: "a step kept one figure per member of a party no ask names",
+    ProblemCode.PERIOD_REDUCTION_UNSTATED: "a step put several years into one for an ask by year",
+}
+
+
+def _no_plan(code: object, last: object) -> str:
+    """Why a planner that ended on `code` made no plan, its last draft refused on `last`. Where
+    the draft's own form or the turn's budget is what failed, no figure was judged, and the
+    text says so. Empty for a refusal with a cause of its own, which its sentence gives."""
+    if code not in _TIME_SPENT and (code != StopCode.PLAN_NOT_READY or not isinstance(last, str)):
+        return ""
+    fault = _DRAFT_FAULTS.get(last) if isinstance(last, str) else None
+    if isinstance(last, str) and fault is None:
+        return f"No plan was made: the last draft was refused on `{last}`. "
+    why = f"the last draft was refused because {fault}" if fault else "the turn's budget ran out"
+    return (
+        f"No plan was made: {why}. Nothing was calculated, and this says nothing about "
+        "whether the figures can be compared or combined, so do not say they cannot. "
+    )
+
+
 def _refusal_step() -> str:
     """What the orchestrator does after the planner refused."""
     return (
         "Fetch the series the question rests on, by the spec_ids search returned, and "
-        "chart them labelled as what they are; then say which calculation could not be "
-        "made."
+        "chart them labelled as what they are; then say which calculation was not made."
     )
 
 
@@ -994,8 +1058,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         A planner refusal the planner did not mark final gives the plan call
         back, unless it refused to replan past a stop
         (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan. A
-        planner that spent its drafts names, under `last_refusal`, the code its
-        last draft was refused on, so the agent can say why.
+        planner that ended without a plan names, under `last_refusal`, the code its
+        last draft was refused on, and the lead says why in words (`_no_plan`).
         A stopped run gives the plan call back (`_give_plan_back`) only when
         a new plan is its remedy (`harness.pipeline.execution.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
@@ -1047,8 +1111,10 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
 
         async def earlier(number: int, ask: str) -> dict[str, Any]:
             """Ask `number` as an earlier run of this plan call computed it,
-            from its kept frames, adding their summaries and notes."""
+            from its kept frames, adding their summaries and notes, in the words that run's
+            plan showed it in; `ask` where the entry keeps none."""
             entry = kept[str(number)]
+            show_money(ctx.state, items_money(entry.get("money") or ()))
             hand_back.summaries.extend(
                 StepSummary.of(step) for step in entry["steps"] if step["digest"]
             )
@@ -1056,7 +1122,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 total for total in entry["totals"] if total not in hand_back.totals
             )
             status: dict[str, Any] = {
-                "ask": ask,
+                "ask": entry.get("ask", ask),
                 "answered_by": [
                     {
                         "step": step["step_id"],
@@ -1141,7 +1207,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     **({"fix": {"because": because}} if because else {}),
                 },
                 text="The planner could not make a plan: "
-                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
+                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}"
+                f"{_no_plan(node_input.get('code'), node_input.get('last_refusal'))}"
+                f"{_refusal_step()}{after}",
                 body={
                     **listing,
                     **amendments,
@@ -1196,6 +1264,10 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 stopped=stopped,
                 run_id=run.get("run_id") if run else None,
             )
+            if not unfinished:
+                terminal = plan.translation.terminal if plan.translation is not None else ()
+                not_shown = {*stopped, *(step for step in terminal if step not in ran)}
+                show_money(ctx.state, plan_money(ctx.state, plan, not_shown))
             failed = shown_failure(failed, plan, stopped)
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]

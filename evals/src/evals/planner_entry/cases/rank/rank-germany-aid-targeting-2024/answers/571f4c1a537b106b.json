@@ -1,0 +1,52 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "facets": {
+          "provenance": "provenance/ONEDAC2aBilateral"
+        },
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "recipient"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "provider": [
+            "country/DEU"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2024,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_8a4b3043360f607dfa72c1d8821427f9",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_8a4b3043360f607dfa72c1d8821427f9/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_8a4b3043360f607dfa72c1d8821427f9 {\"body\":null}"
+}

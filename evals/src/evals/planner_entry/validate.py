@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import dataclasses
 import json
 import re
@@ -51,7 +52,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from analysis_mcp.server import mcp as analysis_mcp
@@ -75,12 +76,17 @@ from harness.agents.planner.run import DraftCall, note_answer
 from harness.agents.planner.submit.chain import PROPOSE_PLAN, Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.units.offer import UnitPrices, constant_unit, served_unit
+from harness.cards.units.series import edited_part, read_unit_edit
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.parent import list_tool_schemas
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.plan.model.plan import Plan
+from harness.plan.search.answer import dataset_id
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PLAN_ROUNDS_SLOT,
@@ -88,12 +94,15 @@ from harness.plan.state.plan_slots import (
     current_earlier_blocks,
     current_recorded_identity,
 )
+from harness.plan.state.slot import SessionState
+from harness.plan.state.standing import held_sources
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.tools.asks import AskedOutput
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.units import held_currency_offers, own_block
 
 from evals.planner_entry import graph_v2_fixture
 from evals.planner_entry.entry import (
@@ -277,6 +286,34 @@ async def served_state(
     if served.run.error is not None:
         raise RuntimeError(served.run.error)
     return Served(state=_stored(served.state), surface_misses=list(surface.misses))
+
+
+async def constant_prices(
+    task: Task,
+    recording: Mapping[str, Any],
+    calls: TranslationCalls,
+    surface: RecordedSurface,
+) -> None:
+    """Ask `calls` for each dataset `task`'s brief shows the planner in constant prices of
+    the currency it is served in, as `harness.turn.price_gate.price_plan_reads` asks for a
+    plan over several years, and `surface` for the definition of the dataset each answers.
+    A dataset served in constant prices, or offering none, asks nothing."""
+    state = cast(SessionState, (await served_state(task, recording)).state)
+    currencies = held_currency_offers(state)
+    async with surface.apis():
+        for spec_id in held_sources(state):
+            block = own_block(state, spec_id)
+            served = served_unit(block) if block is not None else None
+            if block is None or served is None or served.prices is UnitPrices.CONSTANT:
+                continue
+            unit = constant_unit([block], currency=served.currency, currencies=currencies)
+            if unit is None:
+                continue
+            edit = await read_unit_edit(block, unit, currencies=currencies)
+            # A refusal is an answer, which `calls` keeps.
+            with contextlib.suppress(DefinitionNotResolvedError):
+                if (answered := dataset_id(await edited_part(calls, edit))) is not None:
+                    await read_dataset_definition(answered)
 
 
 @dataclass(frozen=True)
@@ -598,6 +635,19 @@ async def check_task(task: Task, *, graph_projection: Mapping[str, Any] | None =
         except Exception as exc:
             found = [f"{type(exc).__name__}: {exc}"]
         faults += [f"{payload.label}: {fault}" for fault in found]
+    if not faults:
+        translation.misses.clear()
+        try:
+            recording = load_recording(task.id)
+            reads = RecordedSurface(recording["tools"])
+            await constant_prices(task, recording, translation, reads)
+            if missed := [*translation.misses, *reads.misses]:
+                faults.append(
+                    f"the recording holds no answer for {len(missed)} reads in constant "
+                    f"prices, so record it again: {missed[0][:160]}"
+                )
+        except Exception as exc:
+            faults.append(f"constant prices: {type(exc).__name__}: {exc}")
     if not faults and (unasked := translation.unasked()):
         faults.append(
             f"the recording holds {len(unasked)} translation answers no payload asks for, "

@@ -72,7 +72,10 @@ hierarchy, through the graph's node door
 paths set the level the breakdown reads (`harness.plan.search.breakdowns.breakdown_level`):
 health (120) and population (130) share social infrastructure (100) at level
 0, so a breakdown of the two reads level 1, and health alone reads level 2,
-its subsectors. A node door that does not answer ends the proposal as
+its subsectors. A code with none below it has no breakdown, and compile
+refuses one as `sector_undivided`, a repair: the planner reads it whole. It refuses a code
+with others below it, whose source shows that all its amounts sit under one code, as `sector_unsplit`,
+with the same repair. A node door that does not answer ends the proposal as
 `surface_unavailable`, a transient referral, and the next translate reads
 again. A code the graph holds no path for leaves the breakdown without a
 level, and compile refuses it as `source_unusable`.
@@ -466,7 +469,10 @@ part. Its permitted repairs are a `whole_of` of the
 numerator's requirement, where the denominator's sources hold another population,
 and a `quotient_of`, where the plan narrowed the denominator to a figure that does
 not hold the numerator, such as each donor's aid over one donor's total. A `quotient_of`
-takes any pair of units. It pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
+takes any pair of units, as money over a population needs. A plan's money is read in one
+unit before the compile (`harness.turn.price_gate.price_plan_reads`), but two amounts of
+money divided are read in current prices unless the user chose a unit or the conversation
+holds both in one. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
 source declares a unit ref, and analysis-mcp states the result in the unit the two
 compose. A quotient's numerator is keyed by `axis` and its denominator by
 `denominator_axis`, each resolved on that side's own frame, and `denominator_by`
@@ -577,7 +583,7 @@ must declare (`harness.pipeline.surface.frame_columns`). A filter must declare e
 column of its input; every other verb the columns its arguments name. A role
 the frame carries no column for is `column_unbound`, before the call.
 
-**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A family whose part states no open axis is summed where its definition binds the CRS purpose, type of finance, or cooperation modality to several codes and no other property to several (`harness.plan.search.families.sums_over_bound_codes`), since a `/v2` part lists only the axes its definition leaves unbound. Each refusal logs the step's kind and the check that made it (`harness.pipeline.compilation.shapes.log_shape_refused`). A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
+**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A `/v2` part lists every axis its variables differ on, marks those its definition binds, and says of each whether a build adds the variables over it; the family is summed only where every listed axis is summable (`harness.plan.search.families.default_reading`). Each refusal logs the step's kind and the check that made it (`harness.pipeline.compilation.shapes.log_shape_refused`). A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`harness.agents.planner.submit.chain._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`harness.agents.planner.submit.chain._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
 
 | Verb                                                               | Compiler refuses a several-StatVar input       | Runner over a retrieval it may sum | Most StatVars declared |
 | ------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------- | ---------------------- |
@@ -651,7 +657,8 @@ series short of its period, or missing years, keeps its entities and its
 largest absolute value on the finding; the entities the approved source names none
 for, such as the donors of an open population, are named through
 `LabelRefs` (`harness.pipeline.execution.statistics.default_label_refs`, the graph's node batch
-route), at most `LABELLED_REFS` refs a check, the largest series' first. A
+route, and before it the label a calculation's own rows give a code, which says when the row
+holds only the amounts recorded on the code itself), at most `LABELLED_REFS` refs a check, the largest series' first. A
 lookup that fails or outruns `LABEL_ALLOWANCE_S` leaves them unnamed. A
 statistics fetch that times out or fails in transit (`StatisticsUnreachableError`)
 stops the run as `transport_failed`, and an artifact the run cannot trust or

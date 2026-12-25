@@ -14,7 +14,9 @@ Refusals with a shape of their own carry their own text:
   with the requirement id, the field path and admission's own message;
 - a refusal of rolling years says what the draft can change for the rule it names
   (`ROLLING_WORDS`), whole, with none of admission's message;
-- a `requirement_unmeetable` translation offers each candidate as a read;
+- a `requirement_unmeetable` translation offers each candidate as a read, or, where a
+  step pairs two results no unit reconciles, the join that shows them side by side
+  (`_apart_problem`);
 - a `requirement_needs_repair` translation says what the step can change for the
   compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
   reason before it to keep within `SAY_CHARS`;
@@ -33,17 +35,29 @@ outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from common.mcp.search_gap import GAP_MENDS, Gap, Mend, gap_clause
 
+from harness.agents.planner.draft.model import inputs
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
+from harness.plan.model.requirements import reached
+from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
+    across_party,
+    flow_word,
+    same_party,
+)
 from harness.plan.terms.records import RollingIssue
 from harness.plan.texts import ASK_USER_NAME
+
+if TYPE_CHECKING:
+    from harness.agents.planner.draft.model import Step
 
 # The longest a problem's `say` runs.
 SAY_CHARS = 300
@@ -58,6 +72,11 @@ KEPT_KINDS: frozenset[str] = frozenset(
     )
 )
 
+# The change to a program that asks a read for sectors it does not have.
+_TOTAL_NO_SECTORS = (
+    "total the read with no sector in by or over for the asks that need no sectors, and "
+    "decline the asks by sector"
+)
 # What a step can change for each compile issue a `requirement_needs_repair`
 # referral names, in the draft's words; the referral's own `repair` names the
 # lowered plan's fields.
@@ -74,12 +93,20 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.INPUT_SHAPE_UNSUPPORTED: (
         "compute from a step whose result has the shape this op takes"
     ),
+    CompileIssueCode.SUM_SIDES_OVERLAP: (
+        "leave out the side the other holds, as the larger one is already their total"
+    ),
+    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
+        "show the two figures apart, and decline the total and any share of it"
+    ),
     CompileIssueCode.KEYS_DISJOINT: "read the same members on both sides",
     CompileIssueCode.MEMBERS_NOT_READ: (
         "name the members the question needs in the read's who; where the name stands for "
         "every member of a side, as World does for countries, name no party there and list "
         "the side in across"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: _TOTAL_NO_SECTORS,
+    CompileIssueCode.SECTOR_UNSPLIT: _TOTAL_NO_SECTORS,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "use a reading open on the side receiving the flow, such as recipient, or read by "
         "measure across that side; where the ask is about the side giving it, decline the ask"
@@ -177,8 +204,9 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "Each ask needs a step marked with its number, or a decline, and only one of each."
     ),
     ProblemCode.ASK_ROLE_DROPPED: (
-        "An ask lists or totals a side the step answering it no longer holds. Keep "
-        "that side: by on the step, or across on the read."
+        "An ask lists a side the step answering it no longer holds. Answer it with a "
+        "read holding that side open, since a total sums an open side away, or keep the "
+        "step and put the ask in declined with breakdown_not_kept as why."
     ),
     ProblemCode.WHOLE_IS_ITS_MEMBER: (
         "A share_of_total's whole is one of its own members. Take the share over the "
@@ -413,15 +441,23 @@ def _listed(detail: Mapping[str, Any]) -> str:
 
 
 def admission_problems(
-    answer: Mapping[str, Any], arguments: Mapping[str, Any], ids: Sequence[str] = ()
+    answer: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str] = (),
+    steps: Sequence[Step] = (),
 ) -> list[dict[str, Any]]:
-    """Admission's refusal `answer` of the lowered `arguments` as problems: one per
-    gap of a `result_scope_unstated` refusal (`_scope_problems`), else one per
+    """Admission's refusal `answer` of the lowered `arguments` of a draft of `steps` as
+    problems: one per ask of an `ask_role_dropped` refusal (`_dropped_side_problems`), one
+    per gap of a `result_scope_unstated` refusal (`_scope_problems`), else one per
     validation error its `detail` lists, else one in `WORDS`."""
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (scoped := _scope_problems(detail, ids)):
         return scoped
+    if code == ProblemCode.ASK_ROLE_DROPPED and (
+        sides := _dropped_side_problems(detail, arguments, steps)
+    ):
+        return sides
     errors = detail.get("errors")
     if isinstance(errors, list) and errors:
         return [_validation_problem(error, code, arguments, ids) for error in errors]
@@ -453,11 +489,150 @@ def _validation_problem(
     return problem(step, ".".join(named), code, str(error.get("msg") or ""))
 
 
+def _dropped_side_problems(
+    detail: Mapping[str, Any], arguments: Mapping[str, Any], steps: Sequence[Step]
+) -> list[dict[str, Any]]:
+    """An `ask_role_dropped` refusal in the draft's words: for each ask whose total, or whose
+    comparison of two results, loses a side the ask lists, the ask, the step and the side. The
+    fix has the ask answered by the steps that keep the side (`_keeping`), beside the
+    comparison, which holds no side whatever it compares, or in place of the total.
+
+    `held` names the sides admission finds a read can keep, which it lets no decline cover
+    (`harness.agents.planner.submit.pins.sides_held`). A side it names counts as held where
+    the read names one party, whose figure is its whole list. Where it names none, and no read
+    states one, the ask keeps its step and declines the breakdown."""
+    drafted = {step.id: step for step in steps}
+    reads = {step.id: inputs(step) for step in steps}
+    lowered = {str(r.get("id")): r for r in arguments.get("evidence_requirements") or ()}
+    problems = []
+    for dropped in detail.get("dropped") or ():
+        ask, sides = dropped["ask"], list(dropped["by"])
+        held = list(dropped.get("held") or ())
+        answering = [s for s in steps if ask in s.ask]
+        under = {id_ for step in answering for id_ in reached(step.id, reads)} & lowered.keys()
+        if (
+            answering
+            and not held
+            and not any(_holds(lowered[id_], side) for id_ in under for side in sides)
+        ):
+            say = (
+                f"Ask {ask} lists each {' and '.join(sides)}, and no read holds that side. Keep "
+                f"{answering[0].id} answering ask {ask}, and add "
+                f'{{"ask": {ask}, "why": "breakdown_not_kept"}} to declined.'
+            )
+            problems.append(problem(answering[0].id, "", ProblemCode.ASK_ROLE_DROPPED.value, say))
+            continue
+        step = next((s for s in answering if s.op in ("aggregate", "compare")), None)
+        if step is None or len(sides) != 1 or "together" in dropped:
+            problems += _held_problem(ask, sides, held, answering)
+            continue
+        [side] = sides
+        compares = step.op == "compare"
+        read_from = (step.of, step.with_) if compares else (step.id,)
+        keeping = [
+            _keeping(id_, side, ask, drafted, lowered, lone=side in held) for id_ in read_from
+        ]
+        fix = [_sent(kept) for kept in keeping if kept is not None]
+        if len(fix) != len(read_from):
+            problems += _held_problem(ask, sides, held, answering)
+            continue
+        ids = " and ".join(kept["id"] for kept in fix)
+        if compares:
+            say = f"Ask {ask} lists each {side}, and {step.id} compares two results with no {side}."
+            say += f" Send the fix, which has {ids} answer ask {ask} too, and keep {step.id}."
+        else:
+            say = f"Ask {ask} lists each {side}, and {step.id} sums every {side} into one figure."
+            say += f" Send the fix, which has {ids} answer ask {ask} with one figure per {side}"
+            if fix[0]["id"] == step.id:
+                say += "."
+            else:
+                say += f"; leave {step.id} out unless a step reads it."
+                if rest := tuple(number for number in step.ask if number != ask):
+                    fix.append(_sent(step.model_copy(update={"ask": rest})))
+        problems.append(problem(step.id, "", ProblemCode.ASK_ROLE_DROPPED.value, say, fix))
+    return problems
+
+
+def _held_problem(
+    ask: int, sides: Sequence[str], held: Sequence[str], answering: Sequence[Step]
+) -> list[dict[str, Any]]:
+    """The problem of an ask whose dropped `sides` a read can keep, those in `held`, where no
+    step in the draft shows how: one step has to keep them, and any other side is declined.
+    None where `held` names no side, whose refusal's own words offer the decline."""
+    if not held or not answering:
+        return []
+    kept = " and ".join(held)
+    say = (
+        f"Ask {ask} lists each {kept}, which a read under {answering[0].id} can hold. Answer it "
+        f"with one step that keeps {kept}: that read with {kept} in across, or a total by it."
+    )
+    if set(sides) - set(held):
+        say += f' Add {{"ask": {ask}, "why": "breakdown_not_kept"}} to declined for the rest.'
+    return [problem(answering[0].id, "", ProblemCode.ASK_ROLE_DROPPED.value, say)]
+
+
+def _names(read: Mapping[str, Any], side: BreakdownWord, *, lone: bool = False) -> bool:
+    """Whether the lowered `read` names several members of `side`, or a set for its members,
+    or, with `lone`, any party there. `country` is also the side of a place named with no
+    role."""
+    named = [
+        entity
+        for entity in read.get("entities") or ()
+        if same_party(flow_word(side), entity.get("role") or "")
+        or (side == COUNTRY and entity.get("role") is None)
+    ]
+    return len(named) > (0 if lone else 1) or any(entity.get("members") for entity in named)
+
+
+def _holds(read: Mapping[str, Any], side: BreakdownWord) -> bool:
+    """Whether the lowered `read` names members of `side` or holds it open."""
+    return _names(read, side) or any(
+        same_party(flow_word(side), party) or (side == COUNTRY and across_party(party) == "place")
+        for party in read.get("across") or ()
+    )
+
+
+def _keeping(
+    id_: str | None,
+    side: BreakdownWord,
+    ask: int,
+    drafted: Mapping[str, Step],
+    lowered: Mapping[str, Mapping[str, Any]],
+    *,
+    lone: bool,
+) -> Step | None:
+    """The step answering `ask` with one figure per `side` where the step `id_` is a read or a
+    total of one: the total by that side where the read names its members, else the read, where
+    it holds the side open, since a total sums an open side away. `None` where neither does.
+    With `lone`, one party named is all the members the read has."""
+    step = drafted.get(id_ or "")
+    read = drafted.get(step.of or "") if step is not None and step.op == "aggregate" else step
+    if step is None or read is None or read.op != "read" or read.id not in lowered:
+        return None
+    held = lowered[read.id]
+    if _names(held, side, lone=lone):
+        kept = step if step is read else step.model_copy(update={"by": side})
+    elif _holds(held, side):
+        kept = read
+    else:
+        return None
+    return kept.model_copy(update={"ask": tuple(sorted({*kept.ask, ask}))})
+
+
+def _sent(step: Step) -> dict[str, Any]:
+    """`step` as the `plan` tool takes it, holding the fields it states."""
+    return step.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+
+
 def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[str, Any]]:
     """A `result_scope_unstated` refusal in the draft's words: for each result kept
     per member of a side nobody named, the two programs that settle it, a total of
     the read, or one figure per member, by sector through an aggregate and by party
-    through a whole ranking."""
+    through a whole ranking.
+
+    The rule reads the step an ask is on, so a step added beside a read or a result that
+    keeps its ask leaves the draft refused. Each fix that ends the calculation holds the
+    ask, and the words say which step gives it up."""
     problems = []
     for gap in detail.get("gaps") or ():
         if not isinstance(gap, Mapping):
@@ -465,30 +640,105 @@ def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[
         output = draft_step(str(gap.get("requirement_id") or ""), ids)
         read = draft_step(str(gap.get("dataset_requirement_id") or ""), ids)
         side = str(gap.get("role") or "")
-        each = (
+        asks = {"ask": [gap["ask"]]} if gap.get("ask") is not None else {}
+        total: dict[str, Any] = {"id": f"{read}_total", "op": "aggregate", "of": read}
+        each: dict[str, Any] = (
             {"id": f"{read}_by_{side}", "op": "aggregate", "of": read, "by": side}
             if side == "sector"
             else {"id": f"{output}_ranked", "op": "top_n", "of": output, "by": side, "n": 0}
         )
-        problems.append(
-            problem(
-                output,
-                "",
-                ProblemCode.RESULT_SCOPE_UNSTATED.value,
-                f"{output} gives one figure per {side}, since {read} reads every {side} and "
-                f"no step totals them. For one total, aggregate {read} and compute from "
-                f"that; for a figure per {side}, add the second fix's step.",
-                [{"id": f"{read}_total", "op": "aggregate", "of": read}, each],
+        kept = f"{output} gives one figure per {side}, since {read} reads every {side}."
+        if output == read:
+            total |= asks
+            each |= asks
+            say = (
+                f"{kept} Take the ask off {read} and add one step that holds it: {total['id']} "
+                f"for one total, or {each['id']} for a figure per {side}."
             )
+        elif side == "sector":
+            say = (
+                f"{kept} Add one step and have {output} compute from it: {total['id']} for one "
+                f"total, or {each['id']} for a figure per {side}."
+            )
+        else:
+            each |= asks
+            say = (
+                f"{kept} For one total, add {total['id']} and have {output} compute from it. "
+                f"For a figure per {side}, take the ask off {output} and add {each['id']}, "
+                "which holds it."
+            )
+        problems.append(
+            problem(output, "", ProblemCode.RESULT_SCOPE_UNSTATED.value, say, [total, each])
         )
     return problems
 
 
+def _apart_problem(step: Step, code: str, steps: Sequence[Step]) -> dict[str, Any] | None:
+    """The problem of a `step` of a draft of `steps` pairing two results whose prices or
+    currencies no operation states in one unit: its fix is a join of the two, which shows both
+    by year and computes nothing between them. No step reads a join, so the words leave out
+    each step reading `step`, with those only they read (`_left_out`). The join answers the
+    asks of those that read nothing it does not hold; an ask resting on another read too is
+    declined, unless a step left in the draft answers it. The steps to leave out come last, so
+    that a cut at `SAY_CHARS` loses none but their names. None for a step that pairs no two
+    results."""
+    other = step.with_ or step.per
+    if step.of is None or other is None:
+        return None
+    left_out = _left_out(step, steps)
+    reads = {drafted.id: inputs(drafted) for drafted in steps}
+    sides = reached(step.id, reads)
+    wider = {
+        ask
+        for reader in left_out
+        for ask in reader.ask
+        if any(not reads[id_] and id_ not in sides for id_ in reached(reader.id, reads))
+    }
+    gone = {step.id, *(reader.id for reader in left_out)}
+    answered = {ask for kept in steps if kept.id not in gone for ask in kept.ask}
+    asks = sorted(
+        {*step.ask, *(ask for reader in left_out for ask in reader.ask if ask not in wider)}
+    )
+    declined = sorted(wider - answered - set(step.ask))
+    say = (
+        f"No operation can state {step.of} and {other} in one unit. Send the fix's join in place "
+        f"of {step.id}: it shows both side by side, by year."
+    )
+    if declined:
+        entries = ", ".join(f'{{"ask": {ask}, "why": "no_operation_covers"}}' for ask in declined)
+        say += f" Add {entries} to declined, as the join lacks a figure needed there."
+    if left_out:
+        say += f" No step can read a join: leave out {', '.join(r.id for r in left_out)}."
+    return problem(
+        step.id,
+        "",
+        code,
+        say,
+        [{"id": step.id, "op": "join", "of": step.of, "with": other, "ask": asks}],
+    )
+
+
+def _left_out(paired: Step, steps: Sequence[Step]) -> list[Step]:
+    """The steps of a draft that go when `paired` becomes a join: each one reading it, through
+    others too, and each step answering no ask that only those read."""
+    joined = {paired.of, paired.with_, paired.per}
+    gone = {paired.id}
+    for step in steps:
+        if not gone.isdisjoint(inputs(step)):
+            gone.add(step.id)
+    for step in reversed(steps):
+        readers = [reader.id for reader in steps if step.id in inputs(reader)]
+        if readers and not step.ask and step.id not in joined and gone.issuperset(readers):
+            gone.add(step.id)
+    return [step for step in steps if step.id in gone and step.id != paired.id]
+
+
 def translation_problems(
-    translation: Mapping[str, Any], ids: Sequence[str] = ()
+    translation: Mapping[str, Any], ids: Sequence[str] = (), steps: Sequence[Step] = ()
 ) -> list[dict[str, Any]]:
     """A translation that did not compile, as one problem; none for one that did.
-    An unmeetable read offers the candidates as reads, a step needing repair says
+    An unmeetable read offers the candidates as reads, a step among the draft's `steps`
+    that pairs two results no unit reconciles the join of the two, a step needing repair says
     what the step can change, a choice that is the user's passes on the
     translator's reason and repair; any other opens with its `WORDS` and the reason."""
     if translation.get("outcome") == Outcome.OK.value:
@@ -502,12 +752,22 @@ def translation_problems(
         if isinstance(c, Mapping) and c.get("spec_id")
     ]
     if kind == ReferralKind.REQUIREMENT_UNMEETABLE:
-        say = (
-            f"{step} cannot be served as written: {reason}. Read a listed reading that "
-            "holds what the ask needs, or decline the ask."
+        paired = draft_step(str(translation.get("unreconciled") or ""), ids)
+        apart = next(
+            (_apart_problem(drafted, kind, steps) for drafted in steps if drafted.id == paired),
+            None,
         )
+        head, tail = (
+            f"{step} cannot be served as written: ",
+            (". Read a listed reading that holds what the ask needs, or decline the ask."),
+        )
+        if told := _mapping(translation.get("unit_refused")):
+            # What the planner can do reaches it whole, after as much of the cause as fits.
+            tail = f". {told['way_on']}."
+            reason = str(told["cause"]).rstrip(". ")[: max(SAY_CHARS - len(head) - len(tail), 0)]
+        say = f"{head}{reason}{tail}"
         fix = [{"id": step, "op": "read", "spec": c["spec"]} for c in candidates]
-        return [problem(step, "", kind, say, fix)]
+        return [apart or problem(step, "", kind, say, fix)]
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR:
         # The reason is cut so the repair reaches the draft whole, however long the
         # compile issue's reason runs.

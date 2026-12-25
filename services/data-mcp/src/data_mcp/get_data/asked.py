@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from common.apis import versions
+from common.apis.dcid import bare_dcid
 from common.apis.definition_roles import ROLE_WORDS, axis_of, kept_apart, word_of
 from common.apis.derive import (
     DerivedVersion,
@@ -162,8 +163,6 @@ async def read_asked(
             deadline=deadline,
         )
         notes = _opened_notes(base)
-        if code_note is not None:
-            notes.append(code_note)
         dataset_id = base.dataset_id if calculation is None else calculation.posted.dataset_id
         if starts_only:
             return await request_in_background(
@@ -176,8 +175,12 @@ async def read_asked(
             facts, frame = await read(calculation.posted.dataset_id, calculation)
         _check_bound(base, frame)
         if calculation is None:
-            return version_result(facts, frame, notes=notes, entity_labels=base.labels)
-        return _calculated(base, calculation, facts, frame, notes=notes)
+            return version_result(
+                facts, frame, notes=notes, breakdown_note=code_note, entity_labels=base.labels
+            )
+        if breakdown is not None:
+            code_note = _undivided(base, breakdown, frame)
+        return _calculated(base, calculation, facts, frame, notes=notes, breakdown_note=code_note)
 
     try:
         return await answered()
@@ -209,8 +212,9 @@ async def _found(
     sum or a `breakdown` asks for, both stored and neither built. A sum of a dataset that
     does not say it covers several codes is left to the caller, who can count its variables.
 
-    A breakdown of a dataset that holds one code of the system has one group, the dataset
-    itself, and comes back as the base dataset with the note that says so."""
+    A dataset that holds one code of the system is broken down at a level below the code where
+    the code has codes there. Any other breakdown of it has one group, the dataset itself, and
+    comes back as the base dataset with the note that says so."""
     try:
         async with asyncio.timeout(_left(deadline, current_call_budget().pre_mint_reserve_s)):
             base = await base_dataset(client, spec_id, scope=scope, deadline=deadline)
@@ -219,8 +223,9 @@ async def _found(
             if (
                 breakdown is not None
                 and (code := _one_code(base.definition, breakdown)) is not None
+                and (note := await _one_group(client, code, breakdown, deadline=deadline))
             ):
-                return base, None, await _one_group(client, code, breakdown, deadline=deadline)
+                return base, None, note
             return base, await _calculate(client, base, breakdown, deadline=deadline), None
     except TimeoutError as exc:
         raise Refused(
@@ -267,8 +272,9 @@ async def _calculate(
 
     A calculation keeps apart the lines of each role the definition binds or opens. A
     definition that names none covers every place where its measure is observed at places, and
-    is one total otherwise. dfo-apis knows which: it refuses the column `place` where the
-    dataset has none, and the calculation is then posted again without it.
+    is one total otherwise. A version stating the sides of a flow and no place holds no column
+    `place` (`_has_no_place`). Else dfo-apis knows: it refuses the column where the dataset has
+    none, and the calculation is then posted again without it.
 
     A definition that leaves the code system out holds each of its codes, and dfo-apis breaks it
     down where those codes add up to its total. It refuses the column otherwise.
@@ -304,7 +310,7 @@ async def _calculate(
                 raise
             raise _lists_no_codes(breakdown) from exc
 
-    if words:
+    if words or (made_from is not None and _has_no_place(made_from)):
         posted = await post(words)
     else:
         try:
@@ -351,6 +357,12 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
             )
         )
     return [entry for entry in stated if isinstance(entry, dict)]
+
+
+def _has_no_place(made_from: Mapping[str, Any]) -> bool:
+    """Whether the base `made_from` states is about the parties of a flow and no place."""
+    axes = {axis_of(str(entry.get("name"))) for entry in _dimensions(made_from)} - {None}
+    return bool(axes) and "place" not in axes
 
 
 def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
@@ -436,10 +448,10 @@ def _lists_no_codes(breakdown: Breakdown) -> Refused:
 
 async def _one_group(
     client: UpstreamClient, code: str, breakdown: Breakdown, *, deadline: CallDeadline
-) -> str:
-    """The note on a `breakdown` of a dataset that holds `code` alone: its one group is the
-    whole dataset. Refuses a level above the code, whose group the dataset holds only part of,
-    and a level below it that the code has codes at, since dfo-apis cannot split one code."""
+) -> str | None:
+    """The note on a `breakdown` of a dataset that holds `code` alone, where its one group is
+    the whole dataset, and `None` where the level is below the code and the code has codes
+    there. Refuses a level above the code, whose group the dataset holds only part of."""
     system, asked = breakdown.code_system, breakdown.level
     place = await code_level(client, code, deadline=deadline)
     if place is None:
@@ -448,6 +460,8 @@ async def _one_group(
             f"this dataset holds one {system} code, {code}, and the platform does not say which "
             "level it is at. Leave breakdown out to read the dataset",
         )
+    if asked > place.level and place.below:
+        return None
     named = f"one {system} code, {fenced_detail(place.label)} ({code}), at level {place.level}"
     if asked < place.level:
         raise invalid(
@@ -455,16 +469,30 @@ async def _one_group(
             f"this dataset holds {named}, which is only part of its group at level {asked}. "
             f"Use level {place.level}, or leave breakdown out",
         )
-    if asked > place.level and place.below:
-        raise invalid(
-            "/breakdown/level",
-            f"this dataset holds {named}, and the platform cannot split one code into the "
-            f"codes below it. {_SEARCH_GROUPS}, or use level {place.level} to read it whole",
-        )
+    deeper = (
+        f"The code system has codes below it, at level {place.level + 1}: break down at that level "
+        "to see whether this data has amounts on them."
+        if place.below
+        else "The code system has no codes below it."
+    )
     return (
-        f"Note: this dataset holds {named}, so the breakdown has that one group. The rows are "
-        "the dataset's own: each series stands apart, not added up, and there is no "
+        f"Note: this dataset holds {named}, so the breakdown has that one group. {deeper} The rows "
+        "are the dataset's own: each series stands apart, not added up, and there is no "
         f"stat_var_{system} column."
+    )
+
+
+def _undivided(base: BaseDataset, breakdown: Breakdown, frame: RegisteredFrame) -> str | None:
+    """The note on a `breakdown` below the one code `base` holds, where every row of its `frame`
+    is on that code. The code system has codes below it (`_one_group`), and the data has none."""
+    code = _one_code(base.definition, breakdown)
+    held = frame.alone.get(f"stat_var_{breakdown.code_system}")
+    if code is None or held is None or bare_dcid(held) != code:
+        return None
+    return (
+        f"Note: every amount in the data asked for is recorded on {code} itself, so the breakdown "
+        "has that one group. The code system has codes below it, and this data has no amounts on "
+        "them."
     )
 
 
@@ -487,6 +515,7 @@ def _calculated(
     frame: RegisteredFrame,
     *,
     notes: Sequence[str],
+    breakdown_note: str | None,
 ) -> ToolResult:
     """The result of a calculation. Its version states no sentence, citation or dimensions, so
     the digest takes them from the version of the base it was built from. `derived.added_up`
@@ -530,6 +559,7 @@ def _calculated(
             *notes,
             *_unstated_notes(made_from, calculation.by, facts=facts),
         ],
+        breakdown_note=breakdown_note,
         entity_labels=base.labels,
         derived={
             **_derived(version, frame),

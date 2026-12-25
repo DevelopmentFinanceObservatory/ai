@@ -168,6 +168,8 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.KEYS_DISJOINT
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
             | CompileIssueCode.MEMBERS_NOT_READ
+            | CompileIssueCode.SECTOR_UNDIVIDED
+            | CompileIssueCode.SECTOR_UNSPLIT
             | CompileIssueCode.COUNTRY_NOT_LISTED
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
@@ -181,6 +183,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.DEGENERATE_SIDES
             | CompileIssueCode.SUM_SIDES_OVERLAP
             | CompileIssueCode.SUM_OVERLAP_UNDECIDED
+            | CompileIssueCode.SUM_MEMBERS_UNSTATED
             | CompileIssueCode.FAMILY_UNSUMMABLE
             | CompileIssueCode.SUM_UNITS_DIFFER
             | CompileIssueCode.SHARE_UNITS_DIFFER
@@ -218,6 +221,11 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             assert_never(code)
 
 
+# The repair of a breakdown by sector of a source that has no sectors to list.
+_TOTAL_WHOLE = (
+    "leave `breakdown` out of the dataset requirement and total it whole, and decline an ask "
+    "for its sectors"
+)
 # What the planner may change for each `IssueResolution.REPAIR` code. The
 # issue's own reason says what was found.
 _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
@@ -260,6 +268,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "the name stands for every member of a party, as World does for countries, name no "
         "entity on that side and state the party in `across`"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: _TOTAL_WHOLE,
+    CompileIssueCode.SECTOR_UNSPLIT: _TOTAL_WHOLE,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "state the party receiving the flow, such as 'recipient', in the dataset "
         "requirement's `across`, or pin a source that holds it; where the ask is about the "
@@ -306,6 +316,9 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
         "add two sources whose families bind one property to different codes, such as two "
         "sectors; to total entities of one series, aggregate it"
+    ),
+    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
+        "give each side's figure on its own, and decline the total and anything computed from it"
     ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "set the requirement's `stat_vars` to 'separate', or ask for a measure that names one "
@@ -379,7 +392,8 @@ def _referral_action(
     whose stated source the source found does not name is marked
     `source_mismatch`, so the referral offers the sources discovery found.
     An unmeetable issue that also earns a decline (`_DECLINES_EARNED`) says
-    so in its reason, which the planner reads to decline the ask.
+    so in its reason, which the planner reads to decline the ask, and names the
+    requirement of the operation that paired the two sides (`unreconciled`).
     """
     about = requirement_of.get(issue.operation_id or "") or issue.requirement_id
     if resolution is IssueResolution.UNMEETABLE and issue.requirement_id is not None:
@@ -394,6 +408,8 @@ def _referral_action(
         }
         if issue.finding is EvidenceIssueCode.SOURCE_MISMATCH:
             arguments["source_mismatch"] = True
+        if earned is not None and (paired := requirement_of.get(issue.operation_id or "")):
+            arguments["unreconciled"] = paired
     elif resolution is IssueResolution.UNSUPPORTED and about is not None:
         arguments = {
             "kind": ReferralKind.NO_OPERATION_COVERS.value,
@@ -502,20 +518,21 @@ def not_compiled(
 
 
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
-    """The problem for a retrieval that cannot be read in its part's one
-    unit (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
+    """The problem for a retrieval that cannot be read in the unit its plan needs
+    it in (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
     plan back with `unit_not_served` as `stop_code`. A resolve the planner
     entry had no time left to issue is `surface_unavailable` referred as
     `discovery_unavailable` marked `not_issued`, as discovery refers one
     (`harness.pipeline.translation.discovery.discover_source._unavailable`); one Search or data-mcp could not
     answer is `surface_unavailable`. Neither is a compile failure, so the
     repeat guard (`harness.pipeline.translation.mechanical._seen_before`) never counts them.
-    Any other is `requirement_unmeetable` on the requirement, since the part
-    is read in that unit or not at all."""
+    Any other is `requirement_unmeetable` on the requirement."""
     code = HarnessCode.UNIT_NOT_SERVED.value
     arguments: dict[str, JsonValue] = {"reason": refused.reason, "stop_code": code}
     if refused.partners:
         arguments["partners"] = list(refused.partners)
+    if refused.told is not None:
+        arguments["unit_refused"] = refused.told.model_dump(mode="json")
     problem_code = ProblemCode.SURFACE_UNAVAILABLE
     if refused.not_issued:
         arguments["kind"] = ReferralKind.DISCOVERY_UNAVAILABLE.value

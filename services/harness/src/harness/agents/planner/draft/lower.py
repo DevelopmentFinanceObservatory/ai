@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -178,6 +178,7 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
         _lower_step(state, step)
     for step in draft.steps:
         _sum_marked_years(state, step)
+    _sums_read_by_member(state)
     return state
 
 
@@ -331,9 +332,13 @@ def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
     (`collapses`) and where it keeps them."""
     assert step.of is not None
     group_by: list[str] = []
-    # A total over the years that answers an ask keeps its parties' labels.
+    # A total over the years that answers an ask keeps its parties' labels, and so does a
+    # total a join reads, which matches its two sides' rows on them.
+    labelled = (collapses and step.ask) or any(
+        reader.op is Op.JOIN for reader in state.consumers.get(step.id, ())
+    )
     if (step.by is not None and step.by != SECTOR) or (
-        step.by is None and collapses and step.ask and _one_party_per_side(state, step.of)
+        step.by is None and labelled and _one_party_per_side(state, step.of)
     ):
         group_by.append("entity")
     if not collapses:
@@ -496,22 +501,8 @@ def _lower_compare(state: Lowering, step: Step) -> None:
     if not state.consumers.get(step.id):
         # A sum another step reads stays: the server takes out only a sum no step reads.
         state.sites[slot] = Site("separate", (step.id,))
-    _unasked_units_off(state, step)
     add(state, step, {"kind": "sum_of", "left": left, "right": right, "decision_ids": [slot]})
     one_span_when_collapsed(state, step)
-
-
-def _unasked_units_off(state: Lowering, step: Step) -> None:
-    """Take the reading's own unit off each read under sum `step` when some read under
-    it states none: admission refuses a sum whose sides state different units
-    (`sum_units_differ`), and a unit the user did not ask for is no reason to refuse."""
-    reads = state.reads_of(step.id)
-    lowered = {r["id"]: r for r in state.requirements}
-    if all("unit" in lowered.get(read.id, {}) for read in reads):
-        return
-    for read in reads:
-        if read.id in state.read_units:
-            lowered[read.id].pop("unit", None)
 
 
 def _sides_read_whole(
@@ -590,6 +581,97 @@ def _sides_read_whole(
             fix=tuple(fix),
         )
     )
+
+
+def _sums_read_by_member(state: Lowering) -> None:
+    """A `sum_drops_members` problem for each sum of reads that differ only in what they
+    count (`_one_measure_apart`) and that a later step takes member by member
+    (`_member_reader`): the sum holds no member, and the fix is one read of what the
+    reads count together. It takes the place of the sum's `side_read_whole` problem,
+    whose total holds no member either."""
+    sums = [step for step in state.steps.values() if _adds(step)]
+    for step in sums:
+        if any(_adds(consumer) for consumer in state.consumers.get(step.id, ())):
+            # The sum this one is a side of names every read.
+            continue
+        counted = _one_measure_apart(state, state.reads_of(step.id))
+        reader = _member_reader(state, step) if counted else None
+        if reader is None:
+            continue
+        taker, side = reader
+        under = {s.id for s in sums if set(state.reads_of(s.id)) <= set(state.reads_of(step.id))}
+        state.problems = [
+            p for p in state.problems if not (p.step in under and p.code == "side_read_whole")
+        ]
+        state.problems.append(
+            Problem(
+                step.id,
+                "of",
+                "sum_drops_members",
+                f"{taker.id} needs each {side}, and the sum {step.id} keeps none apart: in "
+                f"place of {', '.join(read.id for read in state.reads_of(step.id))} send one "
+                f"read across {side}, over the same parties and years, for {taker.id} to "
+                "take; its measure names "
+                + " and ".join(f'"{label}"' for label in counted)
+                + " together",
+            )
+        )
+
+
+def _adds(step: Step) -> bool:
+    return step.op is Op.COMPARE and step.how == "sum"
+
+
+def _one_measure_apart(state: Lowering, reads: Sequence[Step]) -> tuple[str, ...]:
+    """What each of `reads` counts, as its source words it, where the reads are of one
+    source, measure, set of parties, open sides and years and each counts another thing,
+    such as two sectors; empty otherwise."""
+    alike: set[tuple[Any, ...]] = set()
+    counted: list[str] = []
+    for read in reads:
+        reading = state.readings.readings.get(str(read.spec))
+        source = reading.source if reading is not None else None
+        period = state.periods.get(input_id(state, read.id))
+        if source is None or period is None or not source.concept_label:
+            return ()
+        if source.provenance_ref is None or source.measure_label is None:
+            return ()
+        alike.add(
+            (
+                source.provenance_ref,
+                source.measure_label.casefold(),
+                frozenset((party.name, party.role) for party in state.parties.get(read.id, ())),
+                frozenset(state.across.get(read.id, ())),
+                period,
+            )
+        )
+        counted.append(source.concept_label)
+    return tuple(counted) if len(alike) == 1 and len(set(counted)) == len(counted) > 1 else ()
+
+
+def _member_reader(state: Lowering, step: Step) -> tuple[Step, str] | None:
+    """The step that takes the sum `step` member by member, itself or through filters and
+    totals, with the side it takes: a ranking by a side every read under the sum holds
+    open, each member's share of the whole, or its share of the sum itself. A share of
+    another result totals the side it names in `over`, so it is none."""
+    for consumer in state.consumers.get(step.id, ()):
+        side = None
+        match consumer.op:
+            case Op.TOP_N:
+                side = consumer.by
+            case Op.SHARE_OF_TOTAL:
+                side = consumer.over
+            case Op.SHARE_OF if consumer.of is not None and consumer.per is not None:
+                if state.reads_of(consumer.of) == state.reads_of(consumer.per):
+                    side = consumer.over
+            case Op.FILTER | Op.AGGREGATE:
+                if (reader := _member_reader(state, consumer)) is not None:
+                    return reader
+        if side is not None and all(
+            side in state.across.get(read.id, ()) for read in state.reads_of(step.id)
+        ):
+            return consumer, side
+    return None
 
 
 def _lower_share_of_total(state: Lowering, step: Step) -> None:

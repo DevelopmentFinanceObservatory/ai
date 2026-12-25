@@ -47,13 +47,19 @@ from harness.agents.planner.draft.model import (
     Reading,
     Readings,
     Step,
+    Unit,
     wire_form,
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
-from harness.agents.planner.prompt.refusals import SAY_CHARS
+from harness.agents.planner.prompt.refusals import (
+    SAY_CHARS,
+    admission_problems,
+    translation_problems,
+)
+from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
-from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.agents.planner.submit.pins import COMBINE_OPTION, sets_read_whole
 from harness.cards.plan_card.steps import step_label
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
@@ -63,14 +69,16 @@ from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.checks.references import AnswerMode
+from harness.plan.checks.references import AnswerMode, AskRoleDroppedError
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
 from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
-from harness.plan.model.requirements import EvidenceRequirement, UnsupportedOperation
+from harness.plan.model.requirements import AskAnswer, EvidenceRequirement, UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.latest_years import result_latest_years
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
-from harness.plan.terms.parties import BreakdownWord
+from harness.plan.state.standing import held_sources
+from harness.plan.terms.parties import BreakdownWord, PartyRole
 from harness.plan.terms.workflow import ResolvedEntity, ResolvedGroup, SelectedSource, Workflow
 from harness.tools.asks import AskedOutput
 from harness.turn.conversation.state import ConversationState
@@ -84,8 +92,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
-from harness.turn.slots.units import definitions_on_record
-from pydantic import TypeAdapter
+from harness.turn.slots.units import definitions_on_record, held_currency_offers
+from harness.wire.units import UnitChoice
+from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
@@ -206,6 +215,17 @@ class _WindowCopies(entry.RecordedSurface):
         super().__init__(results)
         self._recorded = results
         self._copies: dict[str, dict[str, Any]] = {}
+        # The recorded copy each stored copy was made from, by the copy's id.
+        self.made_from: dict[str, str] = {}
+
+    def define(self, copy_id: str, priced: str, defined: Mapping[str, Any], held: str) -> None:
+        """Answer route 6 for `priced`, the stored copy `copy_id` in other prices, with
+        `defined`, the recorded definition of `held`, over the copy's window."""
+        body = json.loads(json.dumps(defined["body"]).replace(held, priced))
+        copied = self._copies[entry.apis_key("GET", f"/v2/datasets/{copy_id}", None)]["body"]
+        body["definition"]["window"] = copied["definition"]["window"]
+        key = entry.apis_key("GET", f"/v2/datasets/{priced}", None)
+        self._copies[key] = {"status": 200, "body": body}
 
     async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
@@ -238,6 +258,7 @@ class _WindowCopies(entry.RecordedSurface):
                 continue
             recorded_id = answer["body"]["id"]
             copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
+            self.made_from[copy_id] = recorded_id
             stored = {**answer["body"]["definition"], "window": window}
 
             def moved(value: Any, recorded_id: str = recorded_id, copy_id: str = copy_id) -> Any:
@@ -260,6 +281,42 @@ class _WindowCopies(entry.RecordedSurface):
                 )
             return copies
         return {}
+
+
+class _CopyPrices(entry.TranslationCalls):
+    """The recorded translation, answering the edit that reads a copy `surface` stored in
+    other prices with the recorded answer to the same edit of the recorded copy it was
+    made from, under a dataset id of its own that `surface` then defines."""
+
+    def __init__(
+        self,
+        held: dict[str, Any],
+        *,
+        schemas: Any,
+        surface: _WindowCopies,
+        recorded: Mapping[str, Any],
+    ) -> None:
+        super().__init__(held, schemas=schemas)
+        self._held_calls = held.get("calls") or {}
+        self._surface = surface
+        self._recorded = recorded
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
+    ) -> ToolCallResult:
+        copy_id = str(arguments.get("spec_id"))
+        made_from = self._surface.made_from.get(copy_id)
+        key = entry.surface_key(op, {**arguments, "spec_id": made_from})
+        if made_from is None or key not in self._held_calls:
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        answer = json.dumps(self._held_calls[key])
+        [part] = json.loads(answer)["meta"][SEARCH_ANSWER_META_KEY]["parts"]
+        priced_from = part["dataset"]["id"]
+        priced = "spec_" + hashlib.sha256((copy_id + priced_from).encode()).hexdigest()[:32]
+        defined = self._recorded[entry.apis_key("GET", f"/v2/datasets/{priced_from}", None)]
+        self._surface.define(copy_id, priced, defined, priced_from)
+        moved = answer.replace(priced_from, priced).replace(made_from, copy_id)
+        return ToolCallResult.model_validate_json(moved)
 
 
 async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str, Any]:
@@ -350,6 +407,7 @@ async def _lowered_plan(
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
     ends: Mapping[str, int] | None = None,
     opened: Collection[str] = (),
+    declined: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[Proposal, Plan]:
     """The proposal a draft of `steps` for `asks` lowers to over task `task_id`'s
     recording, and its compiled plan. A read's `spec` is the start of its reading's
@@ -380,15 +438,20 @@ async def _lowered_plan(
             readings, readings={**readings.readings, reading.spec_id: reading}
         )
     pinned = [step | {"spec": pin(step["spec"])} if "spec" in step else step for step in steps]
-    *_, draft = lower_settling(Draft.model_validate({"steps": pinned}), readings)
+    program = {"steps": pinned, "declined": list(declined)}
+    *_, draft = lower_settling(Draft.model_validate(program), readings)
     proposal = lower(draft, readings)
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
     held["resolved"] = _OFFICIAL_DONORS | held.get("resolved", {})
-    translation = entry.TranslationCalls(held, schemas=await validate.tool_schemas())
-    _, state = await compiled(
-        task, payload, translation, surface=surface(recording) if surface else None
+    schemas = await validate.tool_schemas()
+    reads = surface(recording) if surface else None
+    translation = (
+        _CopyPrices(held, schemas=schemas, surface=reads, recorded=recording["tools"])
+        if isinstance(reads, _WindowCopies)
+        else entry.TranslationCalls(held, schemas=schemas)
     )
+    _, state = await compiled(task, payload, translation, surface=reads)
     plan = load_plan(state)
     assert plan is not None and plan.workflow is not None
     return proposal, plan
@@ -603,6 +666,608 @@ async def test_a_change_from_a_fixed_year_is_refused_over_latest_years_alone(
     [answer] = [step.args for step in plan.workflow.steps if step.id == "answer"]
     assert answer["window_start"] == "2010"
     assert "window_start" not in (answer.get("rolling") or {})
+
+
+_UGANDA_AID = ("comparison-uganda-health-education-aid", "spec_69e5f0e1")
+_GHANA_GDP = ("series-gdp-ghana", "spec_09e0ec54")
+_WORLD_GROWTH = ("rank-fastest-gdp-growth", "spec_f7821e61")
+_FRANCE_TO_AFRICA = ("series-france-oda-africa", "spec_0caa662b5")
+_DAC_AID = ("share-uk-of-dac-total-oda-over-time", "spec_479e3baf9")
+_G7_AID = ("aggregate-cumulative-oda-g7-africa", "spec_7a4235e8")
+_IDA_AID = ("rank-top-ida-recipients-2022", "spec_f6ec7f3d")
+
+
+def _totalled_across(task_id: str) -> list[PartyRole]:
+    """The side an ask over the task's read totals: IDA's search held every recipient open."""
+    return ["recipient"] if task_id == _IDA_AID[0] else []
+
+
+@pytest.mark.parametrize(
+    ("aid", "by", "total", "kept"),
+    [
+        (_UGANDA_AID, "recipient", True, True),
+        (_UGANDA_AID, "country", True, True),
+        (_UGANDA_AID, "donor", True, False),
+        (_UGANDA_AID, "donor", False, True),
+        (_GHANA_GDP, "country", False, True),
+        (_GHANA_GDP, "recipient", False, True),
+        (_WORLD_GROWTH, "recipient", False, False),
+        (_WORLD_GROWTH, "country", False, False),
+        (_FRANCE_TO_AFRICA, "donor", False, True),
+        (_FRANCE_TO_AFRICA, "donor", True, True),
+        (_FRANCE_TO_AFRICA, "recipient", False, False),
+        (_FRANCE_TO_AFRICA, "recipient", True, False),
+        (_FRANCE_TO_AFRICA, "country", False, False),
+        (_DAC_AID, "donor", False, False),
+        (_DAC_AID, "donor", True, False),
+        (_G7_AID, "donor", False, False),
+        (_IDA_AID, "donor", True, True),
+    ],
+    ids=[
+        "one-recipient",
+        "one-country",
+        "donors-summed",
+        "donors-read",
+        "one-place",
+        "one-place-as-recipient",
+        "world",
+        "world-as-recipient",
+        "one-donor",
+        "one-donor-totalled",
+        "region",
+        "region-totalled",
+        "region-as-country",
+        "dac-countries",
+        "dac-countries-totalled",
+        "g7",
+        "agency-totalled",
+    ],
+)
+async def test_an_answer_read_for_one_country_lists_every_country_it_has(
+    aid: tuple[str, str], by: BreakdownWord, total: bool, kept: bool
+) -> None:
+    """An ask by a side that reads one country there, named as the recipient, the donor or a
+    place with no role, has that country's figure as its whole list, and an agency's figure is
+    the whole list of one agency. A total of every donor
+    drops the donors an ask lists, and the figure of the World, a region or a group of donors
+    drops its countries."""
+    task_id, spec = aid
+    steps: list[dict[str, Any]] = [{"id": "read", "op": "read", "spec": spec}]
+    if total:
+        steps.append({"id": "total", "op": "aggregate", "of": "read"})
+    steps[-1]["ask"] = [0]
+    asked = AskedOutput(text="figures by year", by=[by], over=_totalled_across(aid[0]))
+    planned = _lowered_plan(task_id, steps, asked)
+
+    if not kept:
+        with pytest.raises(AssertionError, match="ask_role_dropped"):
+            await planned
+        return
+    _, plan = await planned
+    assert plan.answered[0].outputs
+
+
+_UGANDA_PAIR = (_UGANDA_AID[0], ("spec_69e5f0e1", "spec_5739172b"))
+_AFRICA_PAIR = (_FRANCE_TO_AFRICA[0], (_FRANCE_TO_AFRICA[1],) * 2)
+_DAC_PAIR = (_DAC_AID[0], (_DAC_AID[1],) * 2)
+
+
+@pytest.mark.parametrize(
+    ("aid", "read", "total", "by", "kept"),
+    [
+        (_UGANDA_PAIR, {}, {}, "recipient", True),
+        (_UGANDA_PAIR, {"across": ["donor"]}, {}, "recipient", True),
+        (_UGANDA_PAIR, {"across": ["recipient"]}, {"by": "recipient"}, "recipient", True),
+        (_AFRICA_PAIR, {}, {}, "recipient", False),
+        (_DAC_PAIR, {}, {}, "donor", False),
+    ],
+    ids=["one-recipient", "over-donors", "by-recipient", "region", "dac-countries"],
+)
+async def test_a_difference_of_two_totals_answers_an_ask_by_a_side_with_one_country(
+    aid: tuple[str, tuple[str, str]],
+    read: dict[str, Any],
+    total: dict[str, Any],
+    by: BreakdownWord,
+    kept: bool,
+) -> None:
+    """Health aid compared with education aid to one recipient, one ask by recipient: the
+    difference alone answers it, as each draft the planner sent states it. The difference
+    of a region's or a group's totals lists none of its countries."""
+    task_id, (one, other) = aid
+    steps: list[dict[str, Any]] = [
+        {"id": "one", "op": "read", "spec": one, **read},
+        {"id": "other", "op": "read", "spec": other, **read},
+        {"id": "one_total", "op": "aggregate", "of": "one", **total},
+        {"id": "other_total", "op": "aggregate", "of": "other", **total},
+        {**_GAP, "of": "one_total", "with": "other_total"},
+    ]
+    ask = AskedOutput(text="difference by year", by=[by])
+    if not kept:
+        with pytest.raises(AssertionError, match="ask_role_dropped"):
+            await _lowered_plan(task_id, steps, ask)
+        return
+
+    _, plan = await _lowered_plan(task_id, steps, ask)
+
+    assert plan.answered[0].outputs == ("gap",)
+
+
+_GAP = {
+    "id": "gap",
+    "op": "compare",
+    "of": "health_total",
+    "with": "education_total",
+    "how": "difference",
+    "ask": [0],
+}
+_UGANDA_READS = [
+    {"id": "one", "op": "read", "spec": _UGANDA_PAIR[1][0]},
+    {"id": "other", "op": "read", "spec": _UGANDA_PAIR[1][1]},
+]
+_PAIR_GAP = [
+    {"id": "one_total", "op": "aggregate", "of": "one"},
+    {"id": "other_total", "op": "aggregate", "of": "other"},
+    {**_GAP, "of": "one_total", "with": "other_total"},
+]
+
+
+@pytest.mark.parametrize(
+    ("task_id", "steps", "by", "answering"),
+    [
+        (
+            _FRANCE_TO_AFRICA[0],
+            [{"id": "read", "op": "read", "spec": _FRANCE_TO_AFRICA[1], "ask": [0]}],
+            "recipient",
+            None,
+        ),
+        (
+            _FRANCE_TO_AFRICA[0],
+            [
+                {"id": "one", "op": "read", "spec": _FRANCE_TO_AFRICA[1]},
+                {"id": "other", "op": "read", "spec": _FRANCE_TO_AFRICA[1]},
+                *_PAIR_GAP,
+            ],
+            "recipient",
+            None,
+        ),
+        (
+            _DAC_AID[0],
+            [
+                {"id": "one", "op": "read", "spec": "spec_884ee84c"},
+                {"id": "other", "op": "read", "spec": _DAC_AID[1]},
+                *_PAIR_GAP,
+            ],
+            "donor",
+            {"gap", "one_total", "other_total"},
+        ),
+        (
+            _UGANDA_PAIR[0],
+            [*_UGANDA_READS, *_PAIR_GAP],
+            "recipient",
+            {"gap", "one_total", "other_total"},
+        ),
+    ],
+    ids=["region", "difference-of-a-region", "uk-less-dac-countries", "uganda-less-ghana"],
+)
+async def test_the_draft_a_dropped_side_advises_is_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+    task_id: str,
+    steps: list[dict[str, Any]],
+    by: BreakdownWord,
+    answering: set[str] | None,
+) -> None:
+    """The advice of an `ask_role_dropped` refusal and the check of a declined breakdown read
+    one test of the side, so the draft the refusal advises is admitted: a set's own figure with
+    its breakdown declined, and a comparison of two parties beside a figure for each."""
+    if task_id == _UGANDA_PAIR[0]:
+        _uganda_served_as(monkeypatch, _UGANDA_PAIR[1][1], "Ghana", "country/GHA")
+    ask = AskedOutput(text="figures by year", by=[by])
+    refused, arguments_, drafted = await _proposed(task_id, steps, ask)
+    assert refused["code"] == "ask_role_dropped"
+
+    [problem] = admission_problems(refused, arguments_, tuple(step.id for step in drafted), drafted)
+    fixed = {step["id"]: step for step in problem.get("fix") or ()}
+    declined = [] if fixed else [json.loads(re.findall(r"\{.*\}", problem["say"])[0])]
+    mended = [step | fixed.get(step["id"], {}) for step in steps]
+    taken, sent, _ = await _proposed(task_id, mended, ask, declined=declined)
+
+    assert taken["outcome"] == "ok", taken
+    assert bool(declined) == (answering is None)
+    [answer] = sent["answered"]
+    assert set(answer["outputs"]) == (answering or {steps[-1]["id"]})
+
+
+@pytest.mark.parametrize("fix", [0, 1], ids=["one-total", "each-donor"])
+async def test_the_draft_a_result_scope_refusal_advises_is_admitted(fix: int) -> None:
+    """A read of every donor answers an ask that names no donor, and its refusal's advice
+    is followed to the word: the ask goes to the step added."""
+    task_id, spec = _MALAWI_AID
+    read = {"id": "aid", "op": "read", "spec": spec}
+    ask = AskedOutput(text="the aid given to Malawi", over=["donor"])
+    refused, arguments_, drafted = await _proposed(task_id, [read | {"ask": [0]}], ask)
+    assert refused["code"] == "result_scope_unstated"
+
+    [problem] = admission_problems(refused, arguments_, tuple(step.id for step in drafted), drafted)
+    taken, sent, _ = await _proposed(task_id, [read, problem["fix"][fix]], ask)
+
+    assert taken["outcome"] == "ok", taken
+    [answer] = sent["answered"]
+    assert answer["outputs"] == [problem["fix"][fix]["id"]]
+
+
+async def test_a_difference_of_one_agencys_totals_answers_an_ask_by_donor() -> None:
+    """An agency is no set: its own figure is the whole list, so the comparison needs no word."""
+    task_id, spec = _IDA_AID
+    reads = [{"id": id_, "op": "read", "spec": spec} for id_ in ("one", "other")]
+    ask = AskedOutput(text="the two compared", by=["donor"], over=["recipient"])
+
+    taken, sent, _ = await _proposed(task_id, [*reads, *_PAIR_GAP], ask)
+
+    assert taken["outcome"] == "ok", taken
+    assert sent["answered"] == [{"ask": 0, "outputs": ["gap"]}]
+
+
+@pytest.mark.parametrize("plain", ["one", "other"])
+async def test_a_group_one_of_two_sources_states_is_read_as_a_group(plain: str) -> None:
+    """One source states DAC countries as a group and the other names them as a plain party: the
+    pair reads the group's own figure whichever comes first."""
+    task_id, spec = _DAC_AID
+    steps = [{"id": id_, "op": "read", "spec": spec} for id_ in ("one", "other")] + _PAIR_GAP
+    ask = AskedOutput(text="the two compared", by=["donor"])
+    _, body, _ = await _proposed(task_id, steps, ask)
+    [task] = [task for task in TASKS if task.id == task_id]
+    state = (await validate.served_state(task, recordings.load_recording(task_id))).state
+    requirements = [
+        TypeAdapter(EvidenceRequirement).validate_python(
+            r | ({"source_spec_id": _THIRD_SPEC} if r["id"] == plain else {})
+        )
+        for r in body["evidence_requirements"]
+    ]
+    [stated] = {r["source_spec_id"] for r in body["evidence_requirements"] if "source_spec_id" in r}
+    source = SourceReadings.of_shown(held_sources(state)).get(stated)
+    assert source is not None and source.groups
+    read = {stated: source, _THIRD_SPEC: source.model_copy(update={"groups": ()})}
+
+    whole = sets_read_whole(
+        [AskBreakdown(ask=0, by=("donor",))],
+        [AskAnswer(ask=0, outputs=("gap",))],
+        requirements,
+        cast(SourceReadings, read),
+    )
+
+    assert whole == {0: ("donor",)}
+
+
+@pytest.mark.parametrize(("held", "declines"), [(["donor"], True), (["donor", "recipient"], False)])
+def test_a_side_a_read_can_keep_is_not_offered_a_decline(held: list[str], declines: bool) -> None:
+    """Admission refuses the decline of a side a read can keep, so the words offer one only for
+    the side none can."""
+    steps = Draft.model_validate({"steps": _ONE_TOTAL}).steps
+    dropped = {"ask": 0, "by": ["donor", "recipient"], "together": ["donor", "recipient"]}
+
+    [problem] = admission_problems(
+        {"code": "ask_role_dropped", "detail": {"dropped": [dropped | {"held": held}]}},
+        {"evidence_requirements": [{"id": "health", "across": ["donor"]}]},
+        tuple(step.id for step in steps),
+        steps,
+    )
+
+    assert problem["step"] == "health_total"
+    assert ("breakdown_not_kept" in problem["say"]) is declines
+
+
+async def test_one_refusal_names_every_side_an_answer_drops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A region's own figure totalled by recipient drops the donors, and lists no recipient. One refusal says to keep the
+    donors and decline the rest, and the draft doing both is admitted."""
+    task_id, spec = _UGANDA_AID
+    _uganda_served_as(monkeypatch, spec, "Africa (DAC)", "africa")
+    ask = AskedOutput(text="aid from each donor to each recipient", by=["donor", "recipient"])
+    read = {"id": "read", "op": "read", "spec": spec}
+    total = {"id": "total", "op": "aggregate", "of": "read", "by": "recipient", "ask": [0]}
+
+    refused, body, drafted = await _proposed(task_id, [read, total], ask)
+
+    [dropped] = refused["detail"]["dropped"]
+    assert (dropped["by"], dropped["held"]) == (["donor", "recipient"], ["donor"])
+    [problem] = admission_problems(refused, body, ("read", "total"), drafted)
+    declined = [json.loads(re.findall(r"\{.*\}", problem["say"])[0])]
+    taken, *_ = await _proposed(task_id, [read | {"ask": [0]}], ask, declined=declined)
+    assert taken["outcome"] == "ok", taken
+
+
+@pytest.mark.parametrize(
+    ("alone", "declined", "whole"),
+    [(True, [0], {0: ("recipient",)}), (True, [], {}), (False, [0], {})],
+    ids=["declined", "not-declined", "side-open"],
+)
+def test_a_declined_side_no_source_names_stays_a_set_where_it_is_read_alone(
+    alone: bool, declined: list[int], whole: dict[int, tuple[str, ...]]
+) -> None:
+    draft = Draft.model_validate({"steps": [{**_HEALTH, "ask": [0]}]})
+    [read] = lower(draft, _two_flows("Africa", "Africa", "recipient")).evidence_requirements
+    donor = {"name": "France", "role": "donor"}
+    sides = (
+        {"entities": [donor, {"name": "Africa", "role": "recipient"}], "across": []}
+        if alone
+        else {"entities": [donor], "across": ["recipient"]}
+    )
+
+    found = sets_read_whole(
+        [AskBreakdown(ask=0, by=("recipient",))],
+        [AskAnswer(ask=0, outputs=("health",))],
+        [TypeAdapter(EvidenceRequirement).validate_python(read | sides)],
+        cast(SourceReadings, {}),
+        declined=declined,
+    )
+
+    assert found == whole
+
+
+async def test_a_decline_of_a_side_the_answer_can_list_is_refused() -> None:
+    task_id, spec = _UGANDA_AID
+    steps = [
+        {"id": "read", "op": "read", "spec": spec},
+        {"id": "total", "op": "aggregate", "of": "read", "ask": [0]},
+    ]
+    decline = {"ask": 0, "why": "breakdown_not_kept"}
+
+    refused, *_ = await _proposed(
+        task_id, steps, AskedOutput(text="figures by year", by=["donor"]), declined=[decline]
+    )
+
+    assert refused["code"] == "decline_unearned"
+
+
+async def _proposed(
+    task_id: str,
+    steps: list[dict[str, Any]],
+    ask: AskedOutput,
+    *,
+    declined: Sequence[Mapping[str, Any]] = (),
+) -> tuple[dict[str, Any], dict[str, Any], tuple[Step, ...]]:
+    """Admission's answer to a draft of `steps` for `ask` over task `task_id`'s recording, with
+    the lowered arguments and the draft's steps. A read's `spec` is the start of its reading's
+    spec_id."""
+    entry.quiet_logs()
+    [task] = [task for task in TASKS if task.id == task_id]
+    recording = recordings.load_recording(task_id)
+    asked = task.model_copy(update={"asks": [ask]})
+    readings = Readings.from_state((await validate.served_state(asked, recording)).state)
+
+    def pinned(step: dict[str, Any]) -> dict[str, Any]:
+        if "spec" not in step:
+            return step
+        [spec_id] = [one for one in readings.readings if one.startswith(step["spec"])]
+        return step | {"spec": spec_id}
+
+    program = {"steps": [pinned(step) for step in steps], "declined": list(declined)}
+    *_, draft = lower_settling(Draft.model_validate(program), readings)
+    body = arguments(lower(draft, readings))
+    payload = validate.Payload("draft", body, None, "none", asks=[ask])
+    run = await validate.accepted_run(task, recording, payload)
+    return run.calls[-1]["response"], body, draft.steps
+
+
+def _uganda_served_as(monkeypatch: pytest.MonkeyPatch, spec: str, name: str, node: str) -> None:
+    """Serve the flow to Uganda whose spec_id starts `spec` as one to `name`, the node `node`."""
+    served = validate.served_state
+
+    def renamed(value: Any, *, inside: bool = False) -> Any:
+        if isinstance(value, Mapping):
+            inside = inside or any(
+                str(value.get(key) or "").startswith(spec) for key in ("spec_id", "dataset")
+            )
+            return {
+                key: renamed(one, inside=inside or str(key).startswith(spec))
+                for key, one in value.items()
+            }
+        if isinstance(value, list):
+            return [renamed(one, inside=inside) for one in value]
+        if inside and isinstance(value, str):
+            return value.replace("Uganda", name).replace("country/UGA", node)
+        return value
+
+    async def serve(*args: Any, **kwargs: Any) -> Any:
+        found = await served(*args, **kwargs)
+        found.state.update(renamed(found.state))
+        return found
+
+    monkeypatch.setattr(validate, "served_state", serve)
+
+
+def _two_flows(health: str, education: str, side: str) -> Readings:
+    """Two readings of aid by every donor, one to each named recipient of a comma list."""
+
+    def aid(spec: str, names: str) -> Reading:
+        parties = tuple(Party(name=name, role=side) for name in names.split(", "))
+        return Reading(spec_id=spec, window=(2015, 2023), parties=parties, across=("donor",))
+
+    read = {_SPEC: aid(_SPEC, health), _OTHER_SPEC: aid(_OTHER_SPEC, education)}
+    return Readings(question="q", readings=read)
+
+
+_HEALTH = {"id": "health", "op": "read", "spec": _SPEC}
+_EDUCATION = {"id": "education", "op": "read", "spec": _OTHER_SPEC}
+_THIRD_SPEC = "spec_" + "9" * 32
+_TWO_TOTALS = [
+    _HEALTH,
+    _EDUCATION,
+    {"id": "health_total", "op": "aggregate", "of": "health"},
+    {"id": "education_total", "op": "aggregate", "of": "education"},
+]
+_ONE_TOTAL = [_HEALTH, {"id": "health_total", "op": "aggregate", "of": "health", "ask": [0]}]
+
+
+def _dropped(
+    proposal: Proposal, by: BreakdownWord, *, over: tuple[BreakdownWord, ...] = ()
+) -> dict[int, tuple[BreakdownWord, ...]]:
+    """What admission's `ask_role_dropped` refusal of `proposal` names, empty where it is taken."""
+    try:
+        _admitted(proposal, "q", by=(by,), over=over)
+    except ValidationError as refused:
+        causes = [error.get("ctx", {}).get("error") for error in refused.errors()]
+        [cause] = [cause for cause in causes if isinstance(cause, AskRoleDroppedError)]
+        return cause.dropped
+    return {}
+
+
+def test_a_difference_of_totals_for_two_recipients_drops_the_recipient() -> None:
+    draft = Draft.model_validate({"steps": [*_TWO_TOTALS, _GAP]})
+    proposal = lower(draft, _two_flows("Kenya", "Ghana", "recipient"))
+
+    assert _dropped(proposal, "recipient", over=("donor",)) == {0: ("recipient",)}
+
+
+_TOP_YEARS = {"id": "top", "op": "top_n", "by": "period", "n": 3, "ask": [1]}
+_GDP_READ = {"id": "gdp", "op": "read", "spec": _THIRD_SPEC}
+_BURDEN = {"id": "burden", "op": "share_of", "of": "gap", "per": "gdp", "how": "ratio"}
+
+
+@pytest.mark.parametrize(
+    ("readers", "joined", "declined", "kept"),
+    [
+        ([{**_TOP_YEARS, "of": "gap"}], [0, 1], [], []),
+        (
+            [
+                {"id": "high", "op": "filter", "of": "gap", "keep": ["Kenya"], "by": "recipient"},
+                {**_TOP_YEARS, "of": "high"},
+            ],
+            [0, 1],
+            [],
+            [],
+        ),
+        ([_GDP_READ, {**_BURDEN, "ask": [1]}], [0], [1], []),
+        ([_GDP_READ, _BURDEN, {**_TOP_YEARS, "of": "burden"}], [0], [1], []),
+        ([{**_GDP_READ, "ask": [1]}, {**_BURDEN, "ask": [1]}], [0], [], ["gdp"]),
+    ],
+    ids=["ranked", "filtered-then-ranked", "third-read", "third-read-ranked", "read-answers-too"],
+)
+def test_the_join_in_place_of_a_comparison_leaves_out_the_steps_reading_it(
+    readers: list[dict[str, Any]], joined: list[int], declined: list[int], kept: list[str]
+) -> None:
+    """No step reads a join, so the draft holding the fix is admitted only without the ones
+    that read the comparison. The join answers the asks its two sides answer in full, and the
+    words decline one that rests on another read, unless a step left in the draft answers it."""
+    draft = Draft.model_validate({"steps": [*_TWO_TOTALS, _GAP, *readers]})
+    readings = _two_flows("Kenya", "Kenya", "recipient")
+    gdp = Reading(spec_id=_THIRD_SPEC, window=(2015, 2023), parties=(Party(name="Kenya"),))
+    readings = dataclasses.replace(readings, readings={**readings.readings, _THIRD_SPEC: gdp})
+
+    [problem] = translation_problems(
+        {
+            "outcome": "invalid_input",
+            "kind": "requirement_unmeetable",
+            "requirement_id": "health",
+            "reason": "operation 'gap' pairs requirement 'health' with another.",
+            "unreconciled": "gap",
+        },
+        tuple(step.id for step in draft.steps),
+        draft.steps,
+    )
+
+    [fix] = problem["fix"]
+    assert (fix["id"], fix["op"], fix["ask"]) == ("gap", "join", joined)
+    words, _, names = problem["say"].partition("leave out")
+    assert set(re.findall(r"\w+", names)) == {step["id"] for step in readers} - set(kept)
+    declines = [json.loads(found) for found in re.findall(r"\{.*?\}", words)]
+    assert [entry_["ask"] for entry_ in declines] == declined
+    left = [step for step in readers if step["id"] in kept]
+    mended = Draft.model_validate({"steps": [*_TWO_TOTALS, *left, fix], "declined": declines})
+    plan = _admitted(lower(mended, readings), "q", asks=("q", "top years"))
+    outputs = dict.fromkeys(joined, ("gap",))
+    if kept:
+        outputs[1] = (kept[0],)
+    assert {answer.ask: answer.outputs for answer in plan.answered} == outputs
+    assert [decline.ask_ref for decline in plan.declined] == declined
+
+
+def test_a_cut_of_the_words_for_a_join_loses_only_the_steps_to_leave_out() -> None:
+    long = [f"a_long_step_name_that_takes_much_room_{number}" for number in range(8)]
+    chain = [
+        {"id": id_, "op": "filter", "of": of, "keep": ["Kenya"], "by": "recipient"}
+        for id_, of in zip(long, ["gap", *long], strict=False)
+    ]
+    ranked = {**_BURDEN, "of": long[-1], "ask": [1]}
+    draft = Draft.model_validate({"steps": [*_TWO_TOTALS, _GAP, *chain, _GDP_READ, ranked]})
+
+    [problem] = translation_problems(
+        {"kind": "requirement_unmeetable", "requirement_id": "health", "unreconciled": "gap"},
+        tuple(step.id for step in draft.steps),
+        draft.steps,
+    )
+
+    assert len(problem["say"]) == SAY_CHARS
+    words, _, names = problem["say"].partition("leave out")
+    assert json.loads(re.findall(r"\{.*?\}", words)[0])["ask"] == 1
+    assert long[0].startswith(names.strip()[:20]) and names
+
+
+@pytest.mark.parametrize(
+    ("steps", "names", "by"),
+    [
+        (_ONE_TOTAL, "Kenya", "donor"),
+        (_ONE_TOTAL, "Kenya, Ghana", "recipient"),
+        ([*_TWO_TOTALS, _GAP], "Kenya", "donor"),
+        ([*_TWO_TOTALS, _GAP], "Kenya, Ghana", "recipient"),
+    ],
+    ids=["total-of-donors", "total-of-two", "difference-over-donors", "difference-for-two"],
+)
+def test_the_fix_of_a_dropped_side_is_a_draft_admission_takes(
+    steps: list[dict[str, Any]], names: str, by: BreakdownWord
+) -> None:
+    """The refusal's fix, put in place of the steps it names, is lowered and admitted."""
+    draft = Draft.model_validate({"steps": steps})
+    readings = _two_flows(names, names, "recipient")
+    proposal = lower(draft, readings)
+    dropped = _dropped(proposal, by)
+    assert dropped == {0: (by,)}
+
+    [problem] = admission_problems(
+        {
+            "code": "ask_role_dropped",
+            "detail": {"dropped": [{"ask": 0, "by": list(dropped[0])}]},
+        },
+        {"evidence_requirements": list(proposal.evidence_requirements)},
+        tuple(step.id for step in draft.steps),
+        draft.steps,
+    )
+
+    fixed = {step["id"]: step for step in problem["fix"]}
+    assert problem["step"] == steps[-1]["id"] and fixed
+    # The words say to keep a comparison, and to leave out a total whose ask its read answers.
+    left_out = steps is _ONE_TOTAL and "health_total" not in fixed
+    kept = steps[:-1] if left_out else steps
+    mended = Draft.model_validate({"steps": [fixed.get(step["id"], step) for step in kept]})
+    assert _dropped(lower(mended, readings), by) == {}
+
+
+async def test_an_ask_by_a_side_no_read_holds_is_taken_with_its_breakdown_declined() -> None:
+    """GDP has no donors: the refusal names the decline to add, and the draft holding it is
+    admitted and compiled."""
+    task_id, spec = _GHANA_GDP
+    steps = [{"id": "gdp", "op": "read", "spec": spec, "ask": [0]}]
+    ask = AskedOutput(text="figures by year", by=["donor"])
+    with pytest.raises(AssertionError, match="ask_role_dropped"):
+        await _lowered_plan(task_id, steps, ask)
+
+    [problem] = admission_problems(
+        {"code": "ask_role_dropped", "detail": {"dropped": [{"ask": 0, "by": ["donor"]}]}},
+        {
+            "evidence_requirements": [
+                {"id": "gdp", "entities": [{"name": "Ghana"}]},
+                {"id": "oda", "across": ["donor"]},
+            ]
+        },
+        ("gdp", "oda"),
+        # Another ask's read holds donors, which gives this one none.
+        Draft.model_validate({"steps": [*steps, {**_ODA, "ask": [1]}]}).steps,
+    )
+    decline = json.loads(re.findall(r"\{.*\}", problem["say"])[0])
+
+    _, plan = await _lowered_plan(task_id, steps, ask, declined=[decline])
+    assert (problem["step"], plan.answered[0].outputs) == ("gdp", ("gdp",))
 
 
 def _left_to_the_model(draft: Draft, readings: Readings) -> None:
@@ -1260,26 +1925,56 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
 
 
+_FRANCE_GIVES = ResolvedEntity(role="origin", ref="country/FRA", label="France")
+_SAUDI_ARABIA_GIVES = ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia")
+
+
 @pytest.mark.parametrize(
-    ("entities", "parties"),
+    ("entities", "total", "parties"),
     [
-        ((), [Party(name="DAC countries", role="donor")]),
+        ((), "DAC", [Party(name="DAC countries", role="donor")]),
         (
             (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            "DAC",
             [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
         ),
+        (
+            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            "DAC",
+            [
+                Party(name="DAC countries", role="donor"),
+                Party(name="Saudi Arabia", role="donor"),
+            ],
+        ),
+        (
+            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            None,
+            [
+                Party(name="DAC countries", role="donor", members=True),
+                Party(name="Saudi Arabia", role="donor"),
+            ],
+        ),
     ],
-    ids=["total-alone", "total-beside-an-entity"],
+    ids=[
+        "total-alone",
+        "total-beside-an-entity",
+        "total-beside-another-donor",
+        "members-beside-another-donor",
+    ],
 )
-def test_a_published_group_total_is_a_party_of_its_reading(
+def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
     source: Callable[..., SelectedSource],
     entities: tuple[ResolvedEntity, ...],
+    total: str | None,
     parties: list[Party],
 ) -> None:
     """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
     the source binds the set's total and no entity on its column. The reading names
-    the set as its one party there, so a read of it names a party."""
-    dac = ResolvedGroup(role="origin", label="DAC countries", ref="DAC", total="DAC")
+    the set once, by its total or for its members, and every party that is none of its
+    members, so a read of the whole dataset names all it holds."""
+    dac = ResolvedGroup(
+        role="origin", label="DAC countries", ref="DAC", total=total, members=("country/FRA",)
+    )
     held = source(entities=entities, groups=(dac,))
     assert (
         list(draft_module._source_parties(held, {"origin": "donor", "destination": "recipient"}))
@@ -1699,6 +2394,159 @@ def test_a_pick_on_a_step_that_cannot_hold_it_is_a_problem(
         lower(draft, _oda_readings())
 
     assert [(p.field, p.code) for p in raised.value.problems] == [(field, "field_not_taken")]
+
+
+@pytest.mark.parametrize(
+    ("stated", "over", "code"),
+    [
+        ({"unit": {"currency": "EUR", "prices": "current"}}, {}, "unit_not_in_reading"),
+        ({"across": ["sector"]}, {}, "split_not_in_reading"),
+        ({"across": ["sector"]}, {"by": "sector"}, None),
+    ],
+    ids=["a-unit", "a-split-no-step-makes", "a-split-a-step-makes"],
+)
+def test_a_read_that_loses_its_prices_or_its_split_goes_back_to_the_planner(
+    stated: dict[str, Any], over: dict[str, Any], code: str | None
+) -> None:
+    readings = _oda_readings()
+    reading = dataclasses.replace(
+        readings.readings[_ODA["spec"]], sector=True, sectors=("education",)
+    )
+    readings = dataclasses.replace(readings, readings={**readings.readings, _ODA["spec"]: reading})
+    total = {"id": "total", "op": "aggregate", "of": _ODA["id"], "how": "sum", "ask": 0, **over}
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated}, total]})
+
+    lowered_, settled, _ = lower_settling(draft, readings, kind="repair")
+
+    if code is None:
+        assert not isinstance(lowered_, list)
+        assert [s["code"] for s in settled] == ["field_not_taken"]
+    else:
+        assert isinstance(lowered_, list) and settled == []
+        assert [p["code"] for p in lowered_] == [code]
+
+
+_CONSTANT = Unit(currency="USD", prices="constant", base_year=2024)
+_CONSTANT_CHOICE = UnitChoice.model_validate(_CONSTANT.model_dump(mode="json"))
+_CURRENT = Unit(currency="USD", prices="current")
+
+
+@pytest.mark.parametrize(
+    ("stated", "code"),
+    [
+        ({"measure": "oda to  Kenya"}, None),
+        ({"measure": "Bilateral aid"}, None),
+        ({"measure": "Remittances to Kenya"}, "measure_not_in_reading"),
+        # What nothing in the conversation is known by contradicts nothing.
+        ({"measure": "Official development assistance for Kenya"}, None),
+        ({"code": "dt.oda.alld.cd"}, None),
+        ({"code": "SP.POP.TOTL"}, "code_not_in_reading"),
+        ({"source": "World Bank"}, None),
+        ({"source": "World Development Indicators"}, None),
+        ({"source": "UNICEF"}, "source_not_in_reading"),
+        ({"across": ["donor"]}, None),
+        ({"across": ["recipient"]}, "split_not_in_reading"),
+        ({"who": [{"name": "Kenya", "role": "debtor"}]}, None),
+        ({"who": [{"name": "Kenya", "role": "donor"}]}, "party_not_in_reading"),
+        ({"unit": _CONSTANT.model_dump()}, None),
+        ({"unit": {"currency": "USD", "prices": "constant"}}, None),
+        ({"unit": {**_CONSTANT.model_dump(), "base_year": 2015}}, "unit_not_in_reading"),
+        ({"unit": _CURRENT.model_dump()}, "unit_not_in_reading"),
+    ],
+)
+def test_a_read_goes_back_only_where_it_names_what_its_reading_is_not(
+    source: Callable[..., SelectedSource], stated: dict[str, Any], code: str | None
+) -> None:
+    held = source(
+        measure_label="Bilateral aid",
+        exact_codes=("DT.ODA.ALLD.CD",),
+        provenance_ref="dc/s/WorldBank",
+        provenance_label="World Bank",
+    )
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=held)
+    remittances = Reading(
+        spec_id=f"spec_{'2' * 32}",
+        text="Remittances to Kenya",
+        across=("recipient",),
+        source=held.model_copy(
+            update={"provenance_ref": "dc/s/UNICEF", "provenance_label": "UNICEF"}
+        ),
+    )
+    readings = dataclasses.replace(
+        readings,
+        readings={_ODA["spec"]: reading, remittances.spec_id: remittances},
+        plan_units=lambda *_: {_ODA["id"]: (_CONSTANT_CHOICE, "donor prices")},
+    )
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
+
+    found, settled, _ = lower_settling(draft, readings)
+
+    if code is None:
+        assert not isinstance(found, list), found
+        assert [s["code"] for s in settled] == ["field_not_taken"]
+    else:
+        assert isinstance(found, list) and settled == []
+        assert [p["code"] for p in found] == [code]
+
+
+def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
+    source: Callable[..., SelectedSource],
+) -> None:
+    stated = {"measure": "Remittances", "code": "SP.POP.TOTL", "source": "UNICEF"}
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
+    held = source(exact_codes=("SP.POP.TOTL",), provenance_label="UNICEF")
+    other = Reading(spec_id=f"spec_{'2' * 32}", text="Remittances", source=held)
+    readings = _oda_readings()
+
+    found, _, _ = lower_settling(
+        draft,
+        dataclasses.replace(readings, readings={**readings.readings, other.spec_id: other}),
+    )
+
+    assert isinstance(found, list)
+    assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
+
+
+@pytest.mark.parametrize(
+    ("other", "words", "taken"),
+    [
+        (_CONSTANT, "donor prices", True),
+        # Amounts deflated apart, or in two units, are priced again.
+        (_CONSTANT, "recipient prices", False),
+        (_CURRENT, None, False),
+    ],
+    ids=["one-unit", "other-deflator", "other-prices"],
+)
+def test_a_stated_unit_is_taken_beside_another_read_only_where_both_are_read_in_it(
+    other: Unit, words: str | None, taken: bool
+) -> None:
+    readings = _named_oda_readings()
+    oda = readings.readings[_ODA["spec"]]
+    debt = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
+    reads = {
+        _ODA["id"]: (_CONSTANT_CHOICE, "donor prices"),
+        "debt": (UnitChoice.model_validate(other.model_dump(mode="json")), words),
+    }
+    readings = dataclasses.replace(
+        readings, readings={r.spec_id: r for r in (oda, debt)}, plan_units=lambda *_: reads
+    )
+    steps = [
+        {**_ODA, "unit": _CONSTANT.model_dump()},
+        {**_ODA, "id": "debt", "spec": debt.spec_id},
+        {
+            "id": "gap",
+            "op": "compare",
+            "of": _ODA["id"],
+            "with": "debt",
+            "ask": 0,
+        },
+    ]
+
+    found, settled, _ = lower_settling(Draft.model_validate({"steps": steps}), readings)
+
+    codes = [p["code"] for p in (found if isinstance(found, list) else settled)]
+    assert codes == ["field_not_taken" if taken else "unit_not_in_reading"]
 
 
 def _unmarked() -> Readings:
@@ -3367,6 +4215,36 @@ def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, a
     assert lower(draft, readings).evidence_requirements[1]["axis"] == axis
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"op": "aggregate", "of": "oda", "by": "sector"},
+        {"op": "top_n", "of": "oda", "by": "sector", "n": 3},
+        {"op": "share_of_total", "of": "oda", "over": "sector"},
+    ],
+    ids=["total", "ranking", "shares"],
+)
+def test_a_reading_of_one_sector_is_broken_down_by_sector(step: dict[str, Any]) -> None:
+    """Education aid by sector: the reading holds education alone, and the plan reads it by
+    sector at the level compile sets."""
+    source = SelectedSource(
+        spec_id=_ODA["spec"],
+        sentence="aid",
+        has_data=True,
+        identity=identity_v2.made(
+            shape={"measure": "amount", "slots": {"crsPurpose": "CRSPurposeCode110"}}
+        ),
+    )
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=source)
+    readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+    draft = Draft.model_validate({"steps": [_ODA, {"id": "answer", **step, "ask": [0]}]})
+
+    by_id = {r["id"]: r for r in lower(draft, readings).evidence_requirements}
+
+    assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
+
+
 def test_a_share_over_sector_of_a_read_totals_its_sectors() -> None:
     """rank-france-oda-by-sector-2024: `share_of_total(of=read, over=sector)`."""
     reading = _one_reading(
@@ -3596,6 +4474,45 @@ def test_a_join_of_reads_over_every_country_reads_their_country_filters() -> Non
     assert project(lowered, _country_readings()).steps == draft.steps
 
 
+@pytest.mark.parametrize(
+    ("answer", "group_by"),
+    [
+        ({"op": "join", "of": "spending", "with": "total"}, ["entity", "period"]),
+        ({"op": "join", "of": "total", "with": "spending"}, ["entity", "period"]),
+        ({"op": "compare", "of": "spending", "with": "total"}, ["period"]),
+    ],
+    ids=["join-right", "join-left", "compare"],
+)
+def test_a_total_a_join_reads_keeps_the_party_the_join_matches_on(
+    answer: dict[str, Any], group_by: list[str]
+) -> None:
+    """Kenya's own spending beside the total of every donor's ODA to Kenya: the join
+    matches Kenya on each side, so the total keeps it. A comparison matches the years."""
+    readings = _oda_readings()
+    [oda] = readings.readings.values()
+    spending = Reading(
+        spec_id=_WORLD_SPEC, text="Spending", window=(2015, 2024), parties=(Party(name="Kenya"),)
+    )
+    readings = dataclasses.replace(
+        readings, readings={oda.spec_id: oda, spending.spec_id: spending}
+    )
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "spending", "op": "read", "spec": spending.spec_id},
+                {"id": "oda", "op": "read", "spec": oda.spec_id},
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": [1]},
+                {"id": "both", "ask": [0], **answer},
+            ]
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    assert _requirement(lowered, "aggregate")["group_by"] == group_by
+    assert project(lowered, readings).steps == draft.steps
+
+
 @pytest.mark.parametrize("across", [("country",), ("country", "donor")], ids=["place", "side"])
 def test_a_filter_keeping_countries_over_every_country_keeps_the_level_once(
     across: tuple[str, ...],
@@ -3755,8 +4672,15 @@ def _searched(searched: Searched, question: str) -> Readings:
     return Readings.from_state(state)
 
 
-def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = ()) -> Plan:
-    """The plan `proposal` states for the one ask `question` makes, broken down by `by`,
+def _admitted(
+    proposal: Any,
+    question: str,
+    *,
+    by: tuple[BreakdownWord, ...] = (),
+    over: tuple[BreakdownWord, ...] = (),
+    asks: tuple[str, ...] = (),
+) -> Plan:
+    """The plan `proposal` states for `asks`, or the one ask `question` makes, broken down by `by`,
     its decisions settled off the requirements citing them, as `propose_plan` settles them."""
     requirements = [
         TypeAdapter(EvidenceRequirement).validate_python(r) for r in proposal.evidence_requirements
@@ -3766,16 +4690,34 @@ def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = (
         {
             "question": question,
             "status": "pending_approval",
-            "asks": [question],
-            "ask_breakdowns": [{"ask": 0, "by": by}] if by else [],
+            "asks": list(asks or (question,)),
+            "ask_breakdowns": [{"ask": 0, "by": by, "over": over}] if by else [],
             "evidence_requirements": list(proposal.evidence_requirements),
             "decisions": [
                 d.model_dump(mode="json", exclude_none=True)
                 for d in settle_decisions(drafts, requirements)
             ],
             "answered": list(proposal.answered),
+            "declined": list(proposal.declined),
         }
     )
+
+
+@pytest.mark.parametrize(
+    ("axis", "open_by_sector"),
+    [({}, True), ({"bound": True}, True), ({"summable": False}, False)],
+    ids=["left-open", "bound", "not-summable"],
+)
+def test_a_reading_is_open_by_sector_where_its_members_sum_over_the_purpose(
+    axis: dict[str, Any], open_by_sector: bool
+) -> None:
+    answer, definitions = _gdp_every_place()
+    purpose = {"axis": "crsPurpose", "values": [], "distinct": 9, "unstated": 0, "summable": True}
+    answer["parts"][0]["open_axes"] = [purpose | axis]
+
+    [reading] = _searched((answer, definitions), "aid by country in 2022").readings.values()
+
+    assert reading.sector is open_by_sector
 
 
 def test_a_reading_of_every_place_ranks_its_countries() -> None:
@@ -4218,6 +5160,7 @@ def _per_lookup(
             if r.spec_id in earlier
             else blocks.get(r.spec_id),
             definitions(r.spec_id),
+            held_currency_offers(state),
         )
         for r in parsed
         if r.spec_id is not None

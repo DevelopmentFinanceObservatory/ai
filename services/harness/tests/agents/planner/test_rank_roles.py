@@ -22,6 +22,7 @@ import pytest
 from evals.planner_entry import entry
 from evals.planner_entry.recordings import load_recording, load_tasks
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
+from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
@@ -31,8 +32,10 @@ from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PIN_SOURCES_SLOT,
     PinSource,
+    current_recorded_identity,
 )
 from harness.plan.terms.records import Period, RankAmong, RankDirection
+from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
@@ -197,3 +200,30 @@ def test_a_rank_beside_a_role_holding_several_parties_states_a_reduction(
     assert result["code"] == ProblemCode.INVALID_PLAN.value, result
     assert held in result["message"]
     assert load_plan(ctx.state) is None
+
+
+def test_a_pin_of_an_earlier_turn_holds_the_definition_that_turn_recorded() -> None:
+    """A dataset only an earlier turn searched for pins with the definition the
+    conversation recorded for it. Without one, the evidence check refuses its source as
+    `identity_unverified`, and the turn cannot calculate over it."""
+    task = "rank-top-ida-recipients-2022"
+    definition = _pin(task).definition
+    recording = load_recording(task)
+    (held,) = (one for one in load_tasks() if one.id == task)
+    state = asyncio.run(
+        entry.orchestrator_state(held, entry.RecordedResolver(recording["searches"]))
+    )
+    (reading,) = HeldReadings.from_state(state).readings
+    later = {
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: {"readings": [reading.model_dump(mode="json")]},
+    }
+    token = current_recorded_identity.set(
+        {reading.spec_id: RecordedIdentity(identity=definition)}.get
+    )
+    try:
+        (pin,) = pin_sources(later, HeldReadings.from_state(later), [reading.spec_id]).values()
+    finally:
+        current_recorded_identity.reset(token)
+
+    assert definition is not None
+    assert (pin.earlier_turn, pin.block, pin.definition) == (True, None, definition)

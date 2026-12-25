@@ -496,8 +496,23 @@ _BY_PARTIES = ["provider", "recipient"]
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
             [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
         ),
+        *(
+            (
+                _aid(shape=_slots(crsPurpose=binding)),
+                {"breakdown": {"code_system": "crsPurpose", "level": 2}},
+                [*_BY_PARTIES, {"role": "crsPurpose", "level": 2}],
+            )
+            for binding in (_HEALTH, {"set": [_HEALTH]})
+        ),
     ],
-    ids=["sum", "breakdown", "an-open-party", "codes-the-definition-leaves-out"],
+    ids=[
+        "sum",
+        "breakdown",
+        "an-open-party",
+        "codes-the-definition-leaves-out",
+        "the-codes-below-its-only-code",
+        "the-codes-below-a-set-of-one",
+    ],
 )
 async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     ask: Any,
@@ -535,13 +550,29 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
 
 @pytest.mark.parametrize("population", ["FinancialFlow", "FinancialObligation", "Person"])
-@pytest.mark.parametrize("places", [False, True], ids=["one-total", "every-place"])
+@pytest.mark.parametrize(
+    ("sides", "places", "posts"),
+    [
+        # A version stating no axis leaves dfo-apis to say whether there are places.
+        ((), False, 2),
+        ((), True, 1),
+        (("observationAbout",), True, 1),
+        # One about the parties of a flow has no places to ask for.
+        (_FLOW, False, 1),
+    ],
+    ids=["one-total", "every-place", "places-stated", "flow-stated"],
+)
 @pytest.mark.parametrize("broken_down", [False, True], ids=["sum", "breakdown"])
-async def test_dfo_apis_says_whether_a_dataset_that_names_no_role_has_places(
-    ask: Any, population: str, places: bool, broken_down: bool
+async def test_a_calculation_over_a_dataset_that_names_no_role_keeps_the_places_it_has(
+    ask: Any,
+    population: str,
+    sides: tuple[str, ...],
+    places: bool,
+    posts: int,
+    broken_down: bool,
 ) -> None:
     shape = {**_AID["shape"], "population_type": population}
-    apis = _Apis(_aid(roles=None, shape=shape), places=places)
+    apis = _Apis(_aid(roles=None, shape=shape), places=places, sides=sides)
     level = {"code_system": "crsPurpose", "level": 0}
 
     result = await ask(apis, **({"breakdown": level} if broken_down else {"stat_vars": "sum"}))
@@ -549,8 +580,8 @@ async def test_dfo_apis_says_whether_a_dataset_that_names_no_role_has_places(
     assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
     codes = [{"role": "crsPurpose", "level": 0}] if broken_down else []
     asked = [body["derive"]["steps"][0]["by"] for body in apis.posted("derive")]
-    kept = ["place", *codes]
-    assert asked == ([kept] if places else [kept, codes or ["period"]])
+    kept, whole = ["place", *codes], codes or ["period"]
+    assert asked == ([kept, whole] if posts == 2 else [kept] if places else [whole])
 
 
 @pytest.mark.parametrize(
@@ -569,17 +600,54 @@ async def test_a_breakdown_of_one_code_is_the_datasets_own_rows(
     assert apis.posted("derive") == []
     told = f"one crsPurpose code, «health» ({code}), at level {min(level, 2)}"
     assert told in text_of(result)
+    note = _content(result)["breakdown_note"]
+    assert note in text_of(result)
+    assert ("has codes below it, at level 2" in note) == (code == _HEALTH)
+    assert ("has no codes below it" in note) == (code == _BASIC)
+
+
+@pytest.mark.parametrize(
+    ("held", "noted"),
+    [((_HEALTH,), True), ((_BASIC,), False), ((_HEALTH, _BASIC), False)],
+    ids=["on-the-code-itself", "on-a-code-below", "on-both"],
+)
+async def test_a_breakdown_whose_rows_are_all_on_the_code_itself_says_so(
+    ask: Any, held: tuple[str, ...], noted: bool
+) -> None:
+    rows = [
+        {
+            "stat_var": f"dcid:{_BASE}",
+            **dict.fromkeys(_FLOW, "country/KEN"),
+            "stat_var_crsPurpose": code,
+            "time_period": "2022",
+            "value": 3.0,
+            "unit": "CurrencyUSD",
+        }
+        for code in held
+    ]
+    frame = Frame.build(role_keys=[*_FLOW, "stat_var_crsPurpose"], rows=rows)
+    apis = _Apis(
+        _aid(shape=_slots(crsPurpose=_HEALTH)), files={_DERIVED: frame_to_parquet_bytes(frame)}
+    )
+
+    result = await ask(apis, breakdown={"code_system": "crsPurpose", "level": 2})
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    note = _content(result).get("breakdown_note")
+    assert (note is not None) == noted
+    if note is not None:
+        assert _HEALTH in note and "this data has no amounts on them" in note
+        assert note in text_of(result)
 
 
 @pytest.mark.parametrize(
     ("code", "level", "field", "told"),
     [
         (_HEALTH, 0, "breakdown.level", "Use level 1"),
-        (_HEALTH, 2, "breakdown.level", "use level 1"),
         ("CRSPurposeCode999", 0, "breakdown.code_system", "Leave breakdown out"),
         (_UNLISTED, 0, "breakdown.code_system", "Leave breakdown out"),
     ],
-    ids=["its-group", "the-codes-below-it", "a-code-the-graph-lacks", "an-unlisted-code"],
+    ids=["its-group", "a-code-the-graph-lacks", "an-unlisted-code"],
 )
 async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     ask: Any, code: str, level: int, field: str, told: str
@@ -595,16 +663,20 @@ async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     assert apis.posted("derive") == []
 
 
-@pytest.mark.parametrize("roles", [{"recipient": [_KENYA]}, None], ids=["a-party", "no-role"])
+@pytest.mark.parametrize(
+    ("roles", "position"),
+    [({"recipient": [_KENYA]}, 1), (None, 0)],
+    ids=["a-party", "no-role"],
+)
 async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
-    ask: Any, roles: dict[str, Any] | None
+    ask: Any, roles: dict[str, Any] | None, position: int
 ) -> None:
     apis = _Apis(_aid(roles=roles))
     apis.replies["derive"] = problem_response(
         "derive_step_invalid",
         detail="data has no column idsCreditorType. Its columns: recipient.",
         cause="role_ambiguous",
-        pointer="/derive/steps/0/by/1",
+        pointer=f"/derive/steps/0/by/{position}",
     )
 
     content = _content(await ask(apis, breakdown={"code_system": "idsCreditorType", "level": 0}))

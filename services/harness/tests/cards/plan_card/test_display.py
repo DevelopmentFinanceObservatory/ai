@@ -31,6 +31,7 @@ from harness.cards.plan_card.display import (
     _concepts,
     card_questions,
     card_rows,
+    card_title,
     choice_id,
     chosen_count_decision,
     chosen_scope_decision,
@@ -59,7 +60,6 @@ from harness.cards.plan_card.titles import (
     card_choice_text,
     card_decision_text,
     card_summary,
-    card_title,
     with_source_names,
 )
 from harness.graph.nodes.plan_done import _stop_causes

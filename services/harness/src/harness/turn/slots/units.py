@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Literal
+import operator
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, Literal, NamedTuple
 
 from common.apis.identity_view import is_version_2
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
@@ -21,10 +22,13 @@ from harness.cards.units.price_decisions import (
     merged_links,
     part_key,
     read_decision,
+    replaces,
     user_priced_parts,
 )
 from harness.cards.units.prices import open_prices
+from harness.pipeline.evidence.spoken import prices_said
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
+from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.dataset_definition import (
@@ -32,7 +36,7 @@ from harness.plan.search.dataset_definition import (
     PartRecords,
     held_currency_map,
 )
-from harness.plan.search.part_reads import count_block
+from harness.plan.search.part_reads import count_block, prices_bound
 from harness.plan.state.plan_slots import (
     aligned_pins,
     earlier_block,
@@ -46,6 +50,8 @@ from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_MONEY_CHOSEN_SLOT,
+    ORCHESTRATOR_MONEY_SHOWN_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -55,8 +61,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_REREAD_SLOT,
     ORCHESTRATOR_UNIT_SERVED_SLOT,
     ORCHESTRATOR_UNIT_SETTLED_SLOT,
+    ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
-from harness.wire.units import UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)
 
@@ -205,8 +212,8 @@ def read_price_decision(
     """The decision on the prices of the part `keys` name, and the key it is
     held under, read by the one read rule
     (`harness.cards.units.price_decisions.read_decision`) over this turn's decisions and
-    the earlier turns' (the prior ledger's `price_decisions`), each raw
-    spec_id key resolved as `resolve_part` resolves it."""
+    the earlier turns' (the prior ledger's `price_decisions`), each raw spec_id key resolved as
+    `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
     definitions = definitions_on_record(state)
@@ -225,14 +232,24 @@ def read_price_decision(
 
 def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, Any]) -> None:
     """Hold `decision` under `key`, a part's key, where it was read under
-    another of the part's keys: a `user` decision replaces the one held
-    under `key`; any other is written only where none is."""
+    another of the part's keys, or where a plan made it: a `user` decision replaces the one
+    held under `key`, and a `default` one a `default_refused`; any other is written only
+    where none is."""
     held = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
     turn_or_earlier = held.get(key) or (
         ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     ).get(key)
-    if decision.get("source") == "user" or turn_or_earlier is None:
-        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**held, key: dict(decision)})
+    if turn_or_earlier is None or replaces(decision, turn_or_earlier):
+        others = {part: each for part, each in held.items() if part != key}
+        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**others, key: dict(decision)})
+
+
+def price_decision_order(state: SessionState) -> list[str]:
+    """The keys the conversation's price decisions are held under, in the order they were
+    made: the earlier turns', then this turn's."""
+    turn = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
+    return [*(key for key in earlier if key not in turn), *turn]
 
 
 def resolve_part(
@@ -327,6 +344,49 @@ def user_prices(
     )
 
 
+def _names_prices(message: str, unit: UnitChoice) -> bool:
+    """Whether `message`, the user's own, names the prices of `unit`
+    (`harness.pipeline.evidence.spoken.prices_said`): current ones, or constant ones, at the base
+    year of `unit` where the message names any."""
+    said = prices_said(message)
+    if unit.prices is UnitPrices.CURRENT:
+        return said.current
+    return unit.base_year in said.years if said.years else said.constant
+
+
+def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
+    """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
+    that search fixed (`prices_bound`), as the user's choice where their own message names
+    those prices (`_names_prices`), whatever the conversation held it in. The model writes a
+    search, so prices the message does not name are a default: they replace a default held, and
+    give way to the user's earlier choice, which is logged."""
+    if not prices_bound(block) or (unit := served_unit(block)) is None:
+        return
+    held = spec_price_decision(state, spec_id) or {}
+    wanted = unit.model_dump(mode="json", exclude_none=True)
+    source = held.get("source")
+    if _names_prices(current_user_message.get() or "", unit):
+        if source != "user" or held["unit"] != wanted:
+            user_prices(state, [spec_id], wanted)
+        return
+    if source == "user" and held["unit"] != wanted:
+        logger.info(
+            "the prices of a search of %s are set aside for the user's earlier choice",
+            spec_id,
+            extra={"spec_id": spec_id, "asked": wanted, "kept": held["unit"]},
+        )
+    elif source == "default" and held["unit"] != wanted:
+        for key in price_keys(state, [spec_id]):
+            _replace_default(state, key, wanted)
+
+
+def _replace_default(state: SessionState, key: str, unit: HeldUnit) -> None:
+    """Hold the part `key` in `unit` by default, in place of the default held."""
+    held = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
+    others = {part: each for part, each in held.items() if part != key}
+    ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**others, key: decided(unit, source="default")})
+
+
 def user_priced(
     plan: PlannerPlan, block_of: Callable[[str], Mapping[str, Any] | None] | None = None
 ) -> dict[str, Unit]:
@@ -411,6 +471,132 @@ def record_user_priced(state: SessionState, plan: PlannerPlan) -> None:
         user_prices(state, [part], wanted)
 
 
+class ShownMoney(BaseModel):
+    """A unit a turn showed money in. `by_default` marks current prices that were only the
+    default for a single year, or that stood in where Search served no constant ones, which
+    bind no later answer over several years. `taken` marks the unit a calculation took its
+    amounts in, as a ratio does, in a turn that showed no money."""
+
+    unit: UnitChoice
+    by_default: bool = False
+    taken: bool = Field(default=False, exclude_if=operator.not_)
+
+
+def with_money(shown: Iterable[Any], money: Iterable[ShownMoney]) -> list[dict[str, Any]]:
+    """`shown`, the money a turn showed as JSON, with `money` after it, each unit held once
+    at its newest place, and `by_default` only where each showing of it was. The units its
+    calculations took amounts in (`ShownMoney.taken`) are held only while it shows none."""
+    held = [*map(ShownMoney.model_validate, shown), *money]
+    only_taken = all(each.taken for each in held)
+    kept: dict[str, ShownMoney] = {}
+    for each in (each for each in held if only_taken or not each.taken):
+        key = each.unit.model_dump_json()
+        before = kept.pop(key, each)
+        by_default = each.by_default and before.by_default
+        kept[key] = ShownMoney(unit=each.unit, by_default=by_default, taken=each.taken)
+    return [each.model_dump(mode="json", exclude_none=True) for each in kept.values()]
+
+
+class PartMoney(NamedTuple):
+    """The money an answer showed a part in; `stated` where the read named its unit, so its
+    prices were no default; `trend` where the part is read over several years, for which
+    constant prices are the default."""
+
+    part: Part
+    shown: ShownMoney
+    stated: bool = False
+    trend: bool = False
+
+
+def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
+    """`money` as JSON, each with the key of its part, for `items_money`."""
+    return [
+        {
+            "part": {"key": part.key, "spec_id": part.spec_id},
+            "shown": shown.model_dump(mode="json", exclude_none=True),
+            "stated": stated,
+        }
+        for part, shown, stated, *_ in money
+    ]
+
+
+def items_money(items: Iterable[Mapping[str, Any]]) -> list[PartMoney]:
+    """The money `items` (`money_items`) hold, its parts with no block."""
+    return [
+        PartMoney(
+            Part(**each["part"], block=None),
+            ShownMoney.model_validate(each["shown"]),
+            stated=each.get("stated") is True,
+        )
+        for each in items
+    ]
+
+
+def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
+    """Record `money` as shown this turn (`ORCHESTRATOR_MONEY_SHOWN_KEY`), and its parts as
+    no longer unshown (`hold_unshown`)."""
+    shown = ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)
+    if (kept := with_money(shown, [each.shown for each in money])) != list(shown):
+        ORCHESTRATOR_MONEY_SHOWN_SLOT.write(state, kept)
+    unshown = ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state)
+    seen = {each.part.key for each in money if not each.shown.taken}
+    if seen.intersection(unshown):
+        ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, [key for key in unshown if key not in seen])
+
+
+def keep_shown_defaults(state: SessionState, money: Iterable[PartMoney]) -> None:
+    """Hold each part of `money`, that of a run an earlier turn's plan left unfinished, in the
+    unit shown, by default where no decision is held: that turn showed no figures of the plan
+    and kept none of its defaults (`hold_unshown`). A unit the plan stated is no default."""
+    for part, shown, stated, *_ in money:
+        if not (shown.by_default or shown.taken or stated):
+            decide_price(state, part.key, decided(shown.unit, source="default"), part.spec_id)
+
+
+def hold_unshown(state: SessionState, parts: Sequence[str]) -> None:
+    """Record `parts`, the keys of the parts whose prices a plan just decided `default`: no later
+    turn reads the decisions until an answer shows money of the part (`show_money`)."""
+    if parts:
+        unshown = ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state)
+        ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, list(dict.fromkeys([*unshown, *parts])))
+
+
+def last_seen(state: SessionState) -> list[ShownMoney]:
+    """The money the reader last saw: that of the last earlier turn that showed any, oldest
+    first. This turn's answer is still to reach them."""
+    shown = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("money_shown") or ()
+    return [ShownMoney.model_validate(each) for each in shown]
+
+
+def last_shown(state: SessionState) -> list[ShownMoney]:
+    """The money this turn's answers showed, or before any, `last_seen`, oldest first."""
+    shown = ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state)
+    return [ShownMoney.model_validate(each) for each in shown] or last_seen(state)
+
+
+def last_money(state: SessionState) -> list[ShownMoney]:
+    """The money a new answer follows: `last_shown`, or this turn's with what its fetches
+    chose and may still be reading (`choosing_money`)."""
+    if not (chosen := ORCHESTRATOR_MONEY_CHOSEN_SLOT.read(state)):
+        return last_shown(state)
+    shown = map(ShownMoney.model_validate, ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state))
+    return [ShownMoney.model_validate(each) for each in with_money(chosen, shown)]
+
+
+def choosing_money(state: SessionState, unit: UnitChoice) -> Callable[[], None]:
+    """Record `unit` as chosen by a fetch before Search serves it, and return the call that
+    withdraws it where Search does not."""
+    each = ShownMoney(unit=unit).model_dump(mode="json", exclude_none=True)
+    ORCHESTRATOR_MONEY_CHOSEN_SLOT.write(state, [*ORCHESTRATOR_MONEY_CHOSEN_SLOT.read(state), each])
+
+    def withdraw() -> None:
+        chosen = list(ORCHESTRATOR_MONEY_CHOSEN_SLOT.read(state))
+        chosen.remove(each)
+        ORCHESTRATOR_MONEY_CHOSEN_SLOT.write(state, chosen)
+
+    return withdraw
+
+
 def unit_defaults(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The links of each series a `fetch` or a card change served by default,
     over the conversation: the earlier turns' (the prior ledger's
@@ -464,13 +650,15 @@ def held_part_records(state: SessionState) -> PartRecords:
 def hold_currencies(state: SessionState, read: Mapping[str, Any] | None) -> None:
     """Hold `read`, route 7's currency items as JSON by dataset id, in this turn's
     `ORCHESTRATOR_CURRENCIES_KEY`, each dataset the conversation holds none for
-    (`held_currency_offers`), so the conversation keeps one copy of each."""
+    (`held_currency_offers`), so the conversation keeps one copy of each. An entry that
+    does not read is not held, and `read`'s stands in its place."""
     if not read:
         return
-    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
-    turn = ORCHESTRATOR_CURRENCIES_SLOT.read(state)
-    if new := {key: items for key, items in read.items() if key not in earlier and key not in turn}:
-        ORCHESTRATOR_CURRENCIES_SLOT.write(state, {**turn, **new})
+    held = held_currency_offers(state)
+    if new := {key: items for key, items in read.items() if key not in held}:
+        ORCHESTRATOR_CURRENCIES_SLOT.write(
+            state, {**ORCHESTRATOR_CURRENCIES_SLOT.read(state), **new}
+        )
 
 
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:

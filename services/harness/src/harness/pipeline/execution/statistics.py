@@ -7,15 +7,20 @@ import logging
 from collections.abc import Mapping, Sequence
 
 import pyarrow as pa
+from common.apis.dcid import bare_dcid
+from common.apis.versions import VersionUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
+from common.service.call_limit import CallDeadline
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.frames.frame_statistics import frame_series_statistics_table
 from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
+from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import NotHeldEntry
 from data_mcp.upstream.nodes import describe_nodes
+from data_mcp.upstream.row_labels import read_row_labels
 from dfo_frame_grammar import FrameError
 
 from harness.pipeline.execution.records import EVIDENCE_ALLOWANCE_S, current_step_deadline
@@ -39,6 +44,10 @@ LABELLED_REFS = 100
 # The most seconds that lookup may take. Past it the series stay unlabelled,
 # and an answer counts them as it would without the lookup.
 LABEL_ALLOWANCE_S = 5.0
+
+# The part of it a read of the labels of the rows may take (`_row_labels`), so the graph's
+# names stand where that read runs late.
+ROW_LABELS_ALLOWANCE_S = 4.0
 
 # The progress message a step's call reports once its result is back and the
 # executor checks it.
@@ -160,19 +169,30 @@ async def _read_statistics(ref: FrameRef, named: str) -> pa.Table:
             ) from exc
 
 
-async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
-    """The names the graph gives `cells`, through `data_mcp.upstream.nodes.describe_nodes`:
-    `execute_approved_plan`'s default `label_refs`. A breakdown cell takes the label of a
-    code of its own axis, as the figures name it (`common.reading.breakdown_labels.code_label`), and
-    any other cell its node's label."""
-    nodes = await describe_nodes(list(dict.fromkeys(dcid for _, dcid in cells)))
+async def default_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
+    """The names of `cells` of `retrieved`: `execute_approved_plan`'s default `label_refs`.
+
+    The graph names them (`data_mcp.upstream.nodes.describe_nodes`): a breakdown cell takes
+    the label of a code of its own axis, as the figures name it
+    (`common.reading.breakdown_labels.code_label`), and any other cell its node's label.
+    In a calculation, the label its rows give a breakdown cell comes first (`_row_labels`):
+    a code whose row stands beside those of the codes below it holds the amounts recorded on
+    the code itself ("education, not split further"), where the graph names the whole. A code
+    the graph does not hold takes that label alone."""
+    nodes, stated = await asyncio.gather(
+        describe_nodes(list(dict.fromkeys(dcid for _, dcid in cells))),
+        _row_labels(retrieved, cells),
+    )
     labels: dict[Cell, str] = {}
     for role, dcid in cells:
         node = nodes.get(dcid)
         if node is None or isinstance(node, NotHeldEntry):
-            continue
-        if (axis := breakdown_axis(role)) is not None:
-            label = code_label(node.model_dump(mode="json"), axis=axis)
+            # A code the graph does not hold takes the name its rows give.
+            label = stated.get((role, dcid))
+        elif (axis := breakdown_axis(role)) is not None:
+            label = code_label(
+                node.model_dump(mode="json"), axis=axis, stated=stated.get((role, dcid))
+            )
         else:
             label = getattr(node, "label", None)
         if label:
@@ -180,8 +200,32 @@ async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
     return labels
 
 
-async def no_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
+async def _row_labels(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
+    """The label the rows of `retrieved`, a calculation, give each breakdown cell of
+    `cells` (`data_mcp.upstream.row_labels.read_row_labels`). None for a stored dataset,
+    where each code's row holds its whole amount, and none where the rows' file cannot be
+    read, so the graph's names stand."""
+    columns = {role for role, _ in cells if breakdown_axis(role) is not None}
+    if retrieved.derived is None or not columns:
+        return {}
+    ref = retrieved.version_ref
+    try:
+        labels = await read_row_labels(
+            ref, columns=columns, deadline=CallDeadline.after(ROW_LABELS_ALLOWANCE_S)
+        )
+    except (VersionUnread, UpstreamError, pa.ArrowException) as exc:
+        logger.warning(
+            "executor: could not read the row labels of %s/%s: %r",
+            ref.spec_id,
+            ref.content_version,
+            exc,
+        )
+        return {}
+    return {(role, bare_dcid(value)): label for (role, value), label in labels.items()}
+
+
+async def no_label_refs(retrieved: Retrieved, cells: Sequence[Cell]) -> Mapping[Cell, str]:
     """The `LabelRefs` that names nothing, for a read no answer is written from
     (`read_anchors`) and a caller that makes no upstream call."""
-    del cells
+    del retrieved, cells
     return {}

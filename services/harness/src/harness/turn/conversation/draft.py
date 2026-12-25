@@ -48,6 +48,10 @@ class TurnDraft:
     # line (`harness.cards.records.text.held_back_line`).
     projection_asked: bool = False
     readings: list[dict[str, Any]] = field(default_factory=list)
+    # The charts the turn asked for on fetched frames and the cards of earlier calls it
+    # read back (`harness.turn.slots.keys.ORCHESTRATOR_CHARTED_KEY`), read only by the
+    # turn's closing lines (`harness.studio.translate.closing`).
+    charted: list[dict[str, Any]] = field(default_factory=list)
     # The description of each skill the turn's searches named, by skill id
     # (`harness.turn.slots.keys.ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`).
     # `ConversationState.close_turn` keeps those its readings name under `skills`.
@@ -63,6 +67,10 @@ class TurnDraft:
     # prior ledger (`ConversationState.prior_ledger_state`).
     price_decisions: dict[str, dict[str, Any]] = field(default_factory=dict)
     unit_defaults: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # Each unit of money the turn showed, oldest first
+    # (`harness.turn.slots.keys.ORCHESTRATOR_MONEY_SHOWN_KEY`), kept with the turn's record as
+    # `money_shown` for the prior ledger.
+    money_shown: list[dict[str, Any]] = field(default_factory=list)
     # The `RecordedIdentity` JSON of each retrieval a card change drew, by the
     # spec_id it is served under, as the written card's lineage states it
     # (`harness.studio.edit.change.change_events`). Written with the card, so a turn

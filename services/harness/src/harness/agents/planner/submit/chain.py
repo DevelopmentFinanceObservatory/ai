@@ -46,12 +46,14 @@ from __future__ import annotations
 import functools
 import itertools
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain
-from typing import Annotated, Any, NamedTuple, cast
+from types import MappingProxyType
+from typing import Annotated, Any, Final, NamedTuple, cast
 
 from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
@@ -106,14 +108,18 @@ from harness.agents.planner.submit.held import (
 )
 from harness.agents.planner.submit.pins import (
     ask_list,
+    breakdowns_to_keep,
     canonical_pins,
     entity_refs,
     pinned_sources,
     repinned_decisions,
+    sets_read_whole,
+    sides_held,
     statement,
     unrecordable,
     unwindowed_pins,
     unwindowed_slots,
+    with_breakdown_declines,
 )
 from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.sentence_tables import PlanWords
@@ -143,6 +149,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     MAX_DECISION_OPTIONS,
     MAX_DECISION_RATIONALE_CHARS,
@@ -172,6 +179,7 @@ from harness.plan.model.decisions import (
 from harness.plan.model.plan import (
     DecisionPick,
     Plan,
+    check_asks_keep_their_parties,
     check_shares_state_their_whole,
     check_wholes_span_their_totals,
     licensed_include,
@@ -269,7 +277,13 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
-from harness.plan.terms.parties import COUNTRY, PARTY_ROLES, across_party, party_role
+from harness.plan.terms.parties import (
+    COUNTRY,
+    PARTY_ROLES,
+    BreakdownWord,
+    across_party,
+    party_role,
+)
 from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     Identifier,
@@ -792,6 +806,24 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         and requirement.id in targets
         and requirement.source_spec_id != targets[requirement.id].spec_id
     }
+    answered = patch.answered or (previous.answered if previous is not None else ())
+    # Read off the pins as stated: the source of an aligned one may not be on record.
+    # A switch the server applies keeps the plan's own breakdowns, which leave out what an
+    # earlier read showed to be whole: the source it pins may state no names.
+    in_code = previous is not None and view.revised_in_code()
+    listed = (
+        previous.ask_breakdowns
+        if previous is not None and in_code
+        else ASK_BREAKDOWNS_SLOT.read(view.state)
+    )
+    breakdowns = breakdowns_to_keep(listed, answered, requirements_after, sources)
+    declining = _breakdowns_declined(patch.declined)
+    carried = _breakdowns_declined(previous.declined) if previous is not None else set()
+    if not in_code:
+        # An answer sent with no decline takes a carried one out (`Plan.amend`).
+        carried -= {answer.ask for answer in patch.answered} - declining
+    whole = sets_read_whole(breakdowns, answered, requirements_after, sources, declined=carried)
+    as_stated = requirements_after
     evidence_requirements = _aligned_requirements(evidence_requirements, entries, on_record)
     requirements_after = _aligned_requirements(requirements_after, entries, on_record)
     try:
@@ -805,7 +837,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 removed_evidence_requirements=removed_evidence_requirements,
                 declined=patch.declined,
                 asks=ASKS_SLOT.read(view.state),
-                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                ask_breakdowns=breakdowns,
                 asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),
@@ -822,7 +854,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 evidence_requirements=evidence_requirements,
                 declined=patch.declined,
                 asks=ASKS_SLOT.read(view.state),
-                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                ask_breakdowns=breakdowns,
                 asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),
@@ -846,6 +878,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 "projection_asked": licence.projection,
             }
         )
+        if in_code:
+            stated = with_breakdown_declines(stated, whole)
+        check_asks_keep_their_parties(stated, read_whole=whole)
         check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
@@ -898,6 +933,16 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         cause = _unsupported_cause(exc)
         if cause is not None:
             view.record_unsupported(cause.operation)
+        dropping = _role_dropped_cause(exc)
+        if dropping is not None:
+            dropping = _with_sides_read_whole(
+                dropping,
+                ASKS_SLOT.read(view.state),
+                breakdowns,
+                {ask: words for ask, words in whole.items() if ask not in declining | carried},
+            )
+            held_sides = sides_held(dropping.dropped, breakdowns, answered, as_stated, whole, pins)
+            return _ask_role_dropped(dropping, held=held_sides)
         unknown = _first_year_unknown_cause(exc)
         if unknown is not None:
             exc = _first_year_refusal(
@@ -916,6 +961,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             previous=previous,
             proposer=proposer,
             sources=sources,
+            whole=whole,
         )
     )
     if blocked is not None:
@@ -1287,12 +1333,55 @@ def _asks_unaccounted(exc: AsksUnaccountedError, proposer: Proposer) -> dict[str
     )
 
 
-def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
+def _breakdowns_declined(declined: Iterable[Decline]) -> set[int]:
+    """The asks `declined` declines the breakdown of."""
+    return {
+        decline.ask_ref
+        for decline in declined
+        if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT and decline.ask_ref is not None
+    }
+
+
+def _with_sides_read_whole(
+    exc: AskRoleDroppedError,
+    asks: Sequence[str],
+    breakdowns: Sequence[AskBreakdown],
+    whole: Mapping[int, Collection[BreakdownWord]],
+) -> AskRoleDroppedError:
+    """`exc`, which `Plan` validation raised on the plan's shape alone, naming too each side of
+    `whole` (`sets_read_whole`), so that one refusal states every side an answer drops."""
+    listed = {breakdown.ask: breakdown.by for breakdown in breakdowns}
+    dropped = {
+        ask: tuple(
+            word for word in by if word in exc.dropped.get(ask, ()) or word in whole.get(ask, ())
+        )
+        for ask, by in listed.items()
+        if ask in exc.dropped or ask in whole
+    }
+    together = {ask: listed[ask] for ask in dropped if len(listed[ask]) > 1}
+    return AskRoleDroppedError(asks=asks, dropped=dropped, together=together)
+
+
+def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:
+    """The `AskRoleDroppedError` a plan rule raised as `exc` or inside it, `None` for another."""
+    if isinstance(exc, AskRoleDroppedError):
+        return exc
+    if not isinstance(exc, ValidationError):
+        return None
+    causes = (error.get("ctx", {}).get("error") for error in exc.errors(include_url=False))
+    return next((cause for cause in causes if isinstance(cause, AskRoleDroppedError)), None)
+
+
+def _ask_role_dropped(
+    exc: AskRoleDroppedError, *, held: Mapping[int, Sequence[str]] = MappingProxyType({})
+) -> dict[str, object]:
     """Return the `ASK_ROLE_DROPPED` problem for a plan whose answer drops a party its ask breaks down by.
 
     `detail.dropped` holds each ask's number and the parties its answer
     drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several. A dropped `country` is kept by places
+    ask that breaks down by several, and as `held` those a read under the answer can keep
+    (`harness.agents.planner.submit.pins.sides_held`), which no decline of the breakdown
+    covers; an ask with none may decline it. A dropped `country` is kept by places
     named with no role, since no entity's `role` takes that word.
     """
     words = {word for roles in exc.dropped.values() for word in roles}
@@ -1322,6 +1411,7 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
             "dropped": [
                 {"ask": number, "by": list(roles)}
                 | ({"together": list(exc.together[number])} if number in exc.together else {})
+                | ({"held": list(held[number])} if held.get(number) else {})
                 for number, roles in exc.dropped.items()
             ]
         },
@@ -2457,7 +2547,7 @@ def _measure_decision(
     if user is UserChoice.PICKED:
         rationale = f"The user chose {choice.chosen}."
     elif user is UserChoice.NAMED:
-        rationale = f"The user's question named {choice.chosen}."
+        rationale = f"Counted as {choice.chosen}."
     elif choice.chosen == elected:
         rationale = f"Search elected {elected} for this source."
     else:
@@ -2596,6 +2686,10 @@ _PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
 }
 
 
+# The prices a basis label ends in, as in "net disbursements, constant 2024 USD, donor prices".
+_LABELLED_PRICES: Final = re.compile(r", (?:current|constant \d{4}) [A-Z]{3}(?:,.*)?$")
+
+
 def _scope_decision(
     pin: str,
     axis: AxisAlternatives,
@@ -2617,7 +2711,11 @@ def _scope_decision(
     the axes the planner's own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
     settled other than by default, is the planner's; one it moved to align a
     calculation's inputs (`switched` with `planner`, `aligned_bases`) says so and is
-    stated whatever else the pin could be served on.
+    stated whatever else the pin could be served on. A choice the words Search was sent
+    settled is stated as what the figure is counted as, since those words may be the
+    assistant's. That rationale, and one giving the choice as the user's, leaves out the
+    prices a basis label ends in (`_LABELLED_PRICES`), which the words that settled the
+    basis do not settle.
     """
     active = axis.active
     if active is None or axis.axis not in _SCOPE_QUESTIONS:
@@ -2638,16 +2736,17 @@ def _scope_decision(
         )
     ):
         return None
+    theirs = _LABELLED_PRICES.sub("", active.label)
     if aligned:
         rationale = f"Counted as {active.label} {_ALIGNED_REASONS[axis.axis]}."
     elif by_planner:
         rationale = f"The plan's wording of this input asked for {active.label}."
     elif switched:
-        rationale = f"The user chose {active.label} on the plan."
+        rationale = f"The user chose {theirs} on the plan."
     elif provenance == "explicit":
-        rationale = f"The user's question asked for {active.label}."
+        rationale = f"Counted as {theirs}."
     elif provenance == "carried":
-        rationale = f"The user chose {active.label} earlier in the conversation."
+        rationale = f"The user chose {theirs} earlier in the conversation."
     else:
         rationale = SEARCH_DEFAULT_RATIONALE
     try:

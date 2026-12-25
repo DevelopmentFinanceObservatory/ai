@@ -19,7 +19,7 @@ from harness.agents.planner.call import CallSession, Step
 from harness.agents.planner.draft.model import Draft, note_step, session_steps
 from harness.agents.planner.prompt.refusals import problem
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerItem
-from harness.agents.planner.run import PLAN_CALLS_SPENT, TOOL_FAILED, MinimalRun
+from harness.agents.planner.run import TOOL_FAILED, MinimalRun
 from harness.agents.planner.session import answers_record, response_record
 from harness.agents.planner.submit.alignment.bases import SourceReadings, stated_drop_held
 from harness.agents.planner.submit.alignment.pins import searched_pins
@@ -131,6 +131,10 @@ class RevisionSession(CallSession):
     def switched_units(self) -> Mapping[str, Unit]:
         """The unit each unit row the switch moved is in now, by the row's slot."""
         return self.units
+
+    def revised_in_code(self) -> bool:
+        """Always: the server applies the switch, and no model answers a refusal."""
+        return True
 
     def user_spoke_since(self, version: int) -> bool:
         """Always: the revision answers the user's own switch."""
@@ -379,7 +383,7 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
     refusal of the run's own is no refusal here: the entry ends it on the closed bound
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
     `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
-    call was refused on when the run spent its `plan` calls
+    call was refused on, when one was, however the run then ended
     (`MinimalRun.last_refusal`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
@@ -406,7 +410,7 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    last = run.last_refusal if run.code == PLAN_CALLS_SPENT else None
+    last = run.last_refusal
     return RunEnd(not_ready={"code": code, "detail": {"last_refusal": last} if last else {}})
 
 

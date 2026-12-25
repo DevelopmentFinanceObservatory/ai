@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from harness.cards.units.price_decisions import part_key
+import pytest
+from harness.cards.units.price_decisions import merged_decisions, part_key
 from harness.plan.search.answer import spec_block_view
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import described_part
@@ -52,3 +53,24 @@ def test_window_copies_of_a_v2_measure_key_as_one_part() -> None:
     assert keyed.startswith("part_")
     assert part_key(second, block=_v2_view(second), definition_of={second: copy_}.get) == keyed
     assert part_key(first, block=_v2_view(first)) == first
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "kept"),
+    [
+        ("default", "default", "first"),
+        ("default", "default_refused", "first"),
+        ("user", "default", "first"),
+        ("default_refused", "default", "second"),
+        ("default", "user", "second"),
+    ],
+)
+def test_a_later_decision_replacing_one_on_its_part_is_the_latest_made(
+    first: str, second: str, kept: str
+) -> None:
+    """A plan takes the unit of the latest decision (`price_plan_reads`), so order counts."""
+    held = {"a": {"source": first, "of": "first"}, "b": {"source": "default"}}
+    merged = merged_decisions(held, {"a": {"source": second, "of": "second"}})
+
+    assert merged["a"]["of"] == kept
+    assert list(merged) == (["a", "b"] if kept == "first" else ["b", "a"])

@@ -15,6 +15,8 @@ from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from common.apis.identity_view import is_version_2
+
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
@@ -24,6 +26,7 @@ from harness.plan.state.plan_slots import (
     PinSource,
     current_earlier_blocks,
     earlier_blocks,
+    recorded_identity,
     warning_codes,
 )
 from harness.plan.state.slot import SessionState
@@ -95,20 +98,30 @@ def pin_sources(
     """A `PinSource` for each of `shown` less `excluded`, the pins a planner
     entry over `state`, whose readings `held` holds, admits
     (`_pin_sources`). An earlier turn's spec_id pins from the block its
-    own turn stored; this turn's search of one replaces it."""
+    own turn stored, with the version 2 definition the conversation recorded for its
+    dataset (`plan_slots.recorded_identity`): without one, the evidence check refuses
+    the source as unverified. This turn's search of one replaces it."""
     prior = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(state)
     searched = {*_named(held.own), *blocks}
+    earlier = _named(held.earlier) - searched
+    recorded = {
+        spec_id: found.identity
+        for spec_id in shown
+        if spec_id in earlier
+        and (found := recorded_identity(spec_id)) is not None
+        and is_version_2(found.identity)
+    }
     sources = _pin_sources(
         held.readings,
         shown,
         blocks=blocks,
-        earlier=_named(held.earlier) - searched,
+        earlier=earlier,
         warnings={
             **prior.get("warnings", {}),
             **ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state),
         },
-        definitions=ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
+        definitions={**recorded, **ORCHESTRATOR_DEFINITIONS_SLOT.read(state)},
     )
     return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
 
@@ -142,7 +155,7 @@ def _pin_sources(
     `unit`) settles as its own source, since its block elects the count
     search elected for the source that offered it. A block keeping a `/v2` part
     (`ANSWER_ENTRY_KEY`), as a dataset described on route 4 is held, holds it as
-    the source's `answer`, with the definition a search this turn read for its
+    the source's `answer`, with the definition on record for its
     dataset (`definitions`, by dataset id).
     """
     definitions = definitions or {}

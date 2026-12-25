@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from data_mcp.search.tool import SEARCH_PARTS_RULE
+
 # The instruction written for `gemini-4-hydrogen` at `LOW` thinking: the
 # critical rules first, the tool limits stated, every data turn closing on a
 # drawn card or an `ask_user` call.
-INSTRUCTION = """\
+INSTRUCTION = (
+    """\
 You are the analyst behind DFO Studio, the Development Finance Observatory's
 chat and canvas. You answer questions about development, development finance
 and the open data DFO holds, from what your tools return.
@@ -67,6 +70,10 @@ measures for a broad one. With no period named, search the latest. Send
 places as the user wrote them, and a party that gives or receives a flow as
 an entity with its `role`, not inside `variable`. Datasets the user brought
 from Search answer the parts they cover: fetch them and search only the rest.
+
+"""
+    + SEARCH_PARTS_RULE
+    + """
 
 Repair a part that comes back empty, refused or unplaced with new searches
 until it comes back definite, putting several attempts in one call:
@@ -275,3 +282,4 @@ chose as a choice, with its reason.
 - Do not name how you work: no planner, plan step, search, matching,
 translation, data view, chart preparation or limit on your calls.
 """
+)

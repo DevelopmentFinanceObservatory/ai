@@ -16,7 +16,12 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field, ValidationError
 
-from harness.pipeline.evidence.entities import bound_refs_of, named_refs, open_axes_for
+from harness.pipeline.evidence.entities import (
+    bound_refs_of,
+    compared_parties,
+    open_axes_for,
+    parties_on,
+)
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.search import requirement_open_roles
 from harness.pipeline.translation.referral import (
@@ -165,6 +170,12 @@ class DiscoveryRecord(StrictModel):
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
 
+    `tool == "outsiders"` records the read of which countries the plan names are
+    outside the total its one `spec_ids` source binds (`read_outsiders`), which
+    spends no budget either; the countries found are on that source's set
+    (`ResolvedGroup.outside`, `inside`), and a failed read is `transport_failed` with the
+    error as its `detail`.
+
     `rows` holds, by spec_id, the wording of each source this call recorded
     (`RecordedRows`, `DiscoveryLog.with_record`): a `search` record's answer,
     the source a `pin` record honoured, or a `resolve` record's refs beside the
@@ -178,7 +189,7 @@ class DiscoveryRecord(StrictModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     sequence: int = 0
     revision: str
-    tool: Literal["search", "describe", "pin", "resolve", "code_paths"]
+    tool: Literal["search", "describe", "pin", "resolve", "code_paths", "outsiders"]
     requirement_id: Identifier | None = None
     requirement_key: str | None = None
     status: DiscoveryStatus | None = None
@@ -1037,7 +1048,7 @@ def divides_its_member_by_itself(
     numerator names (`harness.plan.model.requirements.side_entities`). Both are compared by graph
     ref: the numerator's names are resolved against `pinned` by label, by the refs
     Search bound for them or by the refs the graph resolved them to
-    (`harness.pipeline.evidence.entities.named_refs`), and a group the numerator names stands
+    (`harness.pipeline.evidence.entities.compared_parties`), and a group the numerator names stands
     for every member `pinned` binds on its side. Keeping that scope on the
     denominator, by withholding the sources that drop it
     (`DiscoveryLog.scope_kept`) or by naming its group (`name_pinned_groups`),
@@ -1059,16 +1070,18 @@ def _sides_dividing_by_itself(
     The rule `divides_its_member_by_itself` states, side by side: a
     share_of or quotient_of of `plan` reading `requirement` as its
     denominator (`_dividers`) whose numerator names, by graph ref
-    (`harness.pipeline.evidence.entities.named_refs`), every entity `pinned` binds on the
+    (`harness.pipeline.evidence.entities.compared_parties`), every entity `pinned` binds on the
     side. Judged on the plan as the model wrote it (`authored`).
     """
     written = authored(plan)
     by_id = {item.id: item for item in written.evidence_requirements}
     found: set[FlowSide] = set()
     for divider in _dividers(written, _origin_id(plan, requirement.id)):
-        members = named_refs(side_entities(by_id, divider.numerator), pinned)
+        named = side_entities(by_id, divider.numerator)
+        members = {one.ref for entity in named for one in compared_parties(entity, pinned)}
         for side in sides:
-            bound = {entity.ref for entity in pinned.entities if flow_side(entity.role) == side}
+            columns = {one.role for one in pinned.entities if flow_side(one.role) == side}
+            bound = {one.ref for column in columns for one in parties_on(pinned, column)}
             if bound and bound <= members:
                 found.add(side)
     return frozenset(found)

@@ -11,6 +11,7 @@ from harness.pipeline.compilation.issues import (
 )
 from harness.pipeline.compilation.shapes import (
     ResolvedRole,
+    binds_unsummable_axis,
     operation_inputs,
     shapes_for,
     sum_unstated,
@@ -25,7 +26,12 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     opened_role,
 )
-from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level
+from harness.plan.search.breakdowns import (
+    BREAKDOWN_CODE_SYSTEMS,
+    breakdown_level,
+    leaf_code,
+    unsplit_code,
+)
 from harness.plan.search.families import (
     UnreadSlotBindingError,
     bound_codes,
@@ -290,11 +296,10 @@ class CoverageChecks(BuildBase):
         """Report a family read summed over an axis apis may not sum over.
 
         `stat_var_reading` reads a family summed by the rule only when every
-        open axis is summable, but the plan may ask for `sum` over any family;
-        `get_data` would refuse that retrieval `rollup_not_summable`. A family
-        with no open axis is summable only where its definition binds the codes it
-        differs on or its source states the mint adds its components
-        (`sum_unstated`), so one stating neither is refused too.
+        axis it varies along is summable, but the plan may ask for `sum` over any
+        family; `get_data` would refuse that retrieval `rollup_not_summable`. A family
+        with no axis is summable only where its source states the mint adds its
+        components (`sum_unstated`), so one stating neither is refused too.
         """
         if source.stat_var_reading is not StatVarReading.SUM:
             return
@@ -313,11 +318,14 @@ class CoverageChecks(BuildBase):
         if not axes:
             return
         one_value = "one value for it" if len(axes) == 1 else "one value for each"
+        narrower = (
+            "" if binds_unsummable_axis(source) else f" or have the question name {one_value}"
+        )
         self._issue(
             CompileIssueCode.FAMILY_UNSUMMABLE,
             f"requirement {requirement.id!r} reads source {source.spec_id}'s family summed "
             f"(stat_vars='sum'), but it cannot be summed over {', '.join(axes)}; read it "
-            f"separately (stat_vars='separate') or have the question name {one_value}",
+            f"separately (stat_vars='separate'){narrower}",
             operation_id=operation.id,
             requirement_id=requirement.id,
         )
@@ -326,7 +334,8 @@ class CoverageChecks(BuildBase):
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
         """Report a breakdown by a code system the source's family does not vary along,
-        or one whose level the named codes' paths do not settle.
+        of a source naming one code with none below it or with all its amounts under
+        one code, or one whose level the named codes' paths do not settle.
 
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
@@ -340,7 +349,20 @@ class CoverageChecks(BuildBase):
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-        if not varies_along(source, code_system):
+        issue = CompileIssueCode.SOURCE_UNUSABLE
+        if (code := leaf_code(requirement.breakdown.dimension, source)) is not None:
+            issue = CompileIssueCode.SECTOR_UNDIVIDED
+            detail = (
+                f"it holds one {requirement.breakdown.dimension.value}, {code}, and the "
+                "code system has none below it"
+            )
+        elif (code := unsplit_code(requirement.breakdown.dimension, source)) is not None:
+            issue = CompileIssueCode.SECTOR_UNSPLIT
+            detail = (
+                f"{code} has {requirement.breakdown.dimension.value}s below it, and all the "
+                "source's amounts sit under one code"
+            )
+        elif not varies_along(source, code_system):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
@@ -350,7 +372,7 @@ class CoverageChecks(BuildBase):
         else:
             return
         self._issue(
-            CompileIssueCode.SOURCE_UNUSABLE,
+            issue,
             f"source {source.spec_id} cannot serve requirement {requirement.id!r}: {detail}",
             operation_id=operation.id,
             requirement_id=requirement.id,

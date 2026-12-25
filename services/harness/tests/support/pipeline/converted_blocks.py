@@ -58,11 +58,13 @@ def _slots(block: Mapping[str, Any]) -> dict[str, Any]:
     return slots
 
 
-def open_axis(axis: str, *, summable: bool) -> dict[str, Any]:
+def open_axis(axis: str, *, summable: bool, bound: bool = False) -> dict[str, Any]:
     """The `open_axes` entry of a `/v2` part for `axis`, listing no value: a version 1 block
     states which axes its family varies along and none of the values, and the harness reads
-    the axis and whether it sums."""
-    return {"axis": axis, "values": [], "distinct": 0, "unstated": 0, "summable": summable}
+    the axis, whether it sums, and whether the definition binds it. A part states `bound`
+    only where it is true."""
+    entry = {"axis": axis, "values": [], "distinct": 0, "unstated": 0, "summable": summable}
+    return entry | ({"bound": True} if bound else {})
 
 
 def described_part(block: Mapping[str, Any]) -> dict[str, Any]:

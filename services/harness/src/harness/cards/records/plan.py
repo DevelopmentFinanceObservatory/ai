@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 
 from common.mcp.echoed_text import quoted_value
 from pydantic import ConfigDict, Field
@@ -57,6 +57,7 @@ from harness.plan.model.decisions import PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import DatasetRequirement, Decline, UnsupportedOperation
 from harness.plan.model.text import cut_user_text
+from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.families import stat_var_count
 from harness.plan.terms.records import ResolvedSourceMention, StrictModel
 from harness.plan.terms.workflow import ElectedMeasure, ResolvedGroup
@@ -105,7 +106,10 @@ class PlanSource(StrictModel):
     out when alignment moved none onto it. `aligned_basis` is how the source
     counts those inputs, which `basis_line` states, since the turn holds no
     reading of a compile; left out when alignment moved none onto it or its
-    block carries no scope choices.
+    block carries no scope choices. `series_of` is the spec_id of the part the source
+    serves in the unit the conversation reads it in (`PlanSeries`), and `series_options`
+    the scope alternatives the source's own block states, whose labels name that unit;
+    left out for a source read as search found it.
 
     A record ignores keys it does not declare, so ledger records that carry a
     `stat_vars` list still load.
@@ -135,6 +139,19 @@ class PlanSource(StrictModel):
     windowed_from: str | None = Field(default=None, exclude_if=lambda origin: origin is None)
     aligned_from: tuple[str, ...] = Field(default=(), exclude_if=lambda stated: not stated)
     aligned_basis: AlignedBasis | None = Field(default=None, exclude_if=lambda basis: basis is None)
+    series_of: str | None = Field(default=None, exclude_if=lambda part: part is None)
+    series_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
+
+
+class PlanSeries(NamedTuple):
+    """What a series a plan reads a part through states: `part`, the spec_id search gave the
+    part, and `options`, the scope alternatives of the series' own block, `None` when the
+    block states none."""
+
+    part: str
+    options: PartAlternatives | None
 
 
 class RecordedIdentity(StrictModel):
@@ -244,6 +261,7 @@ class PlanRecord(StrictModel):
         windowed_from: Mapping[str, str] | None = None,
         aligned_from: Mapping[str, Collection[str]] | None = None,
         aligned_bases: Mapping[str, AlignedBasis] | None = None,
+        series: Mapping[str, PlanSeries] | None = None,
     ) -> PlanRecord:
         """Build the record of compiled `plan`.
 
@@ -258,6 +276,8 @@ class PlanRecord(StrictModel):
                 state, by the compile's spec_id (`aligned_from`).
             aligned_bases: How each of those compiles counts the inputs moved
                 onto it, by the compile's spec_id (`aligned_basis`).
+            series: The part each source serves in the conversation's unit for it, by
+                the source's spec_id (`PlanSeries`).
 
         A source's origin is `search` when `searched` names it, else
         `translator`.
@@ -287,6 +307,7 @@ class PlanRecord(StrictModel):
                 windowed_from=windowed_from or {},
                 aligned_from=aligned_from or {},
                 aligned_bases=aligned_bases or {},
+                series=series or {},
             ),
             decisions=tuple(
                 PlanDecision(
@@ -525,11 +546,12 @@ def _sources(
     windowed_from: Mapping[str, str],
     aligned_from: Mapping[str, Collection[str]],
     aligned_bases: Mapping[str, AlignedBasis],
+    series: Mapping[str, PlanSeries],
 ) -> tuple[PlanSource, ...]:
     """One entry per distinct spec_id the workflow retrieves, in binding order.
 
-    A windowed copy of a compile takes the stated pins and the basis of the
-    compile it copies.
+    A windowed copy of a compile, and a series serving one in another unit, takes the
+    stated pins and the basis of that compile, the series' own scope alternatives in it.
     """
     assert plan.workflow is not None
     measures = {
@@ -546,7 +568,13 @@ def _sources(
         window = source.coverage_window
         asked = requested_range(source.identity or {})
         origin: Origin = "search" if source.spec_id in searched else "translator"
-        compiled = windowed_from.get(source.spec_id, source.spec_id)
+        served = series.get(source.spec_id)
+        compiled = windowed_from.get(
+            source.spec_id, served.part if served is not None else source.spec_id
+        )
+        basis = aligned_bases.get(compiled) if compiled in aligned_from else None
+        if basis is not None and served is not None and served.options is not None:
+            basis = basis.model_copy(update={"scope_options": served.options})
         seen[source.spec_id] = PlanSource(
             spec_id=source.spec_id,
             name=source.provenance_label or source.published_tables,
@@ -571,7 +599,9 @@ def _sources(
             elected_measure=source.elected_measure,
             windowed_from=windowed_from.get(source.spec_id),
             aligned_from=tuple(sorted(aligned_from.get(compiled, ()))),
-            aligned_basis=aligned_bases.get(compiled) if compiled in aligned_from else None,
+            aligned_basis=basis,
+            series_of=served.part if served is not None else None,
+            series_options=served.options if served is not None else None,
         )
     return tuple(seen.values())
 
@@ -600,15 +630,16 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
 
 
 def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
-    """Each ask `plan` carries, with the steps answering it or its decline
+    """Each ask `plan` carries, in the words its card shows
+    (`harness.cards.plan_card.display.shown_asks`), with the steps answering it or its decline
     (`harness.cards.plan_card.steps`)."""
     return tuple(
         PlanAsk(
-            ask=str(row["ask"]),
+            ask=ask,
             outputs=tuple(cast("list[str]", row["answered_by"])),
             declined=cast("UnsupportedOperation | None", row["declined"]),
             not_computed=cast("str | None", row["not_computed"]),
             dropped=bool(row["dropped"]),
         )
-        for row in steps_.ask_rows(plan)
+        for ask, row in zip(plan_display.shown_asks(plan), steps_.ask_rows(plan), strict=True)
     )

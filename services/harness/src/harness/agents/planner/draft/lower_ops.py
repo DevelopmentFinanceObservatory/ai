@@ -61,8 +61,6 @@ class Lowering:
     open_reads: set[str] = field(default_factory=set)
     # The filters that keep years up to a fixed one.
     capped: set[str] = field(default_factory=set)
-    # The pinned reads whose unit is the reading's own: no user's pick or row put it there.
-    read_units: set[str] = field(default_factory=set)
     # The place-level filter the server put after each read over every country, by read.
     countries: dict[str, str] = field(default_factory=dict)
     # The filter the server put after each read of its latest years, keeping them, by read.
@@ -767,7 +765,7 @@ def _by_sector_in_place(
 
 def _breaks_down_by_sector(state: Lowering, read: Step) -> bool:
     """Whether `read` can be broken down by sector: it reads sector member by member,
-    or its reading leaves a CRS purpose open (`Reading.sector`)."""
+    or its reading can be broken down by CRS purpose (`Reading.sector`)."""
     if SECTOR in read.across:
         return True
     reading = state.readings.readings.get(str(read.spec)) if read.spec is not None else None

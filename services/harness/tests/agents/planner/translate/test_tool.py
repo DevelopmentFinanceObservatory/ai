@@ -634,6 +634,8 @@ async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_t
     assert result["code"] == "compile_failed"
     refusal = result["detail"]["refusal"]
     assert refusal["requirement_id"] == "annual_debt_service"
+    told = result["action"]["arguments"]["unit_refused"]
+    assert told["cause"] and told["way_on"]
     assert result["action"] == {
         "call": "return_to_planner",
         "arguments": {
@@ -641,12 +643,14 @@ async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_t
             "requirement_id": "annual_debt_service",
             "reason": refusal["reason"],
             "stop_code": "unit_not_served",
+            "unit_refused": told,
         },
     }
     handed_back = core.return_to_planner(state=context.state, **result["action"]["arguments"])
     referral = handed_back["referral"]
     assert referral["kind"] == "requirement_unmeetable"
     assert referral["candidates"] == []
+    assert referral["unit_refused"] == told
 
 
 async def test_a_proposal_failing_only_on_structure_closes_as_an_internal_failure(
@@ -1008,6 +1012,8 @@ def test_an_uncovered_operation_refers_its_requirement_as_unsupported_before_a_r
     ("code", "resolution"),
     [
         (CompileIssueCode.COUNTRY_NOT_LISTED, IssueResolution.REPAIR),
+        (CompileIssueCode.SECTOR_UNDIVIDED, IssueResolution.REPAIR),
+        (CompileIssueCode.SECTOR_UNSPLIT, IssueResolution.REPAIR),
         (CompileIssueCode.SHARE_UNITS_DIFFER, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_AXIS_REQUIRED, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_KEY_UNKNOWN, IssueResolution.REPAIR),
@@ -1120,7 +1126,7 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
         CompileIssue(
             code=CompileIssueCode.SOURCE_UNUSABLE, reason="r", requirement_id="multilateral"
         ),
-        CompileIssue(code=code, reason="r", operation_id="total", requirement_id=about),
+        CompileIssue(code=code, reason="r", operation_id="totals", requirement_id=about),
     )
     monkeypatch.setattr(
         core_,
@@ -1142,6 +1148,10 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     assert {
         operation for operation in UnsupportedOperation if operation.value in reason
     } == recorded
+    # The pair is named by the requirement its operation carries out.
+    assert result["action"]["arguments"].get("unreconciled") == (
+        "annual_totals" if recorded else None
+    )
 
 
 def test_a_source_issue_is_tried_before_an_unmeetable_one() -> None:

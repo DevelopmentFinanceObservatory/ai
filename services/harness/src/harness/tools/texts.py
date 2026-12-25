@@ -36,6 +36,9 @@ HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
 
 ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
 
+# What a `plan` call past its turn's budget adds, since the next turn has the whole budget.
+ASK_AGAIN = "Tell the user that it can be tried again by asking."
+
 
 # What a fetch result says of the held-back classes it left out of the window.
 LEFT_OUT = {"partial": "partly reported", "projected": "projected"}

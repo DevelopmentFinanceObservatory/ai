@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from data_mcp.search.tool import SEARCH_PARTS_RULE
 from google.genai import types
 from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import model_retry_options
@@ -139,6 +140,12 @@ def test_the_instruction_says_what_the_canvas_digests_focus_card_is():
     """`focus_component_id` is how a card's "Ask follow up" reaches the
     model; unexplained, the model may answer about every card."""
     assert "focus_component_id" in INSTRUCTION
+
+
+def test_the_instruction_states_how_a_question_divides_into_search_parts():
+    """The search declaration keeps only its short texts, so the model reads the rule here."""
+    searching = INSTRUCTION.split("# Searching", 1)[1].split("\n# ", 1)[0]
+    assert SEARCH_PARTS_RULE in searching
 
 
 def test_the_instruction_says_when_cards_come_off_and_that_pinned_ones_stay():

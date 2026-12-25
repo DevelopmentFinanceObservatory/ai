@@ -40,6 +40,13 @@ class CompileIssueCode(StrEnum):
     SOURCE_NOT_DISCOVERED_FOR_REQUIREMENT = "source_not_discovered_for_requirement"
     SOURCE_PIN_VIOLATED = "source_pin_violated"
     SOURCE_UNUSABLE = "source_unusable"
+    # A breakdown by sector of a source that names one code the graph holds nothing
+    # below (`harness.plan.search.breakdowns.leaf_code`), which the planner reads whole.
+    SECTOR_UNDIVIDED = "sector_undivided"
+    # A breakdown by sector of a source that names one code with others below it, and shows
+    # that all its amounts sit under one (`harness.plan.search.breakdowns.unsplit_code`),
+    # which the planner reads whole.
+    SECTOR_UNSPLIT = "sector_unsplit"
     # A dataset requirement asks for a set's members and its source binds the
     # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
     # which the planner repairs by naming the members or stating `across`.
@@ -63,6 +70,8 @@ class CompileIssueCode(StrEnum):
     DEGENERATE_SIDES = "degenerate_sides"
     SUM_SIDES_OVERLAP = "sum_sides_overlap"
     SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
+    # A set's total added to a party that nothing shows is inside or outside the set.
+    SUM_MEMBERS_UNSTATED = "sum_members_unstated"
     FAMILY_UNSUMMABLE = "family_unsummable"
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"

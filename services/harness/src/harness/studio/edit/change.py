@@ -65,6 +65,7 @@ from harness.studio.edit.gate import (
     UNIT_UNCHANGED,
     UNTYPED_CARD,
     changed_card,
+    changed_money,
     gated_card,
     gated_fetch,
     read_change,
@@ -90,6 +91,7 @@ from harness.studio.edit.reads import (
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState, block_index
 from harness.turn.slots.frames import frame_store_ref
+from harness.turn.slots.units import with_money
 
 logger = logging.getLogger(__name__)
 
@@ -447,6 +449,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 ],
                 move.unit,
             )
+        work.turn.money_shown = with_money(work.turn.money_shown, changed_money(work, move, read))
         if held:
             work.turn.identities = {**work.turn.identities, **held}
         if read.served is not None:

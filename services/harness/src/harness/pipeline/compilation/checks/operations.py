@@ -19,9 +19,15 @@ from harness.pipeline.compilation.readings import (
 from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
+from harness.pipeline.evidence.series import source_stated_unit
 from harness.plan.model.plan import stated_names, unknown_names
-from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import FamilyOverlap, entity_scopes_disjoint, family_overlap
+from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.search.families import (
+    FamilyOverlap,
+    entity_scopes_disjoint,
+    family_overlap,
+    unlisted_beside,
+)
 from harness.plan.shapes.roles import window_outside
 from harness.plan.shapes.rules import ValueKind, role_named
 from harness.plan.terms.operations import (
@@ -173,11 +179,12 @@ class OperationChecks(BuildBase):
         lists no members and the two identities cannot show the families
         apart (`harness.plan.search.families.family_overlap`). Whether two
         distinct sources are additive is a methodological fact the plan's
-        decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
-        dataset requirements behind the sum do not all state the same unit,
-        including one stating a unit and another not: the currency and price
-        basis sit in the StatVar's identity, where analysis-mcp's own unit
-        check does not see them.
+        decisions state, not one code can check. `SUM_MEMBERS_UNSTATED` when only the members of a set would
+        show the sides apart, and nothing lists them. `SUM_UNITS_DIFFER` when the
+        dataset requirements behind the sum are not all in the unit one of them
+        states, one stating none being in its source's (`source_stated_unit`): the
+        currency and price basis sit in the StatVar's identity, where analysis-mcp's
+        own unit check does not see them.
         """
         left_roots = self._root_requirement_ids(operation.left.input)
         right_roots = self._root_requirement_ids(operation.right.input)
@@ -206,12 +213,22 @@ class OperationChecks(BuildBase):
                 "those values twice",
                 operation_id=operation.id,
             )
+        if unlisted := sorted(
+            what for code, what in found if code is CompileIssueCode.SUM_MEMBERS_UNSTATED
+        ):
+            self._issue(
+                CompileIssueCode.SUM_MEMBERS_UNSTATED,
+                f"nothing shows whether {'; '.join(unlisted)}, so the sum could count one "
+                "flow twice",
+                operation_id=operation.id,
+            )
         roots = [
             requirement
             for requirement_id in sorted({*left_roots, *right_roots})
             if isinstance(requirement := self.requirements.get(requirement_id), DatasetRequirement)
         ]
-        if len({requirement.unit for requirement in roots}) > 1:
+        units = {requirement.unit or self._served_unit(requirement.id) for requirement in roots}
+        if len(units) > 1 and any(requirement.unit is not None for requirement in roots):
             stated = ", ".join(
                 f"requirement {requirement.id!r} ({_unit_words(requirement)})"
                 for requirement in roots
@@ -223,6 +240,11 @@ class OperationChecks(BuildBase):
                 operation_id=operation.id,
             )
 
+    def _served_unit(self, requirement_id: str) -> Unit | None:
+        """The unit the source selected for `requirement_id` states."""
+        source = self._source_of(requirement_id)
+        return source_stated_unit(source) if source is not None else None
+
     def _sources_overlap(self, left_id: str, right_id: str) -> tuple[CompileIssueCode, str] | None:
         """What the sources two requirements' retrievals selected read in common, if anything.
 
@@ -233,7 +255,10 @@ class OperationChecks(BuildBase):
         or one family holds the other, decided from the
         two identities (`harness.plan.search.families.family_overlap`):
         `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
-        show the families apart.
+        show the families apart. `SUM_MEMBERS_UNSTATED` stands in for either where the
+        sides may still be apart: one binds a set's total whose members nothing lists,
+        the other a party that may be outside it
+        (`harness.plan.search.families.unlisted_beside`).
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
@@ -241,7 +266,10 @@ class OperationChecks(BuildBase):
             return None
         if left.spec_id == right.spec_id:
             return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        return _family_overlap_issue(left, right)
+        issue = _family_overlap_issue(left, right)
+        if issue is not None and (unlisted := unlisted_beside(left, right)) is not None:
+            return CompileIssueCode.SUM_MEMBERS_UNSTATED, unlisted
+        return issue
 
     def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)

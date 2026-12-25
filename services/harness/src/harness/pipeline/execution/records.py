@@ -91,11 +91,11 @@ Sleep = Callable[[float], Awaitable[None]]
 # supplies its own `surface`/`executor`/`resolver` in place of the real ones.
 FetchSeriesStats = Callable[[Retrieved], Awaitable[pa.Table | None]]
 
-# The names the graph gives some series entities, each a `(role, dcid)` cell, the dcid
+# The names of some series entities of a retrieval, each a `(role, dcid)` cell, the dcid
 # without its `dcid:` marker (`harness.pipeline.evidence.series.unlabelled_series_cells`); a cell it
 # names none for is absent. Injectable as `FetchSeriesStats` is. One that raises or runs past its
 # deadline names nothing (`_series_labels`).
-LabelRefs = Callable[[Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
+LabelRefs = Callable[[Retrieved, Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
 
 
 # What `execute_approved_plan` hands each progress report to, with the id of

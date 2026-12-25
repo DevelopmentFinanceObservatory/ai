@@ -228,14 +228,18 @@ def pause_frames(
         ]
         asks = [
             PlanAsk(
-                ask=str(row["ask"]),
+                ask=ask,
                 answered_by=cast("list[str]", row["answered_by"]),
                 declined=DROPPED_REASON if row["dropped"] else cast("str | None", row["reason"]),
                 not_computed=cast("str | None", row["not_computed"])
                 if row["answered_by"]
                 else None,
             )
-            for row in steps_.ask_rows(plan, DECLINE_REASONS_SLOT.read(pause.state))
+            for ask, row in zip(
+                plan_display.shown_asks(plan),
+                steps_.ask_rows(plan, DECLINE_REASONS_SLOT.read(pause.state)),
+                strict=True,
+            )
         ]
         decision_steps = steps_.decision_steps(plan)
         decisions = [
@@ -285,7 +289,7 @@ def pause_frames(
             interrupt_id=frame_id,
             plan_version_id=plan_version_id,
             version=version,
-            title=titles.card_title(plan),
+            title=plan_display.card_title(plan),
             summary=titles.card_summary(plan),
             steps=steps,
             decisions=decisions,

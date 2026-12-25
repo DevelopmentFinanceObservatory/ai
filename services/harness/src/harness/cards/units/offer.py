@@ -5,15 +5,15 @@ once per dataset in the conversation's state
 (`harness.turn.slots.units.held_currency_offers`), never on a block, and each reader
 here takes that map (`HeldCurrencies`) beside the blocks: each currency's code and
 noun, the roles whose one place has it as national currency, and its conversion at
-current and at constant prices, with the base-year range and the base year an unnamed
+current and at constant prices, with the base years and the base year an unnamed
 one completes to, each with the ready route 5 edit stating it (`held_edit`). A block
 whose dataset has none held, as a `/v2` part whose route 7 read failed or a series'
 block a unit edit described, states what its dataset converts into on the part's unit
 alternatives (`harness.plan.search.alternatives.unit_alternatives`): the unit it is
 served in, marked active, and each other unit with the ready route 5 edit storing the
 dataset in it, each stating its unit and the currency's noun on `params.unit`. A
-currency serves the prices those units list, and constant prices over the base years
-they list, first to last. A block keeping no part converts into nothing. `unit_offer`
+currency serves the prices those units list, and constant prices at the base years
+they list. A block keeping no part converts into nothing. `unit_offer`
 turns one or more blocks into a
 `harness.wire.units.UnitOffer`, keeping only what every block serves, so a unit the
 user picks is one Search serves for each part the offer covers.
@@ -22,7 +22,7 @@ user picks is one Search serves for each part the offer covers.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -40,7 +40,7 @@ from harness.plan.search.part_reads import (
     served_unit_facts,
     unit_options,
 )
-from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
+from harness.wire.units import BaseYearSpan, UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +96,8 @@ def _listed_units(block: Mapping[str, Any]) -> list[tuple[UnitChoice, str | None
 def _part_currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
     """The currencies the `/v2` part `block` keeps lists units in
     (`_listed_units`), by code, each named by the noun its options state, else its
-    code, with the prices listed in it and, with constant prices, the first and last
-    base year listed."""
+    code, with the prices listed in it and, with constant prices, the base years
+    listed."""
     listed: dict[str, list[UnitChoice]] = {}
     nouns: dict[str, str] = {}
     for unit, noun in _listed_units(block):
@@ -106,7 +106,7 @@ def _part_currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
             nouns.setdefault(unit.currency, noun)
     offered: dict[str, UnitCurrency] = {}
     for code, units in listed.items():
-        years = [u.base_year for u in units if u.prices is UnitPrices.CONSTANT and u.base_year]
+        years = _spans(u.base_year for u in units if u.base_year is not None)
         prices = [
             *([UnitPrices.CURRENT] if any(u.prices is UnitPrices.CURRENT for u in units) else []),
             *([UnitPrices.CONSTANT] if years else []),
@@ -116,8 +116,7 @@ def _part_currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
                 code=code,
                 name=nouns.get(code, code),
                 prices=prices,
-                base_year_min=min(years) if years else None,
-                base_year_max=max(years) if years else None,
+                base_years=years or None,
             )
     return offered
 
@@ -131,7 +130,7 @@ def _offered(prices: ConversionPrices | None) -> bool:
 def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurrency]:
     """`held`, a dataset's currencies (`dataset_currencies`), as the offer lists them: each
     named by its noun, with the price bases it offers (`_offered`), and constant prices
-    over their base-year range, which they count only with."""
+    at their base years, which they count only with."""
     offered: dict[str, UnitCurrency] = {}
     for code, option in held.items():
         constant = option.constant
@@ -147,8 +146,11 @@ def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurren
                 code=code,
                 name=option.label or code,
                 prices=prices,
-                base_year_min=years.start if years is not None else None,
-                base_year_max=years.end if years is not None else None,
+                base_years=[
+                    BaseYearSpan.model_validate({"from": y.start, "to": y.end}) for y in years
+                ]
+                if years is not None
+                else None,
             )
         except ValidationError as error:
             logger.warning("held currency %s left out: %s", code, error)
@@ -200,8 +202,8 @@ def _currencies(block: Mapping[str, Any], currencies: HeldCurrencies) -> dict[st
     units the unit alternatives of the `/v2` part it keeps list (`_part_currencies`).
     A block keeping no part converts into none.
 
-    Constant prices count only with a base-year range. A currency whose
-    entry does not make a `UnitCurrency` (an inverted or non-integer range)
+    Constant prices count only with base years. A currency whose
+    entry does not make a `UnitCurrency` (an inverted or overlapping span)
     is left out and logged, so a Search defect narrows the offer.
     """
     if (held := dataset_currencies(block, currencies)) is not None:
@@ -219,26 +221,23 @@ def converts_both_bases(
 
 def _shared(first: UnitCurrency, other: UnitCurrency) -> UnitCurrency | None:
     """What `first` and `other`, one currency of two blocks, both serve; `None` when nothing."""
-    prices = [basis for basis in first.prices if basis in other.prices]
-    low = high = None
-    if UnitPrices.CONSTANT in prices:
-        assert first.base_year_min is not None and other.base_year_min is not None
-        assert first.base_year_max is not None and other.base_year_max is not None
-        low = max(first.base_year_min, other.base_year_min)
-        high = min(first.base_year_max, other.base_year_max)
-        if low > high:
-            prices.remove(UnitPrices.CONSTANT)
-            low = high = None
+    years = _spans(set(_base_years(first)) & set(_base_years(other)))
+    prices = [
+        basis
+        for basis in first.prices
+        if basis in other.prices and (years or basis is UnitPrices.CURRENT)
+    ]
     if not prices:
         return None
-    return first.model_copy(update={"prices": prices, "base_year_min": low, "base_year_max": high})
+    return first.model_copy(update={"prices": prices, "base_years": years or None})
 
 
 def _start(
     currency: UnitCurrency, *, prefer: Literal["current", "constant"] | None, base_year: int | None
 ) -> UnitChoice:
     """Where the chips start in `currency`: `prefer` when served, else constant when served, else
-    current; a constant start takes `base_year` clamped into the currency's range."""
+    current; a constant start takes `base_year`, or the nearest to it the currency serves, the
+    later of two as near, and the latest where `base_year` is `None`."""
     if prefer is not None and UnitPrices(prefer) in currency.prices:
         prices = UnitPrices(prefer)
     elif UnitPrices.CONSTANT in currency.prices:
@@ -247,9 +246,10 @@ def _start(
         prices = UnitPrices.CURRENT
     if prices is UnitPrices.CURRENT:
         return UnitChoice(currency=currency.code, prices=prices)
-    low, high = currency.base_year_min, currency.base_year_max
-    assert low is not None and high is not None
-    year = high if base_year is None else min(max(base_year, low), high)
+    years = _base_years(currency)
+    year = years[-1]
+    if base_year is not None:
+        year = min(years, key=lambda served: (abs(served - base_year), -served))
     return UnitChoice(currency=currency.code, prices=prices, base_year=year)
 
 
@@ -264,14 +264,14 @@ def unit_offer(
     of route 7's currencies by dataset (`held_currencies`).
 
     A currency is offered when every block offers it, with the bases every
-    block serves in it and the base years every block's range holds.
+    block serves in it and the base years every block serves.
     `presets` lists US dollars first, then each role's currency
     (`_role_currencies`), each offered and once. The chips start on US dollars
     when offered, else the first preset, else the first currency; on `prefer`,
     the prices a skill prefers, when that currency serves it, else constant
     prices when it does, else current; and, for constant, on the base year the
     first block completes an unnamed one to in that currency
-    (`_default_base_year`), clamped into the currency's range.
+    (`_default_base_year`), or the nearest every block serves.
     """
     if not blocks:
         return None
@@ -307,12 +307,12 @@ def constant_unit(
 ) -> UnitChoice | None:
     """Constant prices in `currency` that every one of `blocks` serves, as `currencies`,
     the held map, and the blocks state them (`_currencies`), `None` when
-    one serves no constant prices in it or their base-year ranges share no year.
+    one serves no constant prices in it or they share no base year.
 
     The base year is the one the first block completes an unnamed one to in
-    `currency` (`_default_base_year`) clamped into the range every block
-    serves, the year a unit question's chips start on (`unit_offer`), else the
-    latest year of that range.
+    `currency` (`_default_base_year`), or the nearest every block serves, the
+    year a unit question's chips start on (`unit_offer`), else the latest every
+    block serves.
     """
     shared: UnitCurrency | None = None
     for block in blocks:
@@ -391,6 +391,75 @@ def unit_phrase(unit: UnitChoice, offer: UnitOffer | None = None) -> str:
     return words[:1].lower() + words[1:]
 
 
+def _spans(years: Iterable[int]) -> list[BaseYearSpan]:
+    """`years` as spans of consecutive years, earliest first."""
+    spans: list[BaseYearSpan] = []
+    for year in sorted(set(years)):
+        first = spans.pop().first if spans and spans[-1].last == year - 1 else year
+        spans.append(BaseYearSpan.model_validate({"from": first, "to": year}))
+    return spans
+
+
+def _base_years(currency: UnitCurrency) -> list[int]:
+    """Every base year `currency` serves constant prices at, earliest first."""
+    return [year for span in currency.base_years or () for year in range(span.first, span.last + 1)]
+
+
+def served_base_years(block: Mapping[str, Any], *, currencies: HeldCurrencies) -> str | None:
+    """The base years constant prices are offered at in the currency the part `block` keeps
+    is served in, in words: "base years 1960 to 2025", "base years 2006 to 2016 and 2018 to
+    2024", or "base year 2015".
+
+    Read from route 7's currencies `currencies` holds for the block's dataset
+    (`dataset_currencies`) alone: the units the part itself lists name one base year of
+    many. `None` where the conversation holds no list for the dataset or no readable entry
+    for the currency, and where the currency has no constant prices."""
+    unit = served_unit(block)
+    held = dataset_currencies(block, currencies)
+    if unit is None or held is None or unit.currency not in held:
+        return None
+    code = unit.currency
+    currency = _held_currencies({code: held[code]}).get(code)
+    years = _base_years(currency) if currency is not None else []
+    if not years:
+        return None
+    spans = [
+        str(span.first) if span.first == span.last else f"{span.first} to {span.last}"
+        for span in _spans(years)
+    ]
+    listed = " and ".join(filter(None, [", ".join(spans[:-1]), spans[-1]]))
+    return f"base {'year' if len(years) == 1 else 'years'} {listed}"
+
+
+def unserved_base_year(currency: str, asked: int, years: Collection[int]) -> str | None:
+    """Why constant prices in `currency` cannot state the base year `asked`, of `years`, the
+    ones it serves, naming the nearest on each side; `None` when it can."""
+    if asked in years:
+        return None
+    before = max((year for year in years if year < asked), default=None)
+    after = min((year for year in years if year > asked), default=None)
+    nearest = [str(year) for year in (before, after) if year is not None]
+    words = "that works is" if len(nearest) == 1 else "that work are"
+    return (
+        f"base year {asked} is not offered for {currency}, and the nearest {words} "
+        f"{' and '.join(nearest)}"
+    )
+
+
+def held_base_year_refusal(
+    block: Mapping[str, Any], unit: UnitChoice, *, currencies: HeldCurrencies
+) -> str | None:
+    """Why route 7's currencies `currencies` holds for the dataset of `block` serve no
+    constant prices at `unit`'s base year (`unserved_base_year`); `None` where they do, and
+    where the conversation holds no base years for that currency."""
+    option = (dataset_currencies(block, currencies) or {}).get(unit.currency)
+    spans = option.constant.base_years if option is not None and option.constant else None
+    if unit.base_year is None or not spans:
+        return None
+    years = [year for span in spans for year in range(span.start, span.end + 1)]
+    return unserved_base_year(unit.currency, unit.base_year, years)
+
+
 def offered_unit_refusal(offer: UnitOffer, unit: UnitChoice) -> str | None:
     """Why `unit` lies outside `offer`, or `None` when the offer holds it."""
     currency = next((c for c in offer.currencies if c.code == unit.currency), None)
@@ -398,14 +467,9 @@ def offered_unit_refusal(offer: UnitOffer, unit: UnitChoice) -> str | None:
         return f"currency {unit.currency!r} is not offered"
     if unit.prices not in currency.prices:
         return f"{unit.currency} is not offered in {unit.prices.value} prices"
-    if unit.base_year is not None:
-        assert currency.base_year_min is not None and currency.base_year_max is not None
-        if not currency.base_year_min <= unit.base_year <= currency.base_year_max:
-            return (
-                f"base year {unit.base_year} is outside {currency.base_year_min} to "
-                f"{currency.base_year_max} for {unit.currency}"
-            )
-    return None
+    if unit.base_year is None:
+        return None
+    return unserved_base_year(unit.currency, unit.base_year, _base_years(currency))
 
 
 def offers_another_unit(offer: UnitOffer) -> bool:
@@ -416,12 +480,7 @@ def offers_another_unit(offer: UnitOffer) -> bool:
     for currency in offer.currencies:
         if currency.code != start.currency or len(currency.prices) > 1:
             return True
-        if (
-            UnitPrices.CONSTANT in currency.prices
-            and currency.base_year_min is not None
-            and currency.base_year_max is not None
-            and currency.base_year_min < currency.base_year_max
-        ):
+        if len(_base_years(currency)) > 1:
             return True
     return False
 
@@ -432,8 +491,8 @@ def whole_units(offer: UnitOffer) -> dict[str, UnitChoice]:
     Each basis of one currency: the start's when it serves both bases, else
     the first offered currency that does, else the start's alone. The unit on
     the start's basis comes first, the start itself when its currency is the
-    one. A constant unit takes the start's base year when the currency's
-    range holds it, else the currency's latest. Each id is `unit_option_id`'s.
+    one. A constant unit takes the start's base year when the currency
+    serves it, else the currency's latest. Each id is `unit_option_id`'s.
     """
     start = offer.start
     own = next(c for c in offer.currencies if c.code == start.currency)
@@ -444,10 +503,8 @@ def whole_units(offer: UnitOffer) -> dict[str, UnitChoice]:
         if prices is UnitPrices.CURRENT:
             units.append(UnitChoice(currency=both.code, prices=prices))
             continue
-        assert both.base_year_min is not None and both.base_year_max is not None
-        year = start.base_year
-        if year is None or not both.base_year_min <= year <= both.base_year_max:
-            year = both.base_year_max
+        years = _base_years(both)
+        year = start.base_year if start.base_year in years else years[-1]
         units.append(UnitChoice(currency=both.code, prices=prices, base_year=year))
     return {unit_option_id(unit): unit for unit in units}
 

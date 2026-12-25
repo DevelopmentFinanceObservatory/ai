@@ -52,7 +52,7 @@
       "Ethiopia"
     ],
     "attribution": {
-      "label": "World Bank IDS \u00b7 1 indicator",
+      "label": "World Bank IDS · 1 indicator",
       "source_count": 1,
       "indicator_count": 1,
       "source_detail_url": "/data/sources/wb-ids"
@@ -90,7 +90,7 @@
     },
     "warnings": [],
     "generated_at": "2026-08-04T09:20:41Z",
-    "citation": "World Bank (2026) \u2013 International Debt Statistics. With major processing by Development Finance Observatory (DFO).",
+    "citation": "World Bank (2026) – International Debt Statistics. With major processing by Development Finance Observatory (DFO).",
     "refreshed_from": null
   },
   "created_from": {
@@ -108,8 +108,12 @@
             "current",
             "constant"
           ],
-          "base_year_min": 1970,
-          "base_year_max": 2024
+          "base_years": [
+            {
+              "from": 1970,
+              "to": 2024
+            }
+          ]
         },
         {
           "code": "EUR",
@@ -118,8 +122,12 @@
             "current",
             "constant"
           ],
-          "base_year_min": 1970,
-          "base_year_max": 2024
+          "base_years": [
+            {
+              "from": 1970,
+              "to": 2024
+            }
+          ]
         },
         {
           "code": "KES",

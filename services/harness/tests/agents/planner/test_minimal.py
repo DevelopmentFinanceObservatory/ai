@@ -24,6 +24,7 @@ import pytest
 import tiktoken
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.search_gap import Gap
+from data_mcp.upstream.graph_wire import CodeNode
 from evals.planner_entry import (
     attribution,
     entry,
@@ -63,27 +64,40 @@ from harness.agents.planner.prompt.refusals import (
     UNMAPPED_REPAIR,
     WORDS,
     admission_problems,
+    repair_words,
     repairable_codes,
     translation_problems,
 )
 from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
+from harness.agents.planner.translate import core as translate_core
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import (
+    ONE_SECTOR,
+    UNITS_APART,
+    UNSPLIT_SECTOR,
+    StopCode,
+    decline_reason,
+    refusal_sentence,
+)
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.translation.referral import ReferralKind, UnitRefused
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     DECLINE_REASONS_STATE_KEY,
+    ONE_SECTOR_REASON,
     PLAN_STATE_KEY,
+    READ_GAPS_SLOT,
+    UNITS_APART_REASON,
+    UNSPLIT_SECTOR_REASON,
     current_earlier_blocks,
 )
 from harness.plan.terms.records import RollingIssue
@@ -91,6 +105,7 @@ from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
+from harness.turn.price_gate import UnitNotServed
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -355,22 +370,149 @@ def test_a_translation_refusal_names_the_draft_step_in_draft_words() -> None:
 
 
 @pytest.mark.parametrize(
-    ("side", "each"),
+    "paired",
     [
-        ("sector", {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"}),
-        ("donor", {"id": "oda_ranked", "op": "top_n", "of": "oda", "by": "donor", "n": 0}),
+        {"op": "compare", "of": "domestic", "with": "oda_total", "how": "difference"},
+        {"op": "share_of", "of": "domestic", "per": "oda_total", "how": "ratio", "over": "none"},
+    ],
+    ids=["compare", "ratio"],
+)
+def test_two_results_no_unit_reconciles_are_offered_side_by_side(paired: dict[str, Any]) -> None:
+    """A step computing between two results in prices no operation puts in one unit is
+    refused with a join of the two in its place, which answers the same ask."""
+    reads = [{"id": "domestic", "spec": "spec_a"}, {"id": "oda", "spec": "spec_b"}]
+    total = {"id": "oda_total", "op": "aggregate", "of": "oda"}
+    program = Draft.model_validate(
+        {"reads": reads, "steps": [total, {"id": "gap", "ask": [0], **paired}]}
+    )
+    ids = tuple(step.id for step in program.steps)
+
+    [problem] = translation_problems(
+        {
+            "outcome": "invalid_input",
+            "kind": "requirement_unmeetable",
+            "requirement_id": "domestic",
+            "reason": "operation 'gap' pairs requirement 'domestic' with another. " * 6,
+            "unreconciled": "gap",
+        },
+        ids,
+        program.steps,
+    )
+
+    assert (problem["step"], problem["code"]) == ("gap", "requirement_unmeetable")
+    assert problem["fix"] == [
+        {"id": "gap", "op": "join", "of": "domestic", "with": "oda_total", "ask": [0]}
+    ]
+    assert problem["say"].endswith(".")
+    # The fix is a step the program takes in the refused one's place.
+    mended = Draft.model_validate({"reads": reads, "steps": [total, *problem["fix"]]})
+    assert mended.steps[-1].op == "join"
+
+
+@pytest.mark.parametrize(
+    ("side", "held", "asks", "fix"),
+    [
+        (
+            "donor",
+            {"across": ["donor"]},
+            [1],
+            [{"id": "oda", "op": "read", "spec": "a", "ask": [1]}],
+        ),
+        (
+            "donor",
+            {"across": ["donor"]},
+            [0, 1],
+            [
+                {"id": "oda", "op": "read", "spec": "a", "ask": [1]},
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": [0]},
+            ],
+        ),
+        (
+            "recipient",
+            {
+                "entities": [
+                    {"name": "Kenya", "role": "recipient"},
+                    {"name": "Ghana", "role": "recipient"},
+                ]
+            },
+            [1],
+            [{"id": "total", "op": "aggregate", "of": "oda", "by": "recipient", "ask": [1]}],
+        ),
+        ("donor", {"across": ["recipient"]}, [1], None),
+    ],
+    ids=["open-side", "total-answers-another", "named-members", "side-not-held"],
+)
+def test_a_total_dropping_a_side_its_ask_lists_is_offered_the_step_that_keeps_it(
+    side: str, held: dict[str, Any], asks: list[int], fix: list[dict[str, Any]] | None
+) -> None:
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": "a"}],
+            "steps": [{"id": "total", "op": "aggregate", "of": "oda", "ask": asks}],
+        }
+    )
+
+    [problem] = admission_problems(
+        {"code": "ask_role_dropped", "detail": {"dropped": [{"ask": 1, "by": [side]}]}},
+        {"evidence_requirements": [{"id": "oda", "kind": "dataset", **held}]},
+        ("oda", "total"),
+        draft.steps,
+    )
+
+    assert problem["code"] == "ask_role_dropped"
+    assert problem.get("fix") == fix
+    if fix is not None:
+        assert problem["step"] == "total"
+
+
+@pytest.mark.parametrize(
+    ("output", "side", "total_asks", "each"),
+    [
+        (
+            "oda",
+            "sector",
+            {"ask": [0]},
+            {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector", "ask": [0]},
+        ),
+        (
+            "oda",
+            "donor",
+            {"ask": [0]},
+            {"id": "oda_ranked", "op": "top_n", "of": "oda", "by": "donor", "n": 0, "ask": [0]},
+        ),
+        (
+            "growth",
+            "sector",
+            {},
+            {"id": "oda_by_sector", "op": "aggregate", "of": "oda", "by": "sector"},
+        ),
+        (
+            "growth",
+            "donor",
+            {},
+            {
+                "id": "growth_ranked",
+                "op": "top_n",
+                "of": "growth",
+                "by": "donor",
+                "n": 0,
+                "ask": [0],
+            },
+        ),
     ],
 )
 def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
-    side: str, each: dict[str, Any]
+    output: str, side: str, total_asks: dict[str, Any], each: dict[str, Any]
 ) -> None:
-    detail = {
-        "gaps": [{"requirement_id": "oda", "ask": 0, "role": side, "dataset_requirement_id": "oda"}]
-    }
+    """Whichever step ends the calculation holds the ask, as the rule reads the step an
+    ask is on, and the whole of the words reaches the planner."""
+    gap = {"requirement_id": output, "ask": 0, "role": side, "dataset_requirement_id": "oda"}
     [problem] = admission_problems(
-        {"code": "result_scope_unstated", "detail": detail}, {}, ("oda",)
+        {"code": "result_scope_unstated", "detail": {"gaps": [gap]}}, {}, ("oda", "growth")
     )
-    assert problem["fix"] == [{"id": "oda_total", "op": "aggregate", "of": "oda"}, each]
+    total = {"id": "oda_total", "op": "aggregate", "of": "oda"} | total_asks
+    assert problem["fix"] == [total, each]
+    assert problem["say"].endswith(".")
 
 
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -419,6 +561,18 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
     assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+
+
+async def test_a_run_that_goes_silent_after_a_refused_draft_names_its_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ends = _ends(monkeypatch)
+    unknown = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
+
+    run, _ = await run_minimal([[("plan", unknown)], [], []])
+
+    assert run.stop_reason == "no_call"
+    assert ends[-1].not_ready["detail"] == {"last_refusal": "unknown_spec"}
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
@@ -1067,6 +1221,96 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
 
 
+@pytest.mark.parametrize(
+    ("constraint", "reason", "words"),
+    [
+        (CompileIssueCode.SECTOR_UNDIVIDED, ONE_SECTOR_REASON, ONE_SECTOR),
+        (CompileIssueCode.SECTOR_UNSPLIT, UNSPLIT_SECTOR_REASON, UNSPLIT_SECTOR),
+    ],
+    ids=["none-below-it", "all-under-one-code"],
+)
+async def test_a_split_of_a_sector_with_no_parts_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch, constraint: CompileIssueCode, reason: str, words: str
+) -> None:
+    """Aid by sector over a reading that holds one sector, which the graph holds nothing
+    below, or whose amounts all sit under one code: the program is refused, and the decline
+    after it tells the reader why."""
+
+    async def describe_nodes(self: Any, dcids: Sequence[str]) -> dict[str, Any]:
+        return {dcid: _top_sector(dcid, divided=divided) for dcid in dcids}
+
+    divided = constraint is CompileIssueCode.SECTOR_UNSPLIT
+    monkeypatch.setattr(entry.TranslationCalls, "describe_nodes", describe_nodes)
+    if divided:
+        monkeypatch.setattr(coverage, "unsplit_code", lambda *_: "CRSPurposeCode110")
+    read = {"id": "aid", "op": "read", "spec": "spec_9b726782749ae6c578a60f94b37e0305"}
+    split = {"id": "split", "op": "aggregate", "of": "aid", "by": "sector", "ask": [0]}
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal(
+        [[("plan", {"steps": [read, split]})], [("plan", declined)]],
+        task_id="aggregate-total-education-oda-kenya-all-providers",
+    )
+
+    ((state, run),) = runs
+    (answered,) = _answers(model.requests[1])
+    [problem] = answered["problems"]
+    assert problem["step"] == "aid"
+    assert repair_words(constraint) in problem["say"]
+    assert READ_GAPS_SLOT.read(state) == {0: reason}
+    assert run.closing is not None
+    assert words in refusal_sentence(run.closing)
+
+
+async def test_a_calculation_over_amounts_no_one_unit_serves_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A user's constant prices that only one side of a ratio has: the program is refused
+    with a way on, and the decline after it tells the reader why."""
+
+    task_id = "aggregate-total-education-oda-kenya-all-providers"
+    program = await base_program(task_id)
+
+    async def price_plan_reads(*_: Any, plan: Plan, **__: Any) -> UnitNotServed:
+        told = UnitRefused(cause="no series", way_on="Decline the ask", gap=UNITS_APART_REASON)
+        return UnitNotServed(plan.evidence_requirements[0].id, "no series serves it", told=told)
+
+    monkeypatch.setattr(translate_core, "price_plan_reads", price_plan_reads)
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    await run_minimal([[("plan", program)], [("plan", declined)]], task_id=task_id)
+
+    ((_, run),) = runs
+    assert run.closing is not None
+    assert UNITS_APART in refusal_sentence(run.closing)
+
+
+def _top_sector(dcid: str, *, divided: bool) -> CodeNode:
+    """`dcid` as the graph's node door answers a purpose code with no parent, `divided` where
+    it has children."""
+    return CodeNode.model_validate(
+        {
+            "built_from": {},
+            "code": {
+                "code": dcid.removeprefix("CRSPurposeCode"),
+                "code_system": {"ref": "CRSPurposeCodeEnum", "label": "CRS Purpose"},
+                "parent": None,
+                "property": "crsPurpose",
+                "synonyms": [],
+            },
+            "description": None,
+            "gaps": [],
+            "kind": "code",
+            "label": None,
+            "links": {"children": f"/api/graph/node/{dcid}/children"} if divided else {},
+            "ref": dcid,
+            "types": ["CRSPurposeCodeEnum"],
+        }
+    )
+
+
 async def _declined_after_a_gap(
     monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], *, first_draft: bool
 ) -> agent.MinimalRun:
@@ -1585,8 +1829,12 @@ _REPAIRED = {
     "periods_disjoint",
     "rank_axis_required",
     "rank_reduction_required",
+    "sector_undivided",
+    "sector_unsplit",
     "share_axis_required",
     "share_key_unknown",
+    "sum_members_unstated",
+    "sum_sides_overlap",
     "window_outside_period",
 }
 
@@ -1652,7 +1900,8 @@ async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> 
         recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
     task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
-    again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
+    async with entry.apis_installed(surface.tools):
+        again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
 
@@ -1710,7 +1959,8 @@ async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
         recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
     task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
-    again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
+    async with entry.apis_installed(surface.tools):
+        again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
 
@@ -1881,10 +2131,10 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
 
 
-async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> None:
-    """The model's read states no unit; lowering writes the reading's current US
-    dollars on the dataset requirement, and the summary counts each apart, as on a task
-    whose question names no unit."""
+async def test_a_read_naming_no_unit_plans_none() -> None:
+    """The model's read states no unit and neither does the dataset requirement lowering
+    writes, on a task whose question names no unit, so the summary counts none stated in
+    the program or in the plan."""
     task_id = "comparison-uganda-health-education-aid"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
@@ -1906,7 +2156,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     reduced = summarise.reduce_run(record, task.model_copy(update={"unit_asked": False}))
 
     assert (reduced.unit_said, reduced.reads_said) == (0, 1)
-    assert (reduced.unit_stated, reduced.datasets) == (1, 1)
+    assert (reduced.unit_stated, reduced.datasets) == (0, 1)
 
 
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:

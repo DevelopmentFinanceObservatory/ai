@@ -24,7 +24,8 @@ from common.moves import jev
 from data_mcp import server
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.server import mcp
+from data_mcp.search.tool import SEARCH_PARTS_RULE
+from data_mcp.server import PUBLIC_SHAPES, mcp
 from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
@@ -117,6 +118,14 @@ async def test_a_catalogue_tool_declares_a_plain_inline_schema(
         for sentence in _long_sentences(node["description"])
     ]
     assert [s for s, count in Counter(sentences).items() if count > 1] == []
+
+
+async def test_search_lists_how_a_question_divides_into_parts() -> None:
+    """The model reads the rule on `parts`, here and in the public listing."""
+    (tool,) = [t for t in await mcp.list_tools() if t.name == "search"]
+
+    assert tool.parameters["properties"]["parts"]["description"] == SEARCH_PARTS_RULE
+    assert PUBLIC_SHAPES["search"].fields["parts"] == SEARCH_PARTS_RULE
 
 
 async def test_server_registers_only_the_skill_file_template() -> None:

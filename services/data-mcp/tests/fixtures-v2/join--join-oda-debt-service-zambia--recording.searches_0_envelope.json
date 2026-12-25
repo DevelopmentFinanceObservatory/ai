@@ -96,12 +96,17 @@
         {
           "about": "origin:",
           "code": "whole_total_read",
-          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
           "edit": {
             "base": "spec_43878ebe498f66cecae7c1697d24abaa",
             "clear": [
               "roles.provider"
-            ]
+            ],
+            "set": {
+              "open_roles": [
+                "provider"
+              ]
+            }
           }
         }
       ],
@@ -168,7 +173,7 @@
         }
       ],
       "question": "official development assistance",
-      "sentence": "Gross disbursements to Zambia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+      "sentence": "Gross disbursements to Zambia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
       "status": "definite",
       "tokens": [
         {
@@ -267,7 +272,7 @@
         {
           "kind": "text",
           "segment": "departure",
-          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note."
         }
       ],
       "warnings": [
@@ -512,6 +517,6 @@
   ],
   "question": "Show Zambia's ODA received and its external debt service in one table for each year from 2015 to 2022.",
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
-  "sentence": "Gross disbursements to Zambia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Zambia's external debt service owed to all creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+  "sentence": "Gross disbursements to Zambia from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note. Zambia's external debt service owed to all creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
   "status": "definite"
 }

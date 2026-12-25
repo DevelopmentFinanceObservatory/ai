@@ -27,9 +27,13 @@ from harness.cards.plan_card.sentence_tables import (
     FAILURE_SENTENCES,
     GAP_REASONS,
     MAX_SENTENCE_CHARS,
+    NO_SHARED_UNIT,
+    ONE_SECTOR,
     REFERRAL_REASONS,
     STOP_REASONS,
     STOP_SENTENCES,
+    UNITS_APART,
+    UNSPLIT_SECTOR,
     FailureClass,
     PlanWords,
     StopCode,
@@ -95,7 +99,12 @@ def test_a_reason_is_a_clause_another_sentence_can_carry(clause: str) -> None:
     assert not clause.endswith(".")
 
 
-@pytest.mark.parametrize("reason", [*Gap, "unstated", "a_reason_of_a_later_release"])
+_UNIT_REASONS = ("units_apart", "no_shared_unit", "unit_refused: There is no rate for 2024.")
+
+
+@pytest.mark.parametrize(
+    "reason", [*Gap, *_UNIT_REASONS, "unstated", "a_reason_of_a_later_release"]
+)
 def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(reason: str) -> None:
     code = UnsupportedOperation.UNSUPPORTED_ASK
     said = decline_reason(code, reason)
@@ -103,9 +112,11 @@ def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(rea
     refused = {"code": ProblemCode.NOTHING_TO_PLAN, "detail": {"declined": [declined]}}
 
     assert said != DECLINE_REASONS[code]
-    assert (said == decline_reason(code, "unstated")) is (reason not in set(Gap))
+    assert (said == decline_reason(code, "unstated")) is (reason not in {*Gap, *_UNIT_REASONS})
     assert f"debt to exports ({said})" in refusal_sentence(refused)
-    assert declined_because(refused["detail"]) == (said if reason in set(Gap) else None)
+    assert declined_because(refused["detail"]) == (
+        said if reason in {*Gap, *_UNIT_REASONS} else None
+    )
     step = failure_sentence(ProblemCode.NOTHING_TO_PLAN, fix={"because": said})
     assert said in step
 
@@ -117,7 +128,17 @@ _VERB = re.compile(
 )
 
 
-@pytest.mark.parametrize("cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values()])
+@pytest.mark.parametrize(
+    "cause",
+    [
+        *GAP_REASONS.values(),
+        *DECLINE_REASONS.values(),
+        ONE_SECTOR,
+        UNSPLIT_SECTOR,
+        UNITS_APART,
+        NO_SHARED_UNIT,
+    ],
+)
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
     """A reason with no verb of its own ("no data for a series it needs") reads as broken
     English in each sentence that says "because", and one too long is left out of the
@@ -228,6 +249,19 @@ def test_a_reason_names_a_requirement_by_its_readers_name_and_never_by_its_id(
     assert not {_STEP_ID, "health_crs"} & set(re.findall(r"[\w']+", text))
     if named and any(f"{{{slot}}}" in STOP_REASONS[code] for slot in ("at", "about", "lead")):
         assert "official development assistance" in text
+
+
+def test_a_switch_the_plan_could_not_read_says_nothing_of_the_datas_coverage() -> None:
+    """An option Search offers for the same data that the revised plan cannot read is a
+    failure of the plan. Any other refusal keeps its reason."""
+    unmeetable = {"kind": ReferralKind.REQUIREMENT_UNMEETABLE, "requirement_id": None}
+    refused = {"code": StopCode.PLAN_NOT_READY, "detail": unmeetable}
+    covers = REFERRAL_REASONS[ReferralKind.REQUIREMENT_UNMEETABLE][1:]
+
+    assert covers in refusal_reason(refused)
+    assert covers not in refusal_reason(refused, switched=True)
+    other = {"code": StopCode.PLAN_NOT_READY, "detail": {"kind": ReferralKind.SOURCE_AMBIGUOUS}}
+    assert refusal_reason(other, switched=True) == refusal_reason(other)
 
 
 @pytest.mark.parametrize("code", [*StopCode, *ProblemCode])

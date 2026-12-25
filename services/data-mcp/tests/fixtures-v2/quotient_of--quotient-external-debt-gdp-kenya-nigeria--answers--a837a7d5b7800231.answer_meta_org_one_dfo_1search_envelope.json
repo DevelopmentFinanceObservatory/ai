@@ -12,7 +12,6 @@
       "coverage": {
         "from": 1970,
         "kind": "exact",
-        "places": 2,
         "rows": 110,
         "rows_exact": true,
         "series": 2,

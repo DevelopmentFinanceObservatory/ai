@@ -335,7 +335,7 @@
           }
         ],
         "kind": "exact",
-        "places": 34,
+        "places": 1,
         "rows": 1212,
         "rows_exact": true,
         "series": 316,

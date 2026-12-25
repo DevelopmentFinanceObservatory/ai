@@ -33,11 +33,14 @@ class FrameEntry(TypedDict, total=False):
     view: dict[str, Any]
     store_ref: dict[str, Any]
     fetch_args: dict[str, Any]
+    part: str
     whole: str
     change_of: str
     plan_step: str
     plan_revision: str
     latest_years: int
+    years_asked: bool
+    held_values: dict[str, str]
     member_cells: dict[str, dict[str, str]]
 
 
@@ -73,6 +76,14 @@ ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_
 ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 ORCHESTRATOR_SEARCHES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
     ORCHESTRATOR_SEARCHES_KEY, load=tuple_of
+)
+# Each chart this turn asked `make_charts` for on a fetched frame, and each card of an
+# earlier call it read back, once each: `{"component_id", "reads"}`, the card read back,
+# else None, and the spec_id its frame was fetched by, none for a plan's frame.
+# `harness.turn.conversation.store.writes.keep_turn_records` keeps them as `turn.charted`.
+ORCHESTRATOR_CHARTED_KEY = "orchestrator:charted"
+ORCHESTRATOR_CHARTED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_CHARTED_KEY, load=tuple_of
 )
 # Every plan this turn ran, oldest first, as `PlanRecord` JSON, written by
 # `plan_done`; `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record.
@@ -136,7 +147,8 @@ ORCHESTRATOR_UNIT_REREAD_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # (`harness.cards.units.price_decisions.decided`): the one record of the unit a part is
 # served in, read on every path that reads a part's data
 # (`harness.turn.price_gate.serve_part`). A part's first read writes `default` or
-# `default_refused` once (`decide_price`); a user's pick of prices writes
+# `default_refused` once (`decide_price`); a plan that reads a `default_refused` part in
+# another unit writes `default` (`keep_price_decision`); a user's pick of prices writes
 # `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
 # decisions are kept with the turn (`harness.turn.conversation.store.writes.keep_turn_records`)
 # and reach later turns as the prior ledger's `price_decisions`.
@@ -155,6 +167,26 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
 )
+# Each unit of money this turn's fetches, plans and card changes showed, as
+# `harness.turn.slots.units.ShownMoney` JSON, oldest first (`show_money`). The unit of
+# amounts that only a ratio or a share reads stands in while the turn shows no money. The turn keeps them, and a later turn reads the newest turn's
+# that has any as the prior ledger's `money_shown`.
+ORCHESTRATOR_MONEY_SHOWN_KEY = "orchestrator:money_shown"
+ORCHESTRATOR_MONEY_SHOWN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_MONEY_SHOWN_KEY, load=tuple_of
+)
+# The keys of the parts whose prices a plan decided `default` this turn and no answer has shown
+# money of yet (`harness.turn.slots.units.hold_unshown`), which the turn does not keep.
+ORCHESTRATOR_UNSHOWN_PRICES_KEY = "orchestrator:unshown_prices"
+ORCHESTRATOR_UNSHOWN_PRICES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_UNSHOWN_PRICES_KEY, load=tuple_of
+)
+# The units this turn's fetches chose and may still be reading, as `ShownMoney` JSON, oldest
+# first, so fetches made together agree (`harness.turn.slots.units.last_money`).
+ORCHESTRATOR_MONEY_CHOSEN_KEY = "orchestrator:money_chosen"
+ORCHESTRATOR_MONEY_CHOSEN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_MONEY_CHOSEN_KEY, load=tuple_of
+)
 # The definition dfo-apis stores for each `/v2` dataset a read this turn fetched
 # it for (`harness.plan.search.dataset_definition.read_dataset_definition`), by
 # its spec_id: a part's decisions on prices are keyed by what it measures
@@ -163,6 +195,15 @@ ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
 ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
+)
+# The spec block of each dataset route 5 stored for the edit a fetch this turn read its data
+# under (`harness.pipeline.window_copy.read_as_stored`), by its spec_id, held apart from the
+# searches' blocks (`ORCHESTRATOR_SPECS_KEY`) since no search found it. A card drawn on it
+# offers its changes from the block, so the turn keeps it with those
+# (`harness.turn.conversation.store.writes.keep_turn_records`).
+ORCHESTRATOR_COPY_BLOCKS_KEY = "orchestrator:copy_blocks"
+ORCHESTRATOR_COPY_BLOCKS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_COPY_BLOCKS_KEY, load=view_of
 )
 # The currencies dfo-apis converts each dataset this turn read route 7 for to, by its
 # dataset id (`harness.plan.search.dataset_definition.read_currency_offer`), each a

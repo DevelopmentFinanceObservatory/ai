@@ -38,6 +38,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_SLOT,
     ASKS_STATE_KEY,
+    PRICES_MOVED_SLOT,
 )
 from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
@@ -352,6 +353,32 @@ async def test_only_a_refusal_another_plan_could_get_past_offers_one(
     assert ("planned once more" in read) is not final
     assert offered is None or offered in read
     assert _the_hand_back(model.requests[-1], "plan")["last_refusal"] == "unknown_spec"
+
+
+@pytest.mark.parametrize(
+    ("last", "judged"),
+    [("ask_role_dropped", False), ("requirement_unmeetable", True)],
+    ids=["the-drafts-form", "the-data"],
+)
+async def test_a_refusal_of_the_drafts_form_judges_no_figure(
+    pg_engine: AsyncEngine, last: str, judged: bool
+):
+    """The hand-back says no plan was made and why. Only where the draft's own form was
+    refused does it add that the figures were not judged."""
+    ask = "Health aid less education aid to Kenya"
+    runner, model = orchestrator_runner(
+        pg_engine,
+        call("plan", brief=ask, asks=[ask]),
+        text_part("Here are the two."),
+        planner=RefusingPlanner(last_refusal=last, code="plan_not_ready"),
+    )
+    await open_session(runner)
+
+    await run_turn(runner, f"{ask}?")
+
+    read = request_text(model.requests[-1])
+    assert "No plan was made" in read
+    assert ("says nothing about whether the figures can be compared" in read) is not judged
 
 
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):
@@ -1378,23 +1405,38 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
+    """The first ask names euros, which the plan does not serve, so it comes back as the card
+    of the plan that computed it showed it, by its step."""
+    shown = "Fetch life expectancy at birth for Kenya"
+    moved = "The change to the plan moved the figures to current US dollars."
+
+    class _Repricing(_RefusingReplanner):
+        async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+            found = await super().__call__(**kwargs)
+            PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved] if "plan" in found else [])
+            if "plan" in found:
+                found["plan"]["asks"][0] = f"{_TWO_ASKS[0]}, in euros"
+            return found
+
     model, planner = await _approved_two_asks(
-        pg_engine, _EmptyAggregateSurface(), _RefusingReplanner(declined)
+        pg_engine, _EmptyAggregateSurface(), _Repricing(declined)
     )
 
     text, body = handed_back(model)
     (series,) = (frame["frame"] for frame in body["frames"])
     not_computed, charted = _first_ask(declined)
+    assert body["totals"] == [moved]
     assert planner.refusals[-1] is not None
     assert body["asks"] == [
         {
-            "ask": _TWO_ASKS[0],
+            "ask": shown,
             "answered_by": [{"step": "retrieve", "status": "data", "frame": series}],
             **not_computed,
             "earlier_plan": True,
         }
     ]
     assert "The planner could not make a plan: no plan avoids the empty mean" in text
+    charted = charted.replace(_TWO_ASKS[0], shown)
     assert f"can be charted: {charted}." in text
 
 

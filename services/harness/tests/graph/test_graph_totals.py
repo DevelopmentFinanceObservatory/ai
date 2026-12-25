@@ -470,7 +470,14 @@ async def test_a_retrieval_of_a_named_group_states_how_it_reads_the_group(
             ),
             # Search names no residual for the G7, which has no published total
             # its members leave anything out of.
-            "groups": (ResolvedGroup(role="origin", label="G7", total=total),),
+            "groups": (
+                ResolvedGroup(
+                    role="origin",
+                    label="G7",
+                    total=total,
+                    members=() if total else tuple(ref for ref, _ in donors),
+                ),
+            ),
         }
     )
     oda = _dataset(
@@ -1021,6 +1028,11 @@ async def test_a_pooled_share_states_the_year_a_recipients_series_ends(
             [_short("Philippines", reach=(2015, 2021))],
             ["Philippines' series ends in 2021."],
             id="name-ending-in-s",
+        ),
+        pytest.param(
+            [_short("education, no further detail given", reach=(2015, 2018))],
+            ["The series for education, no further detail given, ends in 2018."],
+            id="name-holding-a-comma",
         ),
         # Series of no size stated are named in the order of their refs.
         pytest.param(

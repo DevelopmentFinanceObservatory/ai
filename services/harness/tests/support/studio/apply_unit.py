@@ -191,6 +191,7 @@ def described_component(
 
 # The name of each place the fakes serve, by ref.
 _PLACE_NAMES = {
+    "country/TGO": "Togo",
     "country/KEN": "Kenya",
     "country/UGA": "Uganda",
     "country/FRA": "France",
@@ -272,8 +273,9 @@ def _part_for(
     places = {"origin": "country/FRA", "destination": "country/KEN"}
     for key, refs in (identity.get("entities") or {}).items():
         side = IDENTITY_KEY_AXES.get(key) or _COLUMN_SIDES.get(key, key)
-        if side in places and len(refs) == 1 and refs[0] in _PLACE_NAMES:
-            places[side] = refs[0]
+        named = [ref for ref in (str(r).removeprefix("dcid:") for r in refs) if ref in _PLACE_NAMES]
+        if side in places and len(refs) == len(named) == 1:
+            places[side] = named[0]
     provider, recipient = (_PLACE_NAMES[places[side]] for side in ("origin", "destination"))
     request = ((identity.get("facets") or {}).get("unit") or {}).get("request")
     served = dict(request) if isinstance(request, Mapping) else _CURRENT_USD
@@ -363,7 +365,7 @@ def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> 
         "current": {"coverage": {"from": 2010, "to": 2024}, "active": True},
         "constant": {
             "coverage": {"from": 2010, "to": 2024},
-            "base_years": {"from": base_years[0], "to": base_years[1]},
+            "base_years": [{"from": base_years[0], "to": base_years[1]}],
             "base_year": base_years[1],
             "edit": {"base": dataset_id, "set": {"unit": constant}},
             "active": False,
@@ -688,14 +690,17 @@ def change_move(title: str, change: Any) -> ChangeMove:
 
 class Places:
     """Route 7's places. It lists the places of the kind each role binds, fails when
-    `down`, and refuses the dataset and role when `refuses`."""
+    `down`, and refuses the dataset and role when `refuses`, as `refusal` where given."""
 
-    def __init__(self, *, down: bool = False, refuses: bool = False) -> None:
+    def __init__(
+        self, *, down: bool = False, refuses: bool = False, refusal: LiveApisError | None = None
+    ) -> None:
         self.asked: list[str] = []
         # The dataset each read listed places for, in order.
         self.datasets: list[str] = []
         self.down = down
         self.refuses = refuses
+        self.refusal = refusal
 
     async def __call__(
         self, *, dataset_id: str, role: str
@@ -706,6 +711,8 @@ class Places:
             raise LiveApisError(status=503, code=None, retryable=True)
         if self.refuses:
             raise LiveApisError(status=400, code="request_invalid", retryable=False)
+        if self.refusal is not None:
+            raise self.refusal
         listed = {
             "destination": (("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
             "origin": (("country/FRA", "France"), ("country/DEU", "Germany")),
@@ -895,11 +902,16 @@ class WindowCopies:
     Any other edit answers 422. `posted` holds each route 5 body, in order.
     `definitions`, where given, is route 6's definition of each dataset it holds, which
     route 6 serves in place of `DEFINITION` and route 5 copies from (`Search.definition`).
+    `described`, where given, changes each part route 4 describes a copy with, in place.
     """
 
     def __init__(
-        self, definitions: Callable[[str], Mapping[str, Any] | None] | None = None
+        self,
+        definitions: Callable[[str], Mapping[str, Any] | None] | None = None,
+        *,
+        described: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
+        self._described = described
         self.posted: list[dict[str, Any]] = []
         self._edits: dict[str, dict[str, Any]] = {}
         self._definitions = definitions
@@ -938,6 +950,8 @@ class WindowCopies:
             years = (window.get("from") or 2010, window.get("to") or 2024)
             identity = {**SERVED_IDENTITY, **_edit_scope({"roles": definition.get("roles") or {}})}
             part = _part_for(identity, copied, years)
+            if self._described is not None:
+                self._described(part)
             described = search_answer({**part, "index": 0}, release=RELEASE)
             return httpx2.Response(200, json=described)
         if request.method == "GET" and path.startswith("/v2/datasets/"):

@@ -25,7 +25,7 @@ from harness.tools.call import OrchestratorCall
 from harness.tools.early import StartEarlyLoad
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
-from harness.turn.slots.units import held_part_records
+from harness.turn.slots.units import held_part_records, prices_in_words
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -174,12 +174,7 @@ def build_search(
         and an `entity_ambiguous` row is resent with the chosen candidate's
         `dcid`, keeping its `text` and `role`.
 
-        A comparison of two categories of one measure ("health versus
-        education aid") is one part per category, each with `separate: true`,
-        and so is any other comparison sent as several parts;
-        search may otherwise merge parts that differ in one category or
-        place into one answer. A total over several categories ("health
-        and education aid") stays one part.
+        The instruction says when several categories or parties share a part.
 
         Returns `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
@@ -233,6 +228,9 @@ def build_search(
             asked=[asked_roles(part) for part in parts] if tied else [],
             held_open=[open_roles(part) for part in parts] if tied else [],
         )
+        for part in digests:
+            if part.get("spec_id") and part.get("spec_block"):
+                prices_in_words(call.state, part["spec_id"], part["spec_block"])
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
         # The digest's `skills`: every skill the result names, as

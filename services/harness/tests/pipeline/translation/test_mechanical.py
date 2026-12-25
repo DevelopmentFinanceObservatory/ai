@@ -26,6 +26,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.search_gap import UNREAD_IN_FULL, Gap
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
+from data_mcp.upstream.errors import UpstreamError
 from fastmcp import FastMCP
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.entry_ends import not_ready
@@ -58,17 +59,19 @@ from harness.pipeline.translation.referral import (
     save_referral,
 )
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
     DatasetRequirement,
+    Entity,
     GrowthRequirement,
     JoinRequirement,
     RankRequirement,
     RequirementSide,
+    SumOfRequirement,
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.held_plan import load_plan, save_plan
@@ -1250,6 +1253,144 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
     workflow = load_plan(context.state).workflow
     assert workflow is not None
     assert [source.entity_refs for source in workflow.sources] == [{"kenya": "country/KEN"}]
+
+
+_ALL_COUNTRIES = frozenset({"country/IND", "country/KEN", "country/NGA"})
+
+
+@pytest.mark.parametrize(
+    ("other", "listed", "of_all", "refused"),
+    [
+        (("India", "country/IND"), {"country/KEN", "country/NGA"}, False, None),
+        (("India", "country/IND"), {"country/KEN", "country/NGA"}, True, None),
+        (("Kenya", "country/KEN"), {"country/KEN", "country/NGA"}, False, "sum_sides_overlap"),
+        (("Kosovo", "country/XKS"), {"country/KEN", "country/NGA"}, False, "sum_members_unstated"),
+        (("India", "country/IND"), set(), False, "sum_members_unstated"),
+        (("India", "country/IND"), None, False, "sum_members_unstated"),
+    ],
+    ids=["outside", "of-every-recipient", "inside", "on-no-list", "region-lists-none", "unread"],
+)
+async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_country_is_outside(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    decision: DecisionFactory,
+    core: TranslatorCore,
+    context_holding: ContextHolding,
+    monkeypatch: pytest.MonkeyPatch,
+    other: tuple[str, str],
+    listed: set[str] | None,
+    of_all: bool,
+    refused: str | None,
+) -> None:
+    """Of the aid to Africa and one country, the share to Africa: two datasets of one family,
+    Africa's read as its published total. Search lists no member of the total, so the graph's
+    list of the region's countries shows whether the sum counts a flow twice. A share of the
+    aid to every recipient (`of_all`) reads a third total, which the graph lists no countries
+    for and no sum adds, so it is not asked for."""
+
+    async def countries(nodes: list[str]) -> dict[str, frozenset[str]]:
+        if set(nodes) != {"africa", "groups/UN"}:
+            raise UpstreamError(status=400, code="request_invalid", detail="no list")
+        if listed is None:
+            raise resolution_error
+        return {"africa": frozenset(listed), "groups/UN": _ALL_COUNTRIES}
+
+    resolution_error = UpstreamError(status=None, code=None, detail="the graph door timed out")
+    monkeypatch.setattr(resolution, "list_countries", countries)
+    name, node = other
+    bound = {
+        SPEC_KENYA: "DACAfrica",
+        SPEC_OTHER: node,
+        SPEC_THIRD: "DACDevelopingCountries",
+    }
+    pins = [
+        decision(slot=slot, fixes=DecisionFixes(source_spec_id=spec))
+        for slot, spec in (
+            ("africa_source", SPEC_KENYA),
+            ("other_source", SPEC_OTHER),
+            *([("all_source", SPEC_THIRD)] if of_all else []),
+        )
+    ]
+    reads = [
+        requirement(
+            id=id_,
+            decision_ids=("measure", slot),
+            entities=[Entity(name=place, role="recipient")],
+            source_spec_id=spec,
+        )
+        for id_, slot, place, spec in (
+            ("africa", "africa_source", "Africa (DAC)", SPEC_KENYA),
+            ("other", "other_source", name, SPEC_OTHER),
+            *([("all", "all_source", "Developing countries", SPEC_THIRD)] if of_all else []),
+        )
+    ]
+    total = SumOfRequirement(
+        id="total",
+        decision_ids=("measure",),
+        left=RequirementSide(input_id="africa"),
+        right=RequirementSide(input_id="other"),
+    )
+    context = context_holding(
+        draft(
+            decisions=[decision(), *pins],
+            evidence_requirements=[
+                *reads,
+                total,
+                share_of("share", *(("total", "all") if of_all else ("africa", "total"))),
+            ],
+        )
+    )
+    africa = [
+        {
+            "about": "where:",
+            "kind": "recipient",
+            "label": "Africa (DAC)",
+            "node": "DACAfrica",
+            "origin": "asked",
+            "total_of": "africa",
+        },
+        {"kind": "recipient", "label": "Africa (DAC)", "node": "africa", "origin": "asked"},
+    ]
+    named = {
+        "kind": "recipient",
+        "label": "Developing countries",
+        "node": "DACDevelopingCountries",
+        "origin": "asked",
+    }
+    every = [{**named, "about": "where:", "total_of": "DACDevelopingCountries"}, named]
+    blocks = {
+        SPEC_KENYA: held_block(
+            SPEC_KENYA, "aid to Africa", years=(2015, 2024), places=(), names=africa
+        ),
+        SPEC_OTHER: held_block(SPEC_OTHER, f"aid to {name}", years=(2015, 2024), places=[other]),
+        SPEC_THIRD: held_block(
+            SPEC_THIRD, "aid to all", years=(2015, 2024), places=(), names=every
+        ),
+    }
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {
+            spec: PinSource(
+                block=block,
+                definition={**DEFINITION, "roles": {"recipient": [bound[spec]]}},
+                settled=True,
+            )
+            for spec, block in blocks.items()
+        },
+    )
+
+    result = await run_translate(context.state, core=core)
+
+    if refused is None:
+        assert result["outcome"] == "ok", result
+        return
+    assert result["referral"]["kind"] == ReferralKind.REQUIREMENT_NEEDS_REPAIR.value, result
+    assert result["referral"]["constraint"] == refused
+    [told] = translation_problems(result["referral"])
+    assert told["say"].endswith(".")
+    assert (f"whether Africa (DAC) holds {name}" in told["say"]) is (
+        refused == "sum_members_unstated"
+    )
 
 
 @pytest.mark.parametrize(

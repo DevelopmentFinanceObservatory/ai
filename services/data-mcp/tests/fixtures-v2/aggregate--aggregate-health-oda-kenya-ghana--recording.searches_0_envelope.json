@@ -136,7 +136,6 @@
       "coverage": {
         "from": 2020,
         "kind": "exact",
-        "places": 37,
         "rows": 1573,
         "rows_exact": true,
         "series": 620,

@@ -43,6 +43,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
+from types import MappingProxyType
 from typing import Annotated, Any, cast
 
 from common.canonical import canonical_digest
@@ -239,7 +240,9 @@ def _keeps_word(dimension: RoleDimension, word: BreakdownWord) -> bool:
     return dimension.role is not None and same_party(flow_word(word), dimension.role)
 
 
-def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
+def roles_not_kept(
+    plan: Plan, *, read_whole: Mapping[int, Collection[BreakdownWord]] = MappingProxyType({})
+) -> dict[int, tuple[BreakdownWord, ...]]:
     """Each ask of `plan.ask_breakdowns` whose answer drops a party it breaks down by, with those parties.
 
     An output keeps a party when a role dimension of its shape does
@@ -248,7 +251,10 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     that role, or with none for `country`, carried to the output as the
     shape algebra carries it
     (`frame_shapes`). An output is one flow, with one party on each side,
-    so side decides. The
+    so side decides. `read_whole` holds the parties of an ask read as one set's
+    figure, a region's or a group's, which no output keeps: a plan names a set and
+    a country alike, and admission tells them apart by the pinned sources
+    (`harness.agents.planner.submit.pins.sets_read_whole`). The
     parties of one ask are one result, so an answer keeps the breakdown when
     one of its outputs keeps every party at once; an output per party keeps
     none of the pairs. Otherwise the parties dropped are the ones the output
@@ -266,7 +272,8 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
             tuple(
                 word
                 for word in breakdown.by
-                if not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
+                if word in read_whole.get(breakdown.ask, ())
+                or not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
             )
             for output in outputs.get(breakdown.ask, ())
         ]
@@ -275,14 +282,17 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     return dropped
 
 
-def _check_asks_keep_their_parties(plan: Plan) -> None:
+def check_asks_keep_their_parties(
+    plan: Plan, *, read_whole: Mapping[int, Collection[BreakdownWord]] = MappingProxyType({})
+) -> None:
     """Reject a plan whose answer to an ask drops a party the ask breaks down by.
 
     Each breakdown names an ask the brief lists, once. An answered ask whose
     answer drops a party, or keeps its parties only in separate outputs
     (`roles_not_kept`), needs a `BREAKDOWN_NOT_KEPT`
     decline naming it, since a decline under another code names another part
-    of the ask. Without one the plan raises `AskRoleDroppedError`.
+    of the ask. Without one the plan raises `AskRoleDroppedError`. `Plan` validation
+    knows no `read_whole`; admission checks again with it.
     """
     asks, breakdowns = plan.asks, plan.ask_breakdowns
     numbers = [breakdown.ask for breakdown in breakdowns]
@@ -297,7 +307,7 @@ def _check_asks_keep_their_parties(plan: Plan) -> None:
     answer_numbers = {answer.ask for answer in plan.answered}
     dropped = {
         number: roles
-        for number, roles in roles_not_kept(plan).items()
+        for number, roles in roles_not_kept(plan, read_whole=read_whole).items()
         if number in answer_numbers and number not in exempt
     }
     if dropped:
@@ -354,7 +364,7 @@ def check_wholes_span_their_totals(
     donor-keyed pool of one under an ask over no party, still loads, and an
     amendment leaving its shares as stored is admitted.
     An ask listing a party in `by` is answered by an output keeping it
-    (`_check_asks_keep_their_parties`), which an unkeyed share does not.
+    (`check_asks_keep_their_parties`), which an unkeyed share does not.
 
     Each entity is compared by the graph refs `refs` resolves it to, given
     the dataset requirement its side reads, `None` through any other kind,
@@ -1477,7 +1487,7 @@ class Plan(StrictModel):
         requirement the plan states, one another reads included
         (`check_asks_accounted`), and an answer keeps in one output every
         party its ask breaks down by unless that part is declined
-        (`_check_asks_keep_their_parties`), and a share or quotient answering
+        (`check_asks_keep_their_parties`), and a share or quotient answering
         an ask that totals across a party divides by a whole spanning more
         than the numerator's own members of it, on the parties the ask's
         `over` names (`check_wholes_span_their_totals`; admission also checks
@@ -1534,7 +1544,7 @@ class Plan(StrictModel):
         check_asks_accounted(
             self.asks, self.answered, self.declined, self.dropped_asks, self.evidence_requirements
         )
-        _check_asks_keep_their_parties(self)
+        check_asks_keep_their_parties(self)
         check_wholes_span_their_totals(self)
         check_asks_across_years(self.asks, self.asks_across_years)
         self._translation_and_workflow_agree()

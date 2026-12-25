@@ -20,6 +20,7 @@ from harness.plan.search.groups import (
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import (
     ReadingSetBy,
+    ResolvedGroup,
     SelectedSource,
 )
 
@@ -40,21 +41,68 @@ def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
     They do when a role both sources bind names only countries on each side,
     with no country in common: ODA to Kenya and ODA to Uganda bind
     `destination` to two countries, so no row of one is a row of the other,
-    whatever StatVars they share. A role only one side binds, one a side
-    leaves open, and one bound to anything but countries (a region holds
-    countries) proves nothing.
+    whatever StatVars they share. They do too when one side binds a set's
+    published total alone and the other only countries the graph shows are
+    outside that set (`ResolvedGroup.outside`): ODA to Africa and ODA to India.
+    A role only one side binds, one a side leaves open, and any other region
+    or group proves nothing.
     """
     for role in {entity.role for entity in left.entities} & {
         entity.role for entity in right.entities
     }:
-        if countries_apart(
-            *(
-                {entity.ref for entity in source.entities if entity.role == role}
-                for source in (left, right)
-            )
+        ours, theirs = (
+            {entity.ref for entity in source.entities if entity.role == role}
+            for source in (left, right)
+        )
+        if (
+            countries_apart(ours, theirs)
+            or theirs <= countries_outside(left, role)
+            or ours <= countries_outside(right, role)
         ):
             return True
     return False
+
+
+def bound_total(source: SelectedSource, role: str) -> ResolvedGroup | None:
+    """The named set whose published total is all `source` binds on `role`, by the total's
+    node or the set's own, `None` where it binds anything else there."""
+    bound = {entity.ref for entity in source.entities if entity.role == role}
+    return next(
+        (
+            group
+            for group in source.groups
+            if group.role == role
+            and group.total is not None
+            and bound
+            and bound <= {group.total, group.ref}
+        ),
+        None,
+    )
+
+
+def unlisted_beside(left: SelectedSource, right: SelectedSource) -> str | None:
+    """The question nothing answers where one source binds a set's published total alone and
+    the other binds other parties on the same role: whether the set holds them. `None` where
+    no role is so, or the graph lists the set's countries and they hold one of the parties."""
+    for source, other in ((left, right), (right, left)):
+        for role in dict.fromkeys(entity.role for entity in source.entities):
+            group = bound_total(source, role)
+            beside = [entity for entity in other.entities if entity.role == role]
+            if group is None or not beside or group.inside:
+                continue
+            own = {group.ref, group.total}
+            if any(entity.ref in own for entity in beside):
+                continue
+            names = ", ".join(entity.label for entity in beside)
+            return f"{group.label} holds {names}"
+    return None
+
+
+def countries_outside(source: SelectedSource, role: str) -> frozenset[str]:
+    """The countries the graph shows are outside the total `source` binds on `role`
+    (`bound_total`), none where it binds no total alone."""
+    group = bound_total(source, role)
+    return frozenset(group.outside) if group is not None else frozenset()
 
 
 def countries_apart(left: Collection[str], right: Collection[str]) -> bool:
@@ -458,64 +506,30 @@ def member_digest(dcids: Iterable[str]) -> str:
     return canonical_digest(sorted(dcids))
 
 
-# The code systems that give each aid record one code, with sibling codes adding up to
-# their parent, so the StatVars of a family differing on them alone add up to one figure.
-_RECORD_CODE_SYSTEMS: Final = frozenset(
-    {"crsPurpose", "crsTypeOfFinance", "crsCooperationModality"}
-)
-
-
 def varies_along(source: SelectedSource, prop: str) -> bool:
-    """Whether `source`'s member StatVars state more than one value on `prop`.
-
-    A `/v2` part lists an axis among its `open_axes` only where its definition leaves
-    the property unbound. A definition binding it to several codes, or to one its
-    members widen to descendants, also has members that differ on it (`_bound_apart`).
-    """
-    return any(axis.property == prop for axis in source.open_axes) or prop in _bound_apart(source)
-
-
-def _bound_apart(source: SelectedSource) -> frozenset[str]:
-    """The properties `source`'s definition binds to more than one code: a set of nodes,
-    or a node the part's `expanded_to_children` assumption widens
-    (`SelectedSource.slot_codes`). One code admitted alone, a leaf or an `exact`
-    binding, leaves nothing to vary."""
-    return frozenset(
-        prop for prop, codes in (source.slot_codes or {}).items() if codes is None or len(codes) > 1
-    )
-
-
-def sums_over_bound_codes(source: SelectedSource) -> bool:
-    """Whether `source`'s family states no open axis and differs only on code systems its
-    definition binds to several codes, each giving a record one code
-    (`_RECORD_CODE_SYSTEMS`), as aid for a set of sectors with one type of finance and
-    one modality does. A definition binding any other property to several codes, such as
-    a sex or an aid type, holds different measures."""
-    bound = _bound_apart(source)
-    return not source.open_axes and bool(bound) and bound <= _RECORD_CODE_SYSTEMS
+    """Whether `source`'s member StatVars state more than one value on `prop`: its answer
+    lists the axis, whether its definition leaves the property open or binds it
+    (`OpenAxis.bound`)."""
+    return any(axis.property == prop for axis in source.open_axes)
 
 
 def default_reading(source: SelectedSource) -> StatVarReading:
-    """How a family is read when the plan does not say: summed when every open axis is summable.
+    """How a family is read when the plan does not say: summed when every axis its
+    members differ on is summable, whether its definition leaves the axis open or binds
+    it to several codes (`OpenAxis`).
 
-    A family with no open axis is summed where its definition binds the codes
-    it differs on (`sums_over_bound_codes`). Any other has nothing to sum over, so
+    A family with no axis has nothing to sum over, so
     it reads separately, unless apis's mint adds its members by a declared composite
     (`sums_components`), as it adds DAC2a's bilateral and imputed multilateral
     lines, or splices them by years (`splices_components`), as it serves the
     ONE headline series: those members are parts of one figure, whatever its
-    slots bind. A family with any open axis apis may not sum over (a sex, a
+    slots bind. A family with any axis apis may not sum over (a sex, an aid type, a
     netting basis) reads separately either way, since its members are
     different measures.
     """
     if not all(axis.summable for axis in source.open_axes):
         return StatVarReading.SEPARATE
-    if (
-        source.open_axes
-        or source.sums_components
-        or source.splices_components
-        or sums_over_bound_codes(source)
-    ):
+    if source.open_axes or source.sums_components or source.splices_components:
         return StatVarReading.SUM
     return StatVarReading.SEPARATE
 

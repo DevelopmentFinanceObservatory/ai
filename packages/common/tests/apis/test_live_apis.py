@@ -459,6 +459,41 @@ async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial:
     assert listed == PlaceListing(items=[{"kind": "entity", **kenya}], more=False, partial=partial)
 
 
+@pytest.mark.parametrize("read", ["currency", "base_year", "role"])
+async def test_options_the_engine_refuses_are_asked_for_once(read: str) -> None:
+    """A 422 whose action is `stop` is raised with dfo-apis' reason and never repeated."""
+    detail = "No base year works for constant prices in this currency."
+    refusal = {
+        "type": "https://docs.developmentfinance.org/codes/rate_coverage_gap",
+        "title": "Rate coverage gap",
+        "status": 422,
+        "code": "rate_coverage_gap",
+        "action": "stop",
+        "detail": detail,
+        "cause": "deflator_missing",
+        "params": {"base_years": []},
+    }
+    calls = Calls(
+        off_contract(
+            httpx2.Response(422, json=refusal),
+            reason="the copied contract lists no 422 on route 7",
+        )
+    )
+
+    async with make_client(calls) as client:
+        reads = {
+            "currency": lambda: client.read_currency_options(dataset_id=SPEC),
+            "base_year": lambda: client.read_base_year_options(dataset_id=SPEC, currency="EUR"),
+            "role": lambda: client.read_place_options(dataset_id=SPEC, role="recipient", limit=5),
+        }
+        with pytest.raises(LiveApisError) as raised:
+            await reads[read]()
+
+    error = raised.value
+    assert (error.code, error.detail, error.retryable) == ("rate_coverage_gap", detail, False)
+    assert len(calls.requests) == 1
+
+
 async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
     # Calls repeats its last answer, so a client reading on would never stop.
     calls = Calls(

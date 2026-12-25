@@ -23,7 +23,7 @@ from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.cards.records.chips import basis_line
-from harness.cards.records.plan import PlanRecord
+from harness.cards.records.plan import PlanRecord, PlanSeries
 from harness.cards.records.text import SearchReading, loose_match_notes
 from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.answer_digest import answer_digest
@@ -38,6 +38,7 @@ from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.answer import source_of_answer
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
@@ -320,6 +321,39 @@ async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     assert (
         line
         == "Counted as: gross disbursements, current USD · core contributions to multilaterals."
+    )
+
+
+async def test_an_aligned_input_read_in_another_unit_is_counted_in_that_unit(
+    decision: DecisionFactory,
+) -> None:
+    """A plan reading the compile through its series in constant prices states the total's
+    count in them, as the series' own block labels it."""
+    state, recorded = await _turn_one(decision)
+    record_plan(state, recorded)
+    (compiled,) = [
+        source
+        for source in PlanRecord.model_validate(state[ORCHESTRATOR_PLAN_RECORDS_KEY][-1]).sources
+        if source.spec_id == _MULTILATERAL
+    ]
+    assert compiled.aligned_basis is not None and compiled.aligned_basis.scope_options is not None
+    constant = PartAlternatives.model_validate_json(
+        compiled.aligned_basis.scope_options.model_dump_json().replace(
+            "current USD", "constant 2024 USD"
+        )
+    )
+    # The series the plan retrieves serves the compile `spec_compile` names.
+    priced = PlanRecord.from_plan(
+        recorded,
+        aligned_from={"spec_compile": [_TOTAL]},
+        aligned_bases={"spec_compile": compiled.aligned_basis},
+        series={_MULTILATERAL: PlanSeries("spec_compile", constant)},
+    )
+
+    line = basis_line([], specs={}, plans=[priced.model_dump(mode="json")])
+
+    assert line == (
+        "Counted as: gross disbursements, constant 2024 USD · core contributions to multilaterals."
     )
 
 

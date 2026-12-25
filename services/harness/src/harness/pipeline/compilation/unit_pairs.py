@@ -11,22 +11,24 @@ with numerator and denominator with denominator. A `share_of` writes per
 cent and a relative growth a fraction of the start value, so each ends what
 the frame carries from the retrievals behind it. `harness.pipeline.compilation.compile` reads a
 side's unit through `frame_unit_source`, and `unit_groups` names the
-retrievals each pairing operation needs in one unit, for
-`harness.turn.price_gate.price_plan_reads`.
+retrievals each pairing operation needs in one unit, and `quotient_sides` those on
+each side of a division, for `harness.turn.price_gate.price_plan_reads`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import cast
 
+from harness.pipeline.compilation.shapes import operation_inputs
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
     GrowthOperation,
+    JoinOperation,
     Operation,
     QuotientOfOperation,
     RankOperation,
@@ -184,3 +186,67 @@ def unit_groups(operations: Mapping[str, Operation]) -> tuple[frozenset[str], ..
         )
         groups.extend(group for group in parts if len(group) > 1)
     return tuple(groups)
+
+
+def money_read(
+    operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
+) -> frozenset[str]:
+    """The requirements of `money`, those whose retrieved unit is one of money, in whose unit
+    the figures at `op_id` are: those the frame carries (`unit_shape`), or both sides' of a
+    comparison or a join. A quotient's figures are in its numerator's unit where nothing below
+    is money, as aid per person, and in none where both are. A share has none."""
+    operation = operations.get(op_id)
+    if isinstance(operation, CompareOperation):
+        sides = (operation.left.input, operation.right.input)
+    elif isinstance(operation, JoinOperation):
+        sides = (operation.left, operation.right)
+    else:
+        shape = unit_shape(operations, op_id)
+        if shape is None:
+            return frozenset()
+        if isinstance(shape, ComposedShape):
+            if any(each in money for each in shape.denominator):
+                return frozenset()
+            shape = shape.numerator
+        return frozenset(each for each in shape if each in money)
+    return frozenset().union(*(money_read(operations, side, money=money) for side in sides))
+
+
+def money_taken(
+    operations: Mapping[str, Operation], op_id: str, *, money: Container[str]
+) -> frozenset[str]:
+    """The requirements of `money` that the figures at `op_id` are worked out from, whatever
+    unit the figures are in: both amounts of a ratio, whose own unit is none (`money_read`)."""
+    operation = operations.get(op_id)
+    if operation is None:
+        return frozenset()
+    if isinstance(operation, RetrieveOperation):
+        read = operation.requirement_id
+        return frozenset({read}) if read in money else frozenset()
+    return frozenset().union(
+        *(money_taken(operations, each, money=money) for each in operation_inputs(operation))
+    )
+
+
+def quotient_sides(
+    operations: Mapping[str, Operation],
+) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """The dataset requirements whose units the numerator and the denominator of each
+    `quotient_of` carry (`unit_shape`), where each side carries some. A side in a unit an
+    operation writes, or in a composed one, carries none to hold to the other's."""
+    sides = []
+    for operation in operations.values():
+        if not isinstance(operation, QuotientOfOperation):
+            continue
+        numerator, denominator = (
+            unit_shape(operations, side.input)
+            for side in (operation.numerator, operation.denominator)
+        )
+        if (
+            isinstance(numerator, frozenset)
+            and isinstance(denominator, frozenset)
+            and numerator
+            and denominator
+        ):
+            sides.append((numerator, denominator))
+    return tuple(sides)

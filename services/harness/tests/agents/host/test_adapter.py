@@ -105,6 +105,7 @@ from harness.plan.state.plan_slots import (
     ALIGNMENTS_STATE_KEY,
     AMENDMENT_ENTRY_SLOT,
     ASKS_STATE_KEY,
+    EDITED_PRICES_SLOT,
     FULL_HISTORIES_SLOT,
     MAX_PLAN_ROUNDS,
     OPTIONAL_DECLINES_STATE_KEY,
@@ -145,6 +146,7 @@ from harness.tools.search import _search_context
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import plan_prices
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
     ORCHESTRATOR_DEFINITIONS_KEY,
@@ -3643,7 +3645,8 @@ async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_st
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
     """With a stated-scope reader, a revision reads the turn's words before admission,
-    and words Search cannot read end it there, at the `scope` stage, untranslated."""
+    and words Search cannot read end it there, at the `scope` stage, untranslated. It holds
+    the prices the plan it edits reads its money in for pricing."""
     plan = _translated_plan(decision, requirement, derived_requirement)
     read: list[Sequence[str]] = []
     translated: list[Any] = []
@@ -3657,10 +3660,11 @@ async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_st
         return {"outcome": "ok"}
 
     adapter = served_planner(ScriptedGenai([]), translate=translate, stated_scope=reader)
+    ctx = node_ctx(message="switch")
     token = current_user_message.set("health aid to Kenya")
     try:
         result = await adapter.revise(
-            ctx=node_ctx(message="switch"),
+            ctx=ctx,
             prior_plan=plan.model_dump(mode="json"),
             evidence_requirements=[],
             inherits={},
@@ -3674,6 +3678,9 @@ async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_st
         ProblemCode.STATED_SCOPE_UNREADABLE,
     )
     assert translated == []
+    state = cast(SessionState, ctx.state)
+    prices = EDITED_PRICES_SLOT.read(state)
+    assert prices and prices == plan_prices(state, plan)
 
 
 @pytest.mark.parametrize(

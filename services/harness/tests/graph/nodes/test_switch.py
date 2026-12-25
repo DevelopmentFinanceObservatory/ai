@@ -62,8 +62,9 @@ from harness.graph.nodes import switch as switch_module
 from harness.graph.nodes.approve import offer
 from harness.graph.nodes.plan_done import record_plan
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, SwitchFailedError
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import reading_facts
-from harness.pipeline.evidence.entities import resolve_group
+from harness.pipeline.evidence.entities import named_members, resolve_group
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import Accepted
@@ -120,6 +121,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_SETTLED_KEY,
     PICK_REPLAN_KEY,
 )
+from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
     ServedUnit,
     card_unit_offers,
@@ -1755,6 +1757,122 @@ async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_pla
     assert isinstance(outcome, Accepted), outcome
 
 
+_REGION_SWITCH = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "graph" / "region_switch_france_health_africa.json"
+    ).read_text()
+)
+_MEMBERS_ONLY, _WITH_RESIDUALS = "region:members_only", "region:members_and_residuals"
+
+
+class _RegionSwitched(NamedTuple):
+    """France's health aid to Africa, its region switched (`_switch_the_region`): the
+    segment the switch ran and the dataset the option stored."""
+
+    run: SegmentRun
+    stored: str
+
+
+async def _switch_the_region(
+    engine: AsyncEngine, real_schemas: list[ToolSchema], *, name: str
+) -> _RegionSwitched:
+    """A card pinning France's health aid to Africa's 54 countries
+    (`region_switch_france_health_africa.json`), its recipient named `name`, switched to
+    Africa with the amounts no country is named for. The revision runs the served
+    planner's chain, discovery and compile."""
+    asked, switched = (
+        StubDataset(
+            part=one["part"], definition=one["definition"], made_by=tuple(one.get("made_by", ()))
+        )
+        for one in _REGION_SWITCH["datasets"]
+    )
+    digest = answer_digest(
+        {"parts": [asked.part]},
+        skill_descriptions={},
+        request_parts=_REGION_SWITCH["search"]["parts"],
+        definitions={asked.id: asked.definition},
+    )
+    state: dict[str, Any] = {}
+    store_search(cast(SessionState, state), digest)
+    (summary,) = digest["part_digests"]
+    pinned = PinSource(block=summary["spec_block"], answer=asked.part, settled=True)
+    scoped = scope_choice_decisions({asked.id: pinned})[asked.id]
+    base = scoped_plan(asked.id, _hashed_scope(), schemas=real_schemas)
+    (dataset,) = [r for r in base.evidence_requirements if isinstance(r, DatasetRequirement)]
+    dataset = dataset.model_copy(
+        update={
+            "measure": "health aid",
+            "entities": (
+                Entity(name="France", role="donor"),
+                Entity(name=name, role="recipient", members=True),
+            ),
+            "period": Period(start=2018, end=2022),
+            "decision_ids": tuple(d.slot for d in scoped),
+        }
+    )
+    plan = PlannerPlan.model_validate(
+        {
+            **base.model_dump(),
+            "asks": [_BRIEF],
+            "answered": [{"ask": 0, "outputs": [dataset.id]}],
+            "decisions": scoped,
+            "translation": None,
+            "workflow": None,
+            "evidence_requirements": [dataset],
+        }
+    )
+    planner = _TranslatingPlanner(
+        [{"plan": plan.model_dump(mode="json"), "summary": {}}], schemas=real_schemas
+    )
+    search = SearchStub((asked, switched), edits=_windowed_copies({switched.id: switched}))
+    driver = _driver(engine, planner, search=search, state=state)
+    card = (await _carded(driver)).pause
+    async with serving_apis(search):
+        run = await driver.answer(
+            _answer_switch({"choice_id": _row_id(plan, "region"), "option_id": _WITH_RESIDUALS}),
+            to=card,
+        )
+    return _RegionSwitched(run, switched.id)
+
+
+@pytest.mark.parametrize("name", ["the 54 countries in Africa", "Africa"])
+async def test_a_region_switch_reads_the_named_region_as_what_the_option_counts(
+    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], name: str
+) -> None:
+    """A plan naming Africa by the card's label for its 54 countries, or by the user's
+    word, switches to Africa with its unallocated amounts. dfo-apis describes the stored
+    dataset by its 61 recipients alone, and the revised requirement's Africa is those."""
+    switched = await _switch_the_region(pg_engine, real_schemas, name=name)
+
+    offered = _output_of(switched.run, "switch")
+    assert "switch_failed" not in offered, offered.get("switch_failed")
+    revised = PlannerPlan.model_validate_json(switched.run.cursor.state["plan"])
+    (dataset,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
+    assert dataset.source_spec_id == switched.stored
+    assert revised.workflow is not None
+    (source,) = revised.workflow.sources
+    # Neither the plan nor its source counts the 54 countries the option added to.
+    assert [one.name for one in dataset.entities] == ["France", "Africa"]
+    assert [group.label for group in source.groups] == ["Africa"]
+    stored = _REGION_SWITCH["datasets"][1]["definition"]["roles"]["recipient"]
+    for africa in (name, "the 54 countries in Africa", "Africa"):
+        entity = Entity(name=africa, role="recipient", members=True)
+        assert sorted(one.ref for one in named_members(entity, source)) == sorted(stored)
+
+
+def test_a_switch_moving_no_recipient_renames_neither_of_two_sets_on_that_side() -> None:
+    """A recorded flow to Africa and to developing countries, switched on another axis,
+    keeps each requirement on the set it names."""
+    recorded = (
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures-v2"
+        / "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json"
+    )
+    block = spec_block_view(json.loads(recorded.read_text())["parts"][0])
+
+    assert switch_module._relabelled(block, block) == {}
+
+
 async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_year_it_holds(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
@@ -3274,7 +3392,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
     state = _unit_state(plan, parts=(FK_GROSS,))
     (usd,) = state[ORCHESTRATOR_CURRENCIES_KEY][_READ_RECENT]
-    usd["constant"] |= {"base_years": {"from": 2000, "to": 2020}, "base_year": 2020}
+    usd["constant"] |= {"base_years": [{"from": 2000, "to": 2020}], "base_year": 2020}
     plan_with_2020 = plan.model_copy(
         update={
             "evidence_requirements": tuple(
@@ -3286,7 +3404,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
 
     (currency,) = unit_row_offers(cast(Any, state), plan_with_2020)[_UNIT_SLOT].currencies
 
-    assert (currency.code, currency.base_year_max) == ("USD", 2020)
+    assert (currency.code, currency.base_years[-1].last) == ("USD", 2020)
 
 
 async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_to() -> None:
@@ -3713,7 +3831,7 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
 
     unit = card_unit_offers(ctx.state, card.payload["revision"])[row].model_dump(mode="json")
     (currency,) = unit["currencies"]
-    assert (currency["code"], currency["base_year_max"]) == ("USD", 2020)
+    assert (currency["code"], currency["base_years"][-1]["to"]) == ("USD", 2020)
     assert unit["start"] == {**_USD, "base_year": None}
     # The stored pause is the plan card alone, which a release reading no
     # unit rows still reads back as a plan.

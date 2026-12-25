@@ -145,8 +145,7 @@ _UNIT_OFFER = UnitOffer.model_validate(
                 "code": "USD",
                 "name": "US dollars",
                 "prices": ["current", "constant"],
-                "base_year_min": 2000,
-                "base_year_max": 2023,
+                "base_years": [{"from": 2000, "to": 2023}],
             }
         ],
         "presets": ["USD"],
@@ -2144,11 +2143,17 @@ def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) ->
     assert bool(restored.card.new_plan) is new_plan
 
 
+# The keys of a pending entry, and of its questions, a release whose `UnitOffer` refuses
+# `base_years` reads an offer under. It fails to load a question that holds one there,
+# and drops such a card, so this release stores none.
+_OLD_OFFER_KEYS = frozenset({"unit", "card_units", "frames_units", "frames_unit_questions"})
+
+
 def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_frames() -> None:
     """A unit row's offer marks the emitted frame. An instance rolled back to a
     model without it cannot load a stored card or frame that holds it, so the
-    card and every frame are stored without it, the offers beside them, and
-    restored on load."""
+    card and every frame are stored without it, the offers beside them under keys
+    such an instance does not read, and restored on load."""
     raw = json.loads(
         (
             Path(__file__).parents[2]
@@ -2166,6 +2171,7 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
 
     stored = [entry["card"], *entry["frames"]]
     assert all("unit" not in d for frame in stored for d in frame.get("decisions") or ())
+    assert _OLD_OFFER_KEYS.isdisjoint(entry)
     assert (restored.card, restored.frames) == (card, (note, card))
 
 
@@ -2497,7 +2503,8 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     (kept,) = entry["questions"]
     assert (kept["input"], kept["native_input"]) == ("single_select", "unit")
     assert list(kept["options"]) == whole
-    assert "frames_units" not in entry
+    assert "frames_unit_offers" not in entry
+    assert _OLD_OFFER_KEYS.isdisjoint([*entry, *kept])
     assert restored.frames == (note, asked)
     assert restored.questions == (question,)
     # A page sent the stored form, as a release with no unit question serves it,
@@ -4974,7 +4981,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     spec_id = block["spec_id"]
     part = described(block)
     for name in part["names"]:
-        if name["kind"] == "place":
+        if name["kind"] == "place" and name["node"] != "africa":
             name["member_of"] = "africa"
     part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "origin": "asked"})
     source = source_from_spec_block(
@@ -4982,7 +4989,10 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     )
     plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
-    assert source["groups"] == [{"role": "observationAbout", "label": "Africa", "ref": "africa"}]
+    [group] = source["groups"]
+    assert (group["role"], group["label"], group["ref"]) == ("observationAbout", "Africa", "africa")
+    assert "country/KEN" in group["members"]
+    assert "africa" not in group["members"]
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn.plans = [plan_json]
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -72,10 +73,13 @@ from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, is_code_written
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, Plan
-from harness.plan.model.requirements import Unit
+from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
+    ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_STATE_KEY,
+    PIN_SOURCES_SLOT,
+    PIN_SOURCES_STATE_KEY,
     windowed_origins,
 )
 from harness.settings import Settings
@@ -106,6 +110,7 @@ from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
+    base_program,
 )
 from ...support.agents.planner_host import node_ctx
 from ...support.turn.turn_store import (
@@ -279,6 +284,215 @@ async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
     _same_plan(readings, _stated_proposal(after, turn.state), lower(stored, readings))
 
 
+@pytest.mark.parametrize(
+    "task",
+    [
+        "series-gdp-ghana",
+        "growth-absolute-debt-zambia",
+        "comparison-debt-stock-gdp-ghana",
+        "filter-donors-above-10b-2021",
+        "filter-donors-above-200m-kenya",
+        "filter-gdp-above-trillion-2022",
+    ],
+)
+async def test_an_ask_that_names_the_money_served_stands_word_for_word(task: str) -> None:
+    turn = await _Turn.open(task)
+    await turn.script([[("plan", await base_program(task))]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+
+    plan = _plan(turn)
+    (ask,) = plan.asks
+    assert "US dollars" in ask
+    assert plan_display.shown_asks(plan) == [ask]
+    assert plan_display.card_title(plan) == ask
+
+
+async def test_a_switch_and_its_reverse_end_at_the_first_plans_data() -> None:
+    """From the sum to the mean and back, the plan reading its series as a priced copy."""
+    turn = await _Turn.open(ZAMBIA)
+    await turn.script([[("plan", ZAMBIA_DEBT)]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+    first = _plan(turn)
+    for chosen in ("mean", "sum"):
+        done = await turn.run(_pick_input(turn, _plan(turn), "debt_total_years", chosen))
+        assert isinstance(done, Next) and done.label == "ok", done
+
+    last = _plan(turn)
+    pins = [
+        [
+            each.source_spec_id
+            for each in plan.evidence_requirements
+            if isinstance(each, DatasetRequirement)
+        ]
+        for plan in (first, last)
+    ]
+    assert pins[0] == pins[1]
+    stored = load_program(turn.state, last)
+    assert stored is not None
+    readings = Readings.from_state(turn.state, plan=last)
+    _same_plan(readings, _stated_proposal(last, turn.state), lower(stored, readings))
+
+
+_FRANCE_TO_AFRICA = {
+    "steps": [
+        {
+            "id": "aid",
+            "op": "read",
+            "spec": "spec_0caa662b5124e6afc2747579a3375dea",
+            "from": "2015",
+            "to": "2022",
+            "ask": [0],
+        }
+    ],
+    "declined": [{"ask": 0, "why": "breakdown_not_kept"}],
+}
+
+
+async def test_a_switch_of_a_plan_reading_a_region_whole_declines_the_breakdown() -> None:
+    """A plan recorded without the decline of an ask by recipient over a region's own figure
+    takes it with the switch, and with the next one, since no model answers a refusal. The
+    card and the stored program state it."""
+    turn = await _Turn.open("series-france-oda-africa")
+    ASK_BREAKDOWNS_SLOT.write(turn.state, [{"ask": 0, "by": ["recipient"]}])
+    turn.state[ASKS_ACROSS_YEARS_STATE_KEY] = [0]
+    await turn.script([[("plan", _FRANCE_TO_AFRICA)]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+    declining = _plan(turn)
+    program = load_program(turn.state, declining)
+    assert program is not None
+    before = declining.model_copy(update={"declined": ()})
+    turn.state["plan"] = before.model_dump_json()
+    store_program(turn.state, before, program.model_copy(update={"declined": ()}))
+
+    for chosen in ("mean", "sum"):
+        done = await turn.run(_pick_input(turn, _plan(turn), "aid_total_years", chosen))
+
+        assert isinstance(done, Next) and done.label == "ok", done
+        after = _plan(turn)
+        assert after.declined == declining.declined
+        assert [answer.ask for answer in after.answered] == [0]
+        [asked] = steps_.ask_rows(after)
+        assert asked["declined"] == "breakdown_not_kept"
+        stored = load_program(turn.state, after)
+        assert stored is not None and stored.declined == program.declined
+
+
+@pytest.mark.parametrize("by", ["recipient", "donor"])
+async def test_a_switch_to_a_dataset_naming_no_party_keeps_what_the_plan_settled(by: str) -> None:
+    """A count a switch moves to can be on record with no names. The plan then keeps the decline
+    of a region's own figure, and leaves out the donor its first read showed to be one country."""
+    turn = await _Turn.open("series-france-oda-africa")
+    ASK_BREAKDOWNS_SLOT.write(turn.state, [{"ask": 0, "by": [by]}])
+    turn.state[ASKS_ACROSS_YEARS_STATE_KEY] = [0]
+    [read] = _FRANCE_TO_AFRICA["steps"]
+    total = {"id": "total", "op": "aggregate", "of": "aid", "ask": [0]}
+    steps = [read] if by == "recipient" else [read | {"ask": []}, total]
+    declined = _FRANCE_TO_AFRICA["declined"] if by == "recipient" else []
+    await turn.script([[("plan", {"steps": steps, "declined": declined})]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+    before = _plan(turn)
+    shown = PIN_SOURCES_SLOT.read(turn.state)
+    unnamed = {spec: json.loads(source.model_dump_json()) for spec, source in shown.items()}
+    turn.state[PIN_SOURCES_STATE_KEY] = _without_names(unnamed)
+
+    after = await _aid_revised(turn, before)
+
+    assert (after.declined, after.ask_breakdowns) == (before.declined, before.ask_breakdowns)
+
+
+@pytest.mark.parametrize("starts", ["total", "members"])
+async def test_a_switch_between_a_regions_total_and_its_members_settles_the_decline(
+    starts: str,
+) -> None:
+    """The region's own figure lists no country and declines the breakdown; a dataset binding
+    its countries lists them and declines nothing. A switch there and back gives the plan and
+    the stored program the first one had."""
+    turn = await _Turn.open("series-france-oda-africa")
+    ASK_BREAKDOWNS_SLOT.write(turn.state, [{"ask": 0, "by": ["recipient"]}])
+    turn.state[ASKS_ACROSS_YEARS_STATE_KEY] = [0]
+    await turn.script([[("plan", _FRANCE_TO_AFRICA)]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+    shown = PIN_SOURCES_SLOT.read(turn.state)
+    total = {spec: json.loads(source.model_dump_json()) for spec, source in shown.items()}
+    sources = {"total": total, "members": _with_two_countries(total)}
+    other = "members" if starts == "total" else "total"
+    if starts == "members":
+        turn.state[PIN_SOURCES_STATE_KEY] = sources["members"]
+        await _aid_revised(turn, _plan(turn))
+    first = _plan(turn)
+    declines = {"total": ["breakdown_not_kept"], "members": []}
+    assert [d.code for d in first.declined] == declines[starts]
+
+    for bound in (other, starts):
+        turn.state[PIN_SOURCES_STATE_KEY] = sources[bound]
+        after = await _aid_revised(turn, _plan(turn))
+
+        assert [d.code for d in after.declined] == declines[bound]
+        assert [answer.ask for answer in after.answered] == [0]
+        stored = load_program(turn.state, after)
+        assert stored is not None and [d.why for d in stored.declined] == declines[bound]
+
+    assert program_key(_plan(turn)) == program_key(first)
+
+
+async def _aid_revised(turn: _Turn, before: Plan) -> Plan:
+    """The plan a switch in code makes of `before` by stating its read `aid` again, recorded
+    with its program as the switch node records them."""
+    reads = _stated_proposal(before, turn.state).evidence_requirements
+    aid = [r for r in reads if r["id"] == "aid"]
+    assert turn.adapter is not None
+    async with turn._conversation():
+        revised = await turn.adapter.revise(
+            ctx=turn.ctx,
+            prior_plan=before.model_dump(mode="json"),
+            evidence_requirements=aid,
+            inherits={},
+        )
+    assert "plan" in revised, revised
+    after = Plan.model_validate(revised["plan"])
+    turn.state["plan"] = after.model_dump_json()
+    repinned_program(turn.state, before, after, aid)
+    return after
+
+
+def _with_two_countries(value: Any) -> Any:
+    """`value`, stored sources reading Africa as its published total, reading it as two of its
+    countries."""
+    if isinstance(value, list):
+        return [_with_two_countries(one) for one in value]
+    if not isinstance(value, dict):
+        return value
+    found = {key: _with_two_countries(one) for key, one in value.items()}
+    countries = {"country/ETH": "Ethiopia", "country/KEN": "Kenya"}
+    if isinstance(names := found.get("names"), list):
+        found["names"] = [name for name in names if "total_of" not in name] + [
+            {
+                "kind": "recipient",
+                "node": ref,
+                "label": label,
+                "member_of": "africa",
+                "origin": "asked",
+            }
+            for ref, label in countries.items()
+        ]
+    if isinstance(entities := found.get("entities"), list):
+        found["entities"] = [one for one in entities if one["role"] != "destination"] + [
+            {"role": "destination", "ref": ref, "label": label} for ref, label in countries.items()
+        ]
+    return found
+
+
+def _without_names(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: [] if key == "names" else _without_names(one) for key, one in value.items()}
+    return [_without_names(one) for one in value] if isinstance(value, list) else value
+
+
 async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> None:
     """ "Show them separately" on a sum is an edit of the stored program
     (`harness.agents.host.switch_outcome.switch_outcome`): the sum leaves the program, its two reads
@@ -304,9 +518,10 @@ async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> 
     assert "both" in outcome.revision["removed_evidence_requirements"]
     assert outcome.revision["hold_pick"] is False
     assert turn.adapter is not None
-    revised = await turn.adapter.revise(
-        ctx=turn.ctx, prior_plan=before.model_dump(mode="json"), inherits={}, **outcome.revision
-    )
+    async with turn._conversation():
+        revised = await turn.adapter.revise(
+            ctx=turn.ctx, prior_plan=before.model_dump(mode="json"), inherits={}, **outcome.revision
+        )
     assert "plan" in revised, revised
     after = Plan.model_validate(revised["plan"])
     assert not [r for r in after.evidence_requirements if r.kind == "sum_of"]
@@ -1267,7 +1482,8 @@ async def test_every_switch_the_card_offers_on_a_stored_program_is_applied(fixtu
     assert isinstance(drafted, Next) and drafted.label == "ok", drafted
     assert turn.adapter is not None
 
-    _, offered, met = await _revised_options(turn.adapter, turn.ctx, turn.state, _plan(turn))
+    async with turn._conversation():
+        _, offered, met = await _revised_options(turn.adapter, turn.ctx, turn.state, _plan(turn))
 
     if fixture == "france-shares":
         assert (offered, met) == (0, [])

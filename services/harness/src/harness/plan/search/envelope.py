@@ -195,6 +195,16 @@ def source_from_spec_block(
     update: dict[str, Any] = {}
     try:
         update["bound_refs"] = _BOUND_ENTITIES.validate_python(block.get("_bound_refs", ()))
+        if NAMED_SETS_BLOCK_KEY in block:
+            kept = _NAMED_SETS.validate_python(block[NAMED_SETS_BLOCK_KEY])
+            update["groups"] = (
+                *source.groups,
+                *(
+                    group
+                    for group in kept
+                    if not any(_same_set(group, stated) for stated in source.groups)
+                ),
+            )
         if "_resolved_sources" in block:
             update["resolved_sources"] = tuple(
                 ResolvedSourceMention.model_validate(mention)
@@ -203,6 +213,10 @@ def source_from_spec_block(
     except ValueError as exc:
         raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
     return source.model_copy(update=update)
+
+
+NAMED_SETS_BLOCK_KEY = "_named_sets"
+"""The block key `with_switched_names` keeps the named sets of a switched dataset under."""
 
 
 def readable_source(
@@ -271,6 +285,156 @@ def with_origin_showing_keys(
     return carried
 
 
+def with_switched_names(block: Mapping[str, Any], *, origin: Mapping[str, Any]) -> dict[str, Any]:
+    """`block`, the spec block of the dataset a scope switch stored, with the names its
+    parties had on `origin`, the block of the dataset it was switched from.
+
+    dfo-apis describes a stored dataset by the parties its definition binds, with no
+    words, so a set the question named ("Africa") is no name on it, whatever parties the
+    option moved the set to. The switch changed how the set is counted, not which set was
+    asked for, so for each set `origin` states that `block` does not (`paired_sets`),
+    where `block` binds a party no other set on the role column publishes as its total:
+
+    - the set is kept under `NAMED_SETS_BLOCK_KEY` (`_switched_set`), and names the
+      parties `block`'s own definition binds there, less those totals;
+    - a row of `origin`'s `_bound_refs` naming the set binds those parties, and so does a
+      row for the label `origin` gave it, where the switch changed the label.
+
+    A row naming other parties is kept where `block` binds them too (`_still_names`). A
+    column `block` leaves open keeps no set. A block either side of which is not readable
+    as a source (`readable_source`) is left as it is."""
+    carried = dict(block)
+    named, switched = readable_source(origin), readable_source(block)
+    if named is None or switched is None:
+        return carried
+    sets = [
+        (group, _switched_set(group, named, switched))
+        for group, twin in paired_sets(named.groups, switched.groups)
+        if twin is None and _own_parties(group, switched, beside=named)
+    ]
+    rows = list(switched.bound_refs)
+    held = {row.identity.casefold() for row in rows}
+    relabelled = [
+        BoundEntity(identity=old.label, text=old.label, refs=(old.ref or old.label,))
+        for old, new in sets
+        if new.label != old.label
+    ]
+    for row in (*named.bound_refs, *relabelled):
+        if row.identity.casefold() in held:
+            continue
+        held.add(row.identity.casefold())
+        moved = next(
+            (new for old, new in sets if row.identity == old.label or _names_set(row, old, named)),
+            None,
+        )
+        if moved is not None:
+            parties = _own_parties(moved, switched, beside=named)
+            refs = tuple(dict.fromkeys((moved.ref or row.refs[0], *parties)))
+            rows.append(row.model_copy(update={"refs": refs}))
+        elif _still_names(row, named, switched):
+            rows.append(row)
+    if sets:
+        carried[NAMED_SETS_BLOCK_KEY] = [new.model_dump(mode="json") for _, new in sets]
+    if rows:
+        carried["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
+    return carried
+
+
+def paired_sets(
+    before: Sequence[ResolvedGroup], after: Sequence[ResolvedGroup]
+) -> list[tuple[ResolvedGroup, ResolvedGroup | None]]:
+    """Each set of `before`, a source's, with the set of `after`, a switched source's, that
+    is the same one, or `None` where `after` states none.
+
+    Two sets on one role column are the same where they share a ref, total or registry id.
+    Of the sets so left over, one of `before` and one of `after` alone on their column are
+    the set the switch moved. Several are not told apart, so none of them is paired."""
+    pairs = {
+        at: next((new for new in after if _same_set(old, new)), None)
+        for at, old in enumerate(before)
+    }
+    for at, old in enumerate(before):
+        if pairs[at] is not None:
+            continue
+        olds = [i for i, one in enumerate(before) if one.role == old.role and pairs[i] is None]
+        news = [
+            new
+            for new in after
+            if new.role == old.role and not any(_same_set(one, new) for one in before)
+        ]
+        if len(olds) == len(news) == 1:
+            pairs[at] = news[0]
+    return [(old, pairs[at]) for at, old in enumerate(before)]
+
+
+def _set_ids(group: ResolvedGroup) -> set[str]:
+    """What names `group` itself: its ref, total and registry id."""
+    return {one for one in (group.ref, group.total, group.group_id) if one is not None}
+
+
+def _same_set(one: ResolvedGroup, other: ResolvedGroup) -> bool:
+    return one.role == other.role and bool(_set_ids(one) & _set_ids(other))
+
+
+def _own_parties(
+    group: ResolvedGroup, source: SelectedSource, *, beside: SelectedSource
+) -> tuple[str, ...]:
+    """The refs `source` binds on `group`'s role column, less the totals of the other sets
+    `source` and `beside` state there."""
+    others = {
+        one.total
+        for one in (*source.groups, *beside.groups)
+        if one.role == group.role and not _same_set(one, group)
+    }
+    return tuple(ref for ref in _parties_on(source, group.role) if ref not in others)
+
+
+def _parties_on(source: SelectedSource, role: str) -> tuple[str, ...]:
+    """The refs of the entities `source` binds on the role column `role`, in order."""
+    return tuple(dict.fromkeys(one.ref for one in source.entities if one.role == role))
+
+
+def _names_set(row: BoundEntity, group: ResolvedGroup, source: SelectedSource) -> bool:
+    """Whether `row` names `group`, a set of `source`: by its ref, total or registry id,
+    or as exactly the parties `source` binds there, after the set's own ref if it leads.
+    A set read as its published total is named by no other party."""
+    if _set_ids(group).intersection(row.refs):
+        return True
+    if group.total is not None:
+        return False
+    parties = set(_own_parties(group, source, beside=source))
+    return bool(parties) and parties in (set(row.refs), set(row.refs[1:]))
+
+
+def _switched_set(
+    group: ResolvedGroup, origin: SelectedSource, switched: SelectedSource
+) -> ResolvedGroup:
+    """`group`, a set `origin` states, as `switched` binds it. Over the same parties it is
+    the same set. Over others it keeps its identity, since what Search said of its
+    members and total was said of `origin`'s parties, and its members are the parties
+    `switched` binds. Its label may count those parties
+    ("the 54 countries in Africa"), so it is then labelled by the words of the row that
+    names it ("Africa"), where there is one. The one party `switched` binds is the set's
+    published total, unless it is a member `origin` read the set as."""
+    before = _own_parties(group, origin, beside=origin)
+    now = _own_parties(group, switched, beside=origin)
+    if set(before) == set(now):
+        return group
+    members = () if group.total is not None else before
+    total = now[0] if len(now) == 1 and now[0] not in members else None
+    label = next(
+        (row.text for row in origin.bound_refs if _names_set(row, group, origin)), group.label
+    )
+    return ResolvedGroup(
+        role=group.role,
+        label=label,
+        ref=group.ref,
+        group_id=group.group_id,
+        total=total,
+        members=now if total is None else (),
+    )
+
+
 def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource) -> bool:
     """Whether `row`, a row of the search that served `origin`, names on `block`
     what it names on `origin` (`with_origin_showing_keys`).
@@ -278,8 +442,8 @@ def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource
     The entities it names are compared, `origin`'s and `block`'s own, each with
     its role column: equal and not empty. A row naming none, only a set's ref, published total or registry
     id, names each such set `origin` states: `block` has to state the set on the
-    same role column and bind there exactly the members `origin` binds, and
-    `origin` has to bind at least one.
+    same role column, and read it as the same published total or bind there exactly
+    the members `origin` binds, at least one.
     """
     named = _named_on_roles(origin, row)
     if named:
@@ -299,14 +463,13 @@ def _named_on_roles(source: SelectedSource, row: BoundEntity) -> set[tuple[str, 
 
 def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedSource) -> bool:
     """Whether `block` states `group`, a set of `origin`, on its role column, by
-    the same ref, total or registry id, and binds there exactly the entities
-    `origin` binds, at least one."""
-    keys = {group.ref, group.total, group.group_id} - {None}
-    if not any(
-        other.role == group.role and keys.intersection((other.ref, other.total, other.group_id))
-        for other in block.groups
-    ):
+    the same ref, total or registry id, and reads it as the same published total or
+    binds there exactly the entities `origin` binds, at least one."""
+    same = [other for other in block.groups if _same_set(group, other)]
+    if not same:
         return False
+    if group.total is not None and any(other.total == group.total for other in same):
+        return True
     members = {entity.ref for entity in origin.entities if entity.role == group.role}
     return bool(members) and members == {
         entity.ref for entity in block.entities if entity.role == group.role
@@ -314,3 +477,4 @@ def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedS
 
 
 _BOUND_ENTITIES: TypeAdapter[tuple[BoundEntity, ...]] = TypeAdapter(tuple[BoundEntity, ...])
+_NAMED_SETS: TypeAdapter[tuple[ResolvedGroup, ...]] = TypeAdapter(tuple[ResolvedGroup, ...])

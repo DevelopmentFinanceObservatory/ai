@@ -97,7 +97,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict, cast
 
 from common.mcp.echoed_text import quoted_value
@@ -170,6 +170,7 @@ from harness.plan.search.answer import (
     answer_exact_codes,
     block_source,
     dataset_id,
+    spec_block_view,
 )
 from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.search.dataset_edit import (
@@ -180,6 +181,7 @@ from harness.plan.search.dataset_edit import (
     edited_answer,
     ready_edit,
 )
+from harness.plan.search.envelope import paired_sets, readable_source, with_switched_names
 from harness.plan.search.scope_choices import (
     mark_planner_axes,
     planner_axes,
@@ -637,16 +639,18 @@ async def _described(target: _EditTarget, surface: ToolSurface, *, label: str) -
 @dataclass(frozen=True)
 class _Edited:
     """One source an edit moved: its target, the answer describing the dataset the
-    edit stored, that dataset's id, and the digest the switch stores for it."""
+    edit stored, that dataset's id, the digest the switch stores for it, and `renamed`,
+    the new label of each set the edit gave one, by the label it had."""
 
     target: _EditTarget
     answer: Mapping[str, Any]
     spec_id: str
     digest: dict[str, Any]
+    renamed: Mapping[str, str] = field(default_factory=dict)
 
 
 async def _edited(
-    target: _EditTarget, *, axis: str, option_id: str, label: str, held: PartRecords | None = None
+    target: _EditTarget, *, state: SessionState, axis: str, option_id: str, label: str
 ) -> _Edited:
     """`target` moved to `option_id` on `axis`: the ready edit its part's alternative
     carries, posted as it is to route 5, and the answer describing the dataset it
@@ -654,7 +658,9 @@ async def _edited(
 
     The digest keeps the words of the reading it replaces, records the switched axis as
     `SWITCHED` and every other as the part held it (`settled_after_edit`), and keeps the
-    planner's axes less the switched one.
+    planner's axes less the switched one. Its block keeps the names the switched source's
+    parties had (`harness.plan.search.envelope.with_switched_names`), so a requirement
+    naming "Africa" names what the option counts as Africa.
 
     Raises:
         SwitchFailedError: If the part offers no edit to the option, or dfo-apis did
@@ -682,14 +688,67 @@ async def _edited(
     spec_id = dataset_id(part)
     if spec_id is None:
         raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
-    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
+    digest = await recorded_answer_digest(
+        answer, skill_descriptions={}, held=held_part_records(state)
+    )
     (summary,) = digest.get("part_digests") or [{}]
     summary["variable"] = target.reading.text
     summary["choice_base"] = _choice_base(target.reading)
+    origin = target.block or own_block(state, target.dataset) or spec_block_view(target.part)
+    _keep_names(digest, origin=origin)
     mark_settled_axes(digest, settled_after_edit(before, moved=(axis,)))
     settled = target.reading.planner_axes if target.block is None else planner_axes(target.block)
     mark_planner_axes(digest, set(settled) - {axis})
-    return _Edited(target=target, answer=answer, spec_id=spec_id, digest=digest)
+    return _Edited(
+        target=target,
+        answer=answer,
+        spec_id=spec_id,
+        digest=digest,
+        renamed=_relabelled(origin, summary["spec_block"]),
+    )
+
+
+def _keep_names(digest: dict[str, Any], *, origin: Mapping[str, Any] | None) -> None:
+    """Give the block of `digest`, the answer describing the dataset a switch moves
+    `origin`'s to, the names `origin`'s parties had
+    (`harness.plan.search.envelope.with_switched_names`)."""
+    for summary in digest.get("part_digests") or ():
+        if origin is not None and summary.get("spec_block") is not None:
+            summary["spec_block"] = with_switched_names(summary["spec_block"], origin=origin)
+
+
+def _relabelled(origin: Mapping[str, Any], block: Mapping[str, Any]) -> dict[str, str]:
+    """The label of each named set `block`, a switched dataset's, states, by the label
+    `origin`'s block gives the same set (`paired_sets`), where the two differ."""
+    before, after = readable_source(origin), readable_source(block)
+    if before is None or after is None:
+        return {}
+    return {
+        old.label: new.label
+        for old, new in paired_sets(before.groups, after.groups)
+        if new is not None and new.label != old.label
+    }
+
+
+def _with_set_names(
+    requirement: DatasetRequirement, renamed: Mapping[str, str], *, plan: PlannerPlan
+) -> DatasetRequirement:
+    """`requirement` with each set it names by the label its earlier source gave it named
+    by its switched source's (`renamed`), since the label may count parties the option
+    changed ("the 54 countries in Africa"). A name a calculation of `plan` states too
+    stays, since both name one set."""
+    stated = "".join(
+        one.model_dump_json()
+        for one in plan.evidence_requirements
+        if not isinstance(one, DatasetRequirement)
+    )
+    entities = tuple(
+        entity.model_copy(update={"name": renamed[entity.name]})
+        if entity.name in renamed and json.dumps(entity.name, ensure_ascii=False) not in stated
+        else entity
+        for entity in requirement.entities
+    )
+    return requirement.model_copy(update={"entities": entities})
 
 
 def _choice_base(reading: SearchReading) -> str | None:
@@ -731,7 +790,7 @@ async def _switched_by_edit(
     first = part_alternatives(targets[0].part or {}).option(option_id)
     label = first.label if first is not None else label
     switched = await run_together(
-        _edited(target, axis=axis, option_id=option_id, label=label, held=held_part_records(state))
+        _edited(target, state=state, axis=axis, option_id=option_id, label=label)
         for target in targets
     )
     sources = PIN_SOURCES_SLOT.read(state)
@@ -750,6 +809,7 @@ async def _switched_by_edit(
     codes = {
         item.spec_id: frozenset(answer_exact_codes(item.answer["parts"][0])) for item in switched
     }
+    renamed = {item.spec_id: item.renamed for item in switched}
     stated = statement_of(plan, state)
     moved_to = {item.target.pin: item.spec_id for item in switched if item.target.moved_for is None}
     taken_over = {
@@ -758,7 +818,9 @@ async def _switched_by_edit(
         if item.target.moved_for is not None
     }
     requirements = [
-        repinned(requirement, new, codes[new]).model_dump(mode="json")
+        _with_set_names(
+            repinned(requirement, new, codes[new]), renamed[new], plan=stated
+        ).model_dump(mode="json")
         for requirement in stated.evidence_requirements
         if isinstance(requirement, DatasetRequirement)
         and (
@@ -906,6 +968,7 @@ async def _switched_count(
         new: await _described_count(
             new,
             reading=_reading_of(readings, pin),
+            origin=held.get(pin) or earlier(pin),
             label=label,
             held=held_part_records(cast(SessionState, ctx.state)),
         )
@@ -976,11 +1039,17 @@ def _reading_of(readings: Sequence[SearchReading], pin: str) -> SearchReading | 
 
 
 async def _described_count(
-    dataset: str, *, reading: SearchReading | None, label: str, held: PartRecords | None = None
+    dataset: str,
+    *,
+    reading: SearchReading | None,
+    origin: Mapping[str, Any] | None,
+    label: str,
+    held: PartRecords | None = None,
 ) -> dict[str, Any]:
     """The digest of the route 4 answer describing `dataset`, a count a switch moves a
     pin to (`harness.plan.search.dataset_edit.described_answer`), keeping the words and
-    choice base of `reading`, the pin's reading, where there is one.
+    choice base of `reading`, the pin's reading, where there is one, and the names of
+    `origin`, the pin's block (`_keep_names`).
 
     Raises:
         SwitchFailedError: If dfo-apis did not describe it.
@@ -1003,6 +1072,7 @@ async def _described_count(
         (summary,) = digest.get("part_digests") or [{}]
         summary["variable"] = reading.text
         summary["choice_base"] = _choice_base(reading)
+    _keep_names(digest, origin=origin)
     return digest
 
 
@@ -1234,7 +1304,8 @@ async def _hold_read_sources(
     Admission and the revision's discovery read the re-pinned requirement's
     dataset from that block (`harness.pipeline.translation.discovery`), so a series Search
     answered for scope entries, which a search for its identity alone does
-    not find again, is found."""
+    not find again, is found. Each block keeps the names of the pin it replaces
+    (`_keep_names`), since a read in another unit posts no words."""
     state = cast(SessionState, ctx.state)
     sources = PIN_SOURCES_SLOT.read(state)
     readings = _readings(ctx)
@@ -1251,6 +1322,8 @@ async def _hold_read_sources(
         )
         for result, _ in read.values()
     )
+    for pin, digest in zip(read, digests, strict=True):
+        _keep_names(digest, origin=pin_block(state, pin))
     held: dict[str, PinSource] = {
         result.spec_id: _pin_source(sources.get(pin), digest, reading)
         for (pin, (result, reading)), digest in zip(read.items(), digests, strict=True)
@@ -1287,15 +1360,19 @@ def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoic
                 "That unit is not offered for these figures.", code=_OPTION_UNAVAILABLE
             )
         picked = found
-    if offered_unit_refusal(offer, picked) is not None:
-        raise _unit_unavailable(picked, offer)
+    if (refusal := offered_unit_refusal(offer, picked)) is not None:
+        raise _unit_unavailable(picked, offer, refusal)
     return picked
 
 
-def _unit_unavailable(unit: UnitChoice, offer: UnitOffer) -> SwitchFailedError:
-    """The refusal of a switch to `unit`, which `offer` does not hold or no plan can state."""
+def _unit_unavailable(
+    unit: UnitChoice, offer: UnitOffer, refusal: str | None = None
+) -> SwitchFailedError:
+    """The refusal of a switch to `unit`, which `offer` does not hold, `refusal` saying why
+    (`offered_unit_refusal`), or no plan can state."""
+    why = f": {refusal}" if refusal is not None else ""
     return SwitchFailedError(
-        f"Search does not offer {unit_phrase(unit, offer)} for these figures.",
+        f"Search does not offer {unit_phrase(unit, offer)} for these figures{why}.",
         code=_OPTION_UNAVAILABLE,
     )
 
@@ -1546,10 +1623,10 @@ async def apply_stored_choice(
         )
         switched = await _edited(
             target,
+            state=cast(SessionState, ctx.state),
             axis=choice.axis,
             option_id=option_id,
             label=label,
-            held=held_part_records(cast(SessionState, ctx.state)),
         )
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)

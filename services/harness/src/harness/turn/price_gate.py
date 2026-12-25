@@ -14,18 +14,23 @@ harness's to choose, the read decides (`default` or `default_refused`).
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Container, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
 
 from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.refusal import RetryMode
+from common.mcp.search_gap import Gap
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
+    constant_unit,
+    converts_both_bases,
+    offered_unit_refusal,
     ref_unit,
     served_unit,
     unit_offer,
@@ -50,23 +55,43 @@ from harness.cards.units.series import (
     series_args,
     series_scope,
 )
-from harness.pipeline.compilation.unit_pairs import unit_groups
+from harness.pipeline.compilation.unit_pairs import (
+    money_read,
+    money_taken,
+    quotient_sides,
+    unit_groups,
+)
 from harness.pipeline.contracts import HarnessCode, settled_window
-from harness.pipeline.prices import source_unit
+from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
-from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.pins import (
+    PartNotResolvedError,
+    engine_refusal,
+    resolved_spec,
+    unserved_cause,
+)
+from harness.pipeline.translation.referral import UnitRefused
 from harness.pipeline.window_copy import EDIT_ARG
+from harness.plan.model.decisions import Decision
 from harness.plan.model.plan import Plan, pins_moved
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.alternatives import answered_part
+from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import (
     NO_HELD_CURRENCIES,
     HeldCurrencies,
     read_dataset_definition,
 )
+from harness.plan.search.part_reads import prices_bound, unit_label
+from harness.plan.state.held_plan import stored_source
 from harness.plan.state.plan_slots import (
+    EDITED_PRICES_SLOT,
+    EDITED_PRICES_STATE_KEY,
+    NO_SHARED_UNIT_REASON,
+    PRICES_MOVED_SLOT,
+    UNIT_REFUSED_REASON,
+    UNITS_APART_REASON,
     WINDOWED_PINS_SLOT,
     WindowedPin,
     dataset_window,
@@ -82,20 +107,32 @@ from harness.plan.terms.licence import closed_range
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PRICE_DECISIONS_SLOT,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
+)
 from harness.turn.slots.units import (
+    PartMoney,
+    ShownMoney,
+    choosing_money,
     decide_price,
     held_currency_offers,
+    hold_unshown,
     keep_price_decision,
+    last_money,
+    last_seen,
     own_block,
     price_decision,
+    price_decision_order,
     prices_before_decisions,
     read_price_decision,
     record_unit_default,
     resolve_part,
+    spec_price_decision,
     unit_defaults,
 )
-from harness.wire.units import UnitChoice
+from harness.wire.units import UnitChoice, UnitPrices
 
 logger = logging.getLogger(__name__)
 
@@ -428,11 +465,13 @@ def unit_refusal(
         else "the unit decided for it"
     )
     retry = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.DO_NOT_RETRY
+    way_on = "Fetch it over the scope an earlier fetch used, or answer without it."
+    if retryable:
+        way_on = "Asking again may help: make the same fetch once more, or answer without it."
     return {
         "spec_id": spec_id,
         "refusal": f"This data is served in {words} in this conversation, and it could not be "
-        f"fetched in them over this scope: {reason.rstrip('.')}. Fetch it over the scope "
-        "an earlier fetch used, or answer without it.",
+        f"fetched in them over this scope: {reason.rstrip('.')}. {way_on}",
         "code": HarnessCode.UNIT_NOT_SERVED.value,
         "retry_mode": retry.value,
     }
@@ -523,35 +562,84 @@ _RESTRICTIVE = (AsSearched, SourceOnly, Fixed, Unread, Open)
 class _KeyUnit:
     """The one unit every unstated read of a part is read in, solved for its
     key: `reads`, the plan's reads of it; `decision`, the decision held on
-    it, read once over `keys` (`harness.turn.slots.units.read_price_decision`);
+    it, read once over `keys` (`harness.turn.slots.units.read_price_decision`),
+    and `rank`, its place among the conversation's in the order they were made;
     `verdict`, the first-read verdict over its unstated reads, the most
     restrictive (`_RESTRICTIVE`); `searched`, its searched unit (`_searched`).
-    `unit` is the unit solved, `beside` the requirement it was taken from;
-    `fixed` whether it was settled before pairing; `decided` whether its
-    unit is one the conversation chose, a held `user` or `default` decision
-    or its one stated unit; `pairs` the units operations pair a free key
-    with, each beside the requirement it came from (`None` for a seed);
-    `record` the decision the plan records on it, if any."""
+    `edited` is the unit the plan being edited reads the part in (`plan_prices`).
+    `unit` is the unit solved (`_solved`), `beside` the requirement the user chose it
+    on, if any, and `divided` whether a division of two amounts reads both in it."""
 
     reads: list[_PlanRead]
     keys: tuple[str, ...]
     decision: dict[str, Any] | None
+    rank: int
     verdict: Verdict
     searched: UnitChoice | None
+    edited: UnitChoice | None = None
     unit: UnitChoice | None = None
     beside: str | None = None
-    fixed: bool = False
-    pairs: dict[str, tuple[UnitChoice, str | None]] = field(default_factory=dict)
-    record: dict[str, Any] | None = None
-    decided: bool = False
+    divided: bool = False
 
     @property
     def unstated(self) -> list[_PlanRead]:
         return [read for read in self.reads if read.stated is None]
 
     @property
-    def free(self) -> bool:
-        return not self.fixed and isinstance(self.verdict, Open)
+    def source(self) -> str | None:
+        """Who made the decision held on the part."""
+        return (self.decision or {}).get("source")
+
+    @property
+    def held(self) -> UnitChoice | None:
+        """The unit the conversation holds the part in: its decision's, or for a
+        `default_refused` one the searched unit."""
+        if self.decision is None:
+            return None
+        return self.searched if self.source == "default_refused" else _unit(self.decision)
+
+    @property
+    def worded(self) -> UnitChoice | None:
+        """The unit the question's words fixed for the part's unstated reads (`prices_bound`),
+        as "nominal GDP" does, for this part alone: the user's choice where their own message
+        named them, held as one (`harness.turn.slots.units.prices_in_words`), else a default."""
+        bound = any(prices_bound(read.block) for read in self.unstated)
+        return self.searched if bound and self.held in (None, self.searched) else None
+
+    @property
+    def picked(self) -> UnitChoice | None:
+        """The unit the user chose for the part's unstated reads: picked for it, or named in
+        their message."""
+        return self.held if self.source == "user" else None
+
+    @property
+    def governing(self) -> list[UnitChoice]:
+        """The units the user chose for the part that every other amount of the plan follows:
+        a pick for its data, or one on the plan card that a requirement states. Words that fix
+        the prices of one dataset, a unit the plan states from them included, govern that one
+        alone."""
+        stated = [
+            read.stated
+            for read in self.reads
+            if read.stated is not None
+            and any(s.startswith(USER_PRICES_SLOT_PREFIXES) for s in read.requirement.decision_ids)
+        ]
+        picked = self.picked if self.worded is None else None
+        return stated + [picked for _ in self.unstated[:1] if picked is not None]
+
+    @property
+    def chosen(self) -> list[tuple[UnitChoice, _PlanRead]]:
+        """The units the user chose for the part, each with a read of it: those its
+        requirements state, and the one `picked`."""
+        stated = [(read.stated, read) for read in self.reads if read.stated is not None]
+        picked = self.picked
+        return stated + [(picked, read) for read in self.unstated[:1] if picked is not None]
+
+    @property
+    def undecidable(self) -> bool:
+        """Whether nothing is known of the prices of the part's unstated reads (`Unread`)."""
+        known = self.decision is not None or not self.unstated
+        return not known and isinstance(self.verdict, Unread)
 
 
 @dataclass(frozen=True)
@@ -561,13 +649,15 @@ class UnitNotServed:
     planner; `partners`, the requirements an operation reads it beside whose
     units it was paired with; `retryable` when Search or data-mcp could not
     be reached, and `not_issued` when the planner entry had no time left to
-    call it."""
+    call it. `told` holds its cause and the way on apart from `reason`, and what a decline
+    tells the reader, for a refusal that asking again does not settle."""
 
     requirement_id: str
     reason: str
     partners: tuple[str, ...] = ()
     retryable: bool = False
     not_issued: bool = False
+    told: UnitRefused | None = None
 
 
 @dataclass(frozen=True)
@@ -576,9 +666,10 @@ class PricedPlan:
     part in its part's one unit (`price_plan_reads`), and what to keep once
     the plan compiles (`keep`): the `decisions` its reads make, by part key,
     the `copies` that move a pin to its series, and the `series` that serve
-    the moved reads. A series that is a dataset on record is pinned as
+    the moved reads. A series the plan states as a dataset of its own is pinned as
     itself, with no copy, and its block is held as a found source (`found`),
-    so a later round's translation reads the pin as one on record. `assumed`
+    so a later round's translation reads the pin as one on record. `repriced` tells the reader
+    which figures of an edited plan are in other prices than before (`_repriced`). `assumed`
     holds, by part key, the keys each decision was read over and the
     decision pricing read (`moved`)."""
 
@@ -589,6 +680,7 @@ class PricedPlan:
     copies: tuple[WindowedPin, ...] = ()
     series: tuple[Served, ...] = ()
     found: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    repriced: tuple[str, ...] = ()
     assumed: Mapping[str, tuple[tuple[str, ...], dict[str, Any] | None]] = field(
         default_factory=dict
     )
@@ -617,8 +709,19 @@ class PricedPlan:
             held = read_price_decision(state, keys) if decision is not None else None
             if held is not None and held[1] != key:
                 keep_price_decision(state, key, held[0])
+        before = {key: price_decision(state, key) or {} for key in self.decisions}
         for key, decision in self.decisions.items():
-            decide_price(state, key, decision)
+            keep_price_decision(state, key, decision)
+        hold_unshown(
+            state,
+            [
+                key
+                for key, decision in self.decisions.items()
+                if decision["source"] == "default" and before[key].get("unit") != decision["unit"]
+            ],
+        )
+        if self.repriced or PRICES_MOVED_SLOT.read(state):
+            PRICES_MOVED_SLOT.write(state, list(self.repriced))
         if self.copies:
             pinned = {
                 requirement.source_spec_id
@@ -686,12 +789,8 @@ def _plan_read(
     window = identity_window(source.identity or {})
     scope = {"window": window} if window is not None else None
     read = PartRead(spec_id, source=source, scope=scope)
-    stated = (
-        UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
-        if requirement.unit is not None
-        else None
-    )
-    return _PlanRead(requirement, source, part_unit(state, read, surface), stated)
+    unit = part_unit(state, read, surface)
+    return _PlanRead(requirement, source, unit, _stated_unit(requirement))
 
 
 def _searched(reads: Sequence[_PlanRead]) -> UnitChoice | None:
@@ -712,83 +811,374 @@ def _own_unit(state: SessionState, read: _PlanRead) -> UnitChoice | None:
     return served_unit(block) if block else source_served_unit(read.source)
 
 
-def _key_units(
-    state: SessionState, reads: Sequence[_PlanRead], *, choosing: bool
-) -> dict[str, _KeyUnit] | UnitNotServed:
-    """The plan's reads by part key, each key's decision read once and the
-    unit its unstated reads take before pairing:
+def plan_prices(state: SessionState, plan: Plan | None) -> dict[str, dict[str, Any]]:
+    """The unit `plan`, one the user edits, reads each part of money in, by the part's key and
+    each spec_id it is read under (`harness.plan.state.plan_slots.EDITED_PRICES_SLOT`): the
+    unit a requirement states, else the one its compiled source is served in. None for a plan
+    that never compiled."""
+    if plan is None:
+        return {}
+    origins = windowed_origins(state)
+    units: dict[str, dict[str, Any]] = {}
+    for requirement in plan.evidence_requirements:
+        if not isinstance(requirement, DatasetRequirement):
+            continue
+        source = stored_source(plan, requirement.id)
+        if source is None:
+            continue
+        unit = _stated_unit(requirement) or source_served_unit(source)
+        if unit is None:
+            continue
+        pin = requirement.source_spec_id
+        spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
+        part = resolve_part(state, spec_id, source=source)
+        read_in = unit.model_dump(mode="json", exclude_none=True)
+        units |= dict.fromkeys((part.key, spec_id, source.spec_id), read_in)
+    return units
 
-    - a `user` or `default` decision: its unit, which the conversation
-      fixed (`_KeyUnit.decided`); one whose unit cannot be read refuses on
-      the first unstated read, as `serve_part` refuses any read of such a
-      part, and a key read only in stated units is read as stated;
-    - a `default_refused` decision: the searched unit;
-    - stated reads only: no unit; the key records `default_refused` in its
-      one stated unit where a first read of it would record (`Open` or
-      `AsSearched`, on a part with a part key);
-    - an `Unread` verdict, or any undecided key in a conversation whose
-      parts take no default (`choosing` unset): no unit, nothing recorded,
-      so such a conversation prices the parts the user picked and no other;
-    - an `AsSearched`, `SourceOnly` or `Fixed` verdict: the searched unit,
-      recording `default_refused` for the first two;
-    - an open key with one stated unit: that unit, fixed and recorded
-      `default`;
-    - any other open key is free, for pairing (`_paired`)."""
+
+def plan_money(state: SessionState, plan: Plan, stopped: Container[str]) -> list[PartMoney]:
+    """The money the answers of `plan`, a plan that ran, are in
+    (`harness.pipeline.compilation.unit_pairs.money_read`), less the steps `stopped`. Where
+    they are in none, the money they were worked out from (`money_taken`), marked
+    `ShownMoney.taken`."""
+    if plan.translation is None:
+        return []
+    units = {
+        requirement.id: (requirement, source, unit)
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+        and (source := stored_source(plan, requirement.id)) is not None
+        and (unit := source_served_unit(source)) is not None
+    }
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    ran = [step for step in plan.translation.terminal if step not in stopped]
+    read = {each for step in ran for each in money_read(operations, step, money=units)}
+    taken = not read
+    if taken:
+        read = {each for step in ran for each in money_taken(operations, step, money=units)}
+    origins = windowed_origins(state)
+    money = []
+    for requirement, source, unit in (units[each] for each in units if each in read):
+        pin = requirement.source_spec_id
+        spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
+        window = identity_window(source.identity or {})
+        shown = _shown_money(
+            state,
+            resolve_part(state, spec_id, source=source),
+            spec_id,
+            unit,
+            window=window,
+            stated=requirement.unit is not None,
+        )
+        if taken:
+            shown = shown._replace(shown=ShownMoney(unit=unit, taken=True))
+        money.append(shown)
+    return money
+
+
+def fetched_money(
+    state: SessionState, gated: Gated, spec_id: str, block: Mapping[str, Any] | None
+) -> list[PartMoney]:
+    """The money the figures `gated`, a fetch of the part `spec_id` that `block` describes,
+    returned are in."""
+    scope = gate_scope(gated.args)
+    if gated.served is not None:
+        unit = UnitChoice.model_validate(gated.served.link["unit"])
+    elif _names_unit(scope):
+        unit = _scope_unit(scope)
+    else:
+        unit = served_unit(block) if block else None
+    if unit is None:
+        return []
+    part = resolve_part(state, spec_id, block=block)
+    window = (scope or {}).get("window")
+    return [_shown_money(state, part, spec_id, unit, window=window, stated=_names_unit(scope))]
+
+
+# Any surface: a first read's verdict asks only that Search can be read, as it can wherever a
+# plan is priced.
+_READABLE = cast("ToolSurface", object())
+
+
+def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, ...]:
+    """What the reader is told of the prices of `money`, that of new figures, against those they
+    last saw, in an earlier turn (`last_seen`): a sentence where any is in none of those units,
+    and one where any is in current prices though the conversation holds its data in another
+    unit by default (`_fallen_back`), whatever they last saw. One sentence serves both where
+    they saw a single other unit. Each is followed by the reason, where it is plain
+    (`_why_moved`). A last sentence says which figures keep the prices they last saw, a choice
+    of the user's or a read's own aside (`_by_rule`)."""
+    money = [each for each in money if not each.shown.taken]
+    last = last_seen(state)
+    before = [each.unit for each in last]
+    fallen = [(each, unit) for each in money if (unit := _fallen_back(state, each)) is not None]
+    moved = [each for each in money if before and each.shown.unit not in before]
+    currencies = held_currency_offers(state)
+
+    def words(units: Iterable[tuple[UnitChoice, PartMoney]]) -> str:
+        named: dict[str, str] = {}
+        for unit, of in units:
+            block = of.part.block
+            offer = unit_offer([block], currencies=currencies) if block else None
+            said = unit_phrase(unit, offer)
+            # A part whose offer has no name for the currency words it by its code.
+            if said != unit_phrase(unit) or unit.model_dump_json() not in named:
+                named[unit.model_dump_json()] = said
+        return " and ".join(named.values())
+
+    def said(of: Sequence[PartMoney], rest: str = "") -> str:
+        figures = "These figures are" if len(of) == len(money) else "Some of these figures are"
+        return f"{figures} in {words((each.shown.unit, each) for each in of)}{rest}."
+
+    def because(told: str, of: Sequence[PartMoney]) -> str:
+        return " ".join(filter(None, [told, _why_moved(state, of, money, last)]))
+
+    fell = [each for each, _ in fallen]
+    changed = [each for each in money if each in moved or each in fell]
+    kept = [each for each in money if before and each not in changed and _by_rule(state, each)]
+    which = "some of the last ones shown were" if len(before) > 1 else "the last ones shown were"
+    earlier = "the last calculation took its amounts" if last and last[0].taken else which
+    as_before = [said(kept, f", as {earlier}")] if kept else []
+    if len(before) == 1 and changed and changed == moved:
+        rest = f", while {earlier} in {words([(before[0], moved[0])])}"
+        return (because(said(moved, rest), moved), *as_before)
+    by_default = words((unit, each) for each, unit in fallen)
+    others = [each for each in moved if each not in fell]
+    return (
+        *(
+            [because(said(fell, f", not the {by_default} this data is read in by default"), fell)]
+            if fell
+            else []
+        ),
+        *([because(said(others), others)] if others else []),
+        *as_before,
+    )
+
+
+def _by_rule(state: SessionState, money: PartMoney) -> bool:
+    """Whether `money` is in its unit by the harness's rule: the user did not choose it, and
+    neither the read, the search for it nor an edited plan named it."""
+    unit, part = money.shown.unit, money.part
+    held = price_decision(state, part.key, part.spec_id) or {}
+    return not (
+        held.get("source") == "user"
+        or money.stated
+        or prices_bound(part.block)
+        or _edited_unit(state, part.key) == unit
+    )
+
+
+# Why figures are in the prices they are in, for the reader.
+_CHOSEN_PRICES = "You chose these prices."
+_TREND_PRICES = "They cover several years, which are shown in constant prices by default."
+
+
+def _why_moved(
+    state: SessionState,
+    moved: Sequence[PartMoney],
+    money: Sequence[PartMoney],
+    last: Sequence[ShownMoney],
+) -> str | None:
+    """Why `moved`, some of the `money` of one answer, are in other prices than `last`, the money
+    the reader last saw, where only one rule can have decided it: the user chose each of these
+    units for a part of the answer, or a trend's default did, since all the money shown before
+    was a single year's default and nothing the conversation holds is in these prices.
+    `None` wherever another rule of `_plan_basis` and `_solved` could have."""
+    units = [each.shown.unit for each in moved]
+
+    def chosen(unit: UnitChoice) -> bool:
+        of = [each.part for each in money if each.shown.unit == unit]
+        held = [price_decision(state, part.key, part.spec_id) or {} for part in of]
+        return any(each.get("source") == "user" and _unit(each) == unit for each in held)
+
+    if all(chosen(unit) for unit in units):
+        return _CHOSEN_PRICES
+    shown = [*last, *last_money(state)]
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
+    this_turn = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
+    held = [
+        *(_unit(each) for each in earlier.values()),
+        *(_unit(each) for each in this_turn.values() if each.get("source") == "user"),
+        *map(UnitChoice.model_validate, EDITED_PRICES_SLOT.read(state).values()),
+    ]
+    by_trend = (
+        bool(shown)
+        and all(each.by_default and each.unit.prices is UnitPrices.CURRENT for each in shown)
+        and all(each.trend and each.shown.unit.prices is UnitPrices.CONSTANT for each in moved)
+        and all(_by_rule(state, each) for each in money if each.shown.unit in units)
+        and not any(unit in units for unit in held)
+    )
+    return _TREND_PRICES if by_trend else None
+
+
+def _fallen_back(state: SessionState, money: PartMoney) -> UnitChoice | None:
+    """The unit the conversation holds the part of `money` in by default, where its figures are
+    in current prices instead and no read stated them; else `None`."""
+    if money.stated or money.shown.unit.prices is not UnitPrices.CURRENT:
+        return None
+    held = price_decision(state, money.part.key, money.part.spec_id) or {}
+    unit = _unit(held) if held.get("source") == "default" else None
+    return unit if unit != money.shown.unit else None
+
+
+def edited_money(
+    state: SessionState, read: PartRead, unit: UnitChoice, years: tuple[int, int] | None
+) -> PartMoney:
+    """The money a card changed to draw the part of `read` in `unit` over `years` shows."""
+    part = resolve_part(state, read.spec_id, block=read.block)
+    window = years and {"kind": "range", "start_year": years[0], "end_year": years[1]}
+    return _shown_money(state, part, read.spec_id, unit, window=window, stated=False)
+
+
+def _shown_money(
+    state: SessionState,
+    part: Part,
+    spec_id: str,
+    unit: UnitChoice,
+    *,
+    window: Mapping[str, Any] | None,
+    stated: bool,
+) -> PartMoney:
+    """`unit` as an answer showed `part` in over `window`, else over the years the part is
+    served across. It is current `by_default` where the prices were the harness's to choose
+    (`_open`): the user did not choose them, the read did not name them (`stated`), and no
+    earlier choice or trend carried them over (`last_money`)."""
+    scope = {"window": window} if window is not None else None
+    wanted = price_wanted(
+        block=part.block, scope=scope, surface=_READABLE, currencies=held_currency_offers(state)
+    )
+    chosen = (spec_price_decision(state, spec_id) or {}).get("source") == "user"
+    carried = any(each.unit == unit and not each.by_default for each in last_money(state))
+    by_default = (
+        unit.prices is UnitPrices.CURRENT
+        and _open(wanted)
+        and not (chosen or stated or carried or prices_bound(part.block))
+    )
+    shown = ShownMoney(unit=unit, by_default=by_default)
+    return PartMoney(part, shown, stated=stated, trend=isinstance(wanted, PriceDefault))
+
+
+def _edited_unit(state: SessionState, key: str) -> UnitChoice | None:
+    """The unit the plan being edited reads the part under `key` in (`plan_prices`)."""
+    held = EDITED_PRICES_SLOT.read(state).get(key)
+    return UnitChoice.model_validate(held) if held is not None else None
+
+
+def _stated_unit(requirement: DatasetRequirement) -> UnitChoice | None:
+    """The unit `requirement` states."""
+    if requirement.unit is None:
+        return None
+    return UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
+
+
+def _key_units(
+    state: SessionState, reads: Sequence[_PlanRead]
+) -> dict[str, _KeyUnit] | UnitNotServed:
+    """The plan's reads by part key, each key's decision read once. A `user` or `default`
+    decision whose unit cannot be read refuses the first unstated read, as `serve_part`
+    refuses any read of such a part."""
     by_key: dict[str, list[_PlanRead]] = {}
     for read in reads:
         by_key.setdefault(read.part.key, []).append(read)
+    order = price_decision_order(state)
     keyed: dict[str, _KeyUnit] = {}
     for key, of_part in by_key.items():
         unstated = [read for read in of_part if read.stated is None]
         spec_ids = (s for read in of_part for s in (read.part.spec_id, read.source.spec_id))
         keys = tuple(dict.fromkeys((key, *spec_ids)))
         held = read_price_decision(state, keys)
-        verdict = _most_restrictive([read.unit.verdict for read in unstated])
-        entry = _KeyUnit(of_part, keys, held[0] if held else None, verdict, _searched(of_part))
-        keyed[key] = entry
-        decision = entry.decision
-        source = (decision or {}).get("source")
-        if source in ("default", "user"):
-            entry.unit, entry.fixed = _unit(cast("dict[str, Any]", decision)), True
-            entry.decided = True
-            if entry.unit is None and unstated:
-                requirement_id = unstated[0].requirement.id
-                return UnitNotServed(
-                    requirement_id,
-                    f"requirement {requirement_id!r} reads data the conversation decided to "
-                    "read in a unit that cannot be read",
-                )
-            continue
-        if source is not None:
-            entry.unit, entry.fixed = entry.searched, True
-            continue
-        stated = {read.stated.model_dump_json(): read for read in of_part if read.stated}
-        if not unstated:
-            entry.fixed = True
-            first = _most_restrictive([read.unit.verdict for read in of_part])
-            if choosing and key.startswith("part_") and isinstance(first, Open | AsSearched):
-                (only,) = stated.values() if len(stated) == 1 else (None,)
-                entry.record = decided(
-                    only.stated if only else None, source="default_refused", reason=_STATED_ONLY
-                )
-            continue
-        if isinstance(verdict, Unread) or not choosing:
-            # A conversation whose parts take no default reads an undecided
-            # part as discovered: no unit, no move, nothing recorded.
-            entry.fixed = True
-            continue
-        if isinstance(verdict, AsSearched | SourceOnly | Fixed):
-            entry.unit, entry.fixed = entry.searched, True
-            if choosing and isinstance(verdict, AsSearched | SourceOnly):
-                reason = verdict.reason if isinstance(verdict, AsSearched) else _SOURCE_ONLY
-                entry.record = decided(entry.unit, source="default_refused", reason=reason)
-            continue
-        if len(stated) == 1:
-            (read,) = stated.values()
-            entry.unit, entry.beside, entry.fixed = read.stated, read.requirement.id, True
-            entry.decided = True
-            entry.record = decided(cast("UnitChoice", read.stated), source="default")
+        entry = keyed[key] = _KeyUnit(
+            of_part,
+            keys,
+            held[0] if held else None,
+            order.index(held[1]) if held else len(order),
+            _most_restrictive([read.unit.verdict for read in unstated]),
+            _searched(of_part),
+            next((unit for spec in keys if (unit := _edited_unit(state, spec))), None),
+        )
+        if entry.source in ("default", "user") and entry.held is None and unstated:
+            requirement_id = unstated[0].requirement.id
+            return UnitNotServed(
+                requirement_id,
+                f"requirement {requirement_id!r} reads data the conversation decided to "
+                "read in a unit that cannot be read",
+            )
     return keyed
+
+
+def _record(key: str, entry: _KeyUnit) -> dict[str, Any] | None:
+    """The decision the plan records on `entry`'s part, so every later read of it takes the
+    unit the plan read it in, `None` for none:
+
+    - on a part held by a `user` or `default` decision, or one nothing is known of: none;
+    - on one a division reads (`divided`): none, since current prices serve the ratio alone;
+    - on one read only in units the plan states: `default_refused`, in its one stated unit,
+      where a first read of it would record;
+    - on one read in its searched unit: `default` where its prices are open,
+      `default_refused` where its first read decides it as searched, and none where no
+      read chooses its prices;
+    - on one read in another unit: `default` in it."""
+    if entry.source in ("default", "user") or entry.undecidable or entry.divided:
+        return None
+    if not entry.unstated:
+        return _stated_record(key, entry)
+    if entry.unit is None:
+        return None
+    if entry.unit != entry.searched:
+        return decided(entry.unit, source="default")
+    return _searched_record(entry.unit, entry.verdict) if entry.decision is None else None
+
+
+def _stated_record(key: str, entry: _KeyUnit) -> dict[str, Any] | None:
+    """`_record` for a part read only in units the plan states."""
+    first = _most_restrictive([read.unit.verdict for read in entry.reads])
+    if entry.decision or not (key.startswith("part_") and isinstance(first, Open | AsSearched)):
+        return None
+    stated = _shared([read.stated for read in entry.reads])
+    return decided(stated[0] if stated else None, source="default_refused", reason=_STATED_ONLY)
+
+
+def _searched_record(unit: UnitChoice, verdict: Verdict) -> dict[str, Any] | None:
+    """`_record` for a part read in `unit`, its searched one, by its first read's `verdict`."""
+    match verdict:
+        case Open():
+            return decided(unit, source="default")
+        case AsSearched(reason=reason):
+            return decided(unit, source="default_refused", reason=reason)
+        case SourceOnly():
+            return decided(unit, source="default_refused", reason=_SOURCE_ONLY)
+        case _:
+            return None
+
+
+def _repriced(keyed: Mapping[str, _KeyUnit], currencies: HeldCurrencies) -> tuple[str, ...]:
+    """A sentence for the reader on each unit the plan moves figures out of that the plan it
+    edits read them in, one the user picked for them aside. It names the data only where the
+    plan leaves other money in the prices it had."""
+    moved: dict[tuple[str, str], list[_KeyUnit]] = {}
+    kept = False
+    for entry in keyed.values():
+        if entry.edited is None or entry.unit is None or not entry.unstated:
+            continue
+        if entry.unit == entry.edited or entry.picked is not None:
+            kept = True
+            continue
+        block = entry.unstated[0].block
+        offer = unit_offer([block], currencies=currencies) if block else None
+        words = (unit_phrase(entry.edited, offer), unit_phrase(entry.unit, offer))
+        moved.setdefault(words, []).append(entry)
+
+    def figures(entries: Sequence[_KeyUnit]) -> str:
+        if not kept and len(moved) == 1:
+            return "the figures"
+        names = dict.fromkeys(entry.unstated[0].requirement.measure for entry in entries)
+        return f"the figures for {' and '.join(names)}"
+
+    return tuple(
+        f"The change to the plan moved {figures(entries)} from {before} to {after}."
+        for (before, after), entries in moved.items()
+    )
 
 
 def _most_restrictive(verdicts: Sequence[Verdict]) -> Verdict:
@@ -797,159 +1187,459 @@ def _most_restrictive(verdicts: Sequence[Verdict]) -> Verdict:
 
 
 def _groups(
-    translation: Translation, keyed: Mapping[str, _KeyUnit]
+    combined: Sequence[Container[str]], keyed: Mapping[str, _KeyUnit]
 ) -> list[list[tuple[str, _PlanRead]]]:
-    """The reads each operation holds to one unit
-    (`harness.pipeline.compilation.unit_pairs.unit_groups`),
-    each with its key, in plan order."""
+    """The reads of each set of requirements an operation holds to one unit, `combined`
+    (`harness.pipeline.compilation.unit_pairs.unit_groups`), each with its key, in plan
+    order."""
     by_requirement = {
         read.requirement.id: (key, read) for key, entry in keyed.items() for read in entry.reads
     }
-    operations = {operation.id: operation for operation in translation.operations}
+    return [[by_requirement[i] for i in by_requirement if i in group] for group in combined]
+
+
+type _Members = list[tuple[str, _PlanRead]]
+
+
+def _divisions(
+    divided: Sequence[tuple[Container[str], Container[str]]], keyed: Mapping[str, _KeyUnit]
+) -> list[tuple[_Members, _Members]]:
+    """The reads of money on each side of each division of money by money, `divided` the
+    requirements on each side
+    (`harness.pipeline.compilation.unit_pairs.quotient_sides`), each with its key. A division
+    by a number that is no money has none, and neither has one of a part by itself, as
+    aid in one year over the same aid in another, whose sides already share the part's
+    one unit."""
+    of_money = {
+        read.requirement.id: (key, read)
+        for key, entry in keyed.items()
+        for read in entry.reads
+        if (read.stated or entry.searched) is not None
+    }
+    divisions = []
+    for sides in divided:
+        numerator, denominator = ([of_money[i] for i in of_money if i in side] for side in sides)
+        keys = {key for key, _ in (*numerator, *denominator)}
+        if numerator and denominator and len(keys) > 1:
+            divisions.append((numerator, denominator))
+    return divisions
+
+
+class _Basis(NamedTuple):
+    """The `unit` a plan reads its amounts of money in, and whether the user `chose` it."""
+
+    unit: UnitChoice
+    chosen: bool
+
+
+def _prevailing(units: Sequence[tuple[int, UnitChoice]]) -> UnitChoice:
+    """The unit a plan takes of several held for its data, each with the rank of its
+    decision: constant prices before current ones, then the latest decided."""
+    return max(units, key=lambda held: (held[1].prices is UnitPrices.CONSTANT, held[0]))[1]
+
+
+def _current(entries: Sequence[_KeyUnit]) -> UnitChoice | None:
+    """Current prices in the currency `entries` are searched in, US dollars where any is;
+    `None` where none is money."""
+    codes = [entry.searched.currency for entry in entries if entry.searched is not None]
+    if not codes:
+        return None
+    return UnitChoice(currency="USD" if "USD" in codes else codes[0], prices=UnitPrices.CURRENT)
+
+
+def _offers(entry: _KeyUnit, unit: UnitChoice, currencies: HeldCurrencies) -> bool:
+    """Whether the part is served in exactly `unit`, or converts into it."""
+    if unit == entry.searched:
+        return True
+    block = entry.unstated[0].block
+    offer = unit_offer([block], currencies=currencies) if block else None
+    return offer is not None and offered_unit_refusal(offer, unit) is None
+
+
+def _followed(last: Sequence[ShownMoney]) -> ShownMoney | None:
+    """The one of `last`, the money the last turn showed, a new plan follows (`_prevailing`)."""
+    if not last:
+        return None
+    unit = _prevailing([(rank, each.unit) for rank, each in enumerate(last)])
+    return next(each for each in last if each.unit == unit)
+
+
+def _wanted(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
+    """The constant units a fetch chooses for the reads of `entries` over several years."""
     return [
-        [by_requirement[i] for i in by_requirement if i in group]
-        for group in unit_groups(operations)
+        read.unit.verdict.wanted.unit
+        for entry in entries
+        for read in entry.unstated
+        if isinstance(read.unit.verdict, Open)
     ]
 
 
-def _member_units(
-    keyed: Mapping[str, _KeyUnit], key: str, read: _PlanRead
-) -> list[tuple[UnitChoice, str]]:
-    """The units a member of an operation is read in: a stated read's own;
-    an unstated read's key's unit, or the units its free key is paired with."""
-    if read.stated is not None:
-        return [(read.stated, read.requirement.id)]
-    entry = keyed[key]
-    if entry.free:
-        return [(unit, read.requirement.id) for unit, _ in entry.pairs.values()]
-    return [(entry.unit, read.requirement.id)] if entry.unit is not None else []
-
-
-def _paired(
-    groups: Sequence[Sequence[tuple[str, _PlanRead]]], keyed: Mapping[str, _KeyUnit]
-) -> None:
-    """Pair each free key with every unit another member of an operation
-    reading it is in, until no pairing adds one; then, while a free key in a
-    group has no unit, seed the first such key in plan order with its
-    searched unit and pair again."""
-
-    def pair() -> None:
-        moved = True
-        while moved:
-            moved = False
-            for members in groups:
-                for key, member in members:
-                    entry = keyed[key]
-                    if not entry.free or member.stated is not None:
-                        continue
-                    for other_key, other in members:
-                        if other is member:
-                            continue
-                        for unit, beside in _member_units(keyed, other_key, other):
-                            if unit.model_dump_json() not in entry.pairs:
-                                entry.pairs[unit.model_dump_json()] = (unit, beside)
-                                moved = True
-
-    pair()
-    while seed := next(
-        (
-            keyed[key]
-            for members in groups
-            for key, member in members
-            if keyed[key].free and not keyed[key].pairs and keyed[key].searched is not None
-        ),
+def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
+    """The unit the first read of a part a fetch makes, `held`, is read in: as in a plan reading
+    it alone, the first of `_alone_in` the part offers, so that a part searched in another
+    currency than the last money shown keeps it; else its searched one."""
+    spec_id = held.part.spec_id
+    read = _PlanRead(
+        DatasetRequirement.model_construct(id=spec_id, source_spec_id=spec_id, decision_ids=()),
+        SelectedSource.model_construct(spec_id=spec_id),
+        held,
         None,
+    )
+    keyed = _key_units(state, [read])
+    assert not isinstance(keyed, UnitNotServed), "an undecided part names no unreadable unit"
+    (entry,) = keyed.values()
+    if entry.searched is None or entry.worded is not None:
+        return entry.searched
+    currencies = held_currency_offers(state)
+    basis = _plan_basis([entry], currencies, last_money(state))
+    if basis is None:
+        return entry.searched
+    return next(
+        (
+            unit
+            for unit in _alone_in(entry, basis, currencies)
+            if unit == entry.edited or _offers(entry, unit, currencies)
+        ),
+        entry.searched,
+    )
+
+
+def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> None:
+    """Hold the part of `read` in `state`, the view of one card change, in the unit the
+    change reads it in: as an edited plan starts from the plan's prices, the change starts from
+    `own`, the unit the card draws, and only the user's choice for the part comes before it
+    (`_fetch_unit`). A decision whose unit cannot be read is left as it is, and
+    `serve_part` refuses by it."""
+    held = part_unit(state, read, None)
+    source = (held.decision or {}).get("source")
+    if source == "user" or (source == "default" and _unit(held.decision or {}) is None):
+        return
+    EDITED_PRICES_SLOT.write(state, {held.part.key: own.model_dump(mode="json")})
+    if (unit := _fetch_unit(state, held)) is not None:
+        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(
+            state,
+            {
+                **ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state),
+                held.part.key: decided(unit, source="default"),
+            },
+        )
+
+
+def _plan_basis(
+    entries: Sequence[_KeyUnit], currencies: HeldCurrencies, last: Sequence[ShownMoney]
+) -> _Basis | None:
+    """The one unit a plan, or a fetch of one part, reads its money, `entries`, in: the unit the user
+    chose for them (`governing`); else the unit the plan it edits reads one in; else the unit
+    the conversation holds one in; else the unit of `last`, those the last turn that showed
+    money used, where each of `entries` offers exactly it; else, as a fetch chooses, constant
+    prices where one with constant prices to offer is read over several years, and current
+    prices where none is. That fetch rule comes first where `last` was only the default for
+    one year and it chooses constant prices.
+    `None` for a plan reading no money."""
+    if chosen := [(entry.rank, unit) for entry in entries for unit in entry.governing]:
+        return _Basis(_prevailing(chosen), True)
+    unworded = [entry for entry in entries if entry.worded is None]
+    for held in (
+        [(entry.rank, entry.edited) for entry in unworded if entry.edited is not None],
+        [(entry.rank, entry.held) for entry in unworded if entry.held is not None],
     ):
-        assert seed.searched is not None
-        seed.pairs[seed.searched.model_dump_json()] = (seed.searched, None)
-        pair()
+        if held:
+            return _Basis(_prevailing(held), False)
+    current = _current(entries)
+    if current is None:
+        return None
+    wanted = _wanted(entries)
+    shown = _followed(last)
+    if shown is not None and not (shown.by_default and wanted):
+        free = [entry for entry in unworded if entry.unstated]
+        if free and all(_offers(entry, shown.unit, currencies) for entry in free):
+            return _Basis(shown.unit, False)
+    if not wanted:
+        return _Basis(current, False)
+    blocks = [
+        block
+        for entry in entries
+        if entry.unstated
+        and (block := entry.unstated[0].block)
+        and converts_both_bases(block, currencies=currencies)
+    ]
+    shared = constant_unit(blocks, currency=current.currency, currencies=currencies)
+    return _Basis(shared or wanted[0], False)
 
 
-def _chosen_by(entry: _KeyUnit) -> str:
-    """Who chose `entry`'s unit, in words: the user, the conversation's
-    default, or the plan's statement beside the part's other reads."""
-    source = (entry.decision or {}).get("source")
-    if source == "user":
-        return "the user picked for its data"
-    if source == "default":
-        return "the conversation decided by default for its data"
-    return "the plan states for its data elsewhere"
+def _alone_in(entry: _KeyUnit, basis: _Basis, currencies: HeldCurrencies) -> list[UnitChoice]:
+    """The units a part no operation combines with another may be read in, best first: the
+    one the plan being edited reads it in, the plan's, then its own. Without a choice of the
+    user's, a part in another currency keeps it and takes the plan's prices in it."""
+    if entry.edited is not None and not basis.chosen:
+        return [entry.edited, *_alone_in(replace(entry, edited=None), basis, currencies)]
+    own = entry.held or entry.searched
+    if own is None:
+        return []
+    if basis.chosen or own.currency == basis.unit.currency:
+        return [basis.unit, own]
+    if basis.unit.prices is UnitPrices.CURRENT:
+        return [UnitChoice(currency=own.currency, prices=UnitPrices.CURRENT), own]
+    block = entry.unstated[0].block
+    constant = (
+        constant_unit([block], currency=own.currency, currencies=currencies) if block else None
+    )
+    return [constant, own] if constant is not None else [own]
 
 
-def _fixed_apart(
-    groups: Sequence[Sequence[tuple[str, _PlanRead]]], keyed: Mapping[str, _KeyUnit]
+def _in_words(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
+    """The units the words of a search fixed for `entries` (`_KeyUnit.worded`), best first."""
+    units = [(entry.rank, unit) for entry in entries if (unit := entry.worded) is not None]
+    if not units:
+        return []
+    best = _prevailing(units)
+    return [best, *(unit for _, unit in units if unit != best)]
+
+
+def _shared(units: Sequence[UnitChoice | None]) -> list[UnitChoice]:
+    """The one unit all of `units` are, or none."""
+    first = units[0] if units else None
+    return [first] if first is not None and all(unit == first for unit in units) else []
+
+
+# The units a part could not be read in, each with the refusal that said so.
+type _Barred = dict[tuple[str, str], UnitNotServed]
+
+
+def _first_served(
+    ladder: Sequence[UnitChoice],
+    members: Mapping[str, _KeyUnit],
+    barred: _Barred,
+    currencies: HeldCurrencies,
+) -> UnitChoice | UnitNotServed:
+    """The first unit of `ladder` that every one of `members` can be read in. One no member
+    is known to lack comes before one that a part lists no way to. The last refusal
+    where every unit is `barred`."""
+
+    def reaches(entry: _KeyUnit, unit: UnitChoice) -> bool:
+        block = entry.reads[0].block
+        return (
+            unit == entry.searched or not block or converts_both_bases(block, currencies=currencies)
+        )
+
+    left = [
+        unit
+        for unit in ladder
+        if not any((key, unit.model_dump_json()) in barred for key in members)
+    ]
+    if not left:
+        return [refusal for (key, _), refusal in barred.items() if key in members][-1]
+    listed = [unit for unit in left if all(reaches(entry, unit) for entry in members.values())]
+    return (listed or left)[0]
+
+
+def _joined_keys(sets: Sequence[set[str]]) -> list[set[str]]:
+    """`sets` of part keys, those sharing a key merged."""
+    merged: list[set[str]] = []
+    for keys in sets:
+        touching = [other for other in merged if other & keys]
+        merged = [other for other in merged if not other & keys]
+        merged.append(keys.union(*touching))
+    return merged
+
+
+def _solved(
+    divisions: Sequence[tuple[_Members, _Members]],
+    groups: Sequence[_Members],
+    keyed: Mapping[str, _KeyUnit],
+    barred: _Barred,
+    *,
+    choosing: bool,
+    currencies: HeldCurrencies,
+    last: Sequence[ShownMoney],
 ) -> UnitNotServed | None:
-    """The refusal of the first operation whose members are fixed in two
-    units, one of them a unit the conversation chose (`_KeyUnit.decided`),
-    which the planner cannot repair by editing the plan's units alone: on
-    an unstated read in that unit, its partners the members in the other.
-    Any other difference is the compiler's to refer, with its own repair."""
-    for members in groups:
-        units: dict[str, list[tuple[_PlanRead, _KeyUnit | None]]] = {}
-        for key, read in members:
-            entry = keyed[key]
-            if read.stated is None and (entry.free or entry.unit is None):
-                continue
-            unit = read.stated if read.stated is not None else entry.unit
-            assert unit is not None
-            chosen = entry if read.stated is None and entry.decided else None
-            units.setdefault(unit.model_dump_json(), []).append((read, chosen))
-        if len(units) < 2:
+    """Settle the unit each part is read in, one for the plan (`_plan_basis`). Parts that
+    operations hold to one unit (`_groups`) or divide (`_divisions`) are read in one:
+
+    - the one unit the user chose for them, or a refusal;
+    - the unit the words of a search fixed for one of them (`_in_words`), else as below;
+    - divided, the unit the conversation holds them all in already, else current prices.
+      Amounts of one year in current prices divide exactly, while constant prices of one
+      base year can come from different deflators, as aid's do from the provider's and debt
+      service's from the recipient's;
+    - combined, the plan's unit, else current prices, else the one unit the parts whose
+      prices no read chooses are served in.
+
+    Any other part is read in the plan's unit, else its own, else current prices. `barred`
+    holds the units a part could not be read in. In a conversation whose parts take no default
+    (`choosing` unset) only the parts with a decision and those divided take a unit."""
+    priced = {
+        key: entry
+        for key, entry in keyed.items()
+        if entry.held is not None
+        or entry.chosen
+        or (entry.searched is not None and not entry.undecidable)
+    }
+    basis = _plan_basis(list(priced.values()), currencies, last)
+    linked = [{key for key, _ in (*top, *bottom)} for top, bottom in divisions]
+    grouped = [{key for key, _ in group} for group in groups]
+    for keys in _joined_keys([*linked, *grouped, *({key} for key in priced)]):
+        members = {key: entry for key, entry in priced.items() if key in keys}
+        if not members or basis is None:
             continue
-        found = next(
-            (
-                (unit, read, chosen)
-                for unit, held in units.items()
-                for read, chosen in held
-                if chosen is not None
-            ),
-            None,
-        )
-        if found is None:
+        entries = list(members.values())
+        divided = any(keys & sides for sides in linked)
+        if not choosing and not divided:
+            for entry in entries:
+                entry.unit = entry.held
             continue
-        unit, read, chosen = found
-        partners = tuple(
-            other.requirement.id
-            for other_unit, held in units.items()
-            if other_unit != unit
-            for other, _ in held
-        )
-        requirement_id = read.requirement.id
+        chosen = {unit.model_dump_json(): (unit, read) for e in entries for unit, read in e.chosen}
+        if len(chosen) > 1:
+            if divided:
+                return _chosen_apart(list(chosen.values()))
+            for entry in entries:
+                own = [entry] if entry.chosen else entries
+                entry.unit = entry.picked or _prevailing(
+                    [(each.rank, unit) for each in own for unit, _ in each.chosen]
+                )
+            tried = ((key, e.unit.model_dump_json()) for key, e in members.items() if e.unit)
+            if refusal := next((barred[pair] for pair in tried if pair in barred), None):
+                return refusal
+            continue
+        current = _current(entries)
+        beside = None
+        if chosen:
+            ((unit, read),) = chosen.values()
+            ladder, beside = [unit], read.requirement.id
+        elif worded := _in_words(entries):
+            ladder = worded if divided else [*worded, basis.unit]
+        elif divided:
+            ladder = _shared([e.edited or e.held or _unopened(e) for e in entries])
+        elif len(entries) > 1:
+            ladder = [basis.unit]
+        else:
+            ladder = _alone_in(entries[0], basis, currencies)
+        if not chosen and (divided or len(entries) > 1):
+            ladder += [current] if current is not None else []
+            if not divided:
+                ladder += _shared([e.searched for e in entries if isinstance(e.verdict, Fixed)])
+        served = _first_served(ladder, members, barred, currencies)
+        if isinstance(served, UnitNotServed) and not chosen and current is not None:
+            served = _first_served([current], members, barred, currencies)
+        if isinstance(served, UnitNotServed):
+            return served
+        for entry in entries:
+            entry.unit, entry.beside, entry.divided = served, beside, divided
+    return _fixed_apart(groups, keyed)
+
+
+def _unopened(entry: _KeyUnit) -> UnitChoice | None:
+    """The searched unit of a part whose prices its first read leaves as searched."""
+    return None if isinstance(entry.verdict, Open) else entry.searched
+
+
+def _chosen_apart(chosen: Sequence[tuple[UnitChoice, _PlanRead]]) -> UnitNotServed:
+    """The refusal of a division whose amounts the user chose two units for, `chosen`."""
+    (first, one), (second, other) = chosen[:2]
+    return UnitNotServed(
+        one.requirement.id,
+        f"the plan divides {one.requirement.id!r}, which the user wants in "
+        f"{unit_phrase(first)}, and {other.requirement.id!r}, wanted in "
+        f"{unit_phrase(second)}, and a ratio needs both in one unit",
+        partners=(other.requirement.id,) if other.requirement.id != one.requirement.id else (),
+        told=_told_apart(
+            f"the user wants its two amounts in {unit_phrase(first)} and in {unit_phrase(second)}",
+            [first, second],
+            ratio=True,
+        ),
+    )
+
+
+# What the planner can do where amounts cannot be combined. No answer to a question of the
+# planner's is read as a choice of prices, so it asks none and the reader is told what to ask for.
+_LEFT_OUT = (
+    "Leave the ratio out and show the two amounts",
+    "Leave the calculation out and show the amounts apart",
+)
+_ASK_CURRENT = "or decline the ask; the reader is told that they can ask for current prices"
+_NO_CURRENT = "or decline the ask; the reader is told that current prices do not work either"
+_DECLINE = "Decline the ask; the reader is told why"
+
+
+def _told_apart(cause: str, units: Sequence[UnitChoice], *, ratio: bool) -> UnitRefused:
+    """What the refusal of a calculation over amounts wanted in `units` tells, for `cause`:
+    current prices are the reader's way on where any amount was wanted in constant ones, and
+    none where they were what failed."""
+    constant = any(unit.prices is UnitPrices.CONSTANT for unit in units)
+    left_out = _LEFT_OUT[0] if ratio else _LEFT_OUT[1]
+    return UnitRefused(
+        cause=cause,
+        way_on=f"{left_out}, {_ASK_CURRENT if constant else _NO_CURRENT}",
+        gap=UNITS_APART_REASON if constant else NO_SHARED_UNIT_REASON,
+    )
+
+
+def _priced_apart(
+    divisions: Sequence[tuple[_Members, _Members]],
+    groups: Sequence[_Members],
+    keyed: Mapping[str, _KeyUnit],
+    moves: _Moves,
+) -> UnitNotServed | None:
+    """The refusal of the first two amounts in constant prices of one base year that an
+    operation divides or combines and Search words in different ones, as "donor prices" on
+    one and "recipient prices" on the other: dfo-apis computes over no amounts deflated by
+    different prices."""
+
+    def read_in(key: str, read: _PlanRead) -> tuple[UnitChoice, str] | None:
+        unit = read.stated or keyed[key].unit
+        if unit is None or unit.prices is not UnitPrices.CONSTANT:
+            return None
+        words = unit_label(moves.blocks.get(read.requirement.id, read.block))
+        return (unit, words) if words is not None else None
+
+    divided = [pair for top, bottom in divisions for pair in itertools.product(top, bottom)]
+    combined = [pair for group in groups for pair in itertools.combinations(group, 2)]
+    for index, ((one_key, one), (other_key, other)) in enumerate([*divided, *combined]):
+        first, second = read_in(one_key, one), read_in(other_key, other)
+        if first is None or second is None or first[0] != second[0] or first[1] == second[1]:
+            continue
+        ratio = index < len(divided)
         return UnitNotServed(
-            requirement_id,
-            f"requirement {requirement_id!r} is read in the unit {_chosen_by(chosen)}, and is "
-            f"combined with {', '.join(map(repr, partners))}, read in another unit; state the "
-            "same unit on both requirements",
-            partners=partners,
+            one.requirement.id,
+            f"the plan {'divides' if ratio else 'combines'} {one.requirement.id!r}, in "
+            f"{first[1]}, {'by' if ratio else 'with'} {other.requirement.id!r}, in {second[1]}, "
+            f"and amounts deflated by different prices make no {'ratio' if ratio else 'total'}",
+            partners=(other.requirement.id,),
+            told=_told_apart(
+                f"its amounts are in {first[1]} and in {second[1]}, deflated by different prices",
+                [first[0]],
+                ratio=ratio,
+            ),
         )
     return None
 
 
-def _two_units(
-    read: _PlanRead, pairs: Mapping[str, tuple[UnitChoice, str | None]]
-) -> UnitNotServed:
-    """The refusal of `read`, whose part operations pair with two units; a
-    seeded unit is the part's own searched unit, and the read is never its
-    own partner."""
-    (first, first_beside), (second, second_beside) = list(pairs.values())[:2]
-    own = read.requirement.id
-
-    def beside(requirement_id: str | None, unit: UnitChoice) -> str:
-        if requirement_id is None or requirement_id == own:
-            return f"its own searched unit, {unit_phrase(unit)}"
-        return f"{requirement_id!r}, read in {unit_phrase(unit)}"
-
-    return UnitNotServed(
-        own,
-        f"requirement {own!r} reads data the plan combines with {beside(first_beside, first)}, "
-        f"and with {beside(second_beside, second)}; one dataset is read in one unit, so those "
-        "calculations cannot all be read in one unit",
-        partners=tuple(
-            requirement_id
-            for requirement_id in dict.fromkeys((first_beside, second_beside))
-            if requirement_id is not None and requirement_id != own
-        ),
-    )
+def _fixed_apart(groups: Sequence[_Members], keyed: Mapping[str, _KeyUnit]) -> UnitNotServed | None:
+    """The refusal of the first operation over amounts the user chose two units for, one of
+    them by a pick (`_KeyUnit.picked`), on the read it was picked for. Two units the plan
+    states are the compiler's to refer, with its own repair."""
+    for members in groups:
+        units = [(read, read.stated or keyed[key].unit) for key, read in members]
+        for key, read in members:
+            unit = keyed[key].picked if read.stated is None else None
+            apart = [other for other, theirs in units if theirs not in (None, unit)]
+            if unit is None or not apart:
+                continue
+            names = tuple(other.requirement.id for other in apart)
+            return UnitNotServed(
+                read.requirement.id,
+                f"requirement {read.requirement.id!r} is read in the {unit_phrase(unit)} the user "
+                f"picked for its data, and is combined with {', '.join(map(repr, names))}, read "
+                "in another unit",
+                partners=names,
+                told=_told_apart(
+                    f"the user wants {read.requirement.id} in {unit_phrase(unit)} and "
+                    f"{', '.join(names)} in another unit",
+                    [each for _, each in units if each is not None],
+                    ratio=False,
+                ),
+            )
+    return None
 
 
 @dataclass(frozen=True)
@@ -962,18 +1652,21 @@ class _Why:
     - `paired`: an operation combines it with `beside`, read in the unit;
     - `stated_elsewhere`: the plan states the unit on `beside`, another read
       of its part that no operation combines with it;
-    - `paired_elsewhere`: its part's unit was paired from `beside`, which an
-      operation combines with another read of the part;
+    - `plan`: the plan reads its amounts of money in the unit;
+    - `divided`: a division of two amounts reads both in the unit, `beside` the read
+      the user chose it for, if any;
     - `form`: it is already in the unit, and moves only to be read by request.
 
     `form` names the member of its operations read by request whose form it
-    takes, if any."""
+    takes, if any, and `combined` says whether an operation combines the read with another
+    amount."""
 
-    unit: Literal["stated", "decided", "paired", "stated_elsewhere", "paired_elsewhere", "form"] = (
+    unit: Literal["stated", "decided", "paired", "stated_elsewhere", "plan", "divided", "form"] = (
         "decided"
     )
     beside: str | None = None
     form: str | None = None
+    combined: bool = False
 
 
 def _not_served(
@@ -982,13 +1675,15 @@ def _not_served(
     because: _Why,
     cause: str,
     *,
+    engine: str | None = None,
     by_request: bool = False,
     retryable: bool = False,
     not_issued: bool = False,
     currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitNotServed:
     """The refusal of `read`, which no series serves in `unit`, by request
-    when `by_request`, for `cause`: naming why it is read there (`_Why`) and,
+    when `by_request`, for `cause`, and `engine`, dfo-apis' own reason, where it gives one:
+    naming why it is read there (`_Why`) and,
     as its partners, the requirements an operation combines it with that
     gave it its unit or form."""
     requirement_id = read.requirement.id
@@ -1005,8 +1700,12 @@ def _not_served(
             why = f"it is combined with {beside!r}, read in {words}"
         case "stated_elsewhere":
             why = "the plan states them for its data elsewhere"
-        case "paired_elsewhere":
-            why = f"its data is combined with {beside!r} elsewhere in the plan, read in {words}"
+        case "plan":
+            why = f"the plan reads its amounts of money in {words}"
+        case "divided":
+            why = "a ratio needs both its amounts in one unit"
+            if beside is not None and beside != requirement_id:
+                why += f", and {beside!r} is wanted in {words}"
         case "form":
             why = f"it is combined with {form!r}, read by request in {words}"
     if form is not None and because.unit != "form":
@@ -1016,14 +1715,21 @@ def _not_served(
         if by_request
         else ("no series serves its data in them")
     )
-    partners = (beside if because.unit == "paired" else None, form)
+    partners = (beside if because.unit in ("paired", "divided") else None, form)
+    why_not = engine or f"no series serves its data in {words}"
+    if because.combined:
+        told = _told_apart(why_not, [unit], ratio=because.unit == "divided")
+    else:
+        gap = f"{UNIT_REFUSED_REASON}{engine}" if engine else Gap.UNIT_NOT_AVAILABLE.value
+        told = UnitRefused(cause=why_not, way_on=_DECLINE, gap=gap)
     return UnitNotServed(
         requirement_id,
         f"requirement {requirement_id!r} must be read in {words}, since {why}, and {served} "
         f"over its years: {cause.rstrip('.')}",
-        partners=tuple(dict.fromkeys(p for p in partners if p is not None)),
+        partners=tuple(dict.fromkeys(p for p in partners if p not in (None, requirement_id))),
         retryable=retryable,
         not_issued=not_issued,
+        told=None if retryable or not_issued else told,
     )
 
 
@@ -1099,7 +1805,6 @@ async def _series_source(
     if held is not None:
         with suppress(ValueError):
             source = await moved_source(read.source, held)
-    on_record = source is not None
     if source is None:
         try:
             resolved = resolved_spec(await edited_part(surface, edit))
@@ -1109,7 +1814,8 @@ async def _series_source(
                 read,
                 unit,
                 because,
-                str(exc),
+                unserved_cause(exc),
+                engine=engine_refusal(exc),
                 by_request=by_request,
                 retryable=exc.retryable and not exc.not_issued,
                 not_issued=exc.not_issued,
@@ -1120,7 +1826,8 @@ async def _series_source(
                 read,
                 unit,
                 because,
-                PART_FAULTS[exc.fault],
+                engine_refusal(exc) or PART_FAULTS[exc.fault],
+                engine=engine_refusal(exc),
                 by_request=by_request,
                 currencies=currencies,
             )
@@ -1129,19 +1836,16 @@ async def _series_source(
                 read, unit, because, str(exc), by_request=by_request, currencies=currencies
             )
         kept = scope_unread(resolved)
-        on_record = own_block(state, source.spec_id) is not None
     link = _wanted_link(read.part.spec_id, None, unit)
-    return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
+    return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit))
 
 
 class _SeriesRead(NamedTuple):
-    """A plan read moved to a series (`_series_source`): the series' `source`, the
-    `served` series to keep, with the route 5 edit that stores it (`Served.edit`), and
-    whether it is a dataset `on_record`."""
+    """A plan read moved to a series (`_series_source`): the series' `source`, and the
+    `served` series to keep, with the route 5 edit that stores it (`Served.edit`)."""
 
     source: SelectedSource
     served: Served
-    on_record: bool
 
 
 def _by_request(source: SelectedSource) -> bool:
@@ -1156,13 +1860,16 @@ class _Moves:
     """The reads a plan's pricing moves to another series, and what keeping
     each move needs: `moved` sources by requirement, `pins` by pinned
     requirement, the `copies` and `series` and the `found` blocks of series
-    on record (`PricedPlan`)."""
+    the plan states (`PricedPlan`), and each moved requirement's series' block (`blocks`).
+    `stated` holds the datasets the plan's requirements state."""
 
+    stated: Collection[str | None]
     moved: dict[str, SelectedSource] = field(default_factory=dict)
     pins: dict[str, str] = field(default_factory=dict)
     copies: list[WindowedPin] = field(default_factory=list)
     series: list[Served] = field(default_factory=list)
     found: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    blocks: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def source_of(self, read: _PlanRead) -> SelectedSource:
         return self.moved.get(read.requirement.id, read.source)
@@ -1189,17 +1896,20 @@ class _Moves:
         )
         if isinstance(priced, UnitNotServed):
             return priced
-        source, served, on_record = priced
+        source, served = priced
         self.moved[read.requirement.id] = source
+        block = served.block if served.block is not None else own_block(state, source.spec_id)
+        if block is not None:
+            self.blocks[read.requirement.id] = block
         if by_request or unit != entry.searched:
             self.series.append(served)
         if read.requirement.source_spec_id is None:
             return served
         self.pins[read.requirement.id] = source.spec_id
-        # A series on record is that dataset, pinned as itself, as admission
-        # pins a copy equal to a dataset on record (`_window_pins`).
-        if on_record:
-            if (block := own_block(state, source.spec_id)) is not None:
+        # A series the plan itself states is that dataset, pinned as itself, since the plan
+        # holds one origin for each pin. Any other is a copy of the read's part.
+        if source.spec_id in self.stated:
+            if block is not None:
                 self.found[source.spec_id] = block
         else:
             self.copies.append(
@@ -1212,6 +1922,43 @@ class _Moves:
                 )
             )
         return served
+
+
+def _scopes_as_served(plan: Plan, blocks: Mapping[str, Mapping[str, Any]]) -> Plan:
+    """`plan` with each scope decision on reads moved to other series worded as those
+    series label its options, so a card row naming the unit names the one served. `blocks`
+    holds each moved read's series' block, by requirement. A decision an unmoved read cites
+    too, or whose options the series do not all label alike and apart, keeps its words."""
+    readers: dict[str, set[str]] = {}
+    for requirement in plan.evidence_requirements:
+        if isinstance(requirement, DatasetRequirement):
+            for slot in requirement.decision_ids:
+                readers.setdefault(slot, set()).add(requirement.id)
+
+    def served(decision: Decision) -> Decision:
+        scope, reads = decision.scope, readers.get(decision.slot, set())
+        if scope is None or not reads or not reads <= blocks.keys():
+            return decision
+        worded = set()
+        for read in reads:
+            options = settled_alternatives(blocks[read])
+            axis = options.axis(scope.axis) if options is not None else None
+            labels = {option.id: option.label for option in axis.options} if axis else {}
+            worded.add(tuple(labels.get(state.option_id) for state in scope.options))
+        (labels, *others) = worded
+        if others or None in labels or len(set(labels)) != len(labels):
+            return decision
+        chosen = labels[decision.options.index(decision.chosen)]
+        return decision.model_copy(
+            update={
+                "options": labels,
+                "chosen": chosen,
+                "rationale": decision.rationale.replace(decision.chosen, cast("str", chosen)),
+            }
+        )
+
+    decisions = tuple(served(decision) for decision in plan.decisions)
+    return plan if decisions == plan.decisions else plan.model_copy(update={"decisions": decisions})
 
 
 def _components(
@@ -1301,11 +2048,9 @@ def _targets(
             unit = read.stated if read.stated is not None else entry.unit
             if unit is not None:
                 unit_of[read.requirement.id] = (read, unit)
-                why_of[read.requirement.id] = (
-                    _Why("stated")
-                    if read.stated is not None
-                    else _key_why(entry, neighbours.get(read.requirement.id, ()))
-                )
+                near = neighbours.get(read.requirement.id, ())
+                why = _Why("stated") if read.stated is not None else _key_why(entry, near)
+                why_of[read.requirement.id] = replace(why, combined=bool(near) or entry.divided)
     own = {rid: _own_unit(state, read) for rid, (read, _) in unit_of.items()}
     # A read whose own source's unit cannot be read cannot be judged in or
     # out of its unit, so pricing settles no form for it or through it.
@@ -1347,7 +2092,7 @@ def _targets(
             if in_unit:
                 forcing_near = [rid for rid in forcing if rid in near]
                 partner = (forcing_near or near)[0]
-                because = _Why("form", form=partner)
+                because = _Why("form", form=partner, combined=True)
             else:
                 because = replace(why_of[requirement_id], form=next(iter(by_request_near), None))
             targets[requirement_id] = _Target(unit, True, because)
@@ -1364,20 +2109,173 @@ def _targets(
 
 
 def _key_why(entry: _KeyUnit, near: Sequence[str]) -> _Why:
-    """Why an unstated read of `entry`'s key, combined by the plan's
-    operations with the requirements `near`, is read in the key's unit: the
-    conversation's decision where no requirement gave it; else the
-    requirement `beside` it was taken from, which an operation combines
-    with the read, or which reads the part elsewhere stating the unit, or
-    which another read of the part is combined with elsewhere."""
-    beside = entry.beside
-    if beside is None:
+    """Why an unstated read of `entry`'s part, combined by the plan's operations with the
+    requirements `near`, is read in the part's unit: a division reads both amounts in it;
+    the conversation holds the part in it; the plan states it on a read of the part
+    elsewhere; an operation combines the read with another part's; or the plan reads its
+    amounts of money in it (`_plan_basis`)."""
+    if entry.divided:
+        return _Why("divided", beside=entry.beside)
+    if entry.held == entry.unit:
         return _Why("decided")
-    if beside in near:
-        return _Why("paired", beside=beside)
-    if any(read.requirement.id == beside for read in entry.reads):
-        return _Why("stated_elsewhere", beside=beside)
-    return _Why("paired_elsewhere", beside=beside)
+    own = {read.requirement.id for read in entry.reads}
+    if entry.beside in own and entry.beside not in near:
+        return _Why("stated_elsewhere", beside=entry.beside)
+    if near:
+        return _Why("paired", beside=entry.beside if entry.beside in near else near[0])
+    return _Why("plan")
+
+
+async def _read_in_units(
+    state: SessionState,
+    reads: Sequence[_PlanRead],
+    translation: Translation,
+    surface: ToolSurface,
+    *,
+    choosing: bool,
+) -> tuple[dict[str, _KeyUnit], _Moves] | UnitNotServed:
+    """Each key of `reads` with the unit it is read in (`_solved`) and the reads moved to
+    the series serving them in it, or the refusal of the first that cannot be. Search alone
+    knows whether it serves a part in a unit, or deflates two parts by the same prices
+    (`_priced_apart`), so a unit refused for a part is barred for it and the plan is settled
+    again with the next one."""
+    currencies = held_currency_offers(state)
+    operations = {operation.id: operation for operation in translation.operations}
+    combined, divided = unit_groups(operations), quotient_sides(operations)
+    origins = windowed_origins(state)
+    pins = {read.requirement.source_spec_id for read in reads} - {None}
+    stated = {origins.get(pin, pin) for pin in pins}
+    barred: _Barred = {}
+    while True:
+        keyed = _key_units(state, reads)
+        if isinstance(keyed, UnitNotServed):
+            return keyed
+        groups, divisions = _groups(combined, keyed), _divisions(divided, keyed)
+        apart = _solved(
+            divisions,
+            groups,
+            keyed,
+            barred,
+            choosing=choosing,
+            currencies=currencies,
+            last=last_money(state),
+        )
+        if apart is not None:
+            return apart
+        moves = _Moves(stated)
+        refused = await _moved(state, groups, keyed, moves, surface, choosing=choosing)
+        refused = refused or _priced_apart(divisions, groups, keyed, moves)
+        if refused is None:
+            return keyed, moves
+        key, unit = next(
+            (key, None if read.stated is not None else entry.unit)
+            for key, entry in keyed.items()
+            for read in entry.reads
+            if read.requirement.id == refused.requirement_id
+        )
+        if refused.retryable or refused.not_issued or unit is None:
+            return refused
+        pair = (key, unit.model_dump_json())
+        if pair in barred:
+            return refused
+        barred[pair] = refused
+
+
+@dataclass(frozen=True)
+class DraftedRead:
+    """A read of a reading a draft makes: its step `id`, the dataset `spec_id` and its
+    `source`, the `years` it covers where known, and the unit the user `picked` for it."""
+
+    id: str
+    spec_id: str
+    source: SelectedSource
+    years: tuple[int, int] | None = None
+    picked: UnitChoice | None = None
+
+
+def drafted_units(
+    state: SessionState,
+    reads: Sequence[DraftedRead],
+    *,
+    combined: Sequence[Container[str]] = (),
+    divided: Sequence[tuple[Container[str], Container[str]]] = (),
+    editing: Plan | None = None,
+) -> dict[str, tuple[UnitChoice, str | None]]:
+    """The unit a plan over `reads` settles each in before Search is asked, by step id, as
+    `price_plan_reads` settles them (`_solved`), with Search's words for it where the dataset is
+    served in it, which name whose prices deflated it (`unit_label`). `combined` holds the
+    reads each operation holds to one unit, `divided` those on each side of a ratio, and
+    `editing` is the plan a draft edits. None for a read of no money, or for any where the
+    plan is refused."""
+    held = {
+        **cast("Mapping[str, Any]", state),
+        EDITED_PRICES_STATE_KEY: plan_prices(state, editing),
+    }
+    view = cast("SessionState", held)
+    drafted = []
+    for read in reads:
+        requirement = DatasetRequirement.model_construct(
+            id=read.id,
+            source_spec_id=read.spec_id,
+            decision_ids=(PRICES_SLOT_PREFIX,) if read.picked is not None else (),
+        )
+        window = read.years and {
+            "kind": "range",
+            "start_year": read.years[0],
+            "end_year": read.years[1],
+        }
+        part = PartRead(
+            _origin(view, read.spec_id),
+            source=read.source,
+            scope={"window": window} if window else None,
+        )
+        drafted.append(
+            _PlanRead(requirement, read.source, part_unit(view, part, _READABLE), read.picked)
+        )
+    keyed = _key_units(view, drafted)
+    if isinstance(keyed, UnitNotServed):
+        return {}
+    refused = _solved(
+        _divisions(divided, keyed),
+        _groups(combined, keyed),
+        keyed,
+        {},
+        choosing=may_record(view, decides=True),
+        currencies=held_currency_offers(view),
+        last=last_money(view),
+    )
+    if refused is not None:
+        return {}
+    settled: dict[str, tuple[UnitChoice, str | None]] = {}
+    for entry in keyed.values():
+        for read in entry.reads:
+            unit = read.stated or entry.unit or entry.searched
+            if unit is not None:
+                words = unit_label(read.block) if unit == entry.searched else None
+                settled[read.requirement.id] = (unit, words)
+    return settled
+
+
+async def _moved(
+    state: SessionState,
+    groups: Sequence[_Members],
+    keyed: Mapping[str, _KeyUnit],
+    moves: _Moves,
+    surface: ToolSurface,
+    *,
+    choosing: bool,
+) -> UnitNotServed | None:
+    """Move the reads of `keyed` to their units on `moves`, or the refusal of the first
+    that cannot be."""
+    targets = _targets(state, groups, keyed, choosing=choosing)
+    for entry in keyed.values():
+        for read in entry.reads:
+            if (target := targets.get(read.requirement.id)) is None:
+                continue
+            served = await moves.move(state, read, entry, target, surface)
+            if isinstance(served, UnitNotServed):
+                return served
+    return None
 
 
 async def price_plan_reads(
@@ -1392,20 +2290,22 @@ async def price_plan_reads(
     `discovered`, each reading its part in the part's one unit, as every
     other reader of the part reads it (`part_unit`).
 
-    Reads are grouped by part key and each key's decision is read once
-    (`_key_units`). Every unstated read of a key takes one unit: a `user`
-    or `default` decision's; the searched unit (`_searched`) for a
-    `default_refused` part, a first read that decides as searched, a part
-    known only by its source, or a part whose prices are never open; for an
-    open part, the one unit its stated reads state, else the units
-    operations pair it with (`_paired`, seeded where free parts pair only
-    each other), else its searched unit. A stated read keeps its own unit.
-    An undecided part the plan reads records the decision the first fetch
-    of it would: `default` in the unit its open reads take, `default_refused`
-    for a part read as searched or stated only, and nothing for a part
-    whose prices are never open. A part paired with two units, or an
-    operation over two units the conversation fixed, refers the plan back.
-    A conversation whose parts take no default (`may_record`) has its
+    The plan reads its amounts of money in one unit (`_plan_basis`): the one the user
+    chose; else, where it edits a plan, the one that plan reads; else the one the
+    conversation holds data of the plan in, constant prices before current ones and the
+    latest decided first; else the one the last turn that showed money used, where every
+    amount offers it; else, as a fetch chooses, constant prices over several years and
+    current prices over one. Three things leave it (`_solved`).
+    Money divided by money is read in the unit the user chose for either amount, else the
+    one the conversation holds both in where their deflators match, else current prices.
+    Amounts compared or added that cannot all be read in the plan's unit are read in current
+    prices. An amount nothing combines that cannot be read in it keeps its own, or is read in
+    current prices where that is not served either. A requirement stating a unit keeps it, and a unit the user chose for a part gives way to
+    no other: the plan is referred back where it cannot be served.
+
+    Reads are grouped by part key, a part is read in one unit, and each part undecided
+    before the plan records the unit it was read in (`_record`), so a later read of it shows
+    the same prices. A conversation whose parts take no default (`may_record`) has its
     decided parts priced and nothing else.
 
     A read whose own source (`_own_unit`) is not in its unit reads the
@@ -1413,7 +2313,8 @@ async def price_plan_reads(
     moves to a series it resolves through a copy whose origin is the
     pin's (`harness.plan.state.plan_slots.WindowedPin`), so the plan as the planner states it
     (`harness.agents.planner.submit.pins.statement`) still pins the dataset it chose; a
-    series that is a dataset on record is pinned as itself. No unit is
+    series that is a dataset on record is pinned as itself. The scope decisions of
+    a moved read take the series' own labels (`_scopes_as_served`). No unit is
     written into the plan.
 
     `UnitNotServed` for the first read that cannot be read in its part's
@@ -1427,45 +2328,17 @@ async def price_plan_reads(
         if isinstance(requirement, DatasetRequirement) and requirement.id in discovered
     ]
     choosing = may_record(state, decides=True)
-    keyed = _key_units(state, reads, choosing=choosing)
-    if isinstance(keyed, UnitNotServed):
-        return keyed
-    groups = _groups(translation, keyed)
-    _paired(groups, keyed)
-    for entry in keyed.values():
-        if not entry.free:
-            continue
-        if len(entry.pairs) > 1:
-            return _two_units(entry.unstated[0], entry.pairs)
-        if entry.pairs:
-            ((entry.unit, entry.beside),) = entry.pairs.values()
-        else:
-            entry.unit = entry.searched
-    if (apart := _fixed_apart(groups, keyed)) is not None:
-        return apart
-    moves = _Moves()
-    targets = _targets(state, groups, keyed, choosing=choosing)
-    for entry in keyed.values():
-        for read in entry.reads:
-            if (target := targets.get(read.requirement.id)) is None:
-                continue
-            served = await moves.move(state, read, entry, target, surface)
-            if isinstance(served, UnitNotServed):
-                return served
+    settled = await _read_in_units(state, reads, translation, surface, choosing=choosing)
+    if isinstance(settled, UnitNotServed):
+        return settled
+    keyed, moves = settled
+    currencies = held_currency_offers(state)
     decisions: dict[str, dict[str, Any]] = {}
     for key, entry in keyed.items():
-        if entry.decision is not None or not choosing:
-            continue
-        if entry.free and entry.unit is not None:
-            decisions[key] = decided(entry.unit, source="default")
-        elif entry.record is not None:
-            record = entry.record
-            if record.get("source") == "default" and record.get("unit"):
-                unit = UnitChoice.model_validate(record["unit"])
-                record = decided(unit, source="default")
+        if choosing and (record := _record(key, entry)) is not None:
             decisions[key] = record
     moved, pins = moves.moved, moves.pins
-    priced_plan = pins_moved(plan, pins) if pins else plan
+    priced_plan = _scopes_as_served(pins_moved(plan, pins) if pins else plan, moves.blocks)
     operations = tuple(
         operation.model_copy(update={"spec_id": moved[operation.requirement_id].spec_id})
         if isinstance(operation, RetrieveOperation) and operation.requirement_id in moved
@@ -1480,6 +2353,7 @@ async def price_plan_reads(
         tuple(moves.copies),
         tuple(moves.series),
         moves.found,
+        _repriced(keyed, currencies),
         {key: (entry.keys, entry.decision) for key, entry in keyed.items()},
         {key: tuple(read.requirement.id for read in entry.reads) for key, entry in keyed.items()},
     )
@@ -1576,13 +2450,13 @@ def _drop_series(state: SessionState, served: Served) -> None:
 
 
 async def _series_outcome(
-    get_data: GetData, args: dict[str, Any]
+    get_data: GetData, args: dict[str, Any], deadline: float | None
 ) -> dict[str, Any] | _SeriesFailed:
-    """`get_data`'s answer to `args`, a read of a series, one with no
+    """`get_data`'s answer to `args`, a read of a series within `deadline` seconds, one with no
     observations included, or `_SeriesFailed` for a refusal or a call that
     raised."""
     try:
-        data = await get_data(args, None)
+        data = await get_data(args, deadline)
     except Exception as exc:
         logger.info("series get_data(%s) raised: %r", args.get("spec_id"), exc)
         return _SeriesFailed(f"get_data did not answer ({type(exc).__name__}).", retryable=True)
@@ -1624,12 +2498,14 @@ async def _serve_series(
     get_data: GetData,
     answered_earlier: AnsweredEarlier | None,
     block_of: BlockOf,
+    again: bool = False,
 ) -> _SeriesServed | _SeriesFailed:
     """Serve `part`, whose block is `block`, in `unit` as `args`, the part's
     `get_data` arguments, read it: through the series held for the scope's
     facets (`_held_series`), else the one `resolve_series` answers, linked
     to the part once it serves or replays a read this turn. A refusal naming
-    a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once."""
+    a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once. With `again`, a read
+    of the part in another unit came before, and this one keeps to what is left of the turn."""
     scope = gate_scope(args)
     failed: _SeriesFailed | None = None
     for _ in range(2):
@@ -1653,7 +2529,7 @@ async def _serve_series(
         if found is not None:
             _keep_series(state, served, block_of)
             return _SeriesServed(sent, served, replayed=found)
-        outcome = await _series_outcome(get_data, sent)
+        outcome = await _series_outcome(get_data, sent, turn_time_left() if again else None)
         if not isinstance(outcome, _SeriesFailed):
             _keep_series(state, served, block_of)
             return _SeriesServed(sent, served, data=outcome)
@@ -1717,16 +2593,19 @@ async def serve_part(
       serves it (a resolve refused, a call that raised, a stale series
       after its retry, or a refusal naming the series,
       `harness.cards.units.series.SERIES_REFUSALS`), when no block is held to resolve one, or when
-      the unit decided cannot be read. Any other refusal of the series is the
-      part's own, its code, fix and mode kept. A `default` result names the
+      the unit decided cannot be read. A new answer reads a `default` part no series
+      serves in current prices, saying so, as a plan does; a card change is refused.
+      Any other refusal of the series is the part's own, its code, fix and mode kept. A `default` result names the
       unit served.
     - `default_refused`: read as asked, the result saying why where it
       would have defaulted.
     - none: when this reader may record (`may_record`), a first read that
       decides (`first_read`) records, the first of the turn's reads of the
       part waiting on none (`deciding`, keyed by `turn` and key): a scope
-      naming the unit, or one period, decides `default_refused`; a default
-      whose series serves decides `default`, an answer with no observations
+      naming the unit decides `default_refused`; any other is read in the unit a
+      plan would choose for the part (`_fetch_unit`), where that is its searched
+      one decided `default_refused` over one period and `default` over several; another
+      unit whose series serves decides `default`, an answer with no observations
       included, and one whose series fails `default_refused`, the part then
       read as asked within what is left of the turn. A read that loses the
       write to another (`decide_price` returns the decision held) is read by
@@ -1742,6 +2621,48 @@ async def serve_part(
     identity = held.part.key
     wanted = held.wanted
     currencies = held_currency_offers(state)
+
+    async def in_current(unit: UnitChoice, failed: _SeriesFailed) -> Gated | None:
+        """The read of the part in current prices, its result saying why it is not in `unit`,
+        its default, which `failed`; a refusal asking again may settle where a passing fault
+        stopped it; `None` where no current prices serve the part either."""
+        own = served_unit(block) if block else None
+        if own is None or not block or unit.prices is UnitPrices.CURRENT:
+            return None
+        refused = refused_entry(block, unit, failed.reason, currencies=currencies)
+        if own.prices is UnitPrices.CURRENT:
+            return await _as_asked(
+                args,
+                block,
+                {"unit_served": refused},
+                get_data=get_data,
+                answered_earlier=answered_earlier,
+                deadline=turn_time_left() if failed.fetched else None,
+            )
+        current = UnitChoice(currency=own.currency, prices=UnitPrices.CURRENT)
+        read = await _serve_series(
+            state,
+            part=part,
+            block=block,
+            unit=current,
+            args=args,
+            surface=surface,
+            get_data=get_data,
+            answered_earlier=answered_earlier,
+            block_of=block_of,
+            again=failed.fetched,
+        )
+        told = {key: refused[key] for key in ("source", "reason")}
+        entry = {"unit_served": {**default_entry(block, current, currencies=currencies), **told}}
+        if isinstance(read, _SeriesFailed):
+            if _scope_refusal(read):
+                return Gated(read.sent or args, None, entry, read.served, read.refused)
+            if not read.retryable:
+                return None
+            both = f"{failed.reason.rstrip('.')}, and in current prices: {read.reason}"
+            refusal = unit_refusal(part, block, unit, both, retryable=True, currencies=currencies)
+            return Gated(args, block, refusal=refusal)
+        return Gated(read.args, None, entry, read.served, read.data, replayed=read.replayed)
 
     async def by_decision(  # noqa: PLR0911 -- one read per decision source
         decision: Mapping[str, Any],
@@ -1833,6 +2754,13 @@ async def serve_part(
                 # The series refused the scope, as the part would: the part's
                 # own refusal, the series named as the part where the model reads it.
                 return Gated(attempt.sent or args, None, entry, attempt.served, attempt.refused)
+            if (
+                source == "default"
+                and decides
+                and not attempt.retryable
+                and (found := await in_current(unit, attempt)) is not None
+            ):
+                return found
             return Gated(
                 args,
                 block,
@@ -1850,20 +2778,29 @@ async def serve_part(
         )
 
     async def first(verdict: AsSearched | Open) -> Gated:
-        if isinstance(verdict, AsSearched):
-            written = decided(verdict.unit, source="default_refused", reason=verdict.reason)
+        named = _names_unit(scope)
+        unit = None if named else _fetch_unit(state, held)
+        if unit is None or not block or unit == served_unit(block):
+            written = (
+                decided(unit, source="default")
+                if isinstance(verdict, Open) and unit is not None
+                else decided(
+                    verdict.unit if isinstance(verdict, AsSearched) else None,
+                    source="default_refused",
+                    reason=getattr(verdict, "reason", None),
+                )
+            )
             if (kept := decide_price(state, identity, written, part)) != written:
                 return await by_decision(kept)
             return await _as_asked(
                 args, block, {}, get_data=get_data, answered_earlier=answered_earlier
             )
-        assert block, "a read with no block is never open"
-        default = verdict.wanted
+        withdraw = choosing_money(state, unit)
         attempt = await _serve_series(
             state,
             part=part,
             block=block,
-            unit=default.unit,
+            unit=unit,
             args=args,
             surface=surface,
             get_data=get_data,
@@ -1871,7 +2808,8 @@ async def serve_part(
             block_of=block_of,
         )
         if isinstance(attempt, _SeriesFailed):
-            entry = refused_entry(block, default.unit, attempt.reason, currencies=currencies)
+            withdraw()
+            entry = refused_entry(block, unit, attempt.reason, currencies=currencies)
             written = decided(served_unit(block), source="default_refused", reason=entry["reason"])
             if (kept := decide_price(state, identity, written, part)) != written:
                 return await by_decision(kept)
@@ -1885,12 +2823,12 @@ async def serve_part(
                 answered_earlier=answered_earlier,
                 deadline=deadline,
             )
-        written = decided(default.unit, source="default")
+        written = decided(unit, source="default")
         if (kept := decide_price(state, identity, written, part)) != written:
             # Another read decided the part while this one read its series:
             # the part is read by the decision held.
             return await by_decision(kept)
-        entry = {"unit_served": default_entry(block, default.unit, currencies=currencies)}
+        entry = {"unit_served": default_entry(block, unit, currencies=currencies)}
         return Gated(
             attempt.args, None, entry, attempt.served, attempt.data, replayed=attempt.replayed
         )

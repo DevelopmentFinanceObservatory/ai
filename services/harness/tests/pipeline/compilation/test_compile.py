@@ -38,12 +38,16 @@ from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
+from harness.agents.planner.submit.alignment.bases import Reads
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
+from harness.cards.plan_card.display import card_rows
+from harness.cards.plan_card.populations import share_wholes
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.translation.discovery.log import divides_its_member_by_itself
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.checks.references import AnswerMode, WholeSum
@@ -1124,8 +1128,13 @@ def _g7_to_africa(source: SourceFactory) -> SelectedSource:
     return source(
         entities=(*_G7_DONORS, *_AFRICAN_RECIPIENTS),
         groups=(
-            ResolvedGroup(role="origin", label="G7"),
-            ResolvedGroup(role="destination", label="Africa", ref="africa"),
+            ResolvedGroup(role="origin", label="G7", members=("country/USA", "country/FRA")),
+            ResolvedGroup(
+                role="destination",
+                label="Africa",
+                ref="africa",
+                members=("country/KEN", "country/GHA"),
+            ),
         ),
     )
 
@@ -1223,6 +1232,321 @@ def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
     )
 
     assert result.ok, result.issues
+
+
+def _to(node: str, label: str) -> ResolvedEntity:
+    return ResolvedEntity(role="destination", ref=node, label=label)
+
+
+def _bound(text: str, *refs: str) -> BoundEntity:
+    return BoundEntity(identity=text, text=text, refs=refs)
+
+
+# A set beside another party on one side: the source's fields, and the names of the set and
+# of the other party.
+_AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
+    "entities": (
+        _to("country/KEN", "Kenya"),
+        _to("country/NGA", "Nigeria"),
+        _to("country/IND", "India"),
+    ),
+    "groups": (
+        ResolvedGroup(
+            role="destination",
+            label="Africa",
+            ref="africa",
+            members=("country/KEN", "country/NGA"),
+        ),
+    ),
+    "bound_refs": (
+        _bound("Africa", "africa", "country/KEN", "country/NGA"),
+        _bound("India", "country/IND"),
+    ),
+}
+_AFRICA_AS_TOTAL_AND_INDIA: dict[str, Any] = {
+    "entities": (_to("country/IND", "India"),),
+    "groups": (
+        ResolvedGroup(role="destination", label="Africa (DAC)", ref="africa", total="DACAfrica"),
+    ),
+    "bound_refs": (_bound("Africa", "DACAfrica"), _bound("India", "country/IND")),
+}
+_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS = ResolvedGroup(
+    role="destination",
+    label="Africa",
+    ref="africa",
+    total="DACAfrica",
+    members=("country/KEN", "country/NGA"),
+)
+_DONOR_TOTALS_AND_SAUDI_ARABIA: dict[str, Any] = {
+    "entities": (ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+    "groups": tuple(
+        ResolvedGroup(role="origin", label=label, ref=ref, total=ref)
+        for label, ref in (
+            ("official donors (DAC)", "DACOfficialDonors"),
+            ("private donors (DAC)", "DACPrivateDonors"),
+        )
+    ),
+    "bound_refs": (
+        _bound("official donors", "DACOfficialDonors"),
+        _bound("private donors", "DACPrivateDonors"),
+        _bound("Saudi Arabia", "country/SAU"),
+    ),
+}
+
+
+def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
+    return DatasetRequirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[Entity(name=name, role=role) for name in names],
+        period=Period(start=2022, end=2022),
+        source_spec_id=SPEC_KENYA,
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "names", "role", "kept", "column", "refs"),
+    [
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("India",),
+            "destination",
+            ["country/IND"],
+            id="the-party-beside-the-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA
+            | {
+                "entities": _AFRICA_BY_MEMBER_AND_INDIA["entities"][:2],
+                "bound_refs": (
+                    _bound("Africa", "africa", "country/KEN", "country/NGA"),
+                    _bound("Kenya", "country/KEN"),
+                ),
+            },
+            ("Africa", "Kenya"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-and-one-of-its-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-by-its-members",
+        ),
+        pytest.param(
+            _AFRICA_BY_MEMBER_AND_INDIA | {"bound_refs": ()},
+            ("Africa",),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["country/KEN", "country/NGA"],
+            id="set-by-its-members-in-a-search-with-no-rows",
+        ),
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["DACAfrica"],
+            id="set-as-its-total",
+        ),
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            ("Africa", "India"),
+            "destination",
+            ["DACAfrica", "country/IND"],
+            id="total-and-the-party-beside-it",
+        ),
+        pytest.param(
+            {
+                "entities": (_to("country/KEN", "Kenya"),),
+                "groups": (_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS,),
+            },
+            ("Africa", "Kenya"),
+            "recipient",
+            ("Africa",),
+            "destination",
+            ["DACAfrica"],
+            id="set-as-its-total-beside-a-member",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            ("official donors", "private donors", "Saudi Arabia"),
+            "donor",
+            ("official donors",),
+            "origin",
+            ["DACOfficialDonors"],
+            id="one-total-of-two",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            ("official donors", "private donors", "Saudi Arabia"),
+            "donor",
+            ("Saudi Arabia",),
+            "origin",
+            ["country/SAU"],
+            id="the-party-beside-the-totals",
+        ),
+    ],
+)
+def test_a_filter_naming_a_set_keeps_no_party_beside_it(
+    build: Callable[..., CompileResult],
+    source: SourceFactory,
+    fields: dict[str, Any],
+    names: tuple[str, ...],
+    role: str,
+    kept: tuple[str, ...],
+    column: str,
+    refs: list[str],
+) -> None:
+    result = _compile_total(
+        build,
+        _reads_names(names, role),
+        source(**fields),
+        kept=EntityIn(names=kept, role=role),
+    )
+
+    assert result.workflow is not None, result.issues
+    (filtered,) = [step for step in result.workflow.steps if step.tool.name == "filter"]
+    assert filtered.args["predicates"] == [
+        {"kind": "category_match", "column": column, "values": refs}
+    ]
+
+
+@pytest.mark.parametrize("named", ["official donors", "Saudi Arabia"])
+def test_a_total_and_the_party_beside_it_are_two_parties_to_a_comparison(
+    source: SourceFactory, named: str
+) -> None:
+    """A source binding two totals and Saudi Arabia is a whole for each of them, and a read
+    of the official donors is no read of Saudi Arabia."""
+    held = source(**_DONOR_TOTALS_AND_SAUDI_ARABIA)
+    part = _reads_names((named,), "donor")
+    whole = part.model_copy(update={"id": "whole", "entities": (), "across": ("donor",)})
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="total"),
+    )
+    total = AggregateRequirement(
+        id="total", input_id="whole", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+    )
+    plan = Plan(
+        question="What share of it all?",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[part, whole, total, share],
+        asks=("The share",),
+        answered=(AskAnswer(ask=0, outputs=("share",)),),
+        status=PlanStatus.DRAFT,
+    )
+
+    assert not divides_its_member_by_itself(plan, whole, held)
+    other = {"official donors": "Saudi Arabia", "Saudi Arabia": "official donors"}[named]
+    assert Reads.of(part, held) != Reads.of(_reads_names((other,), "donor"), held)
+
+
+_THREE_DONORS = ("official donors", "private donors", "Saudi Arabia")
+
+
+@pytest.mark.parametrize(
+    ("fields", "names", "role", "named", "entity", "wholes"),
+    [
+        pytest.param(
+            _AFRICA_AS_TOTAL_AND_INDIA,
+            ("Africa", "India"),
+            "recipient",
+            "India",
+            {"destination": "country/IND"},
+            {"share": "to Africa and India"},
+            id="india",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            _THREE_DONORS,
+            "donor",
+            "official donors",
+            {"origin": "DACOfficialDonors"},
+            {},
+            id="official-donors",
+        ),
+        pytest.param(
+            _DONOR_TOTALS_AND_SAUDI_ARABIA,
+            _THREE_DONORS,
+            "donor",
+            "Saudi Arabia",
+            {"origin": "country/SAU"},
+            {"share": "from official donors, private donors and Saudi Arabia"},
+            id="saudi-arabia",
+        ),
+    ],
+)
+def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
+    build: Callable[..., CompileResult],
+    source: SourceFactory,
+    fields: dict[str, Any],
+    names: tuple[str, ...],
+    role: str,
+    named: str,
+    entity: dict[str, str],
+    wholes: dict[str, str],
+) -> None:
+    """One party's share of the sum over every party of one read, the set's published total
+    or the party beside it. The card names the whole by every party, where it names one."""
+    share = ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id="aid", entity=named),
+        denominator=RequirementSide(input_id="total"),
+    )
+    total = AggregateRequirement(
+        id="total", input_id="aid", reduction=Reduction.SUM, group_by=(GroupBy.PERIOD,)
+    )
+    plan = Plan(
+        question="What share of it all?",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[_reads_names(names, role), total, share],
+        asks=("The share",),
+        answered=(AskAnswer(ask=0, outputs=("share",)),),
+        status=PlanStatus.DRAFT,
+    )
+    translation = build_translation(plan, {"aid": SPEC_KENYA})
+
+    result = build(plan, translation, discovered={"aid": source(**fields)})
+
+    assert result.workflow is not None, result.issues
+    assert result.workflow.steps[-1].args == {"numerator_entity": entity}
+    compiled = plan.with_translation(translation=translation, workflow=result.workflow)
+    assert share_wholes(compiled) == wholes
+
+
+@pytest.mark.parametrize("fields", [_AFRICA_BY_MEMBER_AND_INDIA, _AFRICA_AS_TOTAL_AND_INDIA])
+def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
+    build: Callable[..., CompileResult], source: SourceFactory, fields: dict[str, Any]
+) -> None:
+    """The sum of aid to "Africa and India" keeps every party, and its fetch says so. A read
+    naming Africa alone over the same source is refused, since the sum would add India."""
+    both = _reads_names(("Africa", "India"), "recipient")
+    plan = _total_over(both)
+    translation = build_translation(plan, {both.id: SPEC_KENYA})
+    result = build(plan, translation, discovered={both.id: source(**fields)})
+
+    assert result.workflow is not None, result.issues
+    assert [step.tool.name for step in result.workflow.steps] == ["get_data", "aggregate"]
+    compiled = plan.with_translation(translation=translation, workflow=result.workflow)
+    fetch = next(row for row in card_rows(compiled) if row["id"] == "aid")
+    assert "Africa and India" in str(fetch["label"])
+
+    alone = _compile_total(build, _reads_names(("Africa",), "recipient"), source(**fields))
+    assert _codes(alone) == [Code.SOURCE_WIDER_THAN_REQUIREMENT]
 
 
 def test_a_filter_naming_a_group_keeps_its_members(
@@ -4444,6 +4768,23 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
 
 _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
+
+
+def _east_africa(*outside: str, inside: tuple[str, ...] = ()) -> tuple[ResolvedGroup, ...]:
+    """East Africa read as its published total, the graph showing `outside` are not in it and
+    `inside` are."""
+    return (
+        ResolvedGroup(
+            role="destination",
+            label="East Africa",
+            ref="eastafrica",
+            total="EastAfrica",
+            outside=outside,
+            inside=inside,
+        ),
+    )
+
+
 # One family, read from its `/v2` definition, that both sides of a sum select.
 _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 
@@ -4451,6 +4792,30 @@ _ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 @pytest.mark.parametrize(
     ("right_entities", "shared", "code"),
     [
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
+            None,
+            id="a-region-shown-not-to-hold-it",
+        ),
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa("country/IND")},
+            Code.SUM_MEMBERS_UNSTATED,
+            id="a-region-shown-not-to-hold-another",
+        ),
+        pytest.param(
+            (_EAST_AFRICA,),
+            _ONE_FAMILY | {"groups": _east_africa(inside=("country/KEN",))},
+            Code.SUM_SIDES_OVERLAP,
+            id="a-region-shown-to-hold-it",
+        ),
+        pytest.param(
+            (_EAST_AFRICA, _UGANDA),
+            _ONE_FAMILY | {"groups": _east_africa("country/KEN")},
+            Code.SUM_SIDES_OVERLAP,
+            id="a-region-beside-a-party",
+        ),
         pytest.param((_UGANDA,), _ONE_FAMILY, None, id="other-recipient"),
         pytest.param(
             (_UGANDA,),
@@ -4487,7 +4852,11 @@ def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(
         },
     )
 
-    overlap = {Code.SUM_SIDES_OVERLAP, Code.SUM_OVERLAP_UNDECIDED} & set(_codes(result))
+    overlap = {
+        Code.SUM_SIDES_OVERLAP,
+        Code.SUM_OVERLAP_UNDECIDED,
+        Code.SUM_MEMBERS_UNSTATED,
+    } & set(_codes(result))
     assert overlap == ({code} if code is not None else set())
 
 
@@ -9520,6 +9889,7 @@ def _flow_source(
                         role="destination",
                         label="developing countries (DAC)",
                         ref="groups/OECD.DAC",
+                        members=("country/USA", "country/DEU"),
                     )
                 ],
             ),
@@ -9539,6 +9909,7 @@ def _flow_source(
                         role="destination",
                         label="developing countries (DAC)",
                         ref="groups/OECD.DAC",
+                        members=("country/USA", "country/DEU"),
                     )
                 ],
             ),

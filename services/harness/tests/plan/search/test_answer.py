@@ -472,7 +472,7 @@ def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
 
 def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provider() -> None:
     """A definite part's members state how many series the mint serves, its open axes
-    whether its members sum over each, its entity axes how many members each open role
+    whether its members sum over each and whether its definition binds it, its entity axes how many members each open role
     counts, and its active provider alternative the provider option it counts. A role
     the part's names bind is not open, and one its entity axes do not count states no
     count."""
@@ -484,6 +484,7 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
         "open_axes": [
             {"axis": "crsCooperationModality", "summable": True},
             {"axis": "aidType", "summable": False},
+            {"axis": "crsPurpose", "summable": True, "bound": True},
         ],
         "entity_axes": [{"role": "recipient", "members": 140}],
         "alternatives": [
@@ -513,6 +514,7 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
     assert source.open_axes == (
         OpenAxis(property="crsCooperationModality", summable=True),
         OpenAxis(property="aidType", summable=False),
+        OpenAxis(property="crsPurpose", summable=True, bound=True),
     )
     assert source.open_entity_axes == (
         OpenEntityAxis(column="destination", member_count=140),
@@ -581,3 +583,31 @@ def test_each_member_of_a_named_set_binds_in_its_own_name(
     rows = bound_rows(part, sent=sent)
 
     assert {row.identity: row.text for row in rows} == words
+
+
+@pytest.mark.parametrize(
+    ("fixture", "ref", "count"),
+    [
+        (
+            "rank--rank-bottom-five-african-oda-2021--recording.searches_0_envelope.json",
+            "africa",
+            54,
+        ),
+        (
+            "rank--rank-dac-humanitarian-2023--recording.searches_0_envelope.json",
+            "groups/OECD.DAC",
+            32,
+        ),
+    ],
+)
+def test_a_set_read_as_its_members_holds_each_party_of_its_column(
+    fixture: str, ref: str, count: int
+) -> None:
+    """dfo-apis states a set where a side binds exactly the set's members."""
+    (part, *_) = json.loads((_FIXTURES / fixture).read_text())["parts"]
+
+    source = source_of_answer(part)
+
+    (group,) = source.groups
+    held = {one.ref for one in source.entities if one.role == group.role}
+    assert (group.ref, len(group.members), set(group.members)) == (ref, count, held)

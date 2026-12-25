@@ -26,6 +26,7 @@
       "coverage": {
         "from": 2000,
         "kind": "exact",
+        "places": 1,
         "rows": 24,
         "rows_exact": true,
         "series": 1,

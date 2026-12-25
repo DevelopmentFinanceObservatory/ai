@@ -109,6 +109,9 @@ class ExecutorRecord:
     # draws was registered as, None for a frame registered outside a plan's
     # hand-back or one two steps gave (`harness.turn.slots.frames.frame_plan_ref`).
     plan_step: PlanStepRef | None = None
+    # Stamped with `land`: the spec_id the model fetched the card's frame by, None for a
+    # frame no `fetch` registered.
+    part: str | None = None
     # Stamped by `RecordingExecutor.supersede_write` on a refused write that
     # `make_charts` sent once more as another card: the second write's record
     # stands for the card, so this one shows no step.
@@ -245,7 +248,11 @@ class RecordingExecutor:
         return self._store
 
     def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+        self,
+        component: dict[str, Any],
+        *,
+        plan_step: PlanStepRef | None = None,
+        part: str | None = None,
     ) -> None:
         """The synchronous stamping capability `make_charts` calls right after
         `write_component` returns, with no `await` in between. Stamps `land`
@@ -253,13 +260,15 @@ class RecordingExecutor:
         whose result carries this exact `component` object) so
         `_component_frames` can perform the landing later, at drain time.
         `plan_step`, the plan step the card's frame was registered from
-        (`harness.turn.slots.frames.frame_plan_ref`), is stamped beside it.
+        (`harness.turn.slots.frames.frame_plan_ref`), is stamped beside it, as is
+        `part`, the spec_id the model fetched the frame by.
         Never touches the conversation itself; a component with no matching
         record (this capability called directly, not through `__call__`
         first) leaves nothing to stamp and is silently a no-op."""
         if (record := self._record_for(component)) is not None:
             record.land = True
             record.plan_step = plan_step
+            record.part = part
 
     def supersede_write(self, result: dict[str, Any]) -> None:
         """The synchronous capability `make_charts` calls right after a refused

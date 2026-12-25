@@ -789,11 +789,17 @@ def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
     )
     stored = SearchReading.model_validate_json(reading.model_dump_json())
 
-    line = basis_line([stored.model_dump(mode="json")], specs={}, plans=[])
+    # A plan whose read of the part failed drew nothing of it, so the fetch still speaks.
+    failed = {
+        "sources": [{"spec_id": stored.spec_id}],
+        "steps": [{"id": "read", "label": "Read", "spec_id": stored.spec_id, "failed": True}],
+    }
+    for plans in ([], [failed]):
+        line = basis_line([stored.model_dump(mode="json")], specs={}, plans=plans)
 
-    assert line is not None
-    assert "gross disbursements, constant 2024 USD" in line
-    assert "current USD" not in line
+        assert line is not None
+        assert "gross disbursements, constant 2024 USD" in line
+        assert "current USD" not in line
 
 
 def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:
@@ -1823,7 +1829,7 @@ def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict
                 },
                 "constant": {
                     "coverage": coverage,
-                    "base_years": {"from": 1960, "to": high},
+                    "base_years": [{"from": 1960, "to": high}],
                     "base_year": base_year,
                     "edit": {"base": spec_id, "set": {"unit": unit}},
                 },

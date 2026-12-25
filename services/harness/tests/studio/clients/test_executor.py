@@ -662,10 +662,10 @@ async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_df
     """`get_data` names a retrieval read with place types by its version's own pair,
     beside the pair the store holds it under, and a card drawn on the version's
     pair finds the retrieval's lineage. The turn hears the spec fetched, then
-    drawn."""
+    drawn, and reads the result's note on a breakdown with one group."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
-    manifest = _cited(minted, "World Bank") | {"frame_ref": typed}
+    manifest = _cited(minted, "World Bank") | {"frame_ref": typed, "breakdown_note": "One group."}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=minted)
     scripted_presentation_client([_tool_result(manifest), _write_result(envelope)])
     store = ProvenanceStore()
@@ -682,6 +682,7 @@ async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_df
     assert uses == [("fetched", minted["spec_id"]), ("drawn", minted["spec_id"])]
     assert fetched["frame_refs"] == [minted]
     assert fetched["store_refs"] == [typed]
+    assert fetched["breakdown_note"] == "One group."
     assert drawn["outcome"] == "ok", drawn
     assert drawn["component"]["provenance"]["inputs"] == [minted]
     conversation = current_conversation_id.get()

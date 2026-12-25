@@ -185,7 +185,6 @@
       "coverage": {
         "from": 2023,
         "kind": "exact",
-        "places": 152,
         "rows": 152,
         "rows_exact": false,
         "series": 152,

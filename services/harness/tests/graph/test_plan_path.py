@@ -60,6 +60,7 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import ASKS_SLOT
+from harness.tools.texts import ASK_AGAIN
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
@@ -717,6 +718,52 @@ async def test_a_plan_call_given_back_keeps_the_stopped_plans_asks(
     state = second.cursor.state
     assert state[ORCHESTRATOR_BRIEF_KEY] == f"{_BRIEF}, from another source"
     assert ASKS_SLOT.read(state) == (_ASK,)
+
+
+@pytest.mark.parametrize(
+    ("answer", "planned"),
+    [
+        ({"answers": {"q1": {"kind": "option", "spec_id": "o2"}}}, True),
+        ({"answers": {"q1": {"kind": "text", "text": "the later years"}}}, True),
+        ({"answers": {"q1": {"kind": "skipped"}}}, True),
+        ({"skip": True}, False),
+    ],
+    ids=["option", "text", "left-to-the-agent", "dismissed"],
+)
+async def test_an_answer_to_the_agents_question_gives_the_plan_call_back(
+    pg_engine: AsyncEngine, answer: dict[str, Any], planned: bool
+) -> None:
+    """A turn that has spent its plan call, and the one given back after a stop, asks
+    the user to choose. What they settle on can be planned, by an option, their words or
+    leaving it to the agent, and dismissing the question settles nothing."""
+    models = scripted_models(
+        orchestrator=[
+            reply(plan_call(_BRIEF, _ASK)),
+            reply(plan_call(f"{_BRIEF}, from another source", _ASK)),
+            reply(ask_user_call("Which years?", "2018 to 2022", "2015 to 2022")),
+            reply(plan_call(f"{_BRIEF}, 2015 to 2022", _ASK)),
+            reply(text_part("Ask again for 2015 to 2022.")),
+        ]
+    )
+    driver = _driver(
+        pg_engine, models, tool_surface=RefusingGetDataSurface("member_not_resolvable")
+    )
+    second = await approve_turn(driver, _QUESTION)
+    asked = await driver.answer(
+        approve_answer((second.pause.payload or {})["revision"]), to=second.pause
+    )
+    assert asked.pause.kind == "ask"
+
+    answered = await driver.answer(answer, to=asked.pause)
+
+    if planned:
+        assert answered.pause.kind == "approve"
+    else:
+        assert answered.outcome is Outcome.DONE
+        refused = models.orchestrator.requests[-1].content_list[-1].parts[0].function_response
+        assert refused is not None and refused.response is not None
+        assert refused.response["code"] == "tool_budget_spent"
+        assert ASK_AGAIN in refused.response["error"]
 
 
 async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(

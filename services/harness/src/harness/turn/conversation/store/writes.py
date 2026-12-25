@@ -46,8 +46,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_CHARTED_KEY,
+    ORCHESTRATOR_CHARTED_SLOT,
+    ORCHESTRATOR_COPY_BLOCKS_SLOT,
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_MONEY_SHOWN_KEY,
+    ORCHESTRATOR_MONEY_SHOWN_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -57,6 +62,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
+    ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
 from harness.turn.store import Cursor, TurnStatus
 
@@ -414,8 +420,9 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, skill descriptions, spec blocks,
-    the turn's lasting decisions on prices, the series its fetches
+    """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
+    those of the copies its fetches read among them (`ORCHESTRATOR_COPY_BLOCKS_KEY`),
+    the turn's lasting decisions on prices, the units of money it showed, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
     as `turn.identities`), the currencies route 7 lists for the datasets it read
     (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a
@@ -442,6 +449,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
         conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
+    if ORCHESTRATOR_CHARTED_KEY in state:
+        conversation.turn.charted = list(ORCHESTRATOR_CHARTED_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
         conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
     # The spec blocks, price decisions and defaulted series are read as stored,
@@ -449,14 +458,26 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
-    # A card's unit change may have added to them this turn.
+    # The copies the turn's fetches read, which a card drawn on one offers its changes from.
+    # A dataset a search found too keeps the search's block.
+    if copies := ORCHESTRATOR_COPY_BLOCKS_SLOT.read(state):
+        conversation.turn.specs = {**copies, **conversation.turn.specs}
+    # A card's unit change may have added to them this turn. A default a plan decided is kept
+    # once an answer shows its figures.
+    unshown = set(ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state))
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,
-        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+        {
+            part: decision
+            for part, decision in lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}).items()
+            if part not in unshown or decision["source"] == "user"
+        },
     )
     conversation.turn.unit_defaults = merged_links(
         conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
+    if ORCHESTRATOR_MONEY_SHOWN_KEY in state:
+        conversation.turn.money_shown = list(ORCHESTRATOR_MONEY_SHOWN_SLOT.read(state))
     # The definitions this turn's fetches read are kept as identities the turn
     # holds with no block (`harness.turn.conversation.digest.turn_identities`).
     if definitions := ORCHESTRATOR_DEFINITIONS_SLOT.read(state):
@@ -472,7 +493,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
         conversation.turn.currencies = {
             **conversation.turn.currencies,
-            **{key: [dict(item) for item in items] for key, items in currencies.items()},
+            **{key: list(items) for key, items in currencies.items()},
         }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))

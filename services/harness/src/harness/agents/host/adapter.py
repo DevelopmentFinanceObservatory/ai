@@ -180,6 +180,7 @@ from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    EDITED_PRICES_SLOT,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PLAN_ROUNDS_SLOT,
     current_discovery_time_left,
@@ -188,6 +189,7 @@ from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx
+from harness.turn.price_gate import plan_prices
 
 logger = logging.getLogger(__name__)
 
@@ -700,6 +702,7 @@ class PlannerAdapter:
         state = cast(SessionState, ctx.state)
         prior = Plan.model_validate(prior_plan)
         save_plan(state, prior)
+        EDITED_PRICES_SLOT.write(state, plan_prices(state, prior))
         PLAN_ROUNDS_SLOT.write(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
         view = RevisionSession(
@@ -791,8 +794,8 @@ class PlannerAdapter:
         the orchestrator read, whether another plan for the same ask could
         succeed, and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
-        as asking the new question, when it named one, and a run that spent its
-        `plan` calls, under `last_refusal`, the code the last one was refused on
+        as asking the new question, when it named one, and a run that
+        made no plan, under `last_refusal`, the code its last draft was refused on
         (`ended`), and one that declines every ask, under `because`, the one cause
         its declines share (`declined_because`)."""
         detail = refused.get("detail")
@@ -834,7 +837,9 @@ class PlannerAdapter:
             detail.get("reason"),
         )
         answer = PlannerAdapter._refused(refused)
-        answer["refused"]["reason"] = refusal_reason(refused, words=words)
+        answer["refused"]["reason"] = refusal_reason(
+            refused, words=words, switched=stage == "translation"
+        )
         if stage is not None:
             answer["refused"]["stage"] = stage
         return answer

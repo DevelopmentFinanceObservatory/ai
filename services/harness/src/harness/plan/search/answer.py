@@ -462,7 +462,11 @@ def _own_source_fields(
         "stat_var_member_count": members.get("count") if whole(members.get("count")) else None,
         "served_count": members.get("served") if whole(members.get("served")) else None,
         "open_axes": tuple(
-            OpenAxis(property=prop, summable=axis.get("summable") is True)
+            OpenAxis(
+                property=prop,
+                summable=axis.get("summable") is True,
+                bound=axis.get("bound") is True,
+            )
             for axis in sequence(part.get("open_axes"))
             if (prop := text(axis.get("axis")))
         ),

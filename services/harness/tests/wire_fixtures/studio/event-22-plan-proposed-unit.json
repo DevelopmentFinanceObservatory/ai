@@ -9,7 +9,7 @@
     {
       "id": "s1",
       "label": "Fetch external debt service paid for Kenya",
-      "description": "Fetch it in constant 2020 euros, 2010\u20132014 and 2018\u20132023.",
+      "description": "Fetch it in constant 2020 euros, 2010–2014 and 2018–2023.",
       "gives_answer": true
     }
   ],
@@ -47,8 +47,12 @@
               "current",
               "constant"
             ],
-            "base_year_min": 1970,
-            "base_year_max": 2024
+            "base_years": [
+              {
+                "from": 1970,
+                "to": 2024
+              }
+            ]
           },
           {
             "code": "EUR",
@@ -57,8 +61,12 @@
               "current",
               "constant"
             ],
-            "base_year_min": 1970,
-            "base_year_max": 2024
+            "base_years": [
+              {
+                "from": 1970,
+                "to": 2024
+              }
+            ]
           },
           {
             "code": "KES",
@@ -91,7 +99,7 @@
     {
       "id": "debt_to_2014",
       "kind": "dataset",
-      "sentence": "External debt service paid by Kenya, 2010\u20132014, in constant 2020 euros.",
+      "sentence": "External debt service paid by Kenya, 2010–2014, in constant 2020 euros.",
       "decision_ids": [
         "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
       ]
@@ -99,7 +107,7 @@
     {
       "id": "debt_since_2018",
       "kind": "dataset",
-      "sentence": "External debt service paid by Kenya, 2018\u20132023, in constant 2020 euros.",
+      "sentence": "External debt service paid by Kenya, 2018–2023, in constant 2020 euros.",
       "decision_ids": [
         "user_unit_spec_5c1e0a9b7d2f4e6a8b0c1d2e3f405162"
       ]

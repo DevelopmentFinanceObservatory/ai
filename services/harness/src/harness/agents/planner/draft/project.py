@@ -37,7 +37,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
-from harness.pipeline.evidence.entities import named_members, resolve_group
+from harness.pipeline.evidence.entities import compared_parties
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import (
     DatasetRequirement,
@@ -295,25 +295,22 @@ def _resolved_parties(
     words: Mapping[str, str],
 ) -> list[list[Any]]:
     """What a pinned read holds on each side, by the graph refs its pinned source
-    resolves its parties to (`harness.pipeline.evidence.entities.named_members`), so "G7" and "Group
+    resolves its parties to (`harness.pipeline.evidence.entities.compared_parties`), so "G7" and "Group
     of Seven" hold the same party. A side the source covers in full
     (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
     its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
     name. A set the source reads as the total its dataset publishes
-    (`ResolvedGroup.total`), on a column binding no entity, binds that total, which
-    names it whatever words state the set (`_totals`)."""
+    (`ResolvedGroup.total`) binds that total, which names it whatever words state the
+    set, and is the one party of a column binding no entity (`_totals`)."""
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
     totals = _totals(source)
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
-        members = named_members(entity, source)
-        group = None if members else resolve_group(entity, source)
+        members = compared_parties(entity, source)
         for member in members:
             named.setdefault(member.role, set()).add(member.ref)
-        if group is not None and group.role in totals:
-            named.setdefault(group.role, set()).add(totals[group.role])
-        elif not members:
+        if not members:
             named.setdefault(f"name:{entity.role}", set()).add(entity.name.casefold())
     across = set(requirement.across)
     sides = {**words, PLACE_COLUMN: PLACE_WORD}

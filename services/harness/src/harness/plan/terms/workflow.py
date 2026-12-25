@@ -88,8 +88,13 @@ class ResolvedGroup(StrictModel):
     `side_classes` names the classes of party, totals aside, the source publishes
     on the side such a set is read on, so a reading can say what the population
     leaves out; empty for any other set and on a search answer without it.
-    `members` are the parties a bound total holds where Search lists them
-    (DAC countries' total lists the DAC members); empty where it lists none.
+    `members` are the parties of the set, as the source states them: each party the
+    role binds for a set read as its members, and for a bound total the parties it
+    holds where Search lists them (DAC countries' total lists the DAC members), empty
+    where it lists none.
+    `outside` and `inside` are the countries the graph shows a bound total does not hold
+    and holds, of those the plan's other sources name
+    (`harness.pipeline.translation.discovery.definitions.read_outsiders`).
     For a set read as its members, `left_out` labels the residuals the set's
     published total counts that the members leave out ("Africa, unallocated
     by country (DAC)"). It is empty where Search names none, as for a set whose
@@ -126,6 +131,12 @@ class ResolvedGroup(StrictModel):
     )
     members: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda members: not members
+    )
+    outside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
+    )
+    inside: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda countries: not countries
     )
     left_out: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
         default=(), exclude_if=lambda labels: not labels
@@ -166,12 +177,19 @@ class OpenAxis(StrictModel):
     """One constraint property a source's family of StatVars varies along.
 
     `property` is the slot's constraint property dcid, as `search` resolved
-    it. `summable` is whether apis may sum the family's members over it:
-    the slot declares it summable, and every member resolved a value on it.
+    it. `summable` is whether apis may sum the family's members over it: a
+    build of the dataset adds them into one complete series. `bound` marks an axis the
+    dataset's definition binds, to several codes or to one with others inside it. It
+    counts in whether the family sums, and is no choice left to the reader.
     """
 
     property: str = Field(min_length=1)
     summable: bool
+    # Left out of every dump and hash while false, so a source saved without it keeps
+    # its serialised form.
+    bound: Annotated[bool, HASHED_WHEN_SET] = Field(
+        default=False, exclude_if=lambda bound: not bound
+    )
 
 
 class ReadingSetBy(TitlelessEnum):
@@ -337,10 +355,10 @@ class SelectedSource(StrictModel):
     from 2018), so it reads as one figure as a summed composite does; `None`
     otherwise.
 
-    `open_axes` are the slots the family's members vary along, from
-    `resolved.slots`: the ones with a constraint property that is not
-    inapplicable, bound to no value, to a set, or to a value whose code
-    system admitted its descendants. `stat_var_reading` is how the
+    `open_axes` are the constraint properties the family's members vary along, as the
+    part's own `open_axes` lists them: those its definition leaves open, and those it
+    binds to several codes or to one with others inside it (`OpenAxis.bound`).
+    `stat_var_reading` is how the
     retrieval reads a family (`harness.plan.search.families.is_family`), `None` for a
     source binding one StatVar, and
     `stat_var_reading_set_by` who set it; the compiler states both
@@ -408,9 +426,8 @@ class SelectedSource(StrictModel):
     `harness.plan.search.breakdowns.breakdown_level` sets the level the breakdown reads from
     them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
     the codes the same read found nothing below (the node states no `children` link): a leaf
-    keeps its own level when named alone. A named code missing from it has
-    children, or was read before the field was recorded, and reads the
-    level below it, which for a leaf apis answers under the code's own label.
+    named alone has no breakdown. A named code missing from it has children, or was read
+    before the field was recorded, and reads the level below it.
 
     `exact_codes` are the publisher series codes the source is exactly:
     the entries of `resolved.stat_vars.source_codes` that Search marks

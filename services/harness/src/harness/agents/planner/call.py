@@ -782,6 +782,10 @@ class CallSession:
         """None: a planner call revises no unit row a switch moved."""
         return {}
 
+    def revised_in_code(self) -> bool:
+        """No: the planner answers a refusal of its call."""
+        return False
+
     def decision_pick(self) -> DecisionPick | None:
         """The pick on the plan card the call's planner entry holds
         (`harness.plan.state.held_plan.decision_pick`)."""

@@ -254,6 +254,7 @@
       "coverage": {
         "from": 2012,
         "kind": "exact",
+        "places": 1,
         "rows": 10,
         "rows_exact": true,
         "series": 1,

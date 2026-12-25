@@ -1,0 +1,48 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/FRA"
+          ],
+          "recipient": [
+            "country/GTM"
+          ]
+        },
+        "shape": {
+          "measure": "attributedAmount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac2aAidType": "DAC2aAidType106",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2010,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_073c9fbda7adc65fc08ff2b204adcdc3",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_073c9fbda7adc65fc08ff2b204adcdc3/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_073c9fbda7adc65fc08ff2b204adcdc3 {\"body\":null}"
+}

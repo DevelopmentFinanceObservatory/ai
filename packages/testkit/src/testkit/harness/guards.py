@@ -192,15 +192,20 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
     A run asks the graph for the names of the entities of its short series
     that the approved source labels none for
     (`harness.pipeline.execution.statistics.default_label_refs`),
-    which would otherwise reach whatever upstream the process holds. A test
-    that wants names patches `describe_nodes` in `harness.pipeline.execution.statistics` itself.
+    and dfo-apis for the labels a calculation's rows give its codes (`read_row_labels`),
+    which would otherwise reach whatever upstream the process holds. A test that wants
+    names patches either in `harness.pipeline.execution.statistics` itself.
     """
 
     async def describe_nothing(dcids: Sequence[str]) -> dict[str, Any]:
         del dcids
         return {}
 
+    async def label_nothing(*_: Any, **__: Any) -> dict[tuple[str, str], str]:
+        return {}
+
     monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe_nothing)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.read_row_labels", label_nothing)
 
 
 @pytest.fixture(autouse=True)

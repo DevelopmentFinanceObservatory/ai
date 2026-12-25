@@ -3539,8 +3539,12 @@ _G7_MEMBERS = {
     "USA": "United States of America",
 }
 _G7_GROUPS = (
-    ResolvedGroup(role="destination", label="Africa", ref="africa"),
-    ResolvedGroup(role="origin", label="G7"),
+    ResolvedGroup(
+        role="destination", label="Africa", ref="africa", members=("country/GHA", "country/KEN")
+    ),
+    ResolvedGroup(
+        role="origin", label="G7", members=tuple(f"country/{code}" for code in _G7_MEMBERS)
+    ),
 )
 
 
@@ -3688,6 +3692,29 @@ def test_a_retrieval_of_a_set_bound_as_its_total_holds_the_total_party(
         requirement(entities=[Entity(name="G7", role="donor", members=members)]),
         _g7_retrieval("GroupOfSeven"),
         approved=_total_source(source),
+    )
+
+    assert _entity_codes(issues) == codes
+
+
+@pytest.mark.parametrize(
+    ("returned", "codes"), [("GroupOfSeven", []), ("country/SAU", ["entity_missing"])]
+)
+def test_a_retrieval_of_the_party_beside_a_set_is_no_proof_of_the_set(
+    requirement: RequirementFactory, source: SourceFactory, returned: str, codes: list[str]
+) -> None:
+    """The approved source leaves the G7's total out of its entities and lists Saudi Arabia
+    beside it."""
+    approved = source(
+        entities=(ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+        groups=(ResolvedGroup(role="origin", label="G7", total="GroupOfSeven"),),
+        identity=None,
+    )
+
+    issues = check_evidence(
+        requirement(entities=[Entity(name="G7", role="donor")]),
+        _g7_retrieval(returned),
+        approved=approved,
     )
 
     assert _entity_codes(issues) == codes

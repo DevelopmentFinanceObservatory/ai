@@ -192,7 +192,6 @@
       "coverage": {
         "from": 1975,
         "kind": "exact",
-        "places": 165,
         "rows": 16485,
         "rows_exact": false,
         "series": 413,

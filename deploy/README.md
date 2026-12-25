@@ -47,15 +47,18 @@ and secret _names_ in each environment with per-environment values. The
 workflow YAML doesn't change between environments. Only the environment it
 targets does.
 
-| Name                          | Kind   | Example value                                                                                   | Who provides it                                                   |
-| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `WIF_PROVIDER`                | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`     | the infra repository's handoff (WIF pool/provider)                |
-| `WIF_SA`                      | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                   | the infra repository's handoff (deployer service account)         |
-| `REGION`                      | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                    | the infra repository's handoff                                    |
-| `PROJECT_ID`                  | var    | `dev-fin-observatory` (dev); the prod project ID in production                                  | the infra repository's handoff                                    |
-| `AR_REPO`                     | var    | `datacommons`                                                                                   | the infra repository's handoff (Artifact Registry repo)           |
-| `SERVICE_AI`                  | var    | `dfo-dev-ai`                                                                                    | the infra repository's handoff, once the Cloud Run service exists |
-| `JOB_LANGFUSE_EXPORT`         | var    | `dfo-prod-langfuse-export` (production only)                                                    | the infra repository's handoff, once the job exists               |
+| Name                       | Kind   | Example value                                                                                                           | Who provides it                                                   |
+| -------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `WIF_PROVIDER`             | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`                             | the infra repository's handoff (WIF pool/provider)                |
+| `WIF_SA`                   | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                                           | the infra repository's handoff (deployer service account)         |
+| `REGION`                   | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                                            | the infra repository's handoff                                    |
+| `PROJECT_ID`               | var    | `dev-fin-observatory` (dev); the prod project ID in production                                                          | the infra repository's handoff                                    |
+| `AR_REPO`                  | var    | `datacommons`                                                                                                           | the infra repository's handoff (Artifact Registry repo)           |
+| `SERVICE_AI`               | var    | `dfo-dev-ai`                                                                                                            | the infra repository's handoff, once the Cloud Run service exists |
+| `JOB_LANGFUSE_EXPORT`      | var    | `dfo-prod-langfuse-export` (production only)                                                                            | the infra repository's handoff, once the job exists               |
+| `JOBS_HARNESS_MAINTENANCE` | var    | `dfo-prod-ai-plan-rewrite dfo-prod-ai-price-key-rewrite dfo-prod-ai-conversion-restore dfo-prod-ai-cited-frames-export` | the infra repository's handoff, once the jobs exist               |
+
+`JOBS_HARNESS_MAINTENANCE` names the Cloud Run Jobs of the harness's one-off tools, separated by spaces. Each deploy points them at its image before it moves the service, with `.github/scripts/move_maintenance_jobs.sh`, and executes none. An Environment without the variable moves none, and the step says so. After adding the variable, or a job to it, dispatch a deploy by hand: a push that changes neither the image nor the deploy skips the step, and the jobs keep the image they had. A named job that is missing, or that the deployer may not update, stops the deploy before the service moves. The deployer needs `roles/run.developer` on each job and `roles/iam.serviceAccountUser` on the service account the jobs run as.
 
 The Cloud Run service itself also needs `STUDIO_API_TOKEN` mounted as a
 secret (infra, in the service definition next to `GOOGLE_API_KEY`). It
@@ -95,7 +98,7 @@ The service name value above is a placeholder for illustration. infra
 names the actual service, and whatever they pick goes in this var verbatim.
 
 infra sets every variable and secret in the Environment: `SERVICE_AI`,
-`JOB_LANGFUSE_EXPORT` (production), `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
+`JOB_LANGFUSE_EXPORT` (production), `JOBS_HARNESS_MAINTENANCE`, `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
 `just ENV=dfo-dev handoff ai` from the infra repo for the `dev`
 Environment, and `just ENV=dfo-prod handoff ai` for `production`. The
 script also sets the deployment branch policy. The values stay reproducible
@@ -195,6 +198,11 @@ that serve nothing. `deploy_needed.sh` compares a push with the newest ready
 revision, whether or not it serves, so a push that changes nothing in the image
 since that revision skips its deploy. To serve the newest one again, run the
 same command with `--to-latest` in place of `--to-revisions`.
+
+Traffic is the whole of the change only between two `/v2` images. Going back to an
+image from before Studio read `/v2` also leaves conversations that image does not
+read in full, and triggers its turn writes can deadlock on. Follow "Rolling back
+from `/v2`" below for it.
 
 ## Splitting a service out later
 
@@ -453,7 +461,7 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 ### Rollback
 
-The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0007_rewrite_record_tables.sql` and `0008_conversation_last_write_xid.sql` as applied by a later release and carries on. It cannot read a conversation converted to or born on `/v2`, and its turn writes can deadlock on the triggers `0008` made, so moving back to it takes the steps under "Rolling back from `/v2`" below. That release's deploy runs its own recipe gate, since this image states no recipe level, so dfo-apis' reference gate job (`JOB_DATASETS_REFERENCE_GATE`) must still exist, or the deploy names the environment in `recipe_gate_override`. A move of traffic to one of its revisions runs no gate.
+The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0007_rewrite_record_tables.sql` and `0008_conversation_last_write_xid.sql` as applied by a later release and carries on. It opens a conversation converted to or born on `/v2` and loses part of it, as the table under "Rolling back from `/v2`" gives, and its turn writes can deadlock on the triggers `0008` made, so moving back to it takes the steps there. That release's deploy runs its own recipe gate, since this image states no recipe level, so dfo-apis' reference gate job (`JOB_DATASETS_REFERENCE_GATE`) must still exist, or the deploy names the environment in `recipe_gate_override`. A move of traffic to one of its revisions runs no gate.
 
 An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0006, and this image 0001 to 0008. So every rollback starts:
 
@@ -466,7 +474,25 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 
 #### Rolling back from `/v2`
 
-An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. The triggers also set `conversations.last_write_xid`, the one record of a write made after a conversation's conversion, so they stay until the restore has run. Every command runs from the `/v2` image, named by digest, since the previous image has no `harness.db.conversion_restore`:
+An image older than `0008_conversation_last_write_xid.sql` keeps that migration's triggers, since migrations only go forward, but fences a turn write with `FOR SHARE`. Each trigger updates the conversation row, so two turn writes racing on one conversation can deadlock, and Postgres aborts one of them with `deadlock_detected` (SQLSTATE 40P01) where the current image raises `CursorStale`. The triggers also set `conversations.last_write_xid`, the one record of a write made after a conversation's conversion, so they stay until the restore has run. Every command below that runs a job runs it from the `/v2` image, named by digest, since the previous image has no `harness.db.conversion_restore`.
+
+What the previous image does with each conversation, before the restore job and after it:
+
+| Conversation                                          | Before the restore                                                                                                                     | After the restore          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Never converted                                       | opens in full                                                                                                                          | the same                   |
+| Converted, not written to since                       | opens; its datasets have `/v2` ids, which dfo-apis' `/api` data path refuses                                                           | opens in full              |
+| Converted while paused on a question or a plan card   | opens with that turn closed `abandoned`                                                                                                | opens with the pause open  |
+| Converted, then written to, by a turn on either image | opens as one born on `/v2` does                                                                                                        | the same (`written_since`) |
+| Born on `/v2`                                         | opens with its text, cards and canvas; cards offer no unit switch, and a later turn starts without the earlier readings                | the same (`v2_born`)       |
+| Born on `/v2`, paused on a question                   | the question is open, a unit question as a pick of its whole units; an answer can end the turn in an error, and the next message works | the same                   |
+| Born on `/v2`, paused on a plan card                  | the card is open, with no unit switch; approval starts the plan, and dfo-apis' `/api` data path refuses its datasets                   | the same                   |
+
+The previous image does not read a pick on a unit question that was open at the rollback: it answers the question with the unit the question started on, and tells the reader's agent that the choice was left to it. It also cannot read the base years the `/v2` image stored for a currency, so those datasets offer no change of unit while it serves; the stored rows stay whole, and the offers return with the `/v2` image.
+
+A turn the previous image runs on a converted conversation before the restore makes the conversation `written_since`, so no restore puts it back. It also leaves the conversation's conversion stamp in place, so when `/v2` returns, neither the sweep nor a load converts the version 1 datasets that turn stored. Run the restore as soon as its wait ends.
+
+The steps, in order:
 
 1. Record the `/v2` image's digest ("Conversion restore" below).
 
@@ -485,7 +511,7 @@ An image older than `0008_conversation_last_write_xid.sql` keeps that migration'
 
 1. Wait 15 minutes and 10 seconds from the last delete: the service's 900 second request timeout and Cloud Run's 10 second shutdown grace. A request still running on a deleted revision can write or convert a conversation until then. Before the restore, such a write leaves its conversation `written_since`, or turns a restored one back. After the drop, a conversion it makes goes unrecorded by the triggers, and no restore puts it back.
 
-1. Point the restore job at the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
+1. Check that the restore job names the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
 
 1. Drop the triggers and their functions, with a dry run first:
 
@@ -569,7 +595,7 @@ gcloud run jobs deploy "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$RE
 gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait
 ```
 
-Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as `--release-backup` above shows. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
+Where `JOBS_HARNESS_MAINTENANCE` names the job, each deploy points it at the serving image. Elsewhere, do so before each later run with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as `--release-backup` above shows. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
 
 ### Legacy plan retire
 
@@ -618,14 +644,14 @@ The same job converts each conversation stored before Studio read `/v2` datasets
 
 ### Conversion restore
 
-`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to pointing the job at the serving image. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to a job running the serving image. The jobs `JOBS_HARNESS_MAINTENANCE` names already hold it: each `/v2` deploy points them at its image, serving the previous image by hand moves no job, and a deploy of a commit without `harness.db.conversion_restore` leaves them as they are. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
 
 ```
 V2_IMAGE=$(gcloud run revisions describe "$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
   --format='value(status.latestCreatedRevisionName)')" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
 ```
 
-Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), point the job at the `/v2` image and execute the dry run:
+Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), make sure the job names the `/v2` image and execute the dry run. The update changes nothing where the deploy has moved the job:
 
 ```
 gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="${V2_IMAGE:?record it before the rollback}" \
@@ -636,8 +662,8 @@ gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --pr
 Then execute it with `--args=-m,harness.db.conversion_restore,--apply`.
 
 - A conversation no conversion reached is still version 1 and is left as it is (`not_converted`). The rolled-back release reads it.
-- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). A converted conversation whose before-images `--drop-backup` dropped is left as it is too (`no_backup`): the run found no backup table, or `plan_rewrite_conversations` still records the conversion, as a `--drop-backup` that kept other conversations leaves it. The rolled-back release cannot read either until `/v2` returns.
-- A conversation written after its conversion is left as it is (`written_since`), since its before-images hold none of that write. Triggers set `conversations.last_write_xid` to the writing transaction on every write of a row the restore puts back, and the conversion's record in `plan_rewrite_conversations` holds its own transaction in `written_xid`; the two differ once anything wrote after the conversion. That includes a `/v2` turn, a `plan_rewrite`, `price_key_rewrite` or `retire_legacy_plans` run that changed the conversation, and SQL run by hand. Such a conversation needs restoring by hand. The dry run lists each one as a line with `"outcome": "written_since"` and its row id (`conversation`), and the summary line counts them. A conversion recorded before `0008_conversation_last_write_xid.sql` holds no `written_xid` and counts as no conversion, so its conversation is `v2_born`.
+- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). A converted conversation whose before-images `--drop-backup` dropped is left as it is too (`no_backup`): the run found no backup table, or `plan_rewrite_conversations` still records the conversion, as a `--drop-backup` that kept other conversations leaves it. The rolled-back release opens either without its readings ("Rolling back from `/v2`").
+- A conversation written after its conversion is left as it is (`written_since`), since its before-images hold none of that write. Triggers set `conversations.last_write_xid` to the writing transaction on every write of a row the restore puts back, and the conversion's record in `plan_rewrite_conversations` holds its own transaction in `written_xid`; the two differ once anything wrote after the conversion. That includes a turn on `/v2` or on the rolled-back release, a `plan_rewrite`, `price_key_rewrite` or `retire_legacy_plans` run that changed the conversation, and SQL run by hand. Such a conversation needs restoring by hand. The dry run lists each one as a line with `"outcome": "written_since"` and its row id (`conversation`), and the summary line counts them. A conversion recorded before `0008_conversation_last_write_xid.sql` holds no `written_xid` and counts as no conversion, so its conversation is `v2_born`.
 - A conversation whose restore raises is rolled back and reported `error` with the exception's class and, for a database error, its `sqlstate` and the `schema`, `table`, `column` and `constraint` it names, and the run goes on to the next.
 - After the last `--drop-backup` dropped the record tables, a rewrite job that runs later creates them again, empty, and a restore then names a converted conversation `v2_born`. That restore falls outside the rollback window the last drop waits out.
 - A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs or a trigger of `0008_conversation_last_write_xid.sql` is missing, 3 when only busy conversations remain.

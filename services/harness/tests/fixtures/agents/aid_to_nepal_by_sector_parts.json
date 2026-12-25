@@ -201,6 +201,53 @@
         "served": 390,
         "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431"
       },
+      "open_axes": [
+        {
+          "axis": "crsPurpose",
+          "values": [
+            {
+              "value": "CRSPurposeCode12264",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12220",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12230",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12240",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12261",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12110",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode12191",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode13081",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode13020",
+              "count": 1
+            }
+          ],
+          "distinct": 9,
+          "unstated": 0,
+          "summable": true,
+          "bound": true
+        }
+      ],
       "licence": {
         "label": "OECD Terms and Conditions",
         "url": "https://www.oecd.org/en/about/terms-conditions.html"
@@ -433,12 +480,46 @@
           "distinct": 5,
           "unstated": 0,
           "summable": true
+        },
+        {
+          "axis": "crsPurpose",
+          "values": [
+            {
+              "value": "CRSPurposeCode11120",
+              "count": 2
+            },
+            {
+              "value": "CRSPurposeCode11420",
+              "count": 2
+            },
+            {
+              "value": "CRSPurposeCode11330",
+              "count": 2
+            },
+            {
+              "value": "CRSPurposeCode11110",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode11130",
+              "count": 1
+            },
+            {
+              "value": "CRSPurposeCode11320",
+              "count": 1
+            }
+          ],
+          "distinct": 6,
+          "unstated": 0,
+          "summable": true,
+          "bound": true
         }
       ],
       "licence": {
         "label": "OECD Terms and Conditions",
         "url": "https://www.oecd.org/en/about/terms-conditions.html"
       },
+      "alternatives": [],
       "warnings": [
         {
           "code": "retrieval_score_weak",
@@ -452,8 +533,7 @@
             "label": "gross disbursements"
           }
         }
-      ],
-      "alternatives": []
+      ]
     },
     "definition": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
@@ -738,6 +818,55 @@
           "distinct": 2,
           "unstated": 0,
           "summable": true
+        },
+        {
+          "axis": "crsPurpose",
+          "values": [
+            {
+              "value": "CRSPurposeCode12220",
+              "count": 8
+            },
+            {
+              "value": "CRSPurposeCode12110",
+              "count": 6
+            },
+            {
+              "value": "CRSPurposeCode12240",
+              "count": 5
+            },
+            {
+              "value": "CRSPurposeCode13020",
+              "count": 5
+            },
+            {
+              "value": "CRSPurposeCode12261",
+              "count": 4
+            },
+            {
+              "value": "CRSPurposeCode12191",
+              "count": 4
+            },
+            {
+              "value": "CRSPurposeCode13040",
+              "count": 4
+            },
+            {
+              "value": "CRSPurposeCode12250",
+              "count": 3
+            },
+            {
+              "value": "CRSPurposeCode12182",
+              "count": 3
+            },
+            {
+              "value": "CRSPurposeCode12264",
+              "count": 2
+            }
+          ],
+          "distinct": 22,
+          "unstated": 0,
+          "summable": true,
+          "bound": true
         }
       ],
       "entity_axes": [
@@ -750,6 +879,7 @@
         "label": "OECD Terms and Conditions",
         "url": "https://www.oecd.org/en/about/terms-conditions.html"
       },
+      "alternatives": [],
       "warnings": [
         {
           "code": "role_scope_defaulted",
@@ -759,8 +889,7 @@
             "axis": "origin"
           }
         }
-      ],
-      "alternatives": []
+      ]
     },
     "definition": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
@@ -1020,6 +1149,55 @@
           "distinct": 2,
           "unstated": 0,
           "summable": true
+        },
+        {
+          "axis": "crsPurpose",
+          "values": [
+            {
+              "value": "CRSPurposeCode11110",
+              "count": 9
+            },
+            {
+              "value": "CRSPurposeCode11220",
+              "count": 7
+            },
+            {
+              "value": "CRSPurposeCode11420",
+              "count": 6
+            },
+            {
+              "value": "CRSPurposeCode11240",
+              "count": 5
+            },
+            {
+              "value": "CRSPurposeCode11120",
+              "count": 5
+            },
+            {
+              "value": "CRSPurposeCode11320",
+              "count": 5
+            },
+            {
+              "value": "CRSPurposeCode11130",
+              "count": 4
+            },
+            {
+              "value": "CRSPurposeCode11330",
+              "count": 4
+            },
+            {
+              "value": "CRSPurposeCode11430",
+              "count": 3
+            },
+            {
+              "value": "CRSPurposeCode11182",
+              "count": 3
+            }
+          ],
+          "distinct": 14,
+          "unstated": 0,
+          "summable": true,
+          "bound": true
         }
       ],
       "entity_axes": [
@@ -1032,6 +1210,7 @@
         "label": "OECD Terms and Conditions",
         "url": "https://www.oecd.org/en/about/terms-conditions.html"
       },
+      "alternatives": [],
       "warnings": [
         {
           "code": "retrieval_score_weak",
@@ -1053,8 +1232,7 @@
             "label": "gross disbursements"
           }
         }
-      ],
-      "alternatives": []
+      ]
     },
     "definition": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",

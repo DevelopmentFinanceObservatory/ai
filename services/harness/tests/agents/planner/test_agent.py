@@ -17012,6 +17012,13 @@ _EAC_SUMMED: dict[str, Any] = {
     "reduction": "sum",
     "group_by": ["entity"],
 }
+_CREDITORS_DROPPED = {
+    "ask": 0,
+    "by": ["creditor"],
+    "together": ["debtor", "creditor"],
+    # The source can keep both, so no decline covers either.
+    "held": ["debtor", "creditor"],
+}
 
 
 @pytest.mark.parametrize(
@@ -17031,7 +17038,7 @@ _EAC_SUMMED: dict[str, Any] = {
             "req_debt_service",
             [],
             ProblemCode.ASK_ROLE_DROPPED,
-            {"dropped": [{"ask": 0, "by": ["creditor"], "together": ["debtor", "creditor"]}]},
+            {"dropped": [_CREDITORS_DROPPED]},
             id="no-creditors",
         ),
         pytest.param(
@@ -17039,7 +17046,7 @@ _EAC_SUMMED: dict[str, Any] = {
             "summed",
             [],
             ProblemCode.ASK_ROLE_DROPPED,
-            {"dropped": [{"ask": 0, "by": ["creditor"], "together": ["debtor", "creditor"]}]},
+            {"dropped": [_CREDITORS_DROPPED]},
             id="creditors-summed-away",
         ),
     ],

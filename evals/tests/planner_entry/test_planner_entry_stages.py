@@ -40,8 +40,11 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUna
 from testkit.v2_contract import dataset_created, search_answer
 
 TASK = "share-health-oda-kenya"
-# Its draft reads a skill, and its translation makes a call, so each stage reads dev.
+# Its draft reads a skill and its translation makes calls, so each stage reads dev.
 PLAIN = "series-oda-germany-kenya"
+# The calls one translation of it makes: the search for its one dataset, and, since the plan
+# covers several years, the edit reading that dataset in constant prices.
+TRANSLATION_CALLS = 2
 # The spec id the fake dev registers, which no recording holds.
 DEFINED = "spec_" + "1" * 8
 
@@ -209,10 +212,11 @@ async def test_a_cell_whose_translation_always_faults_is_unscored_and_a_later_pa
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, once = await _cells(tmp_path / "clean", monkeypatch, degrade={}, passes=2)
-    # One translation call a run: the first pass spends its three attempts on the three
-    # faults, and the second pass finds dev well.
+    # Every call of each attempt of the first pass is a fault, and the second pass finds dev
+    # well.
+    faults = run.STAGE_ATTEMPTS * TRANSLATION_CALLS
     records, asked = await _cells(
-        tmp_path / "faulted", monkeypatch, degrade={"translate": 3}, passes=2
+        tmp_path / "faulted", monkeypatch, degrade={"translate": faults}, passes=2
     )
 
     first, second = records
@@ -570,8 +574,11 @@ async def test_an_unscored_run_stage_is_run_again_with_no_translation_and_keeps_
     assert first["result_match"]["faulted_stage"] == "execute"
     assert first["translation_snapshot"] is None
     assert second["result_match"]["verdict"] == "match"
-    # The one translation, and a registration of each definition the entry held.
-    assert devs[0].translate_calls == 1 + len(first["definitions"])
+    # The one translation, whose price edit is the one definition the entry held, and the
+    # second pass's registration of that definition, which a new process does not hold.
+    [definition] = first["definitions"]
+    assert definition["set"]["unit"]["prices"] == "constant"
+    assert devs[0].translate_calls == TRANSLATION_CALLS + 1
 
 
 def test_a_snapshot_is_kept_only_for_an_unscored_translation() -> None:

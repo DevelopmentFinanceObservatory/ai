@@ -84,25 +84,6 @@ def _step_order(shown: Plan) -> list[str]:
     return [*stepped, *(r.id for r in shown.evidence_requirements if r.id not in stepped)]
 
 
-# The plan card's title when no ask of the user's titles it (`card_title`).
-_PLAN_TITLE = "Research plan"
-
-
-def card_title(plan: Plan) -> str:
-    """The plan card's title: the ask the answering step answers (`answer_step`), in the
-    user's words with its first letter raised; the first ask when that step answers
-    none by name; `_PLAN_TITLE` for a plan given no asks, or whose ask holds no
-    words."""
-    requirement_id = answer_requirement(plan, shown_plan(plan))
-    number = answering_results(plan).get(requirement_id) if requirement_id else None
-    if number is None and plan.asks:
-        number = 0
-    ask = plan.asks[number].strip() if number is not None else ""
-    if not ask:
-        return _PLAN_TITLE
-    return f"{ask[0].upper()}{ask[1:]}"
-
-
 def card_summary(plan: Plan) -> str | None:
     """One sentence saying what the answer counts, for whom, when and from which source.
 

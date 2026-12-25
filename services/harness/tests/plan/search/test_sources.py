@@ -6,13 +6,15 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 from harness.agents.planner.submit.alignment.bases import _Flows
 from harness.agents.planner.submit.alignment.pins import NARROWING_SLOTS
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import named_members, own_parties, resolve_group
 from harness.plan.model.requirements import Entity
 from harness.plan.search.answer import (
     _entities,
@@ -23,9 +25,11 @@ from harness.plan.search.answer import (
 from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.envelope import (
     DiscoveryStatus,
+    paired_sets,
     readable_source,
     source_from_spec_block,
     with_origin_showing_keys,
+    with_switched_names,
 )
 from harness.plan.search.families import (
     FamilyOverlap,
@@ -48,6 +52,7 @@ from harness.plan.terms.records import Breakdown, BreakdownDimension
 from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
 from testkit import identity_v2
 
+from ...support.agents.v2_flow_parts import FlowDataset
 from ...support.pipeline.converted_blocks import converted_block
 
 SPEC_KENYA = "spec_" + "a" * 32
@@ -567,6 +572,171 @@ def test_a_set_named_by_its_ref_alone_names_the_compiled_block_only_over_the_sam
 
     g7 = Entity(name="G7", role="donor", members=True)
     assert tuple(one.ref for one in named_members(g7, carried)) == named
+
+
+_DEU, _FRA, _KOR = (
+    {"role": "origin", "label": label, "ref": ref}
+    for label, ref in (
+        ("Germany", "country/DEU"),
+        ("France", "country/FRA"),
+        ("South Korea", "country/KOR"),
+    )
+)
+_ALL_DONORS = {"role": "origin", "label": "All donors", "ref": "DACAllDonors"}
+_DAC_TOTAL = {"role": "origin", "label": "DAC countries, total", "ref": "DACCountriesTotal"}
+_KENYA = {"role": "destination", "label": "Kenya", "ref": "country/KEN", "asked": True}
+_UGANDA = {"role": "destination", "label": "Uganda", "ref": "country/UGA"}
+_LOW_INCOME = {"label": "the 2 low-income countries", "ref": "LowIncome"}
+
+
+@pytest.mark.parametrize(
+    ("origin", "bound", "name", "members", "named"),
+    [
+        pytest.param(
+            {
+                "entities": (_DEU, _FRA),
+                "groups": {"origin": {"label": "DAC countries", "ref": "DAC"}},
+            },
+            (_DEU, _FRA, _KOR),
+            "DAC countries",
+            True,
+            ("country/DEU", "country/FRA", "country/KOR"),
+            id="members-and-another",
+        ),
+        pytest.param(
+            {
+                "entities": (_DEU, _FRA),
+                "groups": {"origin": {"label": "DAC countries", "ref": "DAC"}},
+            },
+            (_DAC_TOTAL,),
+            "DAC countries",
+            False,
+            ("DACCountriesTotal",),
+            id="members-to-their-total",
+        ),
+        pytest.param(
+            {
+                "entities": (_ALL_DONORS,),
+                "totals": {"origin": {"label": "All donors", "ref": "AllDonors"}},
+            },
+            (_ALL_DONORS,),
+            "All donors",
+            False,
+            ("DACAllDonors",),
+            id="the-same-total",
+        ),
+        pytest.param(
+            {"entities": (_KENYA, _UGANDA), "groups": {"destination": _LOW_INCOME}},
+            (_UGANDA,),
+            "the 2 low-income countries",
+            False,
+            ("country/UGA",),
+            id="an-income-group-less-a-member",
+        ),
+        pytest.param(
+            {"entities": (_KENYA,)}, (_KENYA,), "Kenya", False, ("country/KEN",), id="a-country"
+        ),
+        pytest.param({"entities": (_KENYA,)}, (_UGANDA,), "Kenya", False, (), id="another-country"),
+    ],
+)
+def test_a_switched_dataset_keeps_the_names_its_origins_parties_had(
+    origin: dict[str, Any],
+    bound: tuple[dict[str, Any], ...],
+    name: str,
+    members: bool,
+    named: tuple[str, ...],
+) -> None:
+    """A stored dataset is described by its parties alone. The set asked for names what
+    the switched dataset's definition binds in its place; a party asked for by itself
+    names only itself. A second switch, from the block the first left, does the same."""
+    asked = FlowDataset(SPEC_KENYA, "Aid", **origin).pin().block
+    # A described part names its parties as asked, whatever words the search had.
+    stored = spec_block_view(FlowDataset(SPEC_OTHER, "Aid", entities=bound).part)
+    assert asked is not None
+    role = "donor" if bound[0]["role"] == "origin" else "recipient"
+    entity = Entity(name=name, role=role, members=members)
+
+    once = with_switched_names(stored, origin=asked)
+    twice = with_switched_names(stored, origin=once)
+
+    for block in (once, twice):
+        source = source_from_spec_block(block)
+        assert tuple(one.ref for one in named_members(entity, source)) == named
+        if source.groups and not source.groups[0].reads_total:
+            assert tuple(one.ref for one in own_parties(entity, source)) == named
+
+
+# A recorded flow to Africa and to developing countries, each read as its published total.
+_TWO_SETS = json.loads(
+    (
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures-v2"
+        / "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json"
+    ).read_text()
+)["parts"][0]
+
+
+def _to_africa_and(africa: list[dict[str, Any]]) -> dict[str, Any]:
+    """The block of `_TWO_SETS` with `africa`, names of recipients, for Africa's total."""
+    names = [name for name in _TWO_SETS["names"] if name.get("node") != "DACAfrica"]
+    recipients = [{"kind": "recipient", "origin": "asked"} | name for name in africa]
+    return spec_block_view({**_TWO_SETS, "names": [*recipients, *names]})
+
+
+def test_a_switch_tells_two_sets_on_one_side_apart() -> None:
+    """With Africa and the developing countries both on the recipient side, a switch of the
+    measure renames neither. A switch of Africa's reading keeps Africa for the parties the
+    option binds, and leaves the developing countries' total as it is."""
+    stated = spec_block_view(_TWO_SETS)
+    measured = with_switched_names(copy.deepcopy(stated), origin=stated)
+    assert paired_labels(stated, measured) == {
+        "Africa (DAC)": "Africa (DAC)",
+        "Group of Seven": "Group of Seven",
+        "developing countries (DAC)": "developing countries (DAC)",
+    }
+
+    countries = [
+        {"label": "Kenya", "node": "country/KEN"},
+        {"label": "Uganda", "node": "country/UGA"},
+    ]
+    asked = _to_africa_and(
+        [
+            {"label": "the 2 countries in Africa", "node": "africa"},
+            *({**country, "member_of": "africa"} for country in countries),
+        ]
+    )
+    asked["_bound_refs"] = [
+        {"identity": "Africa", "text": "Africa", "refs": ["africa", "country/KEN", "country/UGA"]},
+        {
+            "identity": "developing countries",
+            "text": "developing countries",
+            "refs": ["DACDevelopingCountries"],
+        },
+    ]
+    residual = {"label": "Africa, unallocated", "node": "DACAfricaUnallocated"}
+    switched = with_switched_names(_to_africa_and([*countries, residual]), origin=asked)
+
+    assert paired_labels(asked, switched) == {
+        "the 2 countries in Africa": "Africa",
+        "Group of Seven": "Group of Seven",
+        "developing countries (DAC)": "developing countries (DAC)",
+    }
+    source = source_from_spec_block(switched)
+    africa = Entity(name="Africa", role="recipient", members=True)
+    assert [one.ref for one in named_members(africa, source)] == [
+        "country/KEN",
+        "country/UGA",
+        "DACAfricaUnallocated",
+    ]
+    developing = resolve_group(Entity(name="developing countries", role="recipient"), source)
+    assert developing is not None
+    assert developing.total == "DACDevelopingCountries"
+
+
+def paired_labels(before: dict[str, Any], after: dict[str, Any]) -> dict[str, str | None]:
+    """The label of each set `before` states, with the one `after` states the same set by."""
+    pairs = paired_sets(source_from_spec_block(before).groups, source_from_spec_block(after).groups)
+    return {old.label: new.label if new is not None else None for old, new in pairs}
 
 
 # Asia's and Africa's published totals, each listing its member countries.

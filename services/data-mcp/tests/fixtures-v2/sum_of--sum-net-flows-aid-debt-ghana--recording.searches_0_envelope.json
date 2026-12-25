@@ -102,12 +102,17 @@
         {
           "about": "origin:",
           "code": "whole_total_read",
-          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
           "edit": {
             "base": "spec_0366a9f38cb7c8cd49f23404a4c86b36",
             "clear": [
               "roles.provider"
-            ]
+            ],
+            "set": {
+              "open_roles": [
+                "provider"
+              ]
+            }
           }
         }
       ],
@@ -174,7 +179,7 @@
         }
       ],
       "question": "net official development assistance",
-      "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+      "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
       "status": "definite",
       "tokens": [
         {
@@ -273,7 +278,7 @@
         {
           "kind": "text",
           "segment": "departure",
-          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note."
         }
       ],
       "warnings": [
@@ -537,6 +542,6 @@
   ],
   "question": "net flows to Ghana combining aid and debt",
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
-  "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+  "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note. Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
   "status": "definite"
 }
