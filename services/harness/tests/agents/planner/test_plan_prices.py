@@ -2662,6 +2662,37 @@ async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
     assert set(WINDOWED_PINS_SLOT.read(conversation.state)) == {conversation.retrieved("us_oda")}
 
 
+@pytest.mark.parametrize("between", ["edits-alone", "fetch", "stale-fetch"])
+async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made_from(
+    between: str,
+) -> None:
+    """Pricing moves the requirement to a copy of its dataset. Each edit of the plan reads
+    that copy again and still states the dataset the planner chose, also where a fetch
+    between the edits served the copy, or dropped it as stale."""
+    conversation = await _conversation(_US)
+    await conversation.propose([_dataset(), _totals()])
+    copy = conversation.retrieved("us_oda")
+    assert copy != _US_TOTAL_ID
+    if between == "stale-fetch":
+        # `get_data` answers no read of the copy, so the fetch forgets it.
+        price_gate._drop_series(
+            conversation.state,
+            Served(copy, None, None, price_gate._wanted_link(_US_TOTAL_ID, None, _IN_2024)),
+        )
+
+    for reduction in (Reduction.MEAN, Reduction.SUM):
+        if between == "fetch":
+            found = await conversation.tools["fetch"](
+                _US_TOTAL_ID,
+                OrchestratorCall(state=conversation.state, turn_id="turn-1"),
+            )
+            assert found["unit_served"]["unit"] == _CONSTANT_2024
+        await _edit(conversation, [_dataset(), _totals(reduction=reduction)])
+
+        assert conversation.retrieved("us_oda") == copy
+        assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
+
+
 async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
     """The first proposal resolves the US series, then is referred back
     because data-mcp could not be reached for the UK series. The amended
