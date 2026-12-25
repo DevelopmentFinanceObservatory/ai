@@ -124,6 +124,7 @@ from harness.turn.slots.units import (
     keep_shown_defaults,
     last_money,
     money_items,
+    own_block,
     price_decision,
     price_decision_order,
     show_money,
@@ -2747,13 +2748,16 @@ async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
     assert set(WINDOWED_PINS_SLOT.read(conversation.state)) == {conversation.retrieved("us_oda")}
 
 
-@pytest.mark.parametrize("between", ["edits-alone", "fetch", "stale-fetch"])
+@pytest.mark.parametrize(
+    "between", ["edits-alone", "fetch", "stale-fetch", "later-turn", "later-turn-fetch"]
+)
 async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made_from(
     between: str,
 ) -> None:
     """Pricing moves the requirement to a copy of its dataset. Each edit of the plan reads
     that copy again and still states the dataset the planner chose, also where a fetch
-    between the edits served the copy, or dropped it as stale."""
+    between the edits served the copy, or dropped it as stale, and where a later turn
+    plans the dataset again."""
     conversation = await _conversation(_US)
     await conversation.propose([_dataset(), _totals()])
     copy = conversation.retrieved("us_oda")
@@ -2764,6 +2768,17 @@ async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made
             conversation.state,
             Served(copy, None, None, price_gate._wanted_link(_US_TOTAL_ID, None, _IN_2024)),
         )
+
+    if between.startswith("later-turn"):
+        shown = PIN_SOURCES_SLOT.read(conversation.state)[_US_TOTAL_ID]
+        later = _next_turn(ConversationState(conversation_id="c1"), conversation.state, 2)
+        conversation.planner.state = later.state
+        PIN_SOURCES_SLOT.write(conversation.state, {_US_TOTAL_ID: shown})
+        assert own_block(conversation.state, copy) is not None
+        if between == "later-turn-fetch":
+            await conversation.tools["fetch"](_US_TOTAL_ID, later)
+        await conversation.propose([_dataset(), _totals()])
+        assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
 
     for reduction in (Reduction.MEAN, Reduction.SUM):
         if between == "fetch":

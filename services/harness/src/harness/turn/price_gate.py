@@ -1846,7 +1846,7 @@ async def _series_source(
             )
         kept = scope_unread(resolved)
         on_record = own_block(state, source.spec_id) is not None
-    on_record = on_record and source.spec_id not in PRICE_COPIES_SLOT.read(state)
+    on_record = on_record and not _known_as_copy(state, source.spec_id)
     link = _wanted_link(read.part.spec_id, None, unit)
     return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
 
@@ -1855,7 +1855,7 @@ class _SeriesRead(NamedTuple):
     """A plan read moved to a series (`_series_source`): the series' `source`, the
     `served` series to keep, with the route 5 edit that stores it (`Served.edit`), and
     whether it is a dataset `on_record` in its own right, which a copy an earlier round of
-    the plan stored is not (`PRICE_COPIES_KEY`)."""
+    the plan or an earlier turn stored is not (`_known_as_copy`)."""
 
     source: SelectedSource
     served: Served
@@ -2392,6 +2392,19 @@ def _held_series(
         if wanted in links:
             return Served(series, None, series_scope(scope), wanted)
     return None
+
+
+def _known_as_copy(state: SessionState, spec_id: str) -> bool:
+    """Whether the series `spec_id` is on record only as a copy of its part: this turn's
+    plans pin it as one (`PRICE_COPIES_KEY`), or an earlier turn served it for its part
+    (the prior ledger's `unit_defaults`) and no search of those turns names it
+    (`spec_ids`)."""
+    if spec_id in PRICE_COPIES_SLOT.read(state):
+        return True
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state)
+    return spec_id in (earlier.get("unit_defaults") or {}) and spec_id not in (
+        earlier.get("spec_ids") or ()
+    )
 
 
 def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None:
