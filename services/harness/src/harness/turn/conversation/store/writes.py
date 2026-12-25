@@ -48,6 +48,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CHAIN_RESET_SLOT,
     ORCHESTRATOR_CHARTED_KEY,
     ORCHESTRATOR_CHARTED_SLOT,
+    ORCHESTRATOR_COPY_BLOCKS_SLOT,
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_MONEY_SHOWN_KEY,
@@ -420,6 +421,7 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
+    those of the copies its fetches read among them (`ORCHESTRATOR_COPY_BLOCKS_KEY`),
     the turn's lasting decisions on prices, the units of money it showed, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
     as `turn.identities`), the currencies route 7 lists for the datasets it read
@@ -456,6 +458,10 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+    # The copies the turn's fetches read, which a card drawn on one offers its changes from.
+    # A dataset a search found too keeps the search's block.
+    if copies := ORCHESTRATOR_COPY_BLOCKS_SLOT.read(state):
+        conversation.turn.specs = {**copies, **conversation.turn.specs}
     # A card's unit change may have added to them this turn. A default a plan decided is kept
     # once an answer shows its figures.
     unshown = set(ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state))

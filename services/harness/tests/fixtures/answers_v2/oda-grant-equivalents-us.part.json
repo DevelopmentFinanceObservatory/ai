@@ -1,0 +1,356 @@
+{
+  "index": 0,
+  "status": "definite",
+  "question": "total ODA grant equivalents",
+  "dataset": {
+    "id": "spec_13fc7320e5c2f44e04678d2780827023",
+    "href": "/v2/datasets/spec_13fc7320e5c2f44e04678d2780827023"
+  },
+  "guides": [
+    "oda-dataset-selection",
+    "oda-measures",
+    "oda-dac1"
+  ],
+  "sentence": "United States' grant equivalents for official development assistance, 2018 to 2022. Current US dollars · OECD DAC1.",
+  "tokens": [
+    {
+      "kind": "provider",
+      "text": "United States",
+      "node": "country/USA",
+      "origin": "asked",
+      "about": "origin:",
+      "segment": "heading"
+    },
+    {
+      "kind": "text",
+      "text": "' ",
+      "segment": "heading"
+    },
+    {
+      "kind": "measure",
+      "text": "grant equivalents",
+      "node": "grantEquivalent",
+      "origin": "asked",
+      "segment": "heading"
+    },
+    {
+      "kind": "text",
+      "text": " for ",
+      "segment": "heading"
+    },
+    {
+      "kind": "slot",
+      "text": "official development assistance",
+      "node": "DAC1AidType1010",
+      "origin": "asked",
+      "about": "how:dac1AidType",
+      "segment": "heading"
+    },
+    {
+      "kind": "text",
+      "text": ", ",
+      "segment": "heading"
+    },
+    {
+      "kind": "period",
+      "text": "2018 to 2022",
+      "origin": "asked",
+      "about": "when:",
+      "segment": "heading"
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "heading"
+    },
+    {
+      "kind": "text",
+      "text": " ",
+      "segment": "byline"
+    },
+    {
+      "kind": "unit",
+      "text": "Current US dollars",
+      "node": "CurrencyUSD",
+      "origin": "asked",
+      "about": "unit:",
+      "segment": "byline"
+    },
+    {
+      "kind": "text",
+      "text": " · ",
+      "segment": "byline"
+    },
+    {
+      "kind": "source",
+      "text": "OECD DAC1",
+      "node": "provenance/OECDDAC1",
+      "origin": "provider_reported",
+      "segment": "byline"
+    },
+    {
+      "kind": "text",
+      "text": ".",
+      "segment": "byline"
+    }
+  ],
+  "names": [
+    {
+      "kind": "provider",
+      "node": "country/USA",
+      "label": "United States",
+      "origin": "asked",
+      "about": "origin:"
+    },
+    {
+      "kind": "measure",
+      "node": "grantEquivalent",
+      "label": "grant equivalents",
+      "origin": "asked"
+    },
+    {
+      "kind": "slot",
+      "node": "DAC1AidType1010",
+      "label": "official development assistance",
+      "origin": "asked",
+      "about": "how:dac1AidType"
+    },
+    {
+      "kind": "period",
+      "label": "2018 to 2022",
+      "origin": "asked",
+      "about": "when:"
+    },
+    {
+      "kind": "unit",
+      "node": "CurrencyUSD",
+      "label": "Current US dollars",
+      "origin": "asked",
+      "about": "unit:"
+    },
+    {
+      "kind": "source",
+      "node": "provenance/OECDDAC1",
+      "label": "OECD DAC1",
+      "origin": "provider_reported"
+    }
+  ],
+  "coverage": {
+    "kind": "exact",
+    "from": 2018,
+    "to": 2022,
+    "series": 1,
+    "rows": 5,
+    "rows_exact": true,
+    "gaps_known": true
+  },
+  "members": {
+    "count": 1,
+    "exact": true,
+    "served": 1,
+    "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b"
+  },
+  "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+  },
+  "preview": {
+    "label": "grant equivalents",
+    "period": "2022",
+    "unit": "US Dollar",
+    "value": 60522410000.0
+  },
+  "alternatives": [
+    {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Current US dollars",
+      "active": true,
+      "settled_by": "asked",
+      "available": true,
+      "params": {
+        "unit": {
+          "currency": "USD",
+          "prices": "current",
+          "noun": "US dollars"
+        }
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Constant 2024 US dollars",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "set": {
+          "unit": {
+            "currency": "USD",
+            "prices": "constant",
+            "base_year": 2024
+          }
+        }
+      },
+      "params": {
+        "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2024,
+          "noun": "US dollars"
+        }
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "grant equivalents, current USD",
+      "id": "measure_basis:grant_equivalent",
+      "active": true,
+      "settled_by": "asked",
+      "available": true
+    },
+    {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "gross disbursements, current USD",
+      "id": "measure_basis:gross",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "options": [
+          "measure_basis:gross"
+        ]
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "net disbursements, current USD",
+      "id": "measure_basis:net",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "options": [
+          "measure_basis:net"
+        ]
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "commitments, current USD",
+      "id": "measure_basis:commitments",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "options": [
+          "measure_basis:commitments"
+        ]
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral plus core contributions to multilaterals",
+      "id": "provider:contributions",
+      "active": true,
+      "settled_by": "assumed",
+      "available": true
+    },
+    {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral flows only",
+      "id": "provider:bilateral",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "options": [
+          "provider:bilateral"
+        ]
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral plus imputed multilateral",
+      "id": "provider:inclusive",
+      "active": false,
+      "available": false,
+      "reason": "contributions_counted",
+      "params": {
+        "dataset": "provenance/OECDDAC1"
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "core contributions to multilaterals",
+      "id": "provider:multilateral",
+      "active": false,
+      "available": true,
+      "edit": {
+        "base": "spec_13fc7320e5c2f44e04678d2780827023",
+        "options": [
+          "provider:multilateral"
+        ]
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC1",
+      "node": "provenance/OECDDAC1",
+      "active": true,
+      "available": true
+    },
+    {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD Creditor Reporting System (CRS)",
+      "node": "provenance/OECDCreditorReportingSystem",
+      "active": false,
+      "available": true,
+      "dataset": {
+        "id": "spec_d1a00cda45fc7e7a29d479649af27a50",
+        "href": "/v2/datasets/spec_d1a00cda45fc7e7a29d479649af27a50"
+      }
+    },
+    {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2a",
+      "node": "provenance/OECDDAC2A",
+      "active": false,
+      "reason": "measure_not_published",
+      "available": false
+    },
+    {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2b",
+      "node": "provenance/OECDDAC2B",
+      "active": false,
+      "reason": "no_counterpart",
+      "available": false
+    },
+    {
+      "relation": "scope",
+      "axis": "source",
+      "label": "IATI",
+      "node": "dataset/InternationalAidTransparencyInitiative",
+      "active": false,
+      "reason": "measure_not_published",
+      "caveats": [
+        "overlapping_reporters"
+      ],
+      "available": false
+    }
+  ],
+  "alternatives_truncated": false
+}

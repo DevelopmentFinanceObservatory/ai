@@ -196,6 +196,15 @@ ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
 ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
 )
+# The spec block of each dataset route 5 stored for the edit a fetch this turn read its data
+# under (`harness.pipeline.window_copy.read_as_stored`), by its spec_id, held apart from the
+# searches' blocks (`ORCHESTRATOR_SPECS_KEY`) since no search found it. A card drawn on it
+# offers its changes from the block, so the turn keeps it with those
+# (`harness.turn.conversation.store.writes.keep_turn_records`).
+ORCHESTRATOR_COPY_BLOCKS_KEY = "orchestrator:copy_blocks"
+ORCHESTRATOR_COPY_BLOCKS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_COPY_BLOCKS_KEY, load=view_of
+)
 # The currencies dfo-apis converts each dataset this turn read route 7 for to, by its
 # dataset id (`harness.plan.search.dataset_definition.read_currency_offer`), each a
 # `CurrencyOption` as JSON: a `/v2` dataset a search, a planner's search or a card's

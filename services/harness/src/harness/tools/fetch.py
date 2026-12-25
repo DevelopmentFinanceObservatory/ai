@@ -58,6 +58,7 @@ from harness.turn.slots.frames import (
 )
 from harness.turn.slots.keys import (
     CONVERSATION_IDS_SLOT,
+    ORCHESTRATOR_COPY_BLOCKS_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
@@ -691,12 +692,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                     },
                 )
                 if copied.block is not None:
-                    ORCHESTRATOR_SPECS_SLOT.write(
+                    ORCHESTRATOR_COPY_BLOCKS_SLOT.write(
                         call.state,
-                        with_blocks(
-                            ORCHESTRATOR_SPECS_SLOT.read(call.state),
-                            {copied.spec_id: scope_unread(copied.block)},
-                        ),
+                        {
+                            **ORCHESTRATOR_COPY_BLOCKS_SLOT.read(call.state),
+                            copied.spec_id: scope_unread(copied.block),
+                        },
                     )
             return data
 
