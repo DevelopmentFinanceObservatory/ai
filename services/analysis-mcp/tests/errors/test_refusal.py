@@ -248,6 +248,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "retry_after_s": 5.0},
     ),
+    "calculation_too_long": ("filter", {"detail": "too long", "reason": "too_many_steps"}),
     "analysis_pending": ("aggregate", {"retry_after_s": 2.0, "operations": ["op_1"]}),
     "rendering_not_recorded": (
         "aggregate",
@@ -316,7 +317,10 @@ _UNSENT_FIX_KEYS = frozenset(
 # The refusals whose fix carries the engine's own account, kept for diagnosis, which
 # the message words for its reader instead: a rolling anchor's failed record names
 # the key a fresh `resolve_anchor` call replaces.
-_DIAGNOSTIC_KEYS = {"rolling_anchor_unresolved": frozenset({"detail", "anchor_key"})}
+_DIAGNOSTIC_KEYS = {
+    "calculation_too_long": frozenset({"reason"}),
+    "rolling_anchor_unresolved": frozenset({"detail", "anchor_key"}),
+}
 
 
 def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:

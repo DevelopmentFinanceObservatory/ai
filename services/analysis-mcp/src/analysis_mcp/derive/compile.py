@@ -33,6 +33,10 @@ One verb is one step, except where `/v2` reads a verb's input another way:
   dfo-apis holds it to no floor.
 - A rank position within one year is a `filter` to that year under a `rank` of each year.
 
+Derived datasets nest to a depth of `MAX_DEPTH`. A frame at that depth is no input of another
+one, so the definition holds that frame's own steps and reads what the frame read. Any other
+frame is an input, and its build is used again.
+
 `README.md` beside this module says what the caller passes for each frame and where it reads it.
 """
 
@@ -156,17 +160,29 @@ dfo-apis gains leaves this table when the compiler writes it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Definition:
+    """What a derived frame was computed from: each input by its name, at the version the
+    frame's own one was built from, and the steps."""
+
+    inputs: Mapping[str, SourceFrame]
+    steps: Sequence[Mapping[str, Any]]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SourceFrame:
     """A frame a unit reads: the version of a `/v2` dataset, base or derived.
 
     A sum or a breakdown `get_data` read is a derived dataset. `depth` is 0 for a base
-    dataset, and one more than its deepest input's for a derived one.
+    dataset, and one more than its deepest input's for a derived one. `definition` is that of a
+    frame at `MAX_DEPTH`, and `None` for one that can be an input, or that a definition fixes an
+    input's version of, which no bare dataset id states.
     """
 
     dataset_id: str
     version_id: str
     lines: Lines
     depth: int = 0
+    definition: Definition | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -183,12 +199,20 @@ class VerbStep:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Derive:
     """The derived definition of one result, with the lines and the depth that a later unit
-    reading its dataset states in its `SourceFrame`."""
+    reading its dataset states in its `SourceFrame`.
+
+    `sources` holds the frame of each input by the input's name, and `versions` every version
+    of it that was read: one, or several where two frames written out were built from
+    different ones. `within` names, for each input and step of a frame written out, that
+    frame's dataset."""
 
     inputs: dict[str, str]
     steps: list[dict[str, Any]]
     lines: Lines
     depth: int
+    sources: Mapping[str, SourceFrame]
+    versions: Mapping[str, Collection[str]]
+    within: Mapping[str, str]
 
     @property
     def body(self) -> dict[str, Any]:
@@ -241,8 +265,13 @@ def compile_derive(
         return refused.refusal
 
 
-# The edit of a calculation past a bound of one derive.
+# The edit of a calculation past a bound of one derive, and of one whose frames bring steps of
+# their own, which a second call over its result would bring again.
 _SPLIT = "Make it in two calls, the second over the result of the first."
+_START_NEARER = (
+    "The steps behind the frames it reads count too. Start from data that get_data reads already "
+    "summed, for the places and years needed, so that fewer steps stand behind each frame."
+)
 
 
 class _RefusedError(Exception):
@@ -268,7 +297,15 @@ class _Compiler:
     written: list[dict[str, Any]] = field(default_factory=list)
     # The name of each step by its content, and of each input by its dataset.
     by_content: dict[bytes, str] = field(default_factory=dict)
-    by_dataset: dict[str, tuple[str, str]] = field(default_factory=dict)
+    by_dataset: dict[str, str] = field(default_factory=dict)
+    # The frame and the versions of each input by its name.
+    sources: dict[str, SourceFrame] = field(default_factory=dict)
+    versions: dict[str, set[str]] = field(default_factory=dict)
+    # The version of each dataset the unit itself names, and the dataset by the name of the
+    # input or step that gives its rows.
+    named: dict[str, str] = field(default_factory=dict)
+    ends: dict[str, str] = field(default_factory=dict)
+    within: dict[str, str] = field(default_factory=dict)
     # The lines of each input and step by its name.
     lines: dict[str, Lines] = field(default_factory=dict)
     results: dict[int, _Node] = field(default_factory=dict)
@@ -288,21 +325,34 @@ class _Compiler:
             self.refuse(
                 Reason.TOO_MANY_INPUTS,
                 f"The calculation reads {len(self.inputs)} datasets, over the {MAX_INPUTS} "
-                f"one derived dataset takes. {_SPLIT}",
+                f"one derived dataset takes. {self.shorter}",
             )
         if len(self.written) > MAX_STEPS:
             self.refuse(
                 Reason.TOO_MANY_STEPS,
                 f"The calculation takes {len(self.written)} steps, over the {MAX_STEPS} one "
-                f"derived dataset takes. {_SPLIT}",
+                f"derived dataset takes. {self.shorter}",
             )
         if (nodes := _expanded_nodes(self.written)) > MAX_NODES:
             self.refuse(
                 Reason.TOO_MANY_NODES,
                 f"The steps expand to {nodes} nodes, a step read twice counted twice, over the "
-                f"{MAX_NODES} one derived dataset takes. {_SPLIT}",
+                f"{MAX_NODES} one derived dataset takes. {self.shorter}",
             )
-        return Derive(inputs=self.inputs, steps=self.written, lines=node.lines, depth=self.depth)
+        return Derive(
+            inputs=self.inputs,
+            steps=self.written,
+            lines=node.lines,
+            depth=self.depth,
+            sources=self.sources,
+            versions=self.versions,
+            within=self.within,
+        )
+
+    @property
+    def shorter(self) -> str:
+        """The edit that brings the calculation within the bounds of one derive."""
+        return _START_NEARER if self.within else _SPLIT
 
     def refuse(
         self,
@@ -350,27 +400,45 @@ class _Compiler:
                 Reason.FRAME_UNKNOWN,
                 f"{ref.spec_id} is neither a frame of this calculation nor an earlier result.",
             )
-        if frame.depth >= MAX_DEPTH:
-            self.refuse(
-                Reason.TOO_DEEP,
-                f"{frame.dataset_id} is derived {frame.depth} deep, and derived datasets nest "
-                f"to a depth of {MAX_DEPTH}. Pass the frame of an earlier step, and calculate "
-                "from it.",
-            )
-        name, version = self.by_dataset.setdefault(
-            frame.dataset_id, (f"in{len(self.inputs)}", frame.version_id)
-        )
-        if version != frame.version_id:
+        if self.named.setdefault(frame.dataset_id, frame.version_id) != frame.version_id:
             self.refuse(
                 Reason.SEVERAL_VERSIONS,
                 f"The calculation reads two versions of {frame.dataset_id}, and one calculation "
                 f"reads one. Call get_data on {frame.dataset_id}, repeat the steps made on the "
                 "older version over the frame it gives, and pass those results.",
             )
+        node = self.input(frame) if frame.depth < MAX_DEPTH else self.written_out(frame)
+        self.ends[node.name] = frame.dataset_id
+        return node
+
+    def input(self, frame: SourceFrame) -> _Node:
+        """The input that reads `frame`, one for each dataset."""
+        name = self.by_dataset.setdefault(frame.dataset_id, f"in{len(self.inputs)}")
         self.inputs[name] = frame.dataset_id
+        self.sources.setdefault(name, frame)
+        self.versions.setdefault(name, set()).add(frame.version_id)
         self.depth = max(self.depth, frame.depth + 1)
-        lines = self.lines.setdefault(name, frame.lines)
-        return _Node(name, lines)
+        return _Node(name, self.lines.setdefault(name, frame.lines))
+
+    def written_out(self, frame: SourceFrame) -> _Node:
+        """The last step of `frame`, whose own steps are written over what it read."""
+        if frame.definition is None:
+            self.refuse(
+                Reason.TOO_DEEP,
+                f"{frame.dataset_id} is derived {frame.depth} deep, over data fixed to one "
+                f"version, and derived datasets nest to a depth of {MAX_DEPTH}. Pass the frame "
+                "of an earlier step, and calculate from it.",
+            )
+        nodes = {name: self.input(read) for name, read in frame.definition.inputs.items()}
+        for step in frame.definition.steps:
+            reads = {side: nodes[step[side]].name for side in ("input", "of") if side in step}
+            members = {name: value for name, value in step.items() if name != "as"}
+            nodes[step["as"]] = self.write(**members | reads)
+        for node in nodes.values():
+            self.within.setdefault(node.name, frame.dataset_id)
+        end = nodes[frame.definition.steps[-1]["as"]]
+        self.within[end.name] = frame.dataset_id
+        return end
 
     # --- The steps ---------------------------------------------------------------------
 
@@ -515,13 +583,14 @@ class _Compiler:
             f"The frame has no role column {_listed(words)}. Its role columns: "
             f"{_listed(node.lines.names) or 'none'}.",
             columns=lacking,
-            dataset_id=self.inputs[origin] if lacking else None,
+            dataset_id=self.ends[origin] if lacking else None,
         )
 
     def origin(self, node: _Node) -> str:
-        """The input that the first side of `node` leads back to."""
+        """The input or step with the rows of the frame that the first side of `node` leads
+        back to."""
         name, inputs = node.name, {step["as"]: step["input"] for step in self.written}
-        while name in inputs:
+        while name not in self.ends:
             name = inputs[name]
         return name
 
@@ -532,7 +601,7 @@ class _Compiler:
             Reason.ROLE_NOT_OPEN,
             f"The dataset's definition leaves {_listed(words)} unbound, so no step can name it.",
             columns=words,
-            dataset_id=self.inputs[self.origin(node)],
+            dataset_id=self.ends[self.origin(node)],
         )
 
     def one_series_each(self, lines: Lines, words: Collection[str]) -> None:
@@ -985,6 +1054,7 @@ def _expanded_nodes(steps: Sequence[Mapping[str, Any]]) -> int:
 
 __all__ = [
     "API_GAPS",
+    "Definition",
     "Derive",
     "DeriveRefusal",
     "Reason",

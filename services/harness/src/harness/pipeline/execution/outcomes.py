@@ -920,6 +920,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "stat_var_unresolved": Remedy.REPLAN,
     "several_members": Remedy.REPLAN,
     "frame_too_large": Remedy.REPLAN,
+    "calculation_too_long": Remedy.REPLAN,
     # A narrower scope gets past a frame data-mcp minted that failed its
     # integrity check, since it mints another content version. Any other
     # stored frame that fails is the store's fault (`is_store_fault`).

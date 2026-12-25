@@ -23,6 +23,7 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 | `version_id` | the version the frame holds | facts `id` |
 | `lines` | `base_lines(...)` for a base dataset, `derived_lines(...)` for a derived one | `definition` |
 | `depth` | 0 for a base dataset, one more than the deepest input's for a derived one | `inputs` of `definition`, one dataset at a time |
+| `definition` | for a frame at `MAX_DEPTH`, its steps and the `SourceFrame` of each input (`sources.definition_at`) | `definition`, and the version of each input in facts `inputs` |
 
 `base_lines` takes two more facts.
 
@@ -35,6 +36,16 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 ## A derived dataset as a frame
 
 A `Derive` holds the `lines` and `depth` of its result. Keep them to read that result in a later unit. Without them, walk the definition: `derived_lines(definition, inputs)` takes the lines of each input by its name in `definition["inputs"]`.
+
+## A frame that nests too deep
+
+dfo-apis nests derived datasets to a depth of 3 (`MAX_DEPTH`), so a frame at that depth is no input of another one. `compile_derive` writes such a frame's own steps into the definition, over the inputs that frame read. A frame at a lower depth stays an input: its definition, its dataset id and its build stay the same. The result of a calculation written out this way is at depth 3 again, and the next step over it takes all its steps, so a chain goes on until it passes 20 steps, 8 inputs or 64 nodes. Equal steps are written once, so a frame both sides read is too.
+
+The inputs are bare dataset ids here as well, so a chart follows their latest data. `Derive.versions` holds the versions the frame was built from, and the answer says so when the build read a later one. Relative years count from one latest year over the whole definition, the written-out steps included, and the answer names that year.
+
+The steps come from what the process kept of the calculation (`run._keep_source`) or from the definitions `read_source` reads to know a frame's lines, so a deep frame costs no extra request. Its own build is not used again: dfo-apis computes the steps over the builds of its inputs.
+
+A calculation past a bound is refused `calculation_too_long`, with the bound in `fix.reason`. So is one over a frame at `MAX_DEPTH` whose definition fixes an input to one version, since `build_derived` posts bare ids alone.
 
 ## Refusals the caller can act on
 

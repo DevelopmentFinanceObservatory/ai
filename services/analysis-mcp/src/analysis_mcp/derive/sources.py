@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Collection, Coroutine, Iterable, Mapping
+from collections.abc import Collection, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -34,7 +34,7 @@ from common.apis.versions import (
 from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
 
-from analysis_mcp.derive.compile import SourceFrame
+from analysis_mcp.derive.compile import MAX_DEPTH, Definition, SourceFrame
 from analysis_mcp.derive.lines import PARTIES, base_lines, column_word, derived_lines
 from analysis_mcp.settings import Settings
 
@@ -262,6 +262,8 @@ async def _derived(
         for name in names
     )
     sources = dict(zip(names, read, strict=True))
+    depth = 1 + max(source.frame.depth for source in read)
+    fixed = any(isinstance(bound, Mapping) for bound in inputs.values())
     return Source(
         frame=SourceFrame(
             dataset_id=dataset_id,
@@ -269,13 +271,28 @@ async def _derived(
             lines=derived_lines(
                 definition, {name: source.frame.lines for name, source in sources.items()}
             ),
-            depth=1 + max(source.frame.depth for source in read),
+            depth=depth,
+            definition=None
+            if fixed
+            else definition_at(
+                depth,
+                inputs={name: source.frame for name, source in sources.items()},
+                steps=definition["steps"],
+            ),
         ),
         columns=columns_of(read),
         reporters=reporters_of(read),
         named=named_of(read),
         summed=sums_reporters(definition["steps"], read),
     )
+
+
+def definition_at(
+    depth: int, *, inputs: Mapping[str, SourceFrame], steps: Sequence[Mapping[str, Any]]
+) -> Definition | None:
+    """The definition a frame at `depth` is read with: `steps` over `inputs` for one that nests
+    too deep to be an input, and `None` for any other."""
+    return Definition(inputs=inputs, steps=steps) if depth >= MAX_DEPTH else None
 
 
 def columns_of(sources: Iterable[Source]) -> dict[str, str]:

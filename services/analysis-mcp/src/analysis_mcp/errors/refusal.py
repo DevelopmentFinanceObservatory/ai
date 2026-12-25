@@ -135,6 +135,9 @@ against. In each case the identical reference reaches the identical wrong
 object, so the fix is a fresh result under a new reference.
 `frame_too_large` fires when a step's result is too large to store, so nothing
 is stored and narrowing the call's inputs is the fix.
+`calculation_too_long` fires when a call and the steps behind its frames pass what
+one derived dataset takes, in steps, inputs or depth. Starting from data already
+summed and narrowed is the fix.
 
 `derived_input_unusable` refuses a derived input a verb cannot read, with a
 retry over a different `frame_ref`. `derived_input_unrecoverable` refuses a
@@ -356,6 +359,16 @@ class ToolRefusal:
             code=ToolErrorCode.OP_SPEC_INVALID,
             message=f"The op-spec was invalid: {detail}. Correct it and retry.",
             fix={"detail": detail},
+        )
+
+    @classmethod
+    def calculation_too_long(cls, *, detail: str, reason: str) -> Self:
+        """A calculation past a bound of one derived dataset, named by `reason`
+        (`analysis_mcp.derive.compile.Reason`). `detail` says how to shorten it."""
+        return cls(
+            code=ToolErrorCode.CALCULATION_TOO_LONG,
+            message=detail,
+            fix={"detail": detail, "reason": reason},
         )
 
     @classmethod
