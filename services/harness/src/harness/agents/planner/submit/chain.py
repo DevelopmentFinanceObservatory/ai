@@ -137,7 +137,6 @@ from harness.pipeline.prices import (
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
 from harness.pipeline.stated_scope import StatedScopeRecord, stated_scope_record, turn_licence
-from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.discovery.pins import narrowed_pin
 from harness.pipeline.translation.referral import USER_DECIDES, Referral, load_referral
@@ -2548,7 +2547,7 @@ def _measure_decision(
     if user is UserChoice.PICKED:
         rationale = f"The user chose {choice.chosen}."
     elif user is UserChoice.NAMED:
-        rationale = _asked_or_counted("named", choice.chosen)
+        rationale = f"Counted as {choice.chosen}."
     elif choice.chosen == elected:
         rationale = f"Search elected {elected} for this source."
     else:
@@ -2691,20 +2690,6 @@ _PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
 _LABELLED_PRICES: Final = re.compile(r", (?:current|constant \d{4}) [A-Z]{3}(?:,.*)?$")
 
 
-def _asked_or_counted(verb: str, label: str) -> str:
-    """The rationale of a choice, `label`, that the words Search was sent settled: the
-    user's question named or asked for it (`verb`) where the turn's own message holds
-    each word of it before any comma or bracket, in the singular or plural; else what the
-    figure is counted as, since the words sent may be the assistant's."""
-
-    def words(text: str) -> set[str]:
-        return {word.removesuffix("s") for word in re.findall(r"\w+", text.lower())}
-
-    if words(re.split(r"[,(]", label)[0]) <= words(current_user_message.get() or ""):
-        return f"The user's question {verb} {label}."
-    return f"Counted as {label}."
-
-
 def _scope_decision(
     pin: str,
     axis: AxisAlternatives,
@@ -2726,9 +2711,11 @@ def _scope_decision(
     the axes the planner's own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
     settled other than by default, is the planner's; one it moved to align a
     calculation's inputs (`switched` with `planner`, `aligned_bases`) says so and is
-    stated whatever else the pin could be served on. A rationale that gives the choice as
-    the user's leaves out the prices a basis label ends in (`_LABELLED_PRICES`), which the
-    words that settled the basis do not settle.
+    stated whatever else the pin could be served on. A choice the words Search was sent
+    settled is stated as what the figure is counted as, since those words may be the
+    assistant's. That rationale, and one giving the choice as the user's, leaves out the
+    prices a basis label ends in (`_LABELLED_PRICES`), which the words that settled the
+    basis do not settle.
     """
     active = axis.active
     if active is None or axis.axis not in _SCOPE_QUESTIONS:
@@ -2757,7 +2744,7 @@ def _scope_decision(
     elif switched:
         rationale = f"The user chose {theirs} on the plan."
     elif provenance == "explicit":
-        rationale = _asked_or_counted("asked for", theirs)
+        rationale = f"Counted as {theirs}."
     elif provenance == "carried":
         rationale = f"The user chose {theirs} earlier in the conversation."
     else:

@@ -58,11 +58,7 @@ from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.prices import prices_slot, unit_slot
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.arguments import step_verb
-from harness.pipeline.surface.context import (
-    current_conversation_id,
-    current_conversation_key,
-    current_user_message,
-)
+from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ToolCallResult,
@@ -521,11 +517,7 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
         "detail": {},
     }
     answer = _scope_part(pin, scope)
-    token = current_user_message.set("US health aid to Africa")
-    try:
-        scoped = scope_choice_decisions({pin: PinSource(answer=answer, settled=True)})[pin]
-    finally:
-        current_user_message.reset(token)
+    scoped = scope_choice_decisions({pin: PinSource(answer=answer, settled=True)})[pin]
     if rationale is not None:
         basis_row = scoped[2]
         assert basis_row.scope is not None
@@ -571,7 +563,7 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
         "health (CRS 120)",
         "user",
     )
-    assert sector.reason == "The user's question asked for health (CRS 120)."
+    assert sector.reason == "Counted as health (CRS 120)."
     assert (region.active_option_id, region.resolved_by) == ("region:members_only", "user")
     assert basis.options == [
         PlanDecisionOption(

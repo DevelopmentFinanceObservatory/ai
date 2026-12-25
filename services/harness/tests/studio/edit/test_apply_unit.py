@@ -3035,7 +3035,6 @@ def _togo_app(
     pg_engine: AsyncEngine,
     labels: Mapping[str, str] | None = None,
     title: str = "Aid to Togo",
-    part: Mapping[str, Any] | None = None,
     facets: Mapping[str, str] | None = None,
 ) -> Any:
     edit_set: dict[str, Any] = {
@@ -3049,7 +3048,7 @@ def _togo_app(
         fetch_call(SPEC, stat_vars="sum", edit={"set": edit_set}),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title="Aid to Togo")),
         text_part("Here is the card."),
-        resolver=Answers(answer(part)),
+        resolver=Answers(),
         executor=ScriptedExecutor(
             [
                 {"outcome": "ok", "frame_refs": [ref], "summary": "fetched"},
@@ -3070,9 +3069,9 @@ def _togo_app(
 async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The card reads the places Search served under the block's roles: its
-    places read posts a role the block binds, and a change of the other role
-    fetches it again by Togo's ref."""
+    """The card draws the copy its fetch read, and reads the places the copy's own
+    block states under that block's roles: its places read posts a role the block binds,
+    and a change of the other role fetches it again by Togo's ref."""
     app = _togo_app(pg_engine)
     places = Places()
     app.state.studio.place_options = places
@@ -3087,11 +3086,11 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
         app.state.studio.recorder._executor = changer
         germany = {"kind": "places", "role": "origin", "entities": ["country/DEU"]}
         await stream_frames(
-            client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, germany)
+            client, "/api/studio/turn", change_body("cmp_01unit0001", _TOGO_REF["spec_id"], germany)
         )
 
     offered = frame_of(first, "component.created")["card_changes"]
-    assert offered["spec_id"] == SPEC
+    assert offered["spec_id"] == _TOGO_REF["spec_id"]
     chosen = {p["role"]: [(o["id"], o["label"]) for o in p["chosen"]] for p in offered["places"]}
     assert chosen == {
         "destination": [("country/TGO", "Togo")],
@@ -3105,27 +3104,35 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     }
 
 
-@pytest.mark.parametrize(
-    ("facets", "offers"),
-    [
-        pytest.param(None, True, id="no-facets"),
-        pytest.param({"provenance": "OECD_DAC2A"}, False, id="facets"),
-    ],
-)
-async def test_a_card_fetched_with_facets_offers_no_change(
-    pg_engine: AsyncEngine, facets: dict[str, str] | None, offers: bool
+async def test_a_change_of_a_card_fetched_with_a_facet_reads_the_same_source(
+    pg_engine: AsyncEngine, _window_copies: WindowCopies
 ) -> None:
-    """A served definition that differs from the dataset's in a facet the card
-    was not drawn with is a source the scope cannot name, so the card offers no
-    change of years or places. The same card served without it offers them."""
-    app = _togo_app(pg_engine, facets=facets)
+    """A card fetched under a facet draws the copy whose definition binds it, and offers
+    that copy's changes though its series name no facet. A change of places edits the
+    copy, so the dataset it reads binds the same source."""
+    source = {"provenance": "OECD_DAC2A"}
+    app = _togo_app(pg_engine, facets=source)
     app.state.studio.place_options = Places()
+    changer = Changer()
     async with app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Togo")
         )
+        app.state.studio.recorder._executor = changer
+        offered = frame_of(first, "component.created")["card_changes"]
+        germany = {"kind": "places", "role": "origin", "entities": ["country/DEU"]}
+        changed = await stream_frames(
+            client,
+            "/api/studio/turn",
+            change_body("cmp_01unit0001", offered["spec_id"], germany),
+        )
 
-    assert ("card_changes" in frame_of(first, "component.created")) is offers
+    assert offered["spec_id"] == _togo_ref(source)["spec_id"]
+    assert frame_of(changed, "component.created")["replaces"] == "cmp_01unit0001"
+    (fetched,) = [call["args"]["spec_id"] for call in changer.calls if call["tool"] == "get_data"]
+    definition = _window_copies._held(fetched)
+    assert definition["facets"] == source
+    assert definition["roles"]["provider"] == ["country/DEU"]
 
 
 def test_a_changed_cards_unit_words_keep_their_base_year() -> None:
@@ -3334,21 +3341,25 @@ def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: b
 
 
 async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEngine) -> None:
-    """A card whose retrieval named no label for Togo offers no change of
-    Togo's role, and a title built after a change of its other role names
-    no ref and leaves the places out."""
+    """A card drawn on a copy whose part names no recipient, over a retrieval that
+    named no label for Togo, offers no change of Togo's role, and a title built after a
+    change of its other role names no ref and leaves the places out."""
+
+    def unnamed(part: dict[str, Any]) -> None:
+        part["names"] = [name for name in part["names"] if name["kind"] != "recipient"]
+
     app = _togo_app(pg_engine, labels={}, title="Aid in 2023 to Togo")
     app.state.studio.place_options = Places()
     changer = Changer()
     changer.title = "Aid in 2023 to Togo"
-    async with app_client(app) as client:
+    async with serving_apis(WindowCopies(described=unnamed)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Togo")
         )
         app.state.studio.recorder._executor = changer
         germany = {"kind": "places", "role": "origin", "entities": ["country/DEU"]}
         await stream_frames(
-            client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, germany)
+            client, "/api/studio/turn", change_body("cmp_01unit0001", _TOGO_REF["spec_id"], germany)
         )
 
     offered = frame_of(first, "component.created")["card_changes"]
@@ -3382,10 +3393,11 @@ async def test_a_places_change_while_the_offers_are_stopped_is_capability_unavai
     ]
 
 
-def _places_only_app(pg_engine: AsyncEngine) -> Any:
-    """France's aid to Togo on a spec Search converts into no other unit, a
-    card whose one possible change is of its places."""
-    return _togo_app(pg_engine, part=spec_part(converts=False))
+def _only_places_change(part: dict[str, Any]) -> None:
+    """Leave `part`, a copy's, no change but one of its places: it converts into no other
+    unit, and its coverage states no years."""
+    part["alternatives"] = [one for one in part["alternatives"] if one["active"]]
+    del part["coverage"]["from"], part["coverage"]["to"]
 
 
 async def _stop_offers(app: Any) -> list[float]:
@@ -3418,9 +3430,9 @@ async def test_a_card_drawn_while_the_offers_are_stopped_offers_places_once_they
     """A card whose one possible change is of its places, drawn while a
     places read has stopped the offers, offers none then and its places once
     the offers resume. What it can offer is stored from the card alone."""
-    app = _places_only_app(pg_engine)
+    app = _togo_app(pg_engine)
     now = await _stop_offers(app)
-    async with app_client(app) as client:
+    async with serving_apis(WindowCopies(described=_only_places_change)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Togo")
         )
@@ -3437,10 +3449,10 @@ async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_th
     pg_engine: AsyncEngine,
 ) -> None:
     """The same holds for a card Edit Card rebuilds in place of one."""
-    app = _places_only_app(pg_engine)
+    app = _togo_app(pg_engine)
     app.state.studio.edit_model = _Recreate()
     app.state.studio.place_options = Places()
-    async with app_client(app) as client:
+    async with serving_apis(WindowCopies(described=_only_places_change)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Togo")
         )
