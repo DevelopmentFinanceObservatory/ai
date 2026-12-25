@@ -90,6 +90,7 @@ from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.tools.call import OrchestratorCall
 from harness.turn import price_gate
+from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import (
@@ -104,6 +105,7 @@ from harness.turn.price_gate import (
     hold_edited_unit,
     moved_prices,
     plan_money,
+    serve_part,
 )
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -113,17 +115,20 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.units import (
+    PartMoney,
     ShownMoney,
     definitions_on_record,
+    items_money,
     keep_price_decision,
     keep_shown_defaults,
     last_money,
+    money_items,
     price_decision,
     price_decision_order,
     show_money,
     with_money,
 )
-from harness.wire.units import UnitChoice
+from harness.wire.units import UnitChoice, UnitPrices
 from pydantic import TypeAdapter
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
@@ -1408,43 +1413,70 @@ async def test_a_default_not_served_over_new_years_gives_way_to_current_prices(
     assert "constant 2024" in said.split(", while ")[1]
 
 
+def _constant(year: int) -> UnitChoice:
+    return UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=year)
+
+
 @pytest.mark.parametrize(
-    ("message", "taken"),
+    ("message", "found", "taken"),
     [
-        ("Show US aid in current US dollars", True),
-        ("And in 2015 dollars?", True),
-        ("Show US aid again", False),
-        ("What are current food prices and inflation?", False),
-        (None, False),
-        ("in current U.S. dollars", True),
-        ("in today\u2019s dollars", True),
-        ("in today's money", True),
-        ("at the current price", True),
-        ("in current-price terms", True),
-        ("in prices of 2015", True),
-        ("at 2015 prices", True),
-        ("in current US$", True),
-        ("in current Canadian dollars", True),
-        ("in current Kenyan shillings", True),
-        ("in 2015 KES", True),
-        ("aid to Kenya in 2015 top donors", False),
-        ("what the current government spends", False),
+        ("Show US aid in current US dollars", _CURRENT_CHOICE, True),
+        ("in current U.S. dollars", _CURRENT_CHOICE, True),
+        ("in today\u2019s dollars", _CURRENT_CHOICE, True),
+        ("in today's money", _CURRENT_CHOICE, True),
+        ("at the current price", _CURRENT_CHOICE, True),
+        ("in current-price terms", _CURRENT_CHOICE, True),
+        ("in current US$", _CURRENT_CHOICE, True),
+        ("in current Canadian dollars", _CURRENT_CHOICE, True),
+        ("in current Kenyan shillings", _CURRENT_CHOICE, True),
+        ("Kenya's nominal GDP", _CURRENT_CHOICE, True),
+        ("And in 2015 dollars?", _constant(2015), True),
+        ("in prices of 2015", _constant(2015), True),
+        ("at 2015 prices", _constant(2015), True),
+        ("in 2015 KES", _constant(2015), True),
+        ("in constant 2015 dollars", _constant(2015), True),
+        ("constant prices, base year 2015", _constant(2015), True),
+        ("in real terms", _constant(2015), True),
+        ("Kenya's real GDP", _constant(2015), True),
+        ("adjusted for inflation", _constant(2015), True),
+        ("in real dollars, 2010 to 2022", _constant(2015), True),
+        # The words name other prices than the search fixed.
+        ("in current dollars", _constant(2015), False),
+        ("in constant dollars", _CURRENT_CHOICE, False),
+        ("And in 2015 dollars?", _CURRENT_CHOICE, False),
+        ("in constant 2015 dollars", _constant(2024), False),
+        ("constant prices, base year 2015", _constant(2024), False),
+        # The words name no prices, whatever the search made of them.
+        ("How much aid did Kenya get in 2020 in dollars?", _constant(2020), False),
+        ("How much aid did Kenya get in 2020 in dollars?", _CURRENT_CHOICE, False),
+        ("aid 2020 USD", _CURRENT_CHOICE, False),
+        ("aid as a share of 2020 GDP", _constant(2020), False),
+        ("Kenya's 2020 GDP", _CURRENT_CHOICE, False),
+        ("Kenya's 2020 GDP", _constant(2020), False),
+        ("the 2020 value", _constant(2020), False),
+        ("Kenya's current GDP", _CURRENT_CHOICE, False),
+        ("Show US aid again", _CURRENT_CHOICE, False),
+        ("What are current food prices and inflation?", _CURRENT_CHOICE, False),
+        ("aid to Kenya in 2015 top donors", _constant(2015), False),
+        ("what the current government spends", _CURRENT_CHOICE, False),
+        (None, _CURRENT_CHOICE, False),
     ],
 )
-async def test_a_search_replaces_the_users_pick_only_where_their_message_names_prices(
-    message: str | None, taken: bool, caplog: pytest.LogCaptureFixture
+async def test_a_search_replaces_the_users_pick_only_where_their_message_names_its_prices(
+    message: str | None, found: UnitChoice, taken: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    turn = await _conversation(_asked_in(_US))
+    dataset = _US if found == _CURRENT_CHOICE else _in_unit(_US, found)
+    turn = await _conversation(_asked_in(dataset))
     turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
-        "price_decisions": {_key(_US): _BY_USER},
+        "price_decisions": {_key(dataset): _BY_USER},
         "currencies": {"spec_other": [{"id": "KES", "label": "Kenyan shillings"}]},
     }
     searched = OrchestratorCall(state=turn.state, turn_id="turn-2")
     with user_message(message), caplog.at_level("INFO", logger="harness.turn.slots.units"):
-        await turn.tools["search"](searched, [{"variable": "US total ODA in current US dollars"}])
+        await turn.tools["search"](searched, [{"variable": "US total ODA"}])
 
-    held = _CURRENT_CHOICE if taken else _CONSTANT_2022
-    assert _decision_unit(turn.state, _US) == ("user", held)
+    held = found if taken else _CONSTANT_2022
+    assert _decision_unit(turn.state, dataset) == ("user", held)
     logged = [record.getMessage() for record in caplog.records if hasattr(record, "kept")]
     assert len(logged) == (not taken)
     assert not any(message and message in line for line in logged)
@@ -1494,6 +1526,98 @@ async def test_a_fetch_of_data_found_in_constant_prices_falls_back_to_current_on
     assert read["unit_served"]["unit"] == _SERVED_CURRENT
     assert read["unit_served"]["source"] == "default_refused"
     assert read["unit_served"]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("second", "code", "retry"),
+    [
+        (TimeoutError(), "unit_not_served", "retry_after_delay"),
+        ("spec_not_exportable", "unit_not_served", "do_not_retry"),
+        ("window_not_served", "window_not_served", None),
+    ],
+    ids=["passing-fault", "never-served", "scope-refused"],
+)
+async def test_a_second_read_in_current_prices_is_bounded_and_tells_its_own_failure(
+    second: Exception | str, code: str, retry: str | None
+) -> None:
+    """Data searched in constant 2022 prices and held in constant 2024 by default is read
+    again in current prices once `get_data` refuses the default ones."""
+    found = _in_unit(_US, _CONSTANT_2022)
+    conversation = await _conversation(found)
+    _decide(conversation.state, found, _BY_DEFAULT)
+    waits: list[float | None] = []
+
+    async def get_data(_args: dict[str, Any], seconds: float | None) -> dict[str, Any]:
+        waits.append(seconds)
+        answer = "spec_not_exportable" if len(waits) == 1 else second
+        if isinstance(answer, Exception):
+            raise answer
+        return {"outcome": "refusal", "refusal": {"code": answer, "message": "no"}}
+
+    token = current_turn_budget.set(
+        TurnBudget(model_time_s=60, model_calls_max=9, wall_s=60, first_chunk_s=9)
+    )
+    try:
+        async with serving_apis(conversation.fetch_search.search):
+            gated = await serve_part(
+                conversation.state,
+                part=found.id,
+                block=spec_block_view(found.part),
+                args={"spec_id": found.id, "scope": _TREND},
+                surface=conversation.fetch_search,
+                get_data=get_data,
+                block_of=lambda _spec: None,
+            )
+    finally:
+        current_turn_budget.reset(token)
+
+    first, after = waits
+    assert first is None and after is not None and 0 < after <= 60
+    refusal = gated.refusal or (gated.data or {})["refusal"]
+    assert (refusal["code"], refusal.get("retry_mode")) == (code, retry)
+
+
+@pytest.mark.parametrize("held", [_BY_DEFAULT, _BY_USER], ids=["default", "user"])
+@pytest.mark.parametrize("last", [(), (_CONSTANT_2024, _SERVED_CURRENT)], ids=["none", "both"])
+@pytest.mark.parametrize("stated", [True, False])
+def test_figures_in_current_prices_of_data_held_in_others_by_default_say_so(
+    held: dict[str, Any], last: tuple[dict[str, Any], ...], stated: bool
+) -> None:
+    state: dict[str, Any] = {ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(*last)}}
+    _decide(state, _US, held)
+    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+    money = [PartMoney(part, ShownMoney(unit=_CURRENT_CHOICE), stated=stated)]
+
+    said = moved_prices(state, money)
+
+    assert len(said) == (held is _BY_DEFAULT and not stated)
+    assert all("constant 2024" in each and "last ones" not in each for each in said)
+
+
+def test_new_prices_after_an_answer_in_several_units_name_none_of_them_as_the_last() -> None:
+    state = {
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: {"money_shown": _money(_CONSTANT_2024, _SERVED_CURRENT)}
+    }
+    part = Part(_key(_US), _US.id, spec_block_view(_US.part))
+
+    (said,) = moved_prices(state, [PartMoney(part, ShownMoney(unit=_CONSTANT_2022))])
+
+    assert "constant 2022" in said
+    assert "2024" not in said and "last ones" not in said
+
+
+@pytest.mark.parametrize("stated", [True, False])
+async def test_a_plan_a_later_turn_finishes_holds_no_unit_it_stated(stated: bool) -> None:
+    conversation = await _conversation(_US, found=[_in_unit(_US, _CONSTANT_2022)])
+    unit = Unit(currency="USD", prices="constant", base_year=2022) if stated else None
+    await conversation.propose([_dataset(unit=unit, pin=None if stated else _US.id), _totals()])
+    money = items_money(money_items(plan_money(conversation.state, conversation.plan, ())))
+    later: dict[str, Any] = {}
+
+    keep_shown_defaults(later, money)
+
+    assert len(money) == 1
+    assert len(later.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}) == (not stated)
 
 
 async def test_a_plan_a_later_turn_finishes_keeps_its_default_prices() -> None:
@@ -1627,6 +1751,13 @@ def _shown(conversation: _Conversation) -> list[dict[str, Any]]:
     """The money the turn records once the plan of `conversation` has run."""
     money = plan_money(conversation.state, conversation.plan, ())
     return with_money((), [each.shown for each in money])
+
+
+def _money(*units: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Money shown in each of `units`, as a turn record holds it."""
+    return [
+        ShownMoney(unit=UnitChoice.model_validate(unit)).model_dump(mode="json") for unit in units
+    ]
 
 
 def _after(conversation: _Conversation, *units: Mapping[str, Any]) -> None:

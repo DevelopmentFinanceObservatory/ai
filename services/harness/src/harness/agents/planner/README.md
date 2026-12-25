@@ -40,7 +40,8 @@ of the plan in, else the one the last turn that showed money used, where every a
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
 for a single year bind no later plan over several. An answer in other prices than the last
-one says so (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
+one says so, and so does one in current prices of data the conversation holds in constant
+ones by default (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
 default give way to current ones over years they are not served for. A plan's default lasts
 the conversation once an answer has shown its figures (`harness.turn.slots.units.show_money`).
 A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
@@ -52,7 +53,7 @@ that cannot all be read in the plan's unit are read in current prices. An edit t
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
 reader hears why. Prices the words of a search fix are the user's choice where the user's own
-message names prices (`harness.turn.slots.units.prices_in_words`), and otherwise a default,
+message names those prices (`harness.turn.slots.units.prices_in_words`), and otherwise a default,
 which gives way to current prices. A read of a reading that states a unit, measure, code or
 source goes back only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
