@@ -83,6 +83,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
+from testkit import identity_v2
 
 from ...support.pipeline.converted_blocks import converted_block, converted_source
 
@@ -1580,10 +1581,13 @@ def test_a_part_stored_before_bound_axes_were_listed_is_not_said_to_hold_one_cod
         "members": {"count": 89, "exact": True, "served": 263},
         "open_axes": [axis("crsCooperationModality", 9), axis("crsTypeOfFinance", 4)],
     }
-    definition = {
-        "identity_version": 2,
-        "shape": {"family": "crs", "slots": {"crsPurpose": "CRSPurposeCode110"}},
-    }
+    definition = identity_v2.edited(
+        "no-family",
+        shape={
+            **identity_v2.vector("no-family")["shape"],
+            "slots": {"crsPurpose": "CRSPurposeCode110"},
+        },
+    )
     source = source_of_answer(part, definition=definition).model_copy(
         update={"code_paths": {"CRSPurposeCode110": ("CRSPurposeCode100", "CRSPurposeCode110")}}
     )
