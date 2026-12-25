@@ -9,8 +9,8 @@ from typing import Any, NamedTuple
 
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.model.plan import plan_revision
-from harness.plan.shapes.latest_years import fetched_latest_years, result_latest_years
 from harness.plan.state.held_plan import load_plan
+from harness.plan.state.latest_years import fetched_latest_years, result_latest_years
 from harness.plan.state.plan_slots import windowed_origins
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (

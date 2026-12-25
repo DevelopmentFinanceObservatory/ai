@@ -163,7 +163,6 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
-from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -365,6 +364,26 @@ def with_window(step: DraftStep, window: tuple[int, int]) -> DraftStep:
     return step.model_copy(
         update={"from_": bound(step.from_, window[0]), "to": bound(step.to, window[1])}
     )
+
+
+# A step stating no id, as `harness.agents.planner.carried.validation_problems` names it.
+_UNNAMED_STEP = re.compile(r"(?:reads|steps)\[\d+\]")
+_STEP_FIELDS = frozenset(name.rstrip("_") for name in DraftStep.model_fields)
+
+
+def problem_place(said: Mapping[str, Any], drafts: Sequence[Mapping[str, Any]]) -> str:
+    """Where the problem `said` lies in the last of `drafts`, in no words of the model's:
+    the step's place, reads first, and the field where a step declares one of that name."""
+    step = str(said["step"])
+    if not step:
+        place = "the plan"
+    elif _UNNAMED_STEP.fullmatch(step):
+        place = step
+    else:
+        sent = (raw_steps(drafts[-1]) if drafts else None) or ()
+        ids = [str(raw.get("id")) if isinstance(raw, Mapping) else None for raw in sent]
+        place = f"step {ids.index(step) + 1}" if step in ids else "a step it does not hold"
+    return f"{place}.{said['field']}" if said["field"] in _STEP_FIELDS else place
 
 
 def stated_years(draft: Draft) -> str:
@@ -956,7 +975,7 @@ class _Run:
         if isinstance(proposal, _PicksNotHeld):
             # The user's pick, which the server keeps and this draft cannot hold: the
             # entry ends refused once, the plan they hold kept (`end`).
-            logger.error("the draft holds no room for the user's picks %s", list(proposal.picks))
+            logger.error("the draft holds no room for %d of the user's picks", len(proposal.picks))
             self.record.picks_not_held = list(proposal.picks)
             self.end("refused", ProblemCode.USER_PICK_NOT_HELD.value)
             return {"outcome": "refused", "code": ProblemCode.USER_PICK_NOT_HELD.value}
@@ -1149,13 +1168,13 @@ class _Run:
         pick it lists is warned of once the model reads it (`warn`)."""
         answer = problems_answer(problems)
         self.record.problems.update(problem["code"] for problem in answer["problems"])
-        # The codes alone: a problem's `say` can quote the user's question.
+        # A problem's `say`, the id of a step and the name of a key are words that can
+        # quote the user's question.
         logger.info(
             "plan draft %d rejected: %s",
             len(self.record.drafts),
             ", ".join(
-                f"{said['code']} at {said['step'] or 'the plan'}"
-                + (f".{said['field']}" if said["field"] else "")
+                f"{said['code']} at {problem_place(said, self.record.drafts)}"
                 for said in answer["problems"]
             ),
         )
@@ -1205,9 +1224,10 @@ class _Run:
 
     def _log_unexplained_declines(self) -> None:
         """Warn of each ask the draft declines for no reason a code states, with the
-        problems the draft before it was refused for, which the model declined it over.
-        `requirement_unmeetable` is logged with its words, which are the check's own about
-        the dataset; the words of another problem can quote the user."""
+        codes of the problems the draft before it was refused for, which the model declined
+        it over: a problem's words can quote the user. The issue behind a
+        `requirement_unmeetable` is logged by its code as translation refers it
+        (`harness.agents.planner.translate.repairs`)."""
         asks = [ask for ask, reason in self.decline_reasons.items() if reason == UNSTATED_REASON]
         if not asks:
             return
@@ -1216,13 +1236,7 @@ class _Run:
             "the planner declined asks %s with no code that explains it; the draft before was "
             "refused for: %s",
             sorted(asks),
-            "; ".join(
-                said["say"]
-                if said["code"] == ReferralKind.REQUIREMENT_UNMEETABLE.value
-                else said["code"]
-                for said in before
-            )
-            or "nothing",
+            ", ".join(said["code"] for said in before) or "nothing",
         )
 
     def _note_gap(self, step_id: str, gap: str) -> None:

@@ -215,6 +215,42 @@ async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
     ]
 
 
+async def test_no_log_line_of_a_run_holds_the_users_words(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The model can write the user's words into a step's id, a key it makes up and a
+    source, and the evidence check quotes the source in its reason."""
+    caplog.set_level(logging.DEBUG, logger="harness")
+    words = "the loan my sister Amina took"
+
+    async def unmet(translate: Any, call: Any) -> dict[str, object]:
+        return {
+            "outcome": "invalid_input",
+            "kind": ReferralKind.REQUIREMENT_UNMEETABLE.value,
+            "requirement_id": "oda",
+            "reason": f"the requirement states source '{words}', the source found names 'OECD'",
+        }
+
+    _scripted_translation(monkeypatch, [unmet])
+    read = {"id": words, "op": "read", "spec": MALAWI_SPEC}
+    top = {"id": "top", "op": "top_n", "of": words, "by": "donor", "ask": [0]}
+    drafts = [
+        {"steps": [read | {words: 1, "last": "x", "source": words}, top]},
+        {"steps": [read | {"id": "oda"}, top | {"of": "oda"}]},
+        {"steps": [], "declined": [{"ask": 0, "why": words}]},
+    ]
+
+    run, _ = await run_minimal([[("plan", draft)] for draft in drafts])
+
+    assert words in run.fields["problems"][1][0]["say"]
+    logged = [r.getMessage() for r in caplog.records]
+    rejected = [line.partition("rejected: ")[2] for line in logged if "rejected: " in line]
+    assert rejected[0] == "bad_field at step 1.last, bad_field at step 1"
+    assert "requirement_unmeetable at step 1" in rejected
+    assert any(line.endswith("refused for: requirement_unmeetable") for line in logged)
+    assert words[:8] not in caplog.text
+
+
 async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_reason(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -224,13 +260,16 @@ async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_rea
         "evidence_from_source",
         lambda source: evidence_of(source).model_copy(update={"identity": None}),
     )
-    caplog.set_level(logging.WARNING, logger="harness.agents.planner.run")
+    caplog.set_level(logging.WARNING, logger="harness.agents.planner")
     declined = {"steps": [], "declined": [{"ask": 0, "why": "no reading can be used"}]}
 
     await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)]])
 
     [logged] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
-    assert "[0]" in logged and "carries no identity document" in logged
+    assert "[0]" in logged and "requirement_unmeetable" in logged
+    assert "carries no identity document" not in caplog.text
+    [cause] = [r.getMessage() for r in caplog.records if "compile refused" in r.getMessage()]
+    assert "code=source_unusable" in cause
 
 
 async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> None:

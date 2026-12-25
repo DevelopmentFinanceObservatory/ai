@@ -428,6 +428,13 @@ def _compile_failure_action(
     id of the translation to the requirement it carries out.
     """
     resolution, issue = _deciding_issue(issues)
+    # The codes alone: the issue's reason can quote the question.
+    logger.warning(
+        "translation: compile refused code=%s finding=%s resolution=%s",
+        issue.code.value,
+        issue.finding.value if issue.finding is not None else None,
+        resolution.value,
+    )
     if resolution is IssueResolution.DISCOVER_AGAIN:
         return Action(call="discover_source", arguments={"requirement_id": issue.requirement_id})
     return _referral_action(issue, resolution, requirement_of)

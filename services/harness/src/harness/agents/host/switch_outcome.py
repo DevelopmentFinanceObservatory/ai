@@ -159,6 +159,10 @@ class SwitchContext:
     sites: Mapping[str, Site] = dataclasses.field(default_factory=dict)
 
 
+def _codes(refused: DraftError) -> str:
+    return ", ".join(problem.code for problem in refused.problems)
+
+
 def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
     """What every switch of `plan` reads in `state` (`SwitchContext`). A stored
     program that lowers to no plan, as one written in a form drafts no longer take, is
@@ -174,8 +178,9 @@ def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
     readings = Readings.from_state(state, plan=plan)
     try:
         before = lowered(program, readings)
-    except DraftError:
-        logger.exception("plan %s: its stored program lowers to no plan", plan.version)
+    except DraftError as exc:
+        # The codes alone: the error's words quote the stored program.
+        logger.error("plan %s: its stored program lowers to no plan: %s", plan.version, _codes(exc))
         try:
             program = program_of(plan, state)
             before = lowered(program, readings)
@@ -226,7 +231,7 @@ def _lowered_after(
     try:
         after = lowered(program, readings).proposal
     except DraftError as exc:
-        return Refused(f"the edited program lowers to no plan: {exc}")
+        return Refused(f"the edited program lowers to no plan: {_codes(exc)}")
     # A plan admission records validates (`harness.plan.model.plan.Plan`); an edit
     # whose requirements fail a check the program's own passes is refused here, as
     # admission refuses it (`invalid_plan`).
