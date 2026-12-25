@@ -30,7 +30,11 @@ from harness.cards.units.changes import years_held
 from harness.cards.units.series import edited_part, read_unit_edit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
-from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.pins import (
+    PartNotResolvedError,
+    engine_refusal,
+    resolved_spec,
+)
 from harness.plan.search.dataset_definition import HeldCurrencies
 
 logger = logging.getLogger(__name__)
@@ -47,8 +51,8 @@ class UnitResubmitted:
 
 @dataclass(frozen=True)
 class UnitRefused:
-    """A unit Search did not serve: `code` is its refusal's code (`None` when it states none), `reason` one sentence
-    saying why, and `retryable` whether the same call can succeed if made again."""
+    """A unit Search did not serve: `code` is its refusal's code (`None` when it states none), `reason`
+    why, in words a reader is told, and `retryable` whether the same call can succeed if made again."""
 
     code: str | None
     reason: str
@@ -99,16 +103,24 @@ async def resubmit_unit(
                 reason=f"Search could not serve {label} in that unit just now.",
                 retryable=True,
             )
-        return UnitRefused(
-            code=exc.code, reason=f"Search cannot serve {label} in that unit.", retryable=False
-        )
+        return UnitRefused(code=exc.code, reason=_unserved(label, exc), retryable=False)
     try:
         spec = resolved_spec(part)
-    except PartNotResolvedError:
-        return UnitRefused(
-            code=None, reason=f"Search holds no data for {label} in that unit.", retryable=False
+    except PartNotResolvedError as exc:
+        reason = (
+            _unserved(label, exc)
+            if engine_refusal(exc)
+            else f"Search holds no data for {label} in that unit."
         )
+        return UnitRefused(code=None, reason=reason, retryable=False)
     return UnitResubmitted(spec_id=str(spec["spec_id"]), part=part, spec=spec)
+
+
+def _unserved(label: str, error: DefinitionNotResolvedError | PartNotResolvedError) -> str:
+    """That Search cannot serve `label` in the unit asked for, with dfo-apis' reason where
+    `error` states one (`engine_refusal`)."""
+    why = engine_refusal(error)
+    return f"Search cannot serve {label} in that unit.{f' {why}' if why else ''}"
 
 
 async def scope_years(

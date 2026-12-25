@@ -6,9 +6,12 @@ from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Any
 
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.log import DiscoveryLog
 from harness.plan.model.requirements import AlignedInput
 from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.dataset_definition import engine_reason
+from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileKey,
@@ -82,6 +85,26 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dic
     if spec_id is not None and answered != spec_id:
         raise PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part, answered=answered)
     return spec_block_view(part)
+
+
+def engine_refusal(error: DefinitionNotResolvedError | PartNotResolvedError) -> str | None:
+    """Why the engine cannot serve the unit asked for, in dfo-apis' words
+    (`engine_reason`): `error`'s own refusal, or that of the part it answered with. `None`
+    where neither states one, and for an edit refused `requested_option_unavailable`,
+    whose detail is of the edit's options and says nothing of the unit."""
+    if isinstance(error, DefinitionNotResolvedError):
+        code, detail = error.code, error.detail
+    else:
+        refusal = mapping(error.part.get("refusal"))
+        code, detail = refusal.get("code"), refusal.get("detail")
+    return None if code == "requested_option_unavailable" else engine_reason(code, detail)
+
+
+def unserved_cause(error: DefinitionNotResolvedError) -> str:
+    """`error`'s message, which names its code, with the engine's reason where it states
+    one (`engine_refusal`)."""
+    why = engine_refusal(error)
+    return f"{error}: {why}" if why else str(error)
 
 
 def definition_on_record(

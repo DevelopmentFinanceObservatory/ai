@@ -427,10 +427,8 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             )
         except PlacesNotServedError:
             return places_not_served_response()
-        except PlacesRefusedError:
-            return places_refusal(
-                "change_not_offered", "The places of this card cannot change.", pointer="/role"
-            )
+        except PlacesRefusedError as exc:
+            return places_refusal("change_not_offered", exc.told, pointer="/role")
         except PlacesUnavailableError:
             return places_unavailable_response(PLACES_UNREAD_NOTE, pointer="/role")
         answer = PlacesOptions(

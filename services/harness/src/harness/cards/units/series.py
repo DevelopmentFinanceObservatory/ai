@@ -44,7 +44,9 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.pins import (
     PartFault,
     PartNotResolvedError,
+    engine_refusal,
     resolved_spec,
+    unserved_cause,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.pipeline.window_copy import EDIT_ARG
@@ -333,10 +335,10 @@ async def resolve_series(
         # A call the turn had no time left to make is not retried.
         if exc.retryable and not exc.not_issued:
             return Refused("Search could not be reached just now.", retryable=True)
-        return Refused(str(exc), retryable=False)
+        return Refused(unserved_cause(exc), retryable=False)
     except PartNotResolvedError as exc:
         logger.info("series in unit not answered as one dataset: %s: %s", part, exc)
-        return Refused(PART_FAULTS[exc.fault], retryable=False)
+        return Refused(engine_refusal(exc) or PART_FAULTS[exc.fault], retryable=False)
     link = {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),

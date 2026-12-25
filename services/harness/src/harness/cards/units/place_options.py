@@ -58,7 +58,11 @@ from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 from pydantic import ValidationError
 
-from harness.plan.search.dataset_definition import APIS_UNAVAILABLE, definition_role
+from harness.plan.search.dataset_definition import (
+    APIS_UNAVAILABLE,
+    definition_role,
+    engine_reason,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +102,13 @@ class PlacesNotServedError(PlacesUnavailableError):
 
 class PlacesRefusedError(Exception):
     """Route 7 refused the dataset and role it was asked for with a 400, 404 or 422,
-    which it answers again for the same request."""
+    which it answers again for the same request. `told` is what the reader is told, with
+    dfo-apis' own reason where `refusal` states one (`engine_reason`)."""
+
+    def __init__(self, asked: str, refusal: LiveApisError | None = None) -> None:
+        super().__init__(asked)
+        why = engine_reason(refusal.code, refusal.detail) if refusal is not None else None
+        self.told = f"The places of this card cannot change.{f' {why}' if why else ''}"
 
 
 @dataclass(frozen=True)
@@ -304,7 +314,7 @@ async def drawn_dataset(
                 exc.status,
                 exc.code,
             )
-            raise PlacesRefusedError(dataset_id) from exc
+            raise PlacesRefusedError(dataset_id, exc) from exc
         logger.warning(
             "places not read: conversation=%s component=%s: route 5: %r",
             conversation_id,
@@ -367,7 +377,7 @@ async def read_role_places(
                 code,
                 exc,
             )
-            raise PlacesRefusedError(role) from exc
+            raise PlacesRefusedError(role, exc) from exc
         logger.warning(
             "places not read: conversation=%s component=%s role=%s: %r",
             conversation_id,

@@ -340,8 +340,8 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
             )
         except PlacesNotServedError:
             return PLACES_NOT_SERVED, PLACES_UNREAD_NOTE
-        except PlacesRefusedError:
-            return "change_not_offered", "The places of this card cannot change."
+        except PlacesRefusedError as exc:
+            return "change_not_offered", exc.told
         except PlacesUnavailableError:
             return "place_options_unavailable", PLACES_UNREAD_NOTE
     moved = _places_move(pick.component_id, title, card, block, offer, change, listed)

@@ -151,6 +151,29 @@ def importer_refused(exc: LiveApisError) -> bool:
     )
 
 
+# The codes route 7, and routes 4 and 5 for a unit asked of a dataset, refuse a dataset
+# with for what the engine cannot serve, answered 422 with a `detail` written for a reader.
+# A `rate_coverage_gap`'s names the base years that convert, or says none does.
+ENGINE_REFUSALS: Final = frozenset(
+    {
+        "rate_coverage_gap",
+        "recipe_not_declared",
+        "facet_not_available",
+        "facet_binding_unsupported",
+        "requested_option_unavailable",
+    }
+)
+
+
+def engine_reason(code: object, detail: object) -> str | None:
+    """dfo-apis' own reason, `detail`, for a refusal under one of `ENGINE_REFUSALS`, on
+    one line and capped (`fenced_detail`), without the fence, since a reader is told it.
+    `None` for any other refusal, or one stating no reason."""
+    if code not in ENGINE_REFUSALS or not isinstance(detail, str):
+        return None
+    return fenced_detail(detail).strip("«»").strip() or None
+
+
 class YearSpan(BaseModel):
     """The first and last years of a span, as route 7 states them."""
 
