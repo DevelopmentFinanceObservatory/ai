@@ -32,6 +32,7 @@ from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.plan_card.steps import step_rows
 from harness.cards.records.chips import basis_line
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,
@@ -119,7 +120,6 @@ from ...support.tools.orchestrator_tools import (
     _searched_parts,
     _unit_ref,
     _unit_requests,
-    _unit_rows,
     _UnitSearch,
     fetch_edit,
     in_unit,
@@ -2364,22 +2364,31 @@ async def test_a_conversations_unit_against_another_names_the_decided_member() -
 # --- a plan the planner drafted ----------------------------------------------
 
 
-def _basis_row(unit_ref: str) -> dict[str, Any]:
-    """The option a part counting gross disbursements in the unit `unit_ref` names lists
-    active on its `measure_basis` axis, as dfo-apis labels it."""
-    return {
-        "relation": "scope",
-        "axis": "measure_basis",
-        "id": "measure_basis:gross",
-        "label": f"gross disbursements, {unit_ref}",
-        "active": True,
-        "available": True,
-    }
+def _basis_rows(unit_ref: str) -> list[dict[str, Any]]:
+    """The options a part served in the unit `unit_ref` names lists on its `measure_basis`
+    axis, gross disbursements active, as dfo-apis labels them."""
+    return [
+        {
+            "relation": "scope",
+            "axis": "measure_basis",
+            "id": f"measure_basis:{count}",
+            "label": f"{count} disbursements, {unit_ref}",
+            "active": count == "gross",
+            "available": True,
+        }
+        for count in ("gross", "net")
+    ]
+
+
+def _sentence_in(unit_ref: str, sentence: str) -> str:
+    """`sentence` naming the unit `unit_ref` names, as dfo-apis writes it."""
+    unit = "Constant " + unit_ref.rpartition("_")[2] if unit_ref.startswith("Constant") else None
+    return sentence.replace("Current", unit) if unit is not None else sentence
 
 
 def _counted(dataset: StubDataset) -> StubDataset:
-    """`dataset`, its part stating how it is counted (`_basis_row`)."""
-    rows = [*dataset.part["alternatives"], _basis_row(_unit_named(dataset))]
+    """`dataset`, its part stating how it is counted (`_basis_rows`)."""
+    rows = [*dataset.part["alternatives"], *_basis_rows(_unit_named(dataset))]
     return replace(dataset, part={**dataset.part, "alternatives": rows})
 
 
@@ -2448,15 +2457,15 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     which data-mcp derives a sum of it, is the part in the unit its fetch or the user
     decided, and the part as searched where nothing decided one or the default was refused.
     The "Counted as" line states that dataset's basis, whatever unit an earlier fetch was
-    served in."""
-    monkeypatch.setattr(
-        orchestrator_tools,
-        "_unit_rows",
-        lambda dataset_id, unit_ref: [
-            *_unit_rows(dataset_id, unit_ref),
-            _basis_row(unit_ref),
-        ],
-    )
+    served in, and so do the plan card's steps and choices."""
+    described = orchestrator_tools.oda_part
+
+    def counted_part(dataset_id: str, *, sentence: str, unit_ref: str, **facts: Any) -> Any:
+        sentence = _sentence_in(unit_ref, sentence)
+        part = described(dataset_id, sentence=sentence, unit_ref=unit_ref, **facts)
+        return {**part, "alternatives": [*part["alternatives"], *_basis_rows(unit_ref)]}
+
+    monkeypatch.setattr(orchestrator_tools, "oda_part", counted_part)
     fetches = {_US.id: _TREND, _UK.id: _TREND} if fetched else None
     conversation = await _conversation(_counted(_US), _counted(_UK), fetches=fetches)
     if decision is not None:
@@ -2482,4 +2491,12 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
         plans=conversation.state[ORCHESTRATOR_PLAN_RECORDS_KEY],
     )
     unit_ref = _unit_ref(read_in) if read_in is not None else _unit_named(_US)
-    assert line == f"Counted as: {_basis_row(unit_ref)['label']}."
+    basis = _basis_rows(unit_ref)[0]["label"]
+    assert line == f"Counted as: {basis}."
+    # The card the user approves names that basis in each place it states one.
+    rows = {row["id"]: str(row["description"]) for row in step_rows(conversation.plan)}
+    unit = _sentence_in(unit_ref, "Current US dollars")
+    assert unit in rows["us"] and unit in rows["uk"]
+    decisions = [d for d in conversation.plan.decisions if d.scope is not None]
+    assert decisions and {d.chosen for d in decisions} == {basis}
+    assert all(d.active_option_id == "measure_basis:gross" for d in decisions)

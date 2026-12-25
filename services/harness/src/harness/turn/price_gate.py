@@ -57,9 +57,10 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.window_copy import EDIT_ARG
+from harness.plan.model.decisions import Decision
 from harness.plan.model.plan import Plan, pins_moved
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.alternatives import answered_part
+from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import (
     NO_HELD_CURRENCIES,
@@ -1156,13 +1157,14 @@ class _Moves:
     """The reads a plan's pricing moves to another series, and what keeping
     each move needs: `moved` sources by requirement, `pins` by pinned
     requirement, the `copies` and `series` and the `found` blocks of series
-    on record (`PricedPlan`)."""
+    on record (`PricedPlan`), and each moved requirement's series' block (`blocks`)."""
 
     moved: dict[str, SelectedSource] = field(default_factory=dict)
     pins: dict[str, str] = field(default_factory=dict)
     copies: list[WindowedPin] = field(default_factory=list)
     series: list[Served] = field(default_factory=list)
     found: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    blocks: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def source_of(self, read: _PlanRead) -> SelectedSource:
         return self.moved.get(read.requirement.id, read.source)
@@ -1191,6 +1193,9 @@ class _Moves:
             return priced
         source, served, on_record = priced
         self.moved[read.requirement.id] = source
+        block = served.block if served.block is not None else own_block(state, source.spec_id)
+        if block is not None:
+            self.blocks[read.requirement.id] = block
         if by_request or unit != entry.searched:
             self.series.append(served)
         if read.requirement.source_spec_id is None:
@@ -1199,7 +1204,7 @@ class _Moves:
         # A series on record is that dataset, pinned as itself, as admission
         # pins a copy equal to a dataset on record (`_window_pins`).
         if on_record:
-            if (block := own_block(state, source.spec_id)) is not None:
+            if block is not None:
                 self.found[source.spec_id] = block
         else:
             self.copies.append(
@@ -1212,6 +1217,43 @@ class _Moves:
                 )
             )
         return served
+
+
+def _scopes_as_served(plan: Plan, blocks: Mapping[str, Mapping[str, Any]]) -> Plan:
+    """`plan` with each scope decision on reads moved to other series worded as those
+    series label its options, so a card row naming the unit names the one served. `blocks`
+    holds each moved read's series' block, by requirement. A decision an unmoved read cites
+    too, or whose options the series do not all label alike and apart, keeps its words."""
+    readers: dict[str, set[str]] = {}
+    for requirement in plan.evidence_requirements:
+        if isinstance(requirement, DatasetRequirement):
+            for slot in requirement.decision_ids:
+                readers.setdefault(slot, set()).add(requirement.id)
+
+    def served(decision: Decision) -> Decision:
+        scope, reads = decision.scope, readers.get(decision.slot, set())
+        if scope is None or not reads or not reads <= blocks.keys():
+            return decision
+        worded = set()
+        for read in reads:
+            options = settled_alternatives(blocks[read])
+            axis = options.axis(scope.axis) if options is not None else None
+            labels = {option.id: option.label for option in axis.options} if axis else {}
+            worded.add(tuple(labels.get(state.option_id) for state in scope.options))
+        (labels, *others) = worded
+        if others or None in labels or len(set(labels)) != len(labels):
+            return decision
+        chosen = labels[decision.options.index(decision.chosen)]
+        return decision.model_copy(
+            update={
+                "options": labels,
+                "chosen": chosen,
+                "rationale": decision.rationale.replace(decision.chosen, cast("str", chosen)),
+            }
+        )
+
+    decisions = tuple(served(decision) for decision in plan.decisions)
+    return plan if decisions == plan.decisions else plan.model_copy(update={"decisions": decisions})
 
 
 def _components(
@@ -1413,7 +1455,8 @@ async def price_plan_reads(
     moves to a series it resolves through a copy whose origin is the
     pin's (`harness.plan.state.plan_slots.WindowedPin`), so the plan as the planner states it
     (`harness.agents.planner.submit.pins.statement`) still pins the dataset it chose; a
-    series that is a dataset on record is pinned as itself. No unit is
+    series that is a dataset on record is pinned as itself. The scope decisions of
+    a moved read take the series' own labels (`_scopes_as_served`). No unit is
     written into the plan.
 
     `UnitNotServed` for the first read that cannot be read in its part's
@@ -1465,7 +1508,7 @@ async def price_plan_reads(
                 record = decided(unit, source="default")
             decisions[key] = record
     moved, pins = moves.moved, moves.pins
-    priced_plan = pins_moved(plan, pins) if pins else plan
+    priced_plan = _scopes_as_served(pins_moved(plan, pins) if pins else plan, moves.blocks)
     operations = tuple(
         operation.model_copy(update={"spec_id": moved[operation.requirement_id].spec_id})
         if isinstance(operation, RetrieveOperation) and operation.requirement_id in moved
