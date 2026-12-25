@@ -1701,6 +1701,36 @@ def test_a_pick_on_a_step_that_cannot_hold_it_is_a_problem(
     assert [(p.field, p.code) for p in raised.value.problems] == [(field, "field_not_taken")]
 
 
+@pytest.mark.parametrize(
+    ("stated", "over", "code"),
+    [
+        ({"unit": {"currency": "EUR", "prices": "current"}}, {}, "unit_not_in_reading"),
+        ({"across": ["sector"]}, {}, "split_not_in_reading"),
+        ({"across": ["sector"]}, {"by": "sector"}, None),
+    ],
+    ids=["a-unit", "a-split-no-step-makes", "a-split-a-step-makes"],
+)
+def test_a_read_that_loses_its_prices_or_its_split_goes_back_to_the_planner(
+    stated: dict[str, Any], over: dict[str, Any], code: str | None
+) -> None:
+    readings = _oda_readings()
+    reading = dataclasses.replace(
+        readings.readings[_ODA["spec"]], sector=True, sectors=("education",)
+    )
+    readings = dataclasses.replace(readings, readings={**readings.readings, _ODA["spec"]: reading})
+    total = {"id": "total", "op": "aggregate", "of": _ODA["id"], "how": "sum", "ask": 0, **over}
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated}, total]})
+
+    lowered_, settled, _ = lower_settling(draft, readings, kind="repair")
+
+    if code is None:
+        assert not isinstance(lowered_, list)
+        assert [s["code"] for s in settled] == ["field_not_taken"]
+    else:
+        assert isinstance(lowered_, list) and settled == []
+        assert [p["code"] for p in lowered_] == [code]
+
+
 def _unmarked() -> Readings:
     """Zambia's debt service, its ask not marked across years."""
     base = _across_years()

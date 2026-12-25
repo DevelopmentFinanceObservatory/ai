@@ -57,6 +57,7 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
+    GrowthRequirement,
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
@@ -1097,35 +1098,142 @@ async def test_a_share_ends_the_unit_its_sides_are_paired_in() -> None:
         assert UnitChoice.model_validate(_unit_requested(identity)) == unit, requirement_id
 
 
-async def test_a_quotient_pairs_neither_side() -> None:
-    """French total ODA, undecided and open to a price choice, is divided
-    into US total ODA, decided in constant 2024 US dollars. A quotient
-    divides sides in any two units, so the French part is read as searched,
-    in current US dollars, and decided `default` in them."""
-    conversation = await _conversation(_US, _FR, fetches={_US_TOTAL_ID: _TREND})
+def _ratio(
+    requirement_id: str = "ratio", *, top: str = "us_oda", under: str = "fr_oda"
+) -> QuotientRequirement:
+    return QuotientRequirement(
+        id=requirement_id,
+        numerator=RequirementSide(input_id=top),
+        denominator=RequirementSide(input_id=under),
+    )
+
+
+_BY_USER = decided(_CONSTANT_2022, source="user")
+_BY_DEFAULT = decided(UnitChoice.model_validate(_CONSTANT_2024), source="default")
+_IN_2022 = _CONSTANT_2022.model_dump(exclude_none=True)
+
+
+@pytest.mark.parametrize(
+    ("top", "under", "read_in"),
+    [
+        pytest.param(_BY_DEFAULT, None, None, id="constant-over-never-fetched"),
+        pytest.param(None, _BY_DEFAULT, None, id="never-fetched-over-constant"),
+        pytest.param(_BY_DEFAULT, "unpriced", None, id="constant-over-no-constant-prices"),
+        pytest.param(
+            decided(_CURRENT_CHOICE, source="default"), None, None, id="current-over-open"
+        ),
+        pytest.param(
+            _BY_DEFAULT, decided(_CONSTANT_2022, source="default"), None, id="two-held-units"
+        ),
+        pytest.param(_BY_DEFAULT, _BY_DEFAULT, None, id="one-base-year"),
+        pytest.param(_BY_USER, None, _IN_2022, id="the-users-pick-over-open"),
+        pytest.param(_BY_DEFAULT, _BY_USER, _IN_2022, id="held-over-the-users-pick"),
+        pytest.param(
+            _BY_DEFAULT, decided(_CURRENT_CHOICE, source="user"), None, id="the-user-picked-current"
+        ),
+    ],
+)
+async def test_a_ratio_reads_both_amounts_in_one_unit(
+    top: dict[str, Any] | None, under: Any, read_in: dict[str, Any] | None
+) -> None:
+    """Both sides of a division of money by money are read in current prices, whatever the
+    conversation holds them in by default, or in the unit the user picked for one."""
+    french = _without_price_bases(_FR) if under == "unpriced" else _FR
+    conversation = await _conversation(_US, french)
+    for part, decision in ((_US, top), (french, under)):
+        if isinstance(decision, dict):
+            _decide(conversation.state, part, decision)
+
+    grown = GrowthRequirement(
+        id="grown", input_id="ratio", window_start=_TREND_YEARS.start, window_end=_TREND_YEARS.end
+    )
+    await conversation.propose([_dataset(), _fr(french), _ratio(), grown])
+
+    current = _CURRENT_CHOICE.model_dump(exclude_none=True)
+    for name in ("us_oda", "fr_oda"):
+        unit = _unit_requested(conversation.identity(conversation.retrieved(name)))
+        assert (unit or current) == (read_in or current), name
+    # What the conversation decided for a part stands for its next read.
+    if top is not None:
+        assert _decision_of(conversation.state, _US) == top
+
+
+@pytest.mark.parametrize("under", ["unpriced", "picked-current"])
+async def test_a_ratio_the_users_pick_cannot_reach_is_refused_with_a_way_on(under: str) -> None:
+    french = _without_price_bases(_FR) if under == "unpriced" else _FR
+    conversation = await _conversation(_US, french)
+    conversation.translation.refused_donor = "FRA"
+    conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    _decide(conversation.state, _US, _BY_USER)
+    if under == "picked-current":
+        _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
+
+    answer = await conversation.propose([_dataset(), _fr(french), _ratio()], translated=False)
+
+    referral = answer["translation"]
+    assert (referral["kind"], referral["stop_code"]) == (
+        "requirement_unmeetable",
+        "unit_not_served",
+    )
+    assert {referral["requirement_id"], *referral["partners"]} == {"us_oda", "fr_oda"}
+    assert "current prices" in referral["reason"]
+
+
+async def test_a_ratio_of_amounts_deflated_by_different_prices_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    described = orchestrator_tools.oda_part
+
+    def deflated(dataset_id: str, *, unit_ref: str, provider: str, **facts: Any) -> Any:
+        part = described(dataset_id, unit_ref=unit_ref, provider=provider, **facts)
+        whose = "recipient" if provider == "country/FRA" else "donor"
+        names = [
+            {**name, "label": f"{unit_ref}, {whose} prices"} if name["kind"] == "unit" else name
+            for name in part["names"]
+        ]
+        return {**part, "names": names}
+
+    monkeypatch.setattr(orchestrator_tools, "oda_part", deflated)
+    conversation = await _conversation(_US, _FR)
+    for part in (_US, _FR):
+        _decide(conversation.state, part, _BY_USER)
+
+    answer = await conversation.propose([_dataset(), _fr(), _ratio()], translated=False)
+
+    referral = answer["translation"]
+    assert referral["stop_code"] == "unit_not_served"
+    assert "donor prices" in referral["reason"] and "recipient prices" in referral["reason"]
+
+
+async def test_a_sum_under_a_ratio_is_read_in_the_ratios_prices() -> None:
+    conversation = await _conversation(_US, _UK, _FR, fetches={_US_TOTAL_ID: _TREND})
+
+    await conversation.propose(
+        [_dataset(), _uk(), _fr(), _sum("both", "us_oda", "uk_oda"), _ratio(top="both")]
+    )
+
+    for name in ("us_oda", "uk_oda", "fr_oda"):
+        assert _unit_requested(conversation.identity(conversation.retrieved(name))) is None, name
+
+
+async def test_a_division_by_no_money_or_by_the_part_itself_keeps_the_held_unit() -> None:
+    people = _unitless(_FR)
+    conversation = await _conversation(_US, people, fetches={_US_TOTAL_ID: _TREND})
+    earlier = _dataset(requirement_id="us_before", period=_OTHER_YEARS)
 
     await conversation.propose(
         [
             _dataset(),
-            _fr(),
-            QuotientRequirement(
-                id="per_fr",
-                numerator=RequirementSide(input_id="us_oda"),
-                denominator=RequirementSide(input_id="fr_oda"),
-            ),
+            _fr(people),
+            earlier,
+            _ratio("per_head"),
+            _ratio("times", under="us_before"),
         ]
     )
 
-    assert _unit_requested(conversation.identity(conversation.retrieved("fr_oda"))) is None
-    assert _unit_requested(conversation.identity(conversation.retrieved("us_oda"))) == (
-        _CONSTANT_2024
-    )
-    decision = _decision_of(conversation.state, _FR)
-    assert decision is not None
-    assert (decision["source"], UnitChoice.model_validate(decision["unit"])) == (
-        "default",
-        _CURRENT_CHOICE,
-    )
+    for name in ("us_oda", "us_before"):
+        read = conversation.identity(conversation.retrieved(name))
+        assert _unit_requested(read) == _CONSTANT_2024, name
 
 
 async def test_a_part_whose_prices_are_not_open_holds_its_unit_against_a_decided_part() -> None:

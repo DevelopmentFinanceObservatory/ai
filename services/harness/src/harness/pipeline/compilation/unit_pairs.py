@@ -11,8 +11,8 @@ with numerator and denominator with denominator. A `share_of` writes per
 cent and a relative growth a fraction of the start value, so each ends what
 the frame carries from the retrievals behind it. `harness.pipeline.compilation.compile` reads a
 side's unit through `frame_unit_source`, and `unit_groups` names the
-retrievals each pairing operation needs in one unit, for
-`harness.turn.price_gate.price_plan_reads`.
+retrievals each pairing operation needs in one unit, and `quotient_sides` those on
+each side of a division, for `harness.turn.price_gate.price_plan_reads`.
 """
 
 from __future__ import annotations
@@ -184,3 +184,27 @@ def unit_groups(operations: Mapping[str, Operation]) -> tuple[frozenset[str], ..
         )
         groups.extend(group for group in parts if len(group) > 1)
     return tuple(groups)
+
+
+def quotient_sides(
+    operations: Mapping[str, Operation],
+) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """The dataset requirements whose units the numerator and the denominator of each
+    `quotient_of` carry (`unit_shape`), where each side carries some. A side in a unit an
+    operation writes, or in a composed one, carries none to hold to the other's."""
+    sides = []
+    for operation in operations.values():
+        if not isinstance(operation, QuotientOfOperation):
+            continue
+        numerator, denominator = (
+            unit_shape(operations, side.input)
+            for side in (operation.numerator, operation.denominator)
+        )
+        if (
+            isinstance(numerator, frozenset)
+            and isinstance(denominator, frozenset)
+            and numerator
+            and denominator
+        ):
+            sides.append((numerator, denominator))
+    return tuple(sides)

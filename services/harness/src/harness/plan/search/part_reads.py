@@ -108,6 +108,15 @@ def served_unit_facts(block: Mapping[str, Any] | None) -> ServedUnitFacts:
     )
 
 
+def unit_label(block: Mapping[str, Any] | None) -> str | None:
+    """The unit the part `block` keeps is served in, in Search's words, which name whose
+    prices deflated a converted amount ("Constant 2024 US dollars, donor prices"); `None`
+    where the part names none."""
+    part = answered_part(block)
+    named = named_facet(part, "unit") if part is not None else None
+    return named.get("label") if named is not None else None
+
+
 def served_members(block: Mapping[str, Any] | None) -> int | None:
     """How many variables a build of the dataset of the part `block` keeps serves, its
     `members.served`; `None` where the part does not settle it."""

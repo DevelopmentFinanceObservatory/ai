@@ -467,7 +467,9 @@ part. Its permitted repairs are a `whole_of` of the
 numerator's requirement, where the denominator's sources hold another population,
 and a `quotient_of`, where the plan narrowed the denominator to a figure that does
 not hold the numerator, such as each donor's aid over one donor's total. A `quotient_of`
-takes any pair of units. It pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
+takes any pair of units, as money over a population needs. Two amounts of money are read
+in one unit before the compile (`harness.turn.price_gate.price_plan_reads`): in current
+prices, or in the unit the user chose. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
 source declares a unit ref, and analysis-mcp states the result in the unit the two
 compose. A quotient's numerator is keyed by `axis` and its denominator by
 `denominator_axis`, each resolved on that side's own frame, and `denominator_by`

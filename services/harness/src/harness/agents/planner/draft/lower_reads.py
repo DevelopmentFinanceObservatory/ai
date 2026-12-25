@@ -213,8 +213,11 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Pro
     party the reading does not, the problem is `party_not_in_reading`, naming those
     parties: a filter keeps only the parties a read names (`_members_unnamed`), so the
     model adds a read naming them or declines the asks that need them, and the server
-    applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Any other is
-    `field_not_taken`, whose fix the server applies."""
+    applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Neither does
+    it where the fix would change what the user is shown: a unit the user did not choose
+    for the reading (`unit_not_in_reading`), and a split by sector that no step over the
+    read makes (`split_not_in_reading`). Any other is `field_not_taken`, whose fix the
+    server applies."""
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
@@ -231,6 +234,21 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Pro
             f"{joined(names, oxford=False)}, or decline the asks that need them",
             fix=fix,
         )
+    if step.unit is not None and step.unit.model_dump(mode="json", exclude_none=True) != (
+        state.readings.units.get(str(step.spec))
+    ):
+        say = (
+            f"the plan reads {step.spec} in the prices the search or the user settled, and "
+            "states no others: leave unit out, or, where an ask names other prices, read a "
+            "reading in them or decline the ask"
+        )
+        return Problem(step.id, "unit", "unit_not_in_reading", say, fix=fix)
+    if SECTOR in step.across and derived_breakdown(state, fixed) is None:
+        say = (
+            f"to split {step.id} by sector, total it in an aggregate by {SECTOR}; a read of a "
+            "reading states no across"
+        )
+        return Problem(step.id, "across", "split_not_in_reading", say, fix=fix)
     say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
     return Problem(step.id, stated[0], "field_not_taken", say, fix=fix)
 
