@@ -1201,6 +1201,23 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
     assert meta[DIGEST_LIST_LINES_META_KEY] == [[at, at + 1], [at + 1, at + 2]]
 
 
+@pytest.mark.parametrize(
+    ("count", "line"),
+    [
+        (1, "Coverage: 1 place, 2023, 1 series, 1 row."),
+        (2, "Coverage: 2 places, 2023, 2 series, 2 rows."),
+    ],
+)
+async def test_the_coverage_line_counts_one_in_the_singular(
+    frame_store: InMemoryMaterialisationStore, count: int, line: str
+) -> None:
+    counted = dict.fromkeys(("places", "series", "rows"), count)
+
+    text, _ = await _version_digest(_facts(coverage={"from": 2023, "to": 2023, **counted}))
+
+    assert line in text.split("\n\n")
+
+
 async def test_a_version_past_the_series_cap_states_its_split(
     frame_store: InMemoryMaterialisationStore,
 ) -> None:

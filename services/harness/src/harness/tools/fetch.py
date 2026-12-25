@@ -328,6 +328,12 @@ def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _breakdown_note(outcome: Mapping[str, Any]) -> dict[str, str]:
+    """The note `outcome` states on a breakdown with one group, as a member of a result."""
+    note = outcome.get("breakdown_note")
+    return {} if note is None else {"breakdown_note": note}
+
+
 def _attach_fetch(
     call: OrchestratorCall,
     result: dict[str, Any],
@@ -639,6 +645,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 else {
                     "spec_id": spec_id,
                     "summary": earlier["summary"],
+                    **_breakdown_note(earlier),
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
                     **window_note,
@@ -792,6 +799,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
+            **_breakdown_note(data),
             "frames": register_frames(
                 call.state,
                 described,
@@ -810,6 +818,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
+                **_breakdown_note(found),
                 "frames": [entry["frame"] for entry in found["frames"]],
             }
             _FETCHES_SLOT.write(call.state, fetches)
@@ -834,10 +843,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         first time.
 
         Returns a one-line summary and the frames the data landed in, each
-        with an id to chart and a view listing its dimensions and their
-        values, a `window_note` when the window's `include` asked for years the
-        user's words do not, which were left out, and `unit_served`, naming the
-        unit served when the harness chose the prices; or
+        with an id to chart and a view listing its dimensions and their values,
+        a `breakdown_note` when a `breakdown` has one group, saying whether the
+        code system or only this data has nothing below it, a `window_note`
+        when the window's `include` asked for years the user's words do not,
+        which were left out, and `unit_served`, naming the unit served when the
+        harness chose the prices; or
         a refusal with its `code` and reason, and the platform's
         `retry_mode` and `fix` (its details and the values to change to) when
         it gave them. The code `capability_unavailable` means this deployment

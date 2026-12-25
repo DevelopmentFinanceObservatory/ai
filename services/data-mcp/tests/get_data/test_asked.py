@@ -584,7 +584,44 @@ async def test_a_breakdown_of_one_code_is_the_datasets_own_rows(
     assert apis.posted("derive") == []
     told = f"one crsPurpose code, «health» ({code}), at level {min(level, 2)}"
     assert told in text_of(result)
-    assert ("Level 2 has the codes below it" in text_of(result)) == (code == _HEALTH)
+    note = _content(result)["breakdown_note"]
+    assert note in text_of(result)
+    assert ("has codes below it, at level 2" in note) == (code == _HEALTH)
+    assert ("has no codes below it" in note) == (code == _BASIC)
+
+
+@pytest.mark.parametrize(
+    ("held", "noted"),
+    [((_HEALTH,), True), ((_BASIC,), False), ((_HEALTH, _BASIC), False)],
+    ids=["on-the-code-itself", "on-a-code-below", "on-both"],
+)
+async def test_a_breakdown_whose_rows_are_all_on_the_code_itself_says_so(
+    ask: Any, held: tuple[str, ...], noted: bool
+) -> None:
+    rows = [
+        {
+            "stat_var": f"dcid:{_BASE}",
+            **dict.fromkeys(_FLOW, "country/KEN"),
+            "stat_var_crsPurpose": code,
+            "time_period": "2022",
+            "value": 3.0,
+            "unit": "CurrencyUSD",
+        }
+        for code in held
+    ]
+    frame = Frame.build(role_keys=[*_FLOW, "stat_var_crsPurpose"], rows=rows)
+    apis = _Apis(
+        _aid(shape=_slots(crsPurpose=_HEALTH)), files={_DERIVED: frame_to_parquet_bytes(frame)}
+    )
+
+    result = await ask(apis, breakdown={"code_system": "crsPurpose", "level": 2})
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    note = _content(result).get("breakdown_note")
+    assert (note is not None) == noted
+    if note is not None:
+        assert _HEALTH in note and "this data has no amounts on them" in note
+        assert note in text_of(result)
 
 
 @pytest.mark.parametrize(

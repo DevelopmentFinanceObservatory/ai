@@ -49,9 +49,9 @@ class StopCode(StrEnum):
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
 _NO_BREAKDOWN = "the data found does not break this down by the party asked"
 _NO_CALCULATION = "the system has no calculation that does this"
-# Why an ask by sector has no answer where its data holds one sector with none below it
-# (`ONE_SECTOR_REASON`).
-ONE_SECTOR = "that sector has no smaller sectors in the data"
+# Why an ask by sector has no answer where its data holds one sector, and the code system has
+# none below it (`ONE_SECTOR_REASON`).
+ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
 _OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"

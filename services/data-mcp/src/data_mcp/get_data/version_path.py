@@ -381,13 +381,15 @@ def _checked_against_ceiling(row_count: int, *, settings: Settings) -> None:
 @dataclass(frozen=True, kw_only=True)
 class RegisteredFrame:
     """The frame of a version, held in the frame store under `ref`: its columns, its role
-    keys, its distinct StatVar count, and each distinct unit its rows hold."""
+    keys, its distinct StatVar count, each distinct unit its rows hold, and `alone`, the
+    value of each role column whose rows all hold the same one."""
 
     ref: FrameRef
     columns: tuple[str, ...]
     role_keys: tuple[str, ...]
     stat_var_count: int
     units: tuple[UnitCell | None, ...]
+    alone: Mapping[str, str]
 
 
 def _registered(frame: Frame, *, ref: FrameRef) -> RegisteredFrame:
@@ -399,7 +401,15 @@ def _registered(frame: Frame, *, ref: FrameRef) -> RegisteredFrame:
         role_keys=role_keys,
         stat_var_count=stat_var_count,
         units=tuple(unit_cells(unit, unit_codes(unit))),
+        alone=_values_alone(frame, role_keys),
     )
+
+
+def _values_alone(frame: Frame, role_keys: Sequence[str]) -> dict[str, str]:
+    values = {key: frame.table.column(key).unique().to_pylist() for key in role_keys}
+    return {
+        key: held[0] for key, held in values.items() if len(held) == 1 and isinstance(held[0], str)
+    }
 
 
 async def _register(
@@ -581,14 +591,14 @@ def _digest(
 def _coverage_line(coverage: Mapping[str, Any]) -> str | None:
     parts = []
     if (places := coverage.get("places")) is not None:
-        parts.append(f"{places} places")
+        parts.append(f"{places} {'place' if places == 1 else 'places'}")
     start, end = coverage.get("from"), coverage.get("to")
     if start is not None and end is not None:
         parts.append(f"{start} to {end}" if start != end else str(start))
     if (series := coverage.get("series")) is not None:
         parts.append(f"{series} series")
     if (rows := coverage.get("rows")) is not None:
-        parts.append(f"{rows} rows")
+        parts.append(f"{rows} {'row' if rows == 1 else 'rows'}")
     return "Coverage: " + ", ".join(parts) + "." if parts else None
 
 
@@ -935,26 +945,28 @@ def version_result(
     *,
     told: Mapping[str, Any] | None = None,
     notes: Sequence[str] = (),
+    breakdown_note: str | None = None,
     entity_labels: Mapping[str, str] | None = None,
     derived: Mapping[str, Any] | None = None,
 ) -> ToolResult:
     """`get_data`'s result for the version `facts` states, whose frame is registered as
     `frame`.
 
-    The result's text is the digest (`_digest`) of `told`, `facts` unless given, with
-    `notes`, and its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's
-    series lines under `DIGEST_LIST_LINES_META_KEY`, and the frame's moves
-    (`frame_moves_meta`), which the combined server renders as the digest's `Next:` line. Its
-    structured content holds the version's facts as `version`, the pair as `frame_ref`, the
-    frame's `role_keys` and `stat_var_count`, the label of each place the call named as
-    `entity_labels`, and for a calculation what it was made from as `derived`.
+    The result's text is the digest (`_digest`) of `told`, `facts` unless given, with `notes`
+    and the `breakdown_note`, and its `_meta` names the frame's pair under
+    `FRAME_REF_META_KEY`, the digest's series lines under `DIGEST_LIST_LINES_META_KEY`, and the
+    frame's moves (`frame_moves_meta`), which the combined server renders as the digest's
+    `Next:` line. Its structured content holds the version's facts as `version`, the pair as
+    `frame_ref`, the frame's `role_keys` and `stat_var_count`, the label of each place the call
+    named as `entity_labels`, for a calculation what it was made from as `derived`, and why a
+    breakdown has one group as `breakdown_note`, for a reader that shows no digest.
     """
     pair = frame.ref.model_dump(mode="json")
     digest = _digest(
         facts if told is None else told,
         ref=frame.ref,
         stat_var_count=frame.stat_var_count,
-        notes=notes,
+        notes=notes if breakdown_note is None else [*notes, breakdown_note],
     )
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
@@ -976,6 +988,7 @@ def version_result(
             "stat_var_count": frame.stat_var_count,
             "entity_labels": dict(entity_labels or {}),
             **({"derived": dict(derived)} if derived is not None else {}),
+            **({"breakdown_note": breakdown_note} if breakdown_note is not None else {}),
         },
         is_error=False,
         meta={
