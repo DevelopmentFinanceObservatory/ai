@@ -2509,9 +2509,10 @@ def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
     assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
 
 
+@pytest.mark.parametrize("how", ["share", "ratio"])
 @pytest.mark.parametrize("shown", [False, True], ids=["for-the-share", "shown-beside-it"])
 def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_series(
-    shown: bool,
+    shown: bool, how: str
 ) -> None:
     readings = _named_oda_readings()
     oda = readings.readings[_ODA["spec"]]
@@ -2530,7 +2531,7 @@ def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_se
             "op": "share_of",
             "of": _ODA["id"],
             "per": "whole",
-            "how": "share",
+            "how": how,
             "ask": [0],
         },
     ]

@@ -81,6 +81,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     HistorySplit,
     JoinRequirement,
+    MoneyShare,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
@@ -7196,7 +7197,8 @@ def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
         evidence_requirements=[*_g7_africa_share(whole=_G7_WHOLE), shown],
     )
 
-    split = with_share_copies(plan, ["g7_africa_aid"])
+    settled = MoneyShare(requirement_id="g7_africa_share", in_current=True)
+    split = with_share_copies(plan, ["g7_africa_aid"], [settled])
 
     ((copy_id, origin_id),) = [(c.copy_id, c.origin_id) for c in split.share_copies]
     assert origin_id == "g7_africa_aid"
@@ -7209,6 +7211,11 @@ def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
     assert Plan.model_validate(split.model_dump(mode="json")) == split
     assert authored(split) == authored(plan)
     assert with_authored_requirements(split, authored(split).evidence_requirements) == split
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"money_shares": [{"requirement_id": "by_year", "in_current": True}]}
+        )
     with pytest.raises(ValidationError):
         Plan.model_validate(
             split.model_dump()

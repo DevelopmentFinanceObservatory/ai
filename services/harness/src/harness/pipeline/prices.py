@@ -53,12 +53,11 @@ from harness.pipeline.evidence.units import (
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, share_ids
 from harness.plan.model.requirements import (
     BaseYearUnstatedError,
     DatasetRequirement,
     EvidenceRequirement,
-    ShareOfRequirement,
     Unit,
     dataset_roots,
 )
@@ -857,11 +856,13 @@ def source_unit(source: SelectedSource) -> UnitReading:
 
 def shares_of_money(plan: Plan) -> dict[str, frozenset[UnitReading]]:
     """The units of the amounts each share of money in `plan`, a compiled plan, is worked out
-    from, by the share's requirement id."""
+    from, by the share's requirement id: a ratio of two amounts of money among them
+    (`harness.plan.model.plan.share_ids`)."""
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    divided = share_ids(plan)
     shares: dict[str, frozenset[UnitReading]] = {}
     for requirement in plan.evidence_requirements:
-        if not isinstance(requirement, ShareOfRequirement):
+        if requirement.id not in divided:
             continue
         units = {
             source_unit(source)

@@ -470,9 +470,8 @@ numerator's requirement, where the denominator's sources hold another population
 and a `quotient_of`, where the plan narrowed the denominator to a figure that does
 not hold the numerator, such as each donor's aid over one donor's total. A `quotient_of`
 takes any pair of units, as money over a population needs. A plan's money is read in one
-unit before the compile (`harness.turn.price_gate.price_plan_reads`), but two amounts of
-money divided are read in current prices unless the user chose a unit or the conversation
-holds both in one, and a share's amounts are read in current prices. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
+unit before the compile (`harness.turn.price_gate.price_plan_reads`), but the
+amounts of a share, or of a ratio of two amounts of money, are read in current prices. The step pins each side's own unit (`numerator_unit`, `denominator_unit`) when its
 source declares a unit ref, and analysis-mcp states the result in the unit the two
 compose. A quotient's numerator is keyed by `axis` and its denominator by
 `denominator_axis`, each resolved on that side's own frame, and `denominator_by`

@@ -1146,6 +1146,17 @@ class ShareCopy(StrictModel):
     origin_id: Identifier
 
 
+class MoneyShare(StrictModel):
+    """A share of money, or a ratio of two amounts of money, as pricing settled it: worked out
+    `in_current` prices, or in others because not all of its amounts have current ones.
+
+    Only pricing writes it (`Plan.money_shares`).
+    """
+
+    requirement_id: Identifier
+    in_current: bool
+
+
 class FirstYear(StrictModel):
     """The first year on record of the dataset a dataset requirement pins, as `propose_plan` read it.
 
@@ -2302,18 +2313,19 @@ def party_totals_unsplit(
 
 
 def _under_shares(
-    requirements_by_id: Mapping[str, EvidenceRequirement], answering: Collection[str]
+    requirements_by_id: Mapping[str, EvidenceRequirement],
+    shares: Collection[str],
+    answering: Collection[str],
 ) -> tuple[set[str], set[str]]:
-    """The steps the shares of a plan are worked out from, and those of them that something
+    """The steps `shares` are worked out from, and those of them that something
     else reads or that answer the plan (`answering`), with every step these are worked out
     from."""
-    shares = {rid for rid, r in requirements_by_id.items() if isinstance(r, ShareOfRequirement)}
     under = {
         step_id
         for share in shares
         for input_id in inputs_of(requirements_by_id[share])
         for step_id in upstream(input_id, requirements_by_id)
-    } - shares
+    } - set(shares)
     beside = {step_id for step_id in under if step_id in answering} | {
         input_id
         for reader_id, reader in requirements_by_id.items()
@@ -2332,12 +2344,15 @@ def _under_shares(
 
 
 def share_amounts(
-    requirements: Sequence[EvidenceRequirement], *, answering: Collection[str]
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    shares: Collection[str],
+    answering: Collection[str],
 ) -> frozenset[str]:
-    """The dataset requirements only shares are worked out from: no result outside `answering`'s
-    shares shows them or an amount calculated from them."""
+    """The dataset requirements only `shares` are worked out from: no other result of
+    `answering` shows them or an amount calculated from them."""
     by_id = {requirement.id: requirement for requirement in requirements}
-    under, amounts = _under_shares(by_id, answering)
+    under, amounts = _under_shares(by_id, shares, answering)
     return frozenset(
         step_id for step_id in under - amounts if isinstance(by_id[step_id], DatasetRequirement)
     )
@@ -2347,10 +2362,11 @@ def share_split(
     requirements: Sequence[EvidenceRequirement],
     datasets: Collection[str],
     *,
+    shares: Collection[str],
     answering: Collection[str],
 ) -> tuple[list[EvidenceRequirement], tuple[ShareCopy, ...]]:
-    """`requirements` with each dataset requirement of `datasets` that a share and something
-    else both read copied for the share, with the steps between them that something else reads.
+    """`requirements` with each dataset requirement of `datasets` that one of `shares` and
+    something else both read copied for the share, with the steps between them that something else reads.
 
     So a share can be read in current prices while the amounts beside it keep theirs. A copy
     takes the first free id of `{stem}_share`, `{stem}_share_2` and on, is placed after its
@@ -2359,7 +2375,7 @@ def share_split(
     (`share_unsplit`) under the same `datasets` is that output again.
     """
     by_id = {requirement.id: requirement for requirement in requirements}
-    under, amounts = _under_shares(by_id, answering)
+    under, amounts = _under_shares(by_id, shares, answering)
     copied = {
         step_id
         for step_id in amounts
@@ -2371,8 +2387,7 @@ def share_split(
     cloned = [
         (step_id, _copy_id(step_id, taken, kind="share")) for step_id in by_id if step_id in copied
     ]
-    shares = {rid for rid, r in by_id.items() if isinstance(r, ShareOfRequirement)}
-    for_shares = (under - amounts) | shares
+    for_shares = (under - amounts) | set(shares)
     copies = {copy for _, copy in cloned}
     split = [
         whole_reading(requirement, dict(cloned))

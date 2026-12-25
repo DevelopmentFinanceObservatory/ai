@@ -230,11 +230,11 @@ def money_taken(
 
 def quotient_sides(
     operations: Mapping[str, Operation],
-) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+) -> dict[str, tuple[frozenset[str], frozenset[str]]]:
     """The dataset requirements whose units the numerator and the denominator of each
-    `quotient_of` carry (`unit_shape`), where each side carries some. A side in a unit an
+    `quotient_of` carry (`unit_shape`), by its requirement, where each side carries some. A side in a unit an
     operation writes, or in a composed one, carries none to hold to the other's."""
-    sides = []
+    sides = {}
     for operation in operations.values():
         if not isinstance(operation, QuotientOfOperation):
             continue
@@ -248,5 +248,5 @@ def quotient_sides(
             and numerator
             and denominator
         ):
-            sides.append((numerator, denominator))
-    return tuple(sides)
+            sides[operation.requirement_id] = (numerator, denominator)
+    return sides
