@@ -124,7 +124,8 @@ class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone. The graph holds `_HIERARCHY`."""
+    `places` alone. Its versions count `count` members on each of `sides`, and a calculation
+    states the group totals `left_out` of it. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -135,6 +136,8 @@ class _Apis:
         count: int | None = 1,
         places: bool = False,
         dimensions: bool = True,
+        sides: tuple[str, ...] = _FLOW,
+        left_out: list[dict[str, Any]] | None = None,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -147,6 +150,8 @@ class _Apis:
         self.count = count
         self.places = places
         self.dimensions = dimensions
+        self.sides = sides
+        self.left_out = left_out
         self.replies: dict[str, httpx2.Response] = {}
         # No file is served until this is set.
         self.rows_served = asyncio.Event()
@@ -167,16 +172,19 @@ class _Apis:
         data = self.files[dataset_id]
         cv = cv or (_SUMMED if derived else _BUILT)
         frame = frame_from_verified_parquet_bytes(data)
-        made = {"inputs": {"data": _BUILT}}
+        made: dict[str, Any] = {"inputs": {"data": _BUILT}}
+        if self.left_out is not None:
+            made["party_totals_left_out"] = self.left_out
         base: dict[str, Any] = {
             "sentence": "Aid from France to Kenya for two sectors",
             "citation": [{"source": "OECD CRS", "level": "official", "licence": "CC-BY-4.0"}],
         }
         if self.dimensions:
             counted = {} if self.count is None else {"count": self.count}
+            axes = dict(zip(_FLOW, ("origin", "destination"), strict=True))
             base["dimensions"] = [
-                {"name": name, "axis": axis, **counted}
-                for name, axis in zip(_FLOW, ("origin", "destination"), strict=True)
+                {"name": name, **({"axis": axes[name]} if name in axes else {}), **counted}
+                for name in self.sides
             ]
         return contract_facts(
             dataset_id,
@@ -601,7 +609,7 @@ async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
     assert content["code"] == "request_invalid"
     [stated] = content["fix"]["problems"]
     assert stated.startswith("breakdown.code_system: ")
-    assert "Break it down by crsPurpose" in stated
+    assert "crsPurpose" not in stated
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
@@ -802,10 +810,11 @@ async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
 
 @pytest.mark.parametrize("count", [9, None], ids=["several", "not-counted"])
 @pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
-async def test_a_total_over_parties_the_call_did_not_name_is_refused(
+async def test_a_total_over_places_it_cannot_keep_apart_is_refused(
     ask: Any, count: int | None, latest: str | None
 ) -> None:
-    apis = _Apis(_aid(roles=None), count=count, latest=latest)
+    definition = _aid(roles={"provider": [_FRANCE]})
+    apis = _Apis(definition, count=count, latest=latest, sides=("observationAbout",))
 
     content = _content(await ask(apis, stat_vars="sum"))
 
@@ -813,6 +822,35 @@ async def test_a_total_over_parties_the_call_did_not_name_is_refused(
     assert content["fix"]["problems"][0].startswith("stat_vars: ")
     # A dataset with a stored version is refused before the total is posted.
     assert bool(apis.posted("derive")) is (latest is None)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"stat_vars": "sum"}, {"breakdown": {"code_system": "crsPurpose", "level": 0}}],
+    ids=["sum", "breakdown"],
+)
+@pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
+async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
+    ask: Any, asked: dict[str, Any], latest: str | None
+) -> None:
+    left_out = [{"id": "DACCountriesTotal", "label": "DAC countries, total"}]
+    apis = _Apis(
+        _aid(roles={"recipient": [_KENYA]}),
+        count=40,
+        latest=latest,
+        left_out=left_out,
+        files={_DERIVED: _parquet(_BASE, roles=("financingRecipient",))},
+    )
+
+    result = await ask(apis, **asked)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    [posted] = apis.posted("derive")
+    assert posted["derive"]["steps"][0]["by"][0] == "recipient"
+    told = text_of(result)
+    assert "adds up every provider" in told
+    assert "every recipient" not in told
+    assert "DAC countries, total" in told
 
 
 async def test_a_total_of_data_that_does_not_state_its_dimensions_is_refused(ask: Any) -> None:

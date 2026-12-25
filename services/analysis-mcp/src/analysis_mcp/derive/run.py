@@ -1,7 +1,8 @@
 """A verb call over `/v2` frames, computed as one derived dataset.
 
 `run_derived` reads the facts of each frame the call names (`analysis_mcp.derive.sources`),
-compiles the call to one derive (`compile_derive`), builds it (`common.apis.derive`) and
+compiles the call to one derive (`compile_derive`), opening a role it names that a dataset's
+definition leaves unstated (`analysis_mcp.derive.sources.opened`), builds it (`common.apis.derive`) and
 answers a `DerivedAnswer`, or the refusal in the call's own words. The answer's pair,
 `{derived dataset id, version}`, is what a later call names it by. Its frame goes into the
 frame store as `get_data` puts a version's, so a chained call, a chart and a card read it
@@ -41,6 +42,7 @@ from analysis_mcp.derive.compile import (
     Derive,
     DeriveRefusal,
     Pair,
+    Reason,
     SourceFrame,
     VerbStep,
     compile_derive,
@@ -56,6 +58,7 @@ from analysis_mcp.derive.sources import (
     DerivedApis,
     Source,
     columns_by_word,
+    opened,
     read_latest,
     read_source,
     reporters_of,
@@ -95,12 +98,9 @@ async def run_derived(
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
             by_pair = await _sources(versions, apis=apis, deadline=deadline)
+            step = VerbStep(ref=_RESULT, op_spec=op_spec, place_level=place_level)
+            compiled, by_pair = await _compiled([step], by_pair, apis=apis, deadline=deadline)
             sources = {name: by_pair[_pair(ref)] for name, ref in arguments.items()}
-            compiled = compile_derive(
-                [VerbStep(ref=_RESULT, op_spec=op_spec, place_level=place_level)],
-                frames={pair: source.frame for pair, source in by_pair.items()},
-                result=_RESULT,
-            )
             if isinstance(compiled, DeriveRefusal):
                 return refusal_of_compile(compiled, op_spec=op_spec, sources=sources)
             words = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
@@ -128,11 +128,7 @@ async def build_tree(
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
             by_pair = await _sources(versions, apis=apis, deadline=deadline)
-            compiled = compile_derive(
-                steps,
-                frames={pair: source.frame for pair, source in by_pair.items()},
-                result=steps[-1].ref,
-            )
+            compiled, by_pair = await _compiled(steps, by_pair, apis=apis, deadline=deadline)
             if isinstance(compiled, DeriveRefusal):
                 refused = next((s for s in steps if s.ref == compiled.step), steps[-1])
                 sources = {str(index): source for index, source in enumerate(by_pair.values())}
@@ -144,14 +140,49 @@ async def build_tree(
         return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
 
 
+async def _compiled(
+    steps: Sequence[VerbStep],
+    by_pair: Mapping[Pair, Source],
+    *,
+    apis: DerivedApis,
+    deadline: CallDeadline,
+) -> tuple[Derive | DeriveRefusal, Mapping[Pair, Source]]:
+    """The last of `steps` over `by_pair`, compiled, with the sources it reads. A role that a
+    step names and a base dataset leaves unstated is opened on that dataset, and the refusal
+    stands where no edit opens it."""
+    while True:
+        compiled = compile_derive(
+            steps,
+            frames={pair: source.frame for pair, source in by_pair.items()},
+            result=steps[-1].ref,
+        )
+        if not isinstance(compiled, DeriveRefusal) or compiled.reason is not Reason.ROLE_NOT_OPEN:
+            return compiled, by_pair
+        closed = next(
+            source for source in by_pair.values() if source.frame.dataset_id == compiled.dataset_id
+        )
+        edited = await opened(apis, closed, compiled.columns, deadline=deadline)
+        if edited is None or edited.frame.lines.unbound.intersection(compiled.columns):
+            return compiled, by_pair
+        by_pair = {
+            pair: replace(edited, frame=replace(edited.frame, version_id=source.frame.version_id))
+            if source.frame.dataset_id == compiled.dataset_id
+            else source
+            for pair, source in by_pair.items()
+        }
+
+
 async def _built(
     derive: Derive, sources: Iterable[Source], *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedVersion:
-    read = {source.frame.dataset_id: source.frame.version_id for source in sources}
+    # The call read no version of a dataset it opened a role of.
+    read = {
+        source.frame.dataset_id: source.frame.version_id for source in sources if not source.edited
+    }
     return await build_derived(
         apis.client,
         {"inputs": derive.inputs, "steps": derive.steps},
-        read={name: read[dataset] for name, dataset in derive.inputs.items()},
+        read={name: read[bound] for name, bound in derive.inputs.items() if bound in read},
         deadline=deadline,
     )
 

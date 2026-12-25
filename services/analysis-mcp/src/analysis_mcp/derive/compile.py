@@ -23,9 +23,8 @@ One verb is one step, except where `/v2` reads a verb's input another way:
 - A `rank` over fewer columns than its input's lines have takes an `aggregate` first. Its mean
   over several years is one mean over every row, so that `aggregate` spans the years too. A
   `filter` to the rank's own years comes before it, so that dfo-apis counts those years alone
-  when it says how many of the combinations have a figure. A frame read at a breakdown level is summed
-  over every year first, since codes roll up over a base dataset alone.
-- An `aggregate` the compiler adds, as a frame's own sum or under a `rank`, states `allow_sparse`.
+  when it says how many of the combinations have a figure.
+- An `aggregate` the compiler adds under a `rank` states `allow_sparse`.
   No call asks for that step, and dfo-apis serves the `rank` itself at any share. It adds up the
   same rows either way, and warns `combinations_missing` with how many have a figure. The
   `aggregate` a call asks for keeps the floor unless the call lifts it.
@@ -33,9 +32,6 @@ One verb is one step, except where `/v2` reads a verb's input another way:
   takes an `aggregate`. It holds one row for each group there, so it changes no value, and
   dfo-apis holds it to no floor.
 - A rank position within one year is a `filter` to that year under a `rank` of each year.
-- A frame read at a breakdown level is an `aggregate` by the role at that level, directly over
-  its dataset, whose definition may leave that role out. One read summed over some of its series
-  is an `aggregate` by the others.
 
 `README.md` beside this module says what the caller passes for each frame and where it reads it.
 """
@@ -110,7 +106,6 @@ class Reason(StrEnum):
     STAT_VAR = "stat_var"
     # A frame or an argument the calculation cannot read as it is.
     AGGREGATION_UNKNOWN = "aggregation_unknown"
-    BREAKDOWN_NOT_BASE = "breakdown_not_base"
     COLUMN_AMBIGUOUS = "column_ambiguous"
     COLUMN_UNKNOWN = "column_unknown"
     FILTER_TYPE = "filter_type"
@@ -170,18 +165,14 @@ dfo-apis gains leaves this table when the compiler writes it."""
 class SourceFrame:
     """A frame a unit reads: the version of a `/v2` dataset, base or derived.
 
-    `levels` is the breakdown it was read at, the level of each code system summed up to
-    one, as `get_data` takes it. `summed` names the keys of `lines` it was read summed over,
-    such as a slot bound to two sectors in a frame of their total. `depth` is 0 for a base dataset, and one more than its
-    deepest input's for a derived one.
+    A sum or a breakdown `get_data` read is a derived dataset. `depth` is 0 for a base
+    dataset, and one more than its deepest input's for a derived one.
     """
 
     dataset_id: str
     version_id: str
     lines: Lines
     depth: int = 0
-    levels: Mapping[str, int] = field(default_factory=dict)
-    summed: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -214,13 +205,15 @@ class Derive:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeriveRefusal:
     """Why a unit has no derived definition. `step` is the result of the verb that stops
-    it, `None` for a bound the whole derive passes. `columns` names the roles to open on the
-    dataset under `ROLE_NOT_OPEN`, and is empty under every other reason."""
+    it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
+    roles to open and `dataset_id` the dataset to open them on. Both are empty under every
+    other reason."""
 
     reason: Reason
     detail: str
     step: FrameRef | None = None
     columns: tuple[str, ...] = ()
+    dataset_id: str | None = None
 
 
 def compile_derive(
@@ -264,12 +257,10 @@ class _RefusedError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _Node:
-    """An input or a step by its name in the definition, with its lines. `frame` is the
-    frame whose own sums (`SourceFrame.levels` and `summed`) are still to be written."""
+    """An input or a step by its name in the definition, with its lines."""
 
     name: str
     lines: Lines
-    frame: SourceFrame | None = None
 
 
 @dataclass(kw_only=True)
@@ -318,14 +309,25 @@ class _Compiler:
         return Derive(inputs=self.inputs, steps=self.written, lines=node.lines, depth=self.depth)
 
     def refuse(
-        self, reason: Reason, detail: str | None = None, *, columns: Collection[str] = ()
+        self,
+        reason: Reason,
+        detail: str | None = None,
+        *,
+        columns: Collection[str] = (),
+        dataset_id: str | None = None,
     ) -> NoReturn:
         if detail is None:
             gap, edit = API_GAPS[reason]
             detail = f"No calculation {gap}. {edit}"
         step = None if self.at is None else self.at.ref
         raise _RefusedError(
-            DeriveRefusal(reason=reason, detail=detail, step=step, columns=tuple(sorted(columns)))
+            DeriveRefusal(
+                reason=reason,
+                detail=detail,
+                step=step,
+                columns=tuple(sorted(columns)),
+                dataset_id=dataset_id,
+            )
         )
 
     # --- What a verb reads -------------------------------------------------------------
@@ -341,8 +343,7 @@ class _Compiler:
         return node
 
     def source(self, ref: FrameRef, index: int) -> _Node:
-        """What `ref` names in the step at `index`: an earlier step's result, or a frame,
-        whose own sums are left for the reader to write."""
+        """What `ref` names in the step at `index`: an earlier step's result, or a frame."""
         pair = _pair(ref)
         earlier = self.order.get(pair)
         if earlier is not None and earlier < index:
@@ -373,33 +374,7 @@ class _Compiler:
         self.inputs[name] = frame.dataset_id
         self.depth = max(self.depth, frame.depth + 1)
         lines = self.lines.setdefault(name, frame.lines)
-        return _Node(name, lines, frame if frame.levels or frame.summed else None)
-
-    def read(self, ref: FrameRef, index: int) -> _Node:
-        """`source`, summed as its frame was read."""
-        return self.as_read(self.source(ref, index))
-
-    def as_read(self, node: _Node) -> _Node:
-        """`node` summed as its frame was read, and `node` itself when it was not summed."""
-        if node.frame is None:
-            return node
-        if unbound := node.lines.unbound - node.frame.levels.keys():
-            # The sum would add up the members of a column the definition does not name.
-            self.refuse_unbound(unbound)
-        words = (node.lines.names - node.frame.summed) | set(node.frame.levels)
-        return self.at_levels(node, words, allow_sparse=True)
-
-    def at_levels(self, node: _Node, words: Collection[str], **options: Any) -> _Node:
-        """`node` summed by `words`, each code system its frame was read at a level of rolled
-        up to that level."""
-        assert node.frame is not None
-        if node.frame.levels and not node.lines.base:
-            self.refuse(
-                Reason.BREAKDOWN_NOT_BASE,
-                f"{node.frame.dataset_id} is a derived dataset, and codes roll up to a level "
-                "over a base dataset alone.",
-            )
-        return self.aggregated(node, words, operation="sum", levels=node.frame.levels, **options)
+        return _Node(name, lines)
 
     # --- The steps ---------------------------------------------------------------------
 
@@ -419,23 +394,18 @@ class _Compiler:
         words: Collection[str],
         *,
         operation: str,
-        levels: Mapping[str, int] | None = None,
         **options: Any,
     ) -> _Node:
         """An `aggregate` of `node` by `words`, and by period unless `options` state
-        `period: "all"`. The columns `levels` rolls up need no place in the definition."""
-        levels = levels or {}
-        self.known(set(words) - levels.keys(), node.lines)
+        `period: "all"`."""
+        self.known(words, node)
         if operation == "sum" and node.lines.rate:
             self.refuse(
                 Reason.RATE_SUM,
                 "The values are of one measure per another, and rates have no sum. Sum each "
                 "measure first, or take a mean.",
             )
-        by: list[str | dict[str, Any]] = [
-            {"role": word, "level": levels[word]} if word in levels else word
-            for word in sorted(words)
-        ]
+        by = sorted(words)
         if not by and "period" not in options:
             by = [PERIOD]
         return self.write(op="aggregate", input=node.name, by=by, operation=operation, **options)
@@ -450,18 +420,12 @@ class _Compiler:
                 Reason.AGGREGATION_UNKNOWN,
                 f"{operation} is no aggregation. Use {_listed(AGGREGATIONS)}.",
             )
-        if (frame := node.frame) is not None:
-            if hidden := set(words) & frame.summed:
-                self.refuse_unknown(hidden, node.lines.names - frame.summed)
-            if operation == "sum" and set(frame.levels) <= set(words):
-                return self.at_levels(node, words, **options)
-            node = self.as_read(node)
         return self.aggregated(node, words, operation=operation, **options)
 
     def keyed_by(self, node: _Node, words: Collection[str]) -> _Node:
         """`node`, which has one row for each group of `words` and period, with no key outside
         `words`."""
-        self.known(words, node.lines)
+        self.known(words, node)
         self.one_series_each(node.lines, words)
         if node.lines.keys <= set(words):
             return node
@@ -471,18 +435,15 @@ class _Compiler:
         return self.aggregated(node, words, operation=operation)
 
     def windowed(self, node: _Node, start: object, end: object) -> _Node:
-        """`node` filtered to the periods from `start` to `end`, its frame's own sums still to
-        be written."""
+        """`node` filtered to the periods from `start` to `end`."""
         if start == end:
-            cut = self.kept(node, column=PERIOD, comparison="=", value=start)
-        else:
-            cut = self.kept(node, column=PERIOD, comparison=">=", value=start)
-            cut = self.kept(cut, column=PERIOD, comparison="<=", value=end)
-        return _Node(cut.name, cut.lines, node.frame)
+            return self.kept(node, column=PERIOD, comparison="=", value=start)
+        node = self.kept(node, column=PERIOD, comparison=">=", value=start)
+        return self.kept(node, column=PERIOD, comparison="<=", value=end)
 
     def cut(self, node: _Node, word: str, codes: Iterable[str]) -> _Node:
         """`node` filtered to `codes` of the column `word`."""
-        self.known([word], node.lines)
+        self.known([word], node)
         return self.kept(node, column=word, **{"in": sorted(set(codes))})
 
     def kept(self, node: _Node, **where: Any) -> _Node:
@@ -537,13 +498,13 @@ class _Compiler:
 
     # --- Checks ------------------------------------------------------------------------
 
-    def known(self, words: Iterable[str], lines: Lines) -> None:
-        """Refuse a word that names no column a step over `lines` may name."""
-        missing = set(words) - lines.names
-        if unbound := missing & lines.unbound:
-            self.refuse_unbound(unbound)
+    def known(self, words: Iterable[str], node: _Node) -> None:
+        """Refuse a word that names no column a step over `node` may name."""
+        missing = set(words) - node.lines.names
+        if unbound := missing & node.lines.unbound:
+            self.refuse_unbound(unbound, node)
         if missing:
-            self.refuse_unknown(missing, lines.names)
+            self.refuse_unknown(missing, node.lines.names)
 
     def refuse_unknown(self, words: Collection[str], names: Collection[str]) -> NoReturn:
         self.refuse(
@@ -552,12 +513,18 @@ class _Compiler:
             f"{_listed(names) or 'none'}.",
         )
 
-    def refuse_unbound(self, words: Collection[str]) -> NoReturn:
+    def refuse_unbound(self, words: Collection[str], node: _Node) -> NoReturn:
+        # Only a step that keeps its input's columns leaves one unbound, so the column is that
+        # of the dataset the inputs lead back to.
+        name, inputs = node.name, {step["as"]: step["input"] for step in self.written}
+        while name in inputs:
+            name = inputs[name]
         self.refuse(
             Reason.ROLE_NOT_OPEN,
             f"The dataset's definition leaves {_listed(words)} unbound, so no step can name "
             "it. Open the role on the dataset first.",
             columns=words,
+            dataset_id=self.inputs[name],
         )
 
     def one_series_each(self, lines: Lines, words: Collection[str]) -> None:
@@ -662,14 +629,10 @@ class _Compiler:
         period = "all" if start is None else _span(start, end)
         # `/v2` ranks one year with no `per_period`, which gives amounts alone.
         one = start is not None and start == end
-        cut_first = (
-            start is not None and _cut_first(node) and (one or self.reduces(node, op_spec, words))
-        )
-        if cut_first:
+        if start is not None and (one or self.reduces(node, op_spec, words)):
             node = self.windowed(node, start, end)
         node = self.ranked_lines(node, op_spec, words)
         if one:
-            node = node if cut_first else self.windowed(node, start, end)
             period = "all"
         step: dict[str, Any] = {"period": period, "per_period": True}
         if op_spec.limit is None:
@@ -693,7 +656,7 @@ class _Compiler:
             # A ratio of two spans is one figure for each line too, which `/v2` reads as years.
             return node, {"period": "latest"} if node.lines.kind == "span" else _all_years(node)
         reduces = self.reduces(node, op_spec, words)
-        if reduces and start is not None and _cut_first(node):
+        if reduces and start is not None:
             node = self.windowed(node, start, end)
         if start is not None and start == end:
             return self.ranked_lines(node, op_spec, words), {"period": start}
@@ -706,8 +669,6 @@ class _Compiler:
                 )
             return self.ranked_lines(node, op_spec, words), _all_years(node)
         if op_spec.aggregation == "mean" and reduces:
-            if start is not None and not _cut_first(node):
-                node = self.windowed(self.as_read(node), start, end)
             node = self.reduced(node, words, operation="mean", period="all", allow_sparse=True)
             return node, {"period": "latest"}
         node = self.ranked_lines(node, op_spec, words)
@@ -726,8 +687,8 @@ class _Compiler:
 
     def reduces(self, node: _Node, op_spec: RankOpSpec, words: Collection[str]) -> bool:
         """Whether a rank by `words` reduces several rows of `node` for one period."""
-        return op_spec.aggregation is not None and (
-            node.frame is not None or bool(node.lines.unbound or node.lines.members - set(words))
+        return op_spec.aggregation is not None and bool(
+            node.lines.unbound or node.lines.members - set(words)
         )
 
     def ranked_lines(
@@ -737,11 +698,11 @@ class _Compiler:
         words: Collection[str],
     ) -> _Node:
         """`node` with one line for each group of `words`."""
-        if op_spec.aggregation is None:
-            node = self.as_read(node)
-        elif op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words):
+        if op_spec.aggregation is not None and (
+            op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words)
+        ):
             return self.reduced(node, words, operation=op_spec.aggregation, allow_sparse=True)
-        self.known(words, node.lines)
+        self.known(words, node)
         self.one_series_each(node.lines, words)
         return node
 
@@ -753,10 +714,10 @@ class _Compiler:
         )
 
     def growth(self, op_spec: GrowthOpSpec, index: int) -> _Node:
-        node = self.read(op_spec.frame_ref, index)
+        node = self.source(op_spec.frame_ref, index)
         self.in_unit(node, op_spec.unit)
         words = self.words(op_spec.entity_by)
-        self.known(words, node.lines)
+        self.known(words, node)
         self.one_series_each(node.lines, words)
         if node.lines.spans:
             self.refuse_span("growth")
@@ -794,9 +755,9 @@ class _Compiler:
             index,
             keys=[partners[column] for column in columns] if partners else (),
         )
-        self.known(pairs, node.lines)
+        self.known(pairs, node)
         if partners:
-            self.known(pairs.values(), of.lines)
+            self.known(pairs.values(), of)
         self.amounts(node.lines)
         self.amounts(of.lines)
         # Stated, since dfo-apis reads a share with no `match` from the other side's columns.
@@ -854,8 +815,8 @@ class _Compiler:
                 "The two frames share no role column to join by. "
                 "Pair two of their columns with join_keys and right_keys.",
             )
-        self.known(pairs, node.lines)
-        self.known(pairs.values(), of.lines)
+        self.known(pairs, node)
+        self.known(pairs.values(), of)
         return self.write(op="join", input=node.name, of=of.name, by=_by(pairs))
 
     def side(
@@ -869,7 +830,7 @@ class _Compiler:
     ) -> _Node:
         """One side of a two-sided verb keyed by `keys`, cut to the member `entity` names in
         each column."""
-        node = self.read(ref, index)
+        node = self.source(ref, index)
         self.in_unit(node, pin)
         self.no_place_level(keys)
         for word, code in sorted(zip(self.words(entity), entity.values(), strict=True)):
@@ -877,7 +838,7 @@ class _Compiler:
         return node
 
     def filter(self, op_spec: FilterOpSpec, index: int) -> _Node:
-        node = self.read(op_spec.frame_ref, index)
+        node = self.source(op_spec.frame_ref, index)
         # In one order, whatever order the call wrote them in, so that one filter has one id.
         predicates = {
             canonicalize(predicate.model_dump(mode="json")): predicate
@@ -897,7 +858,7 @@ class _Compiler:
                         f"{column} is no place's or party's type. "
                         "Name the members to keep with a category_match.",
                     )
-                self.known([word], node.lines)
+                self.known([word], node)
                 self.refuse_level(word)
             case CategoryMatchPredicate(column=column, values=values):
                 if column == VALUE_COLUMN:
@@ -909,9 +870,9 @@ class _Compiler:
                     return self.kept(node, column=PERIOD, **{"in": sorted(set(values))})
                 return self.cut(node, self.word(column), values)
             case OrderedThresholdPredicate():
-                return self.kept(node, **self.threshold(predicate, node.lines))
+                return self.kept(node, **self.threshold(predicate, node))
 
-    def threshold(self, predicate: OrderedThresholdPredicate, lines: Lines) -> dict[str, Any]:
+    def threshold(self, predicate: OrderedThresholdPredicate, node: _Node) -> dict[str, Any]:
         column, value = predicate.column, predicate.value
         comparison = _COMPARISONS[predicate.op]
         if column == TIME_PERIOD_COLUMN and isinstance(value, str | RelativeYear):
@@ -920,7 +881,7 @@ class _Compiler:
         if column == VALUE_COLUMN and isinstance(value, int | float):
             return {"column": VALUE_COLUMN, "comparison": comparison, "value": value}
         if column not in (TIME_PERIOD_COLUMN, VALUE_COLUMN):
-            self.known([self.word(column)], lines)
+            self.known([self.word(column)], node)
         self.refuse(
             Reason.FILTER_TYPE,
             "A comparison reads the value against a number, or the period against a year.",
@@ -960,12 +921,6 @@ class _Compiler:
 
 def _pair(ref: FrameRef) -> Pair:
     return (ref.spec_id, ref.content_version)
-
-
-def _cut_first(node: _Node) -> bool:
-    """Whether the periods of `node` can be filtered before its frame's own sums are written.
-    A roll-up to a level reads its base dataset itself."""
-    return node.frame is None or not node.frame.levels
 
 
 def _listed(words: Iterable[str]) -> str:

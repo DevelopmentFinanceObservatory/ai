@@ -9,9 +9,10 @@ the frame, the digest and a background call work the same.
 
 The steps of a calculation name a role by the word of its side, `provider`, `recipient` or
 `place`, and `period` for a dataset with none (`_calculate`). An `aggregate` keeps the period
-and the roles it names, and adds up the statistical variables and every other role. A role whose
-members the call did not name and the calculation cannot keep apart is refused, so no total adds up
-places the caller has not been told of.
+and the roles it names, and adds up the statistical variables and every other role. A provider or a
+recipient the definition leaves unstated is added up without the totals a source publishes for
+groups of them, which dfo-apis leaves out, and the result says so (`_unstated_notes`). Places the
+calculation cannot keep apart are refused, since groups of places overlap.
 """
 
 from __future__ import annotations
@@ -264,7 +265,7 @@ async def _calculate(
 ) -> _Calculation:
     """Store the sum of `base`'s series, or its `breakdown`. `made_from` is the facts of the
     base's version, where the caller has them. Else those of its latest version are read where
-    dfo-apis names one, so a total over unnamed parties is refused before it is built.
+    dfo-apis names one, so a total over unnamed places is refused before it is built.
 
     A calculation keeps apart the lines of each role the definition binds or opens. A
     definition that names none covers every place where its measure is observed at places, and
@@ -303,7 +304,7 @@ async def _calculate(
         except UpstreamError as exc:
             if breakdown is None or not _lacks_column(exc, len(by)):
                 raise
-            raise _lists_no_codes(base.definition, breakdown) from exc
+            raise _lists_no_codes(breakdown) from exc
 
     if words:
         posted = await post(words)
@@ -354,13 +355,34 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in stated if isinstance(entry, dict)]
 
 
+def _added_up(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
+    """The roles of the base `made_from` states that a total by `by` adds up: those outside
+    `by` with several members or with no count."""
+    return [
+        entry
+        for entry in _dimensions(made_from)
+        if axis_of(role := str(entry.get("name"))) is not None
+        and word_of(role) not in by
+        and not (type(count := entry.get("count")) is int and count <= 1)
+    ]
+
+
+def _unstated_notes(made_from: Mapping[str, Any], by: Collection[str]) -> list[str]:
+    """What a total by `by` covers on each side of the flow the definition leaves unstated."""
+    return [
+        f"Note: the dataset names no {word}, so each figure adds up every {word} in the data. "
+        f"Totals for groups of {word}s, such as {_GROUP_TOTALS[word]}, are not counted."
+        for entry in _added_up(made_from, by)
+        if (word := word_of(str(entry.get("name")))) in _GROUP_TOTALS
+    ]
+
+
 def _check_total(made_from: Mapping[str, Any], by: Collection[str], *, argument: str) -> None:
-    """Refuse a total that adds up parties or places the call has not been told of: a role of
-    the base `made_from` states, outside `by`, with several members or with no count."""
-    for entry in _dimensions(made_from):
-        role, count = str(entry.get("name")), entry.get("count")
-        word = word_of(role)
-        if axis_of(role) is None or word in by or (type(count) is int and count <= 1):
+    """Refuse a total that adds up places the call has not been told of: a place the base
+    `made_from` states, outside `by`, with several members or with no count."""
+    for entry in _added_up(made_from, by):
+        word, count = word_of(str(entry.get("name"))), entry.get("count")
+        if word != ROLE_WORDS["place"]:
             continue
         several = f"all {count} {word}s" if type(count) is int else f"every {word}"
         raise invalid(
@@ -389,21 +411,17 @@ def _one_code(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None
     if system not in slots:
         return None
     if not (codes := _codes(slots[system])):
-        raise _lists_no_codes(definition, breakdown)
+        raise _lists_no_codes(breakdown)
     return codes[0] if len(codes) == 1 else None
 
 
-def _lists_no_codes(definition: Mapping[str, Any], breakdown: Breakdown) -> Refused:
-    """The refusal of a `breakdown` by a system the dataset has no codes of that add up."""
-    system = breakdown.code_system
-    slots = _slots(definition).items()
-    listed = sorted(slot for slot, binding in slots if len(_codes(binding)) > 1 and slot != system)
-    if listed:
-        remedy = f"Break it down by {joined(listed, conjunction='or')}"
-    else:
-        remedy = f"{_SEARCH_GROUPS}, or read this one without breakdown"
+def _lists_no_codes(breakdown: Breakdown) -> Refused:
+    """The refusal of a `breakdown` by a system the dataset has no codes of that add up. It
+    names no other system of the dataset, since the codes of some overlap."""
     return invalid(
-        "/breakdown/code_system", f"this dataset lists no {system} codes that add up. {remedy}"
+        "/breakdown/code_system",
+        f"this dataset lists no {breakdown.code_system} codes that add up. {_SEARCH_GROUPS}, or "
+        "read this one without breakdown",
     )
 
 
@@ -482,7 +500,10 @@ def _calculated(
         "sentence": _sentence(made_from, calculation, frame),
         "citation": made_from.get("citation"),
         "dimensions": kept,
-        "party_totals_left_out": made_from.get("party_totals_left_out"),
+        "party_totals_left_out": [
+            *(made_from.get("party_totals_left_out") or ()),
+            *(facts.get("party_totals_left_out") or ()),
+        ],
         "coverage": {**coverage, "held_back": base_coverage.get("held_back")},
         "warnings": [
             *(made_from.get("warnings") or ()),
@@ -493,7 +514,11 @@ def _calculated(
         facts,
         frame,
         told=told,
-        notes=[*_moved_notes(version.moved), *notes],
+        notes=[
+            *_moved_notes(version.moved),
+            *notes,
+            *_unstated_notes(made_from, calculation.by),
+        ],
         entity_labels=base.labels,
         derived={
             **_derived(version, frame),

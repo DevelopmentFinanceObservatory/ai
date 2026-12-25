@@ -13,16 +13,19 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Coroutine, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Coroutine, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.derive import reporters_summed
+from common.apis.derive import DATASETS_ROUTE, reporters_summed
+from common.apis.edit import DatasetEdit, EditSet
+from common.apis.errors import ApisCallError
 from common.apis.versions import (
     AnswerUnusable,
+    json_object,
     post_version_request,
     read_version,
     version_answered,
@@ -44,13 +47,15 @@ class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use,
     and `open_roles` the roles its definition opens, as the definition names them. `reporters`
     holds the warning of a total over it (`common.apis.derive.reporters_summed`), and `summed`
-    says that its own values are such totals."""
+    says that its own values are such totals. `edited` says that the dataset is an edit of the
+    one the call names (`opened`), and its frame's version is that one's."""
 
     frame: SourceFrame
     columns: Mapping[str, str]
     open_roles: tuple[str, ...] = ()
     reporters: tuple[Mapping[str, str], ...] = ()
     summed: bool = False
+    edited: bool = False
 
 
 @dataclass(kw_only=True)
@@ -155,6 +160,49 @@ def _base(
         reporters=tuple(reporters_summed(definition)),
     )
 
+
+# The roles an edit opens, by the word a step names each by.
+_OPENABLE = frozenset({"provider", "recipient"})
+
+
+async def opened(
+    apis: DerivedApis, source: Source, words: Collection[str], *, deadline: CallDeadline
+) -> Source | None:
+    """The base dataset `source` with the roles `words` open too, so that a step can name them.
+    The edit is stored and not built, since the calculation over it builds it. `None` where no
+    edit opens them.
+
+    Raises:
+        ApisCallError: dfo-apis answered neither the edit nor a refusal of it.
+        AnswerUnusable: The answer is no dataset.
+    """
+    if not source.frame.lines.base or not _OPENABLE.issuperset(words):
+        return None
+    roles = [*source.open_roles, *sorted(words)]
+    edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
+    try:
+        response = await apis.client.request(
+            "POST", DATASETS_ROUTE, route=DATASETS_ROUTE, json=edit.body(), deadline=deadline
+        )
+    except ApisCallError as refused:
+        if refused.status in _EDIT_REFUSED:
+            return None
+        raise
+    dataset = json_object(response, what="edited dataset")
+    dataset_id, definition = dataset.get("id"), dataset.get("definition")
+    if not isinstance(dataset_id, str) or not isinstance(definition, dict):
+        raise AnswerUnusable("the edited dataset states no id or no definition")
+    lines = base_lines(definition, columns=source.columns.values(), unit=source.frame.lines.unit)
+    return replace(
+        source,
+        frame=replace(source.frame, dataset_id=dataset_id, lines=lines),
+        open_roles=tuple(definition.get("open_roles") or ()),
+        edited=True,
+    )
+
+
+# The statuses of a refusal of the edit itself.
+_EDIT_REFUSED = frozenset({400, 409, 422})
 
 # The members of a preview row that are no role column.
 _PREVIEW_VALUES = frozenset({"period", "value", "variable"})

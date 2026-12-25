@@ -33,7 +33,7 @@ from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
 from testkit.derives.record import CALLS
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import contract, problem_response
+from testkit.v2_contract import contract, dataset, dataset_created, problem_response
 
 _READ = recording("sources").read
 _AID, _TOTALS = _READ
@@ -374,6 +374,63 @@ async def test_a_result_is_read_by_its_dataset_in_a_later_call(apis: RecordedDer
 
     assert grown["spec_id"] == recording("call_growth").dataset_id
     assert apis.routes()[before:] == ["POST /v2/datasets", f"POST {_VERSIONS}", f"GET {_DATA}"]
+
+
+_CLOSED = {"spec_id": "spec_" + "9" * 32, "content_version": _READ[_AID]}
+
+
+async def _leaving_recipient_out(apis: RecordedDerives) -> None:
+    """Serve and store `_CLOSED`, a dataset with the rows of `_AID` whose definition says
+    nothing of the recipient."""
+    replies = {
+        exchange["path"]: exchange["reply"]["body"]
+        for exchange in recording("sources").exchanges
+        if exchange["method"] == "GET"
+    }
+    stated = replies[f"/v2/datasets/{_AID}"]["definition"]
+    roles = {role: places for role, places in stated["roles"].items() if role != "recipient"}
+    closed = dataset(_CLOSED["spec_id"], definition={**stated, "roles": roles})
+    facts = replies[f"/v2/datasets/{_AID}/versions/{_READ[_AID]}"]
+    named = {"id": closed["id"], "href": f"/v2/datasets/{closed['id']}"}
+    apis.answer_next("GET", "/v2/datasets/{id}", httpx2.Response(200, json=closed))
+    apis.answer_next("GET", _VERSION, httpx2.Response(200, json={**facts, "dataset": named}))
+    held = InMemoryMaterialisationStore()
+    set_store(held)
+    await _put(held, _CLOSED)
+
+
+async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_names_it(
+    apis: RecordedDerives,
+) -> None:
+    await _leaving_recipient_out(apis)
+    [opened] = [
+        exchange["reply"]["body"]["definition"]
+        for exchange in recording("sources").exchanges
+        if exchange["path"] == f"/v2/datasets/{_AID}"
+    ]
+    roles = {"provider": opened["roles"]["provider"]}
+    definition = {**opened, "roles": roles, "open_roles": ["recipient"]}
+    apis.answer_next(*_POST, dataset_created(_AID, definition=definition))
+
+    answer = _answered(await verbs.aggregate(**{**_AGGREGATE, "frame_ref": _CLOSED}))
+
+    assert answer["spec_id"] == recording("call_aggregate").dataset_id
+    posted = [json.loads(call.content) for call in apis.calls if call.method == "POST"]
+    assert posted[0] == {"base": _CLOSED["spec_id"], "set": {"open_roles": ["recipient"]}}
+    # The edited dataset is an input of the calculation, and has no build of its own.
+    built = [call.url.path for call in apis.calls if call.url.path.endswith("/versions")]
+    assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
+
+
+async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) -> None:
+    await _leaving_recipient_out(apis)
+    apis.answer_next(*_POST, problem_response("request_invalid", pointer="/set/open_roles"))
+
+    refused = _refused(await verbs.aggregate(**{**_AGGREGATE, "frame_ref": _CLOSED}))
+
+    assert refused["code"] == "op_spec_invalid"
+    assert refused["fix"]["reason"] == "role_not_open"
+    assert refused["fix"]["open_roles"] == ["recipient"]
 
 
 async def test_a_derived_frame_no_call_of_this_process_built_is_read_through_its_inputs(
