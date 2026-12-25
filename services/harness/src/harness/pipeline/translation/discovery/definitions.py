@@ -207,6 +207,39 @@ async def graph_countries(nodes: Sequence[str]) -> Mapping[str, frozenset[str]]:
     return await resolution.list_countries(nodes)
 
 
+# The same door read for the territories of each set.
+type ListTerritories = Callable[[Sequence[str]], Awaitable[Mapping[str, resolution.MemberList]]]
+
+
+async def graph_territories(nodes: Sequence[str]) -> Mapping[str, resolution.MemberList]:
+    """`data_mcp.upstream.resolution.list_territories`, looked up when called, as
+    `graph_countries` looks up its own."""
+    return await resolution.list_territories(nodes)
+
+
+def _sets_apart(
+    node: str,
+    other: str,
+    countries: Mapping[str, frozenset[str]],
+    territories: Mapping[str, resolution.MemberList],
+) -> bool:
+    """Whether the graph's lists show two sets hold no place in common: each lists countries,
+    they share no country and no territory, and one of the two territory lists is complete."""
+    ours, theirs = territories.get(node), territories.get(other)
+    return (
+        _countries_differ(node, other, countries)
+        and ours is not None
+        and theirs is not None
+        and (ours.complete or theirs.complete)
+        and ours.members.isdisjoint(theirs.members)
+    )
+
+
+def _countries_differ(node: str, other: str, countries: Mapping[str, frozenset[str]]) -> bool:
+    ours, theirs = (countries.get(one, frozenset()) for one in (node, other))
+    return bool(ours) and bool(theirs) and ours.isdisjoint(theirs)
+
+
 async def read_outsiders(
     *,
     revision: str,
@@ -214,9 +247,10 @@ async def read_outsiders(
     requirement_keys: Mapping[str, str],
     sources: Mapping[str, SelectedSource],
     list_countries: ListCountries = graph_countries,
+    list_territories: ListTerritories = graph_territories,
 ) -> tuple[DescribedPair, ...]:
-    """Read which countries the sources a plan sums name are outside the totals its other
-    summed sources bind, one pair per source binding such a total.
+    """Read which countries and sets the sources a plan sums name are outside the totals its
+    other summed sources bind, one pair per source binding such a total.
 
     Only the sources behind a sum are read for, since only a sum has to show that its
     sides hold no flow in common (`harness.plan.search.families.entity_scopes_disjoint`).
@@ -225,6 +259,11 @@ async def read_outsiders(
     (`list_countries`, `graph_countries` when served). The countries found outside
     or inside are recorded on the total's set (`ResolvedGroup.outside`, `inside`), which a
     later call does not ask for again.
+
+    A set whose total another summed source binds is outside where the two sets' lists show
+    no place in common (`_sets_apart`): aid to Africa and aid to Asia. Their territories are
+    read (`list_territories`) only once their countries differ. One incomplete list of
+    territories is accepted beside a complete one, and two incomplete ones show nothing.
 
     A read that fails, or finds no time left in the planner entry
     (`harness.plan.state.plan_slots.discovery_time_left`), is logged, records the attempt as
@@ -240,7 +279,7 @@ async def read_outsiders(
         for id_ in upstream(requirement.id, by_id)
     }
     summed = {id_: source for id_, source in sources.items() if id_ in behind_a_sum}
-    pending: list[tuple[str, SelectedSource, ResolvedGroup, str, frozenset[str]]] = []
+    pending: list[tuple[str, ResolvedGroup, str, frozenset[str], dict[str, str]]] = []
     for id_, source in summed.items():
         for role in dict.fromkeys(entity.role for entity in source.entities):
             group = bound_total(source, role)
@@ -253,13 +292,32 @@ async def read_outsiders(
                 for entity in other.entities
                 if entity.role == role and is_country(entity.ref)
             }
-            if unread := named - {*group.outside, *group.inside}:
-                pending.append((id_, source, group, node, frozenset(unread)))
+            unread = frozenset(named - {*group.outside, *group.inside})
+            # The other sets' own nodes, by each ref their sources bind them as.
+            sets = {
+                entity.ref: other_node
+                for other in summed.values()
+                if (beside := bound_total(other, role)) is not None
+                and (other_node := beside.ref or beside.group_id) is not None
+                and other_node != node
+                for entity in other.entities
+                if entity.role == role and entity.ref not in group.outside
+            }
+            if unread or sets:
+                pending.append((id_, group, node, unread, sets))
     if not pending:
         return ()
-    asked = list(dict.fromkeys([_ALL_LISTED, *(node for _, _, _, node, _ in pending)]))
+    asked = list(
+        dict.fromkeys(
+            [
+                _ALL_LISTED,
+                *(one for _, _, node, _, sets in pending for one in (node, *sets.values())),
+            ]
+        )
+    )
     failure: str | None = None
     listed: Mapping[str, frozenset[str]] = {}
+    territories: Mapping[str, resolution.MemberList] = {}
     time_left = discovery_time_left()
     try:
         if time_left is not None and time_left <= 0:
@@ -267,8 +325,17 @@ async def read_outsiders(
         else:
             async with asyncio.timeout(time_left):
                 listed = await list_countries(asked)
-            if listed and not listed.get(_ALL_LISTED):
-                failure = f"the membership door listed no country of {_ALL_LISTED}"
+                if listed and not listed.get(_ALL_LISTED):
+                    failure = f"the membership door listed no country of {_ALL_LISTED}"
+                differing = dict.fromkeys(
+                    one
+                    for _, _, node, _, sets in pending
+                    for other in sets.values()
+                    if _countries_differ(node, other, listed)
+                    for one in (node, other)
+                )
+                if differing:
+                    territories = await list_territories(list(differing))
     except TimeoutError:
         failure = "the membership door did not answer in the time the planner entry had left"
     except (UpstreamError, ValueError) as exc:
@@ -277,13 +344,19 @@ async def read_outsiders(
         logger.warning("the countries of %s were unread: %s", asked, failure)
     known = listed.get(_ALL_LISTED, frozenset())
     updated = dict(sources)
-    for id_, _, group, node, unread in pending:
+    for id_, group, node, unread, sets in pending:
         # An empty list shows nothing.
-        if not (held := listed.get(node)) or not (found := unread & (known | held)):
+        if not (held := listed.get(node)):
+            continue
+        found = unread & (known | held)
+        apart = {
+            ref for ref, other in sets.items() if _sets_apart(node, other, listed, territories)
+        }
+        if not found and not apart:
             continue
         shown = group.model_copy(
             update={
-                "outside": tuple(sorted({*group.outside, *(found - held)})),
+                "outside": tuple(sorted({*group.outside, *(found - held), *apart})),
                 "inside": tuple(sorted({*group.inside, *(found & held)})),
             }
         )

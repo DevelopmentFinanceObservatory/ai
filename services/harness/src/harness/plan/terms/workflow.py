@@ -93,7 +93,8 @@ class ResolvedGroup(StrictModel):
     holds where Search lists them (DAC countries' total lists the DAC members), empty
     where it lists none.
     `outside` and `inside` are the countries the graph shows a bound total does not hold
-    and holds, of those the plan's other sources name
+    and holds, of those the plan's other sources name; `outside` also lists the refs of
+    another set's total that shares no place with it
     (`harness.pipeline.translation.discovery.definitions.read_outsiders`).
     For a set read as its members, `left_out` labels the residuals the set's
     published total counts that the members leave out ("Africa, unallocated

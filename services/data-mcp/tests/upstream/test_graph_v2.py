@@ -25,6 +25,7 @@ from data_mcp.upstream.resolution import (
     ResolvedEntity,
     ResolvedRegion,
     list_countries,
+    list_territories,
     resolve_entities,
 )
 from testkit.stub_transport import StubTransport, off_contract
@@ -256,6 +257,29 @@ async def test_the_countries_of_each_set_are_read_to_the_last_page(
         listed = await list_countries(["africa", "groups/UN"])
 
     assert listed == {node: frozenset(members) for node, members in listings.items()}
+
+
+async def test_a_list_of_territories_is_complete_unless_a_page_states_a_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gaps = {"africa": ["membership_incomplete"], "groups/OECD.DAC.Region.Asia": []}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        assert params["projection"] == "territories"
+        stated = {"gaps": gaps[params["id"]]} if gaps[params["id"]] else {}
+        return httpx2.Response(200, json={"items": [{"id": "country/X", "label": "X"}], **stated})
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        listed = await list_territories(list(gaps))
+
+    assert {node: one.complete for node, one in listed.items()} == {
+        "africa": False,
+        "groups/OECD.DAC.Region.Asia": True,
+    }
 
 
 @pytest.mark.parametrize(

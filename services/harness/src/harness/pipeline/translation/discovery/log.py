@@ -170,9 +170,9 @@ class DiscoveryRecord(StrictModel):
     found are on that source's `code_paths`, and a failed read is
     `transport_failed` with the error as its `detail`.
 
-    `tool == "outsiders"` records the read of which countries the plan names are
+    `tool == "outsiders"` records the read of which countries and sets the plan names are
     outside the total its one `spec_ids` source binds (`read_outsiders`), which
-    spends no budget either; the countries found are on that source's set
+    spends no budget either; those found are on that source's set
     (`ResolvedGroup.outside`, `inside`), and a failed read is `transport_failed` with the
     error as its `detail`.
 
