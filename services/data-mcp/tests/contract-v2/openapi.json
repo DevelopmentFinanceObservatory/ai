@@ -6544,7 +6544,7 @@
      },
      "open_axes": {
       "type": "array",
-      "description": "A definite part has one entry for every axis that varies across the variables it serves. Only axes that apply to the measure are listed.",
+      "description": "A definite part has one entry for every axis that varies across the variables it serves, whether the definition leaves the axis open or binds it to codes that differ. Only axes that apply to the measure are listed.",
       "items": {
        "$ref": "#/components/schemas/OpenAxis"
       }
@@ -6923,7 +6923,11 @@
      },
      "summable": {
       "type": "boolean",
-      "description": "true when a build sums the variables over this axis into one complete series, because the axis is a code system summed over and the dataset reads an observation it holds no row for as zero. false where a variable with no rows refuses the sum."
+      "description": "true when a build sums the variables over this axis into one complete series, because the axis is a code system summed over and the dataset reads an observation it holds no row for as zero. false on any other axis, such as a netting basis, whose values are different measures, and where a variable with no rows refuses the sum."
+     },
+     "bound": {
+      "type": "boolean",
+      "description": "true on an axis the definition binds to several codes, or to one code and those below it. Absent on an axis the definition leaves open."
      }
     }
    },
