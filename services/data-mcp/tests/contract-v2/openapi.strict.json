@@ -12140,6 +12140,17 @@
        }
       }
      },
+     "keeps_amounts": {
+      "const": true,
+      "description": "Of a derived version, that every step of it and of the versions under it gives amounts of what its inputs are amounts of, so a value with no unit is one too. Absent where a step can give another value, such as a ratio or a position."
+     },
+     "quotient_prices": {
+      "enum": [
+       "current",
+       "constant"
+      ],
+      "description": "Of a derived version whose rows divide amounts in native units of money, the prices of those units. Absent where they are several or not known."
+     },
      "written_by": {
       "type": "object",
       "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
@@ -14792,7 +14803,7 @@
        "string",
        "null"
       ],
-      "description": "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, the prices of both, such as In current prices. Null where the graph has no name for it and for any other composed unit, whose unit states both sides."
+      "description": "The unit's name, such as Constant 2023 US dollars. For a quotient of two amounts of money, Ratio where both are in one currency at the same prices and base year, else the units of both sides in words, such as Current PPP international dollars per Person, where a side is in another unit than `unit` names, else the prices of both where they are the same. Null where the graph has no name for it and for any other composed unit, whose unit states both sides."
      },
      "measurementMethod_label": {
       "type": [
@@ -15389,7 +15400,8 @@
         "minimum": 1
        },
        "component": {
-        "type": "object"
+        "type": "object",
+        "description": "The drawing in the component catalogue's form. A `unit` in it takes the forms that `fact_summary.unit` takes."
        },
        "provenance": {
         "type": "object"
@@ -15404,7 +15416,8 @@
       "additionalProperties": false
      },
      "fact_summary": {
-      "type": "object"
+      "type": "object",
+      "description": "What the drawing shows. `unit` is the unit of its values. An amount of money in a currency with a code, whose prices are known, states them as a unit request does, `{currency, prices}` with `prices` `current` or `constant`, and with `base_year` at constant prices whose year is known. Any other unit is its name, such as `Constant 2021 PPP international dollars`. A quotient of money in one currency, at the same prices and base year, is `Ratio`, and any other quotient is `{numerator, denominator}`. `null` is no unit or several."
      },
      "period_mode": {
       "type": [

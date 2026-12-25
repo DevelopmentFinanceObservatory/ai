@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "b8453e0df233765873524710da092f691c6f79d8aea2d53be5227e6f67c08dcb",
+  "approved_list_sha256": "7fc7705fa645a8aa3be703de883f6aa7a510923ec4a85b85482a74cf893c0993",
   "consumer": "ai",
-  "contract_sha256": "9941f06fad5092bfd961fcd5e7f27bb2998a04a5b7346332446a63a1ed1d28de",
+  "contract_sha256": "e4576c009fcc1edaf48f2c0b4c17adf306958cc9dabff4f54b1ed453fcdb5645",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -17,7 +17,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -29,7 +44,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -378,7 +408,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -390,7 +435,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -402,7 +462,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -414,7 +489,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -476,7 +566,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -589,7 +694,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -917,7 +1037,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -1089,7 +1224,22 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -1099,7 +1249,7 @@
         "part": 1
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -1405,12 +1555,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -1427,12 +1592,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -1466,6 +1646,11 @@
         "part": 1
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
@@ -1491,12 +1676,22 @@
         "part": 0
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ResolutionTrace.resolved_sources",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -1511,7 +1706,7 @@
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -1588,12 +1783,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -1605,7 +1815,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -1931,7 +2156,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -1955,7 +2195,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -2157,6 +2412,11 @@
     ],
     "share_of--share-each-donor-of-uganda-oda--answers--3656405a508aaccf.answer_meta_org_one_dfo_1search_envelope.json": [
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
@@ -2172,12 +2432,22 @@
         "part": 0
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ResolutionTrace.resolved_sources",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -2606,12 +2876,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 1
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -2642,17 +2927,32 @@
         "part": 1
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 1
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -2703,6 +3003,11 @@
     ],
     "share_of--share-kenya-health-of-oda-2024--recording.searches_1_envelope.json": [
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
@@ -2718,12 +3023,22 @@
         "part": 0
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ResolutionTrace.resolved_sources",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -2828,6 +3143,11 @@
         "part": 1
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 2
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 2
@@ -2846,6 +3166,16 @@
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.ref",
         "part": 2
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
       },
       {
         "entry": "source_token_is_served_provenance",
@@ -2868,7 +3198,7 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 2
       },
@@ -2888,7 +3218,7 @@
         "part": 2
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -3052,6 +3382,11 @@
     ],
     "share_of--share-togo-education-health-of-total-aid--answers--46297615e7e04615.answer_meta_org_one_dfo_1search_envelope.json": [
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
@@ -3067,12 +3402,22 @@
         "part": 0
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ResolutionTrace.resolved_sources",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -3128,6 +3473,11 @@
         "part": 1
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 2
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 2
@@ -3141,6 +3491,16 @@
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.ref",
         "part": 2
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
       },
       {
         "entry": "source_token_is_served_provenance",
@@ -3163,7 +3523,7 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 2
       },
@@ -3183,7 +3543,7 @@
         "part": 2
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -3228,12 +3588,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 1
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -3474,6 +3849,11 @@
     ],
     "share_of--share-us-of-nigeria-oda-2020--answers--68e05b028d9137c7.answer_meta_org_one_dfo_1search_envelope.json": [
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
         "entry": "parse_group_named_where_kept",
         "name": "EntityGroup.label",
         "part": 0
@@ -3489,12 +3869,22 @@
         "part": 0
       },
       {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ResolutionTrace.resolved_sources",
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -3664,7 +4054,22 @@
         "part": 0
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       }
@@ -3693,7 +4098,22 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
@@ -3703,7 +4123,7 @@
         "part": 1
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -3727,12 +4147,27 @@
         "part": 1
       },
       {
-        "entry": "part_sentence_closes_with_its_clauses",
+        "entry": "whole_total_names_the_edit",
+        "name": "Departure.text",
+        "part": 0
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.rendered_sentence",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
+        "name": "Resolution.sentence_plan",
+        "part": null
+      },
+      {
+        "entry": "whole_total_names_the_edit",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
       },
       {
-        "entry": "tokens_per_part",
+        "entry": "whole_total_names_the_edit",
         "name": "SentenceToken.text",
         "part": null
       }
@@ -3796,7 +4231,8 @@
     "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
     "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
     "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason.",
-    "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1."
+    "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1.",
+    "whole_total_names_the_edit": "A whole_total_read departure names the edit offered with it as the way to list each party, where v1 names open_roles, a member of the /api request."
   },
   "format": 3,
   "may_differ": {

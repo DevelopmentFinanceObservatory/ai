@@ -211,12 +211,17 @@
           "about": "origin:",
           "asked": "official donors (DAC)",
           "code": "whole_total_read",
-          "detail": "You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC).",
+          "detail": "You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note.",
           "edit": {
             "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
             "clear": [
               "roles.provider"
-            ]
+            ],
+            "set": {
+              "open_roles": [
+                "provider"
+              ]
+            }
           }
         },
         {
@@ -296,7 +301,7 @@
         }
       ],
       "question": "ODA",
-      "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
       "status": "definite",
       "tokens": [
         {
@@ -395,7 +400,7 @@
         {
           "kind": "text",
           "segment": "departure",
-          "text": " You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+          "text": " You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
         }
       ],
       "warnings": [
@@ -408,7 +413,7 @@
   ],
   "question": "ODA",
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
-  "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+  "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
   "status": "definite",
   "warnings": [
     {

@@ -60,12 +60,17 @@
         {
           "about": "origin:",
           "code": "whole_total_read",
-          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
           "edit": {
             "base": "spec_55d8689f3c2e76ecf93572f4c30a127b",
             "clear": [
               "roles.provider"
-            ]
+            ],
+            "set": {
+              "open_roles": [
+                "provider"
+              ]
+            }
           }
         }
       ],
@@ -510,7 +515,7 @@
         }
       ],
       "question": "official development assistance",
-      "sentence": "Gross disbursements to the 54 countries in Africa from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+      "sentence": "Gross disbursements to the 54 countries in Africa from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
       "status": "definite",
       "tokens": [
         {
@@ -609,7 +614,7 @@
         {
           "kind": "text",
           "segment": "departure",
-          "text": " The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+          "text": " The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note."
         }
       ],
       "warnings": [
@@ -623,6 +628,6 @@
   ],
   "question": "Which five African countries received the least ODA in 2021?",
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
-  "sentence": "Gross disbursements to the 54 countries in Africa from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+  "sentence": "Gross disbursements to the 54 countries in Africa from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. The data holds no values for 1 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, use the edit offered with this note.",
   "status": "definite"
 }
