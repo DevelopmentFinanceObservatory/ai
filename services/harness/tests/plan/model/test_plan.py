@@ -7073,7 +7073,9 @@ def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
     (served,) = plan.amend().first_served or ()
 
     assert served.periods == tuple(each.period for each in series)
-    every = tuple(Period(start=1950 + n, end=2021) for n in range(MAX_HELD_REQUIREMENTS))
+    every = tuple(
+        Period(start=1950 + n % 70, end=2021 + n // 70) for n in range(MAX_HELD_REQUIREMENTS)
+    )
     held = plan.amend().model_copy(
         update={"first_served": (ServedYears(ask="Aid to Kenya", periods=every),)}
     )
