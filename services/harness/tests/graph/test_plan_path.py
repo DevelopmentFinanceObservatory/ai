@@ -60,6 +60,7 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import ASKS_SLOT
+from harness.tools.texts import ASK_AGAIN
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
@@ -762,6 +763,7 @@ async def test_an_answer_to_the_agents_question_gives_the_plan_call_back(
         refused = models.orchestrator.requests[-1].content_list[-1].parts[0].function_response
         assert refused is not None and refused.response is not None
         assert refused.response["code"] == "tool_budget_spent"
+        assert ASK_AGAIN in refused.response["error"]
 
 
 async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(

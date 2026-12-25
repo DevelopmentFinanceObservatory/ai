@@ -1860,6 +1860,19 @@ async def test_a_region_switch_reads_the_named_region_as_what_the_option_counts(
         assert sorted(one.ref for one in named_members(entity, source)) == sorted(stored)
 
 
+def test_a_switch_moving_no_recipient_renames_neither_of_two_sets_on_that_side() -> None:
+    """A recorded flow to Africa and to developing countries, switched on another axis,
+    keeps each requirement on the set it names."""
+    recorded = (
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures-v2"
+        / "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json"
+    )
+    block = spec_block_view(json.loads(recorded.read_text())["parts"][0])
+
+    assert switch_module._relabelled(block, block) == {}
+
+
 async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_year_it_holds(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:

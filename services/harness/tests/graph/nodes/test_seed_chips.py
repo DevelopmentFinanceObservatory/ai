@@ -23,7 +23,6 @@ from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
 from harness.plan.search.answer import spec_block_view
 from harness.tools.build import build_orchestrator_tools
-from harness.tools.texts import ASK_AGAIN
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
@@ -184,8 +183,6 @@ async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never
     searched = model.requests[1].content_list[-1].parts[0].function_response
     assert searched is not None and searched.response is not None
     assert searched.response["code"] == "tool_budget_spent"
-    # A turn applying a chip allows no search, so asking for the chip again gives none.
-    assert ASK_AGAIN not in searched.response["error"]
     assert [step["result"]["outcome"] for step in executor.steps] == ["ok"]
 
 

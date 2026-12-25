@@ -245,12 +245,12 @@ def figures_unread() -> dict[str, Any]:
 
 def spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dict[str, Any] | None:
     """Count one call under the budget `tool`; the failed answer when it is
-    spent. The answer names the call as `named`, which defaults to `tool`, and says
-    that asking again carries it out where the turn's budget allows the tool at all."""
+    spent. The answer names the call as `named`, which defaults to `tool`, and for a
+    `plan` the turn's budget allows says that it can be tried again by asking."""
     spent = used(call, tool)
     limit = budgets(call)[tool]
     if spent >= limit:
-        again = f" {ASK_AGAIN}" if limit else ""
+        again = f" {ASK_AGAIN}" if tool == "plan" and limit else ""
         return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
             f"{named or tool} has been called {spent} time(s) this turn, its limit. "
