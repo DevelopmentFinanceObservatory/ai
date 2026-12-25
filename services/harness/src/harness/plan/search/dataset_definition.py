@@ -159,8 +159,8 @@ _RATE_GAP: Final = "rate_coverage_gap"
 # cannot serve. The `detail` of these names provenances, facets or body members by id.
 ENGINE_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "recipe_not_declared": "The source gives no way to convert these figures.",
-        "facet_not_available": "There are no figures in the unit or from the source asked for.",
+        "recipe_not_declared": "These figures cannot be converted as asked.",
+        "facet_not_available": "No one set of figures covers everything asked for.",
         "facet_binding_unsupported": "These figures cannot be read in the unit, or from the source, asked for.",
         "requested_option_unavailable": "The data does not offer the choice asked for.",
     }

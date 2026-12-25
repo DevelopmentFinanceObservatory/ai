@@ -476,7 +476,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
         conversation.turn.currencies = {
             **conversation.turn.currencies,
-            **{key: [dict(item) for item in items] for key, items in currencies.items()},
+            **{key: list(items) for key, items in currencies.items()},
         }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))

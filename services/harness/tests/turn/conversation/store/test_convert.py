@@ -39,6 +39,7 @@ from harness.db.price_key_rewrite import (
 )
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
+from harness.plan.search.dataset_edit import EditNotAppliedError
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.studio.answers import _chip_label, canonical_request, card_move
 from harness.studio.clients.summaries import retrieval_summary
@@ -621,6 +622,41 @@ async def test_every_currencies_read_shares_one_deadline_and_no_permit_with_an_i
         if entry.__dict__.get("code") == CURRENCY_OFFER_UNREAD
     ]
     assert sorted(unread) == sorted(imported)
+
+
+async def test_an_import_that_outlives_a_failed_conversion_starts_no_currencies_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One import raises while another waits for its answer. The conversion ends, and the
+    import answered after it reads no currencies, which nothing would stop."""
+    answered, described = asyncio.Event(), asyncio.Event()
+    read: list[str] = []
+
+    async def import_definition(spec_id: str, _identity: object) -> _Json:
+        if spec_id != _V1:
+            raise RuntimeError("an import failed")
+        await answered.wait()
+        return {"dataset_id": _IMPORTED.id, "definition": _IMPORTED.definition}
+
+    async def described_answer(*_: object, **__: object) -> None:
+        await asyncio.sleep(0)
+        described.set()
+        raise EditNotAppliedError("not described", code="dataset_unknown")
+
+    async def read_currency_offer(dataset_id: str) -> None:
+        read.append(dataset_id)
+
+    monkeypatch.setattr(convert_module, "import_definition", import_definition)
+    monkeypatch.setattr(convert_module, "described_answer", described_answer)
+    monkeypatch.setattr(convert_module, "read_currency_offer", read_currency_offer)
+
+    with pytest.raises(RuntimeError, match="an import failed"):
+        await converted(_values(_record(_DAC2A, _windowed(2000))))
+    answered.set()
+    async with asyncio.timeout(5):
+        await described.wait()
+
+    assert read == []
 
 
 async def test_a_large_history_leaves_a_small_conversation_its_share_of_the_permits(

@@ -599,10 +599,12 @@ class _CurrencyReads:
         self._ends = asyncio.get_running_loop().time() + CURRENCY_OFFER_DEADLINE_S
         self._own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
         self._reads: dict[str, asyncio.Task[tuple[CurrencyOption, ...] | None]] = {}
+        self._stopped = False
 
     def start(self, dataset_id: str) -> None:
-        """Read the currencies of `dataset_id` (`read_currency_offer`), once."""
-        if dataset_id not in self._reads:
+        """Read the currencies of `dataset_id` (`read_currency_offer`), once. Nothing after
+        `stop`: an import that outlives a conversion another one failed starts no read."""
+        if not self._stopped and dataset_id not in self._reads:
             self._reads[dataset_id] = asyncio.create_task(self._read(dataset_id))
 
     async def _read(self, dataset_id: str) -> tuple[CurrencyOption, ...] | None:
@@ -633,7 +635,8 @@ class _CurrencyReads:
         return currencies
 
     async def stop(self) -> None:
-        """Cancel every read still running, and wait for each to end."""
+        """Cancel every read still running, wait for each to end, and start no more."""
+        self._stopped = True
         for read in self._reads.values():
             read.cancel()
         await asyncio.gather(*self._reads.values(), return_exceptions=True)

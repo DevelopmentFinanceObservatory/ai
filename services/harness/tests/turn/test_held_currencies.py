@@ -193,7 +193,7 @@ async def test_a_stored_entry_that_does_not_read_whole_is_read_again_and_replace
 
 def test_an_open_turn_s_entry_is_loaded_whole_so_one_that_does_not_read_is_not_held() -> None:
     """A stored list of values that are no items is no offer, where an empty list is one:
-    route 7 listed no currency."""
+    route 7 listed no currency. A turn that reads neither again keeps both."""
     conversation = ConversationState(conversation_id="conv")
     held = {"spec_a": ["USD"], "spec_b": []}
 
@@ -203,3 +203,5 @@ def test_an_open_turn_s_entry_is_loaded_whole_so_one_that_does_not_read_is_not_h
     )
 
     assert dict(conversation.held_currencies()) == {"spec_b": {}}
+    keep_turn_records(conversation, {ORCHESTRATOR_CURRENCIES_KEY: held})
+    assert conversation.turn.currencies == held
