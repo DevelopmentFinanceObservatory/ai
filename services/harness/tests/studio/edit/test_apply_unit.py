@@ -2629,7 +2629,8 @@ async def test_a_card_showing_one_year_moves_to_another_year(
 
 async def test_a_line_of_one_year_moves_to_a_span_as_a_line(pg_engine: AsyncEngine) -> None:
     """A line chart of a dataset read over 2023 alone offers every year its series hold,
-    and a change to 2015 to 2022 fetches that range and draws a line over it."""
+    and a change to 2015 to 2022 fetches that range and draws a line over it, in the current
+    dollars the card showed. Constant prices are one unit change away, which keeps the span."""
     part = spec_part()
     part["coverage"] |= {"from": 2023, "to": 2023, "rows": 1}
     app = _one_year_app(pg_engine, 2023, type_=TYPE, part=with_years_held(part, 1978, 2024, [1990]))
@@ -2645,6 +2646,8 @@ async def test_a_line_of_one_year_moves_to_a_span_as_a_line(pg_engine: AsyncEngi
             frames = await stream_frames(
                 client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, span)
             )
+            widened = frame_of(frames, "component.created")
+            repriced = await stream_frames(client, "/api/studio/turn", _unit_step(widened))
 
     assert frame_of(first, "component.created")["card_changes"]["window"] == {
         "start_year": 2023,
@@ -2653,12 +2656,15 @@ async def test_a_line_of_one_year_moves_to_a_span_as_a_line(pg_engine: AsyncEngi
         "last_year": 2024,
         "missing_years": [1990],
     }
-    (fetched,) = changer.asked()
+    fetched, fetched_constant = changer.asked()
     assert fetched["scope"] == {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
     write = next(call for call in changer.calls if call["tool"] == "write_component")
     assert write["args"]["intent"]["type"] == "line_chart"
-    window = frame_of(frames, "component.created")["card_changes"]["window"]
+    window = widened["card_changes"]["window"]
     assert (window["start_year"], window["end_year"]) == (2015, 2022)
+    assert widened["unit_change"]["offer"]["start"] == _CURRENT
+    assert fetched_constant["scope"]["window"] == fetched["scope"]["window"]
+    assert frame_of(repriced, "component.created")["unit_change"]["offer"]["start"] == CONSTANT_2023
 
 
 @pytest.mark.parametrize("rows", [12, 0], ids=["held", "no-figures"])
