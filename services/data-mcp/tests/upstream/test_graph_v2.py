@@ -258,6 +258,44 @@ async def test_the_countries_of_each_set_are_read_to_the_last_page(
     assert listed == {node: frozenset(members) for node, members in listings.items()}
 
 
+@pytest.mark.parametrize(
+    ("code", "mounted", "raises"),
+    [
+        ("request_invalid", True, False),
+        ("not_found", True, False),
+        ("not_found", False, True),
+        ("internal_error", True, True),
+    ],
+    ids=["no-membership", "no-node", "no-graph", "failed"],
+)
+async def test_a_set_with_no_list_leaves_the_others_theirs(
+    monkeypatch: pytest.MonkeyPatch, code: str, mounted: bool, raises: bool
+) -> None:
+    """A total no membership is held for has an empty list. A door that failed has none."""
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/v2":
+            if not mounted:
+                return problem_response("not_found")
+            return httpx2.Response(200, json=service_document())
+        if request.url.params["id"] == "DACDevelopingCountries":
+            return problem_response(code)
+        return httpx2.Response(200, json={"items": [{"id": "country/KEN", "label": "Kenya"}]})
+
+    async with UpstreamClient(
+        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
+        asked = list_countries(["africa", "DACDevelopingCountries"])
+        if raises:
+            with pytest.raises(UpstreamError):
+                await asked
+            return
+        listed = await asked
+
+    assert listed == {"africa": {"country/KEN"}, "DACDevelopingCountries": frozenset()}
+
+
 async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     """A found region the membership policy does not hold resolves from its `resolution`,
     which states no members, as an entity."""

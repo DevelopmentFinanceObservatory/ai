@@ -1259,15 +1259,16 @@ _ALL_COUNTRIES = frozenset({"country/IND", "country/KEN", "country/NGA"})
 
 
 @pytest.mark.parametrize(
-    ("other", "listed", "refused"),
+    ("other", "listed", "of_all", "refused"),
     [
-        (("India", "country/IND"), {"country/KEN", "country/NGA"}, None),
-        (("Kenya", "country/KEN"), {"country/KEN", "country/NGA"}, "sum_sides_overlap"),
-        (("Kosovo", "country/XKS"), {"country/KEN", "country/NGA"}, "sum_members_unstated"),
-        (("India", "country/IND"), set(), "sum_members_unstated"),
-        (("India", "country/IND"), None, "sum_members_unstated"),
+        (("India", "country/IND"), {"country/KEN", "country/NGA"}, False, None),
+        (("India", "country/IND"), {"country/KEN", "country/NGA"}, True, None),
+        (("Kenya", "country/KEN"), {"country/KEN", "country/NGA"}, False, "sum_sides_overlap"),
+        (("Kosovo", "country/XKS"), {"country/KEN", "country/NGA"}, False, "sum_members_unstated"),
+        (("India", "country/IND"), set(), False, "sum_members_unstated"),
+        (("India", "country/IND"), None, False, "sum_members_unstated"),
     ],
-    ids=["outside", "inside", "on-no-list", "region-lists-none", "unread"],
+    ids=["outside", "of-every-recipient", "inside", "on-no-list", "region-lists-none", "unread"],
 )
 async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_country_is_outside(
     draft: DraftFactory,
@@ -1278,14 +1279,18 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
     monkeypatch: pytest.MonkeyPatch,
     other: tuple[str, str],
     listed: set[str] | None,
+    of_all: bool,
     refused: str | None,
 ) -> None:
     """Of the aid to Africa and one country, the share to Africa: two datasets of one family,
     Africa's read as its published total. Search lists no member of the total, so the graph's
-    list of the region's countries shows whether the sum counts a flow twice."""
+    list of the region's countries shows whether the sum counts a flow twice. A share of the
+    aid to every recipient (`of_all`) reads a third total, which the graph lists no countries
+    for and no sum adds, so it is not asked for."""
 
     async def countries(nodes: list[str]) -> dict[str, frozenset[str]]:
-        assert sorted(nodes) == ["africa", "groups/UN"]
+        if set(nodes) != {"africa", "groups/UN"}:
+            raise UpstreamError(status=400, code="request_invalid", detail="no list")
         if listed is None:
             raise resolution_error
         return {"africa": frozenset(listed), "groups/UN": _ALL_COUNTRIES}
@@ -1293,10 +1298,18 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
     resolution_error = UpstreamError(status=None, code=None, detail="the graph door timed out")
     monkeypatch.setattr(resolution, "list_countries", countries)
     name, node = other
-    bound = {SPEC_KENYA: "DACAfrica", SPEC_OTHER: node}
+    bound = {
+        SPEC_KENYA: "DACAfrica",
+        SPEC_OTHER: node,
+        SPEC_THIRD: "DACDevelopingCountries",
+    }
     pins = [
         decision(slot=slot, fixes=DecisionFixes(source_spec_id=spec))
-        for slot, spec in (("africa_source", SPEC_KENYA), ("other_source", SPEC_OTHER))
+        for slot, spec in (
+            ("africa_source", SPEC_KENYA),
+            ("other_source", SPEC_OTHER),
+            *([("all_source", SPEC_THIRD)] if of_all else []),
+        )
     ]
     reads = [
         requirement(
@@ -1308,6 +1321,7 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
         for id_, slot, place, spec in (
             ("africa", "africa_source", "Africa (DAC)", SPEC_KENYA),
             ("other", "other_source", name, SPEC_OTHER),
+            *([("all", "all_source", "Developing countries", SPEC_THIRD)] if of_all else []),
         )
     ]
     total = SumOfRequirement(
@@ -1319,7 +1333,11 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
     context = context_holding(
         draft(
             decisions=[decision(), *pins],
-            evidence_requirements=[*reads, total, share_of("share", "africa", "total")],
+            evidence_requirements=[
+                *reads,
+                total,
+                share_of("share", *(("total", "all") if of_all else ("africa", "total"))),
+            ],
         )
     )
     africa = [
@@ -1333,11 +1351,21 @@ async def test_a_regions_share_of_itself_and_a_country_compiles_where_the_countr
         },
         {"kind": "recipient", "label": "Africa (DAC)", "node": "africa", "origin": "asked"},
     ]
+    named = {
+        "kind": "recipient",
+        "label": "Developing countries",
+        "node": "DACDevelopingCountries",
+        "origin": "asked",
+    }
+    every = [{**named, "about": "where:", "total_of": "DACDevelopingCountries"}, named]
     blocks = {
         SPEC_KENYA: held_block(
             SPEC_KENYA, "aid to Africa", years=(2015, 2024), places=(), names=africa
         ),
         SPEC_OTHER: held_block(SPEC_OTHER, f"aid to {name}", years=(2015, 2024), places=[other]),
+        SPEC_THIRD: held_block(
+            SPEC_THIRD, "aid to all", years=(2015, 2024), places=(), names=every
+        ),
     }
     PIN_SOURCES_SLOT.write(
         context.state,

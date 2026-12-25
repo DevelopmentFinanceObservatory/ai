@@ -24,6 +24,7 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     EvidenceRequirement,
     SumOfRequirement,
+    upstream,
 )
 from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
 from harness.plan.search.families import UnreadSlotBindingError, bound_codes, bound_total
@@ -214,10 +215,10 @@ async def read_outsiders(
     sources: Mapping[str, SelectedSource],
     list_countries: ListCountries = graph_countries,
 ) -> tuple[DescribedPair, ...]:
-    """Read which countries a plan's sources name are outside the totals its other sources
-    bind, one pair per source binding such a total.
+    """Read which countries the sources a plan sums name are outside the totals its other
+    summed sources bind, one pair per source binding such a total.
 
-    Only a plan that sums two results reads this, since only a sum has to show that its
+    Only the sources behind a sum are read for, since only a sum has to show that its
     sides hold no flow in common (`harness.plan.search.families.entity_scopes_disjoint`).
     Search names the set a total stands for and lists no members, so German aid to Africa
     and German aid to India look alike to compile until the graph lists Africa's countries
@@ -227,12 +228,20 @@ async def read_outsiders(
 
     A read that fails, or finds no time left in the planner entry
     (`harness.plan.state.plan_slots.discovery_time_left`), is logged, records the attempt as
-    `transport_failed`, and records no country, so compile refuses the sum as before.
+    `transport_failed`, and records no country, so compile refuses the sum as before. So is
+    one that lists no country of the United Nations, without which no list shows a country
+    is outside. A total the graph lists no countries for is recorded with none.
     """
-    if not any(isinstance(requirement, SumOfRequirement) for requirement in requirements):
-        return ()
+    by_id = {requirement.id: requirement for requirement in requirements}
+    behind_a_sum = {
+        id_
+        for requirement in requirements
+        if isinstance(requirement, SumOfRequirement)
+        for id_ in upstream(requirement.id, by_id)
+    }
+    summed = {id_: source for id_, source in sources.items() if id_ in behind_a_sum}
     pending: list[tuple[str, SelectedSource, ResolvedGroup, str, frozenset[str]]] = []
-    for id_, source in sources.items():
+    for id_, source in summed.items():
         for role in dict.fromkeys(entity.role for entity in source.entities):
             group = bound_total(source, role)
             node = (group.ref or group.group_id) if group is not None else None
@@ -240,7 +249,7 @@ async def read_outsiders(
                 continue
             named = {
                 entity.ref
-                for other in sources.values()
+                for other in summed.values()
                 for entity in other.entities
                 if entity.role == role and is_country(entity.ref)
             }
@@ -258,6 +267,8 @@ async def read_outsiders(
         else:
             async with asyncio.timeout(time_left):
                 listed = await list_countries(asked)
+            if listed and not listed.get(_ALL_LISTED):
+                failure = f"the membership door listed no country of {_ALL_LISTED}"
     except TimeoutError:
         failure = "the membership door did not answer in the time the planner entry had left"
     except (UpstreamError, ValueError) as exc:
