@@ -47,15 +47,18 @@ and secret _names_ in each environment with per-environment values. The
 workflow YAML doesn't change between environments. Only the environment it
 targets does.
 
-| Name                  | Kind   | Example value                                                                               | Who provides it                                                   |
-| --------------------- | ------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `WIF_PROVIDER`        | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions` | the infra repository's handoff (WIF pool/provider)                |
-| `WIF_SA`              | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                               | the infra repository's handoff (deployer service account)         |
-| `REGION`              | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                | the infra repository's handoff                                    |
-| `PROJECT_ID`          | var    | `dev-fin-observatory` (dev); the prod project ID in production                              | the infra repository's handoff                                    |
-| `AR_REPO`             | var    | `datacommons`                                                                               | the infra repository's handoff (Artifact Registry repo)           |
-| `SERVICE_AI`          | var    | `dfo-dev-ai`                                                                                | the infra repository's handoff, once the Cloud Run service exists |
-| `JOB_LANGFUSE_EXPORT` | var    | `dfo-prod-langfuse-export` (production only)                                                | the infra repository's handoff, once the job exists               |
+| Name                       | Kind   | Example value                                                                                                           | Who provides it                                                   |
+| -------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `WIF_PROVIDER`             | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`                             | the infra repository's handoff (WIF pool/provider)                |
+| `WIF_SA`                   | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                                           | the infra repository's handoff (deployer service account)         |
+| `REGION`                   | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                                            | the infra repository's handoff                                    |
+| `PROJECT_ID`               | var    | `dev-fin-observatory` (dev); the prod project ID in production                                                          | the infra repository's handoff                                    |
+| `AR_REPO`                  | var    | `datacommons`                                                                                                           | the infra repository's handoff (Artifact Registry repo)           |
+| `SERVICE_AI`               | var    | `dfo-dev-ai`                                                                                                            | the infra repository's handoff, once the Cloud Run service exists |
+| `JOB_LANGFUSE_EXPORT`      | var    | `dfo-prod-langfuse-export` (production only)                                                                            | the infra repository's handoff, once the job exists               |
+| `JOBS_HARNESS_MAINTENANCE` | var    | `dfo-prod-ai-plan-rewrite dfo-prod-ai-price-key-rewrite dfo-prod-ai-conversion-restore dfo-prod-ai-cited-frames-export` | the infra repository's handoff, once the jobs exist               |
+
+`JOBS_HARNESS_MAINTENANCE` names the Cloud Run Jobs of the harness's one-off tools, separated by spaces. Each deploy points them at its image before it moves the service, with `.github/scripts/move_maintenance_jobs.sh`, and executes none. An Environment without the variable moves none, and the step says so. A named job that is missing, or that the deployer may not update, stops the deploy before the service moves. The deployer needs `roles/run.developer` on each job and `roles/iam.serviceAccountUser` on the service account the jobs run as.
 
 The Cloud Run service itself also needs `STUDIO_API_TOKEN` mounted as a
 secret (infra, in the service definition next to `GOOGLE_API_KEY`). It
@@ -95,7 +98,7 @@ The service name value above is a placeholder for illustration. infra
 names the actual service, and whatever they pick goes in this var verbatim.
 
 infra sets every variable and secret in the Environment: `SERVICE_AI`,
-`JOB_LANGFUSE_EXPORT` (production), `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
+`JOB_LANGFUSE_EXPORT` (production), `JOBS_HARNESS_MAINTENANCE`, `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
 `just ENV=dfo-dev handoff ai` from the infra repo for the `dev`
 Environment, and `just ENV=dfo-prod handoff ai` for `production`. The
 script also sets the deployment branch policy. The values stay reproducible
@@ -506,7 +509,7 @@ The steps, in order:
 
 1. Wait 15 minutes and 10 seconds from the last delete: the service's 900 second request timeout and Cloud Run's 10 second shutdown grace. A request still running on a deleted revision can write or convert a conversation until then. Before the restore, such a write leaves its conversation `written_since`, or turns a restored one back. After the drop, a conversion it makes goes unrecorded by the triggers, and no restore puts it back.
 
-1. Point the restore job at the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
+1. Check that the restore job names the `/v2` image, read its dry run, then restore with `--args=-m,harness.db.conversion_restore,--apply` ("Conversion restore"). Rerun it while it exits 3.
 
 1. Drop the triggers and their functions, with a dry run first:
 
@@ -590,7 +593,7 @@ gcloud run jobs deploy "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$RE
 gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait
 ```
 
-Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as `--release-backup` above shows. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
+Where `JOBS_HARNESS_MAINTENANCE` names the job, each deploy points it at the serving image. Elsewhere, do so before each later run with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. After a rollback from `/v2`, the job runs the `/v2` image instead, as `--release-backup` above shows. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
 
 ### Legacy plan retire
 
@@ -639,14 +642,14 @@ The same job converts each conversation stored before Studio read `/v2` datasets
 
 ### Conversion restore
 
-`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to pointing the job at the serving image. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. For seven days after the `/v2` turn-on, the way back from `/v2` is to redeploy the previous image, run this job, and then drop the triggers, in the order "Rolling back from `/v2`" gives. It restores only a converted conversation that nothing has written to since its conversion, a conversion with refusals included. The previous image has no `harness.db.conversion_restore`, and its `plan_rewrite --drop-backup` drops all three record tables with no check, so run both jobs from the `/v2` image that was rolled back from, named by digest, and never run `--drop-backup` from the previous image. This is the one exception to a job running the serving image. The jobs `JOBS_HARNESS_MAINTENANCE` names already hold it: each `/v2` deploy points them at its image, serving the previous image by hand moves no job, and a deploy of a commit without `harness.db.conversion_restore` leaves them as they are. Record the digest before the rollback, while the `/v2` revision is the latest one created, whether or not it became ready:
 
 ```
 V2_IMAGE=$(gcloud run revisions describe "$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
   --format='value(status.latestCreatedRevisionName)')" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
 ```
 
-Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), point the job at the `/v2` image and execute the dry run:
+Infra defines the job `"$SERVICE_AI-conversion-restore"`, whose default arguments are this dry run. Once the previous image serves and the `/v2` revision's last requests have ended ("Rolling back from `/v2`" gives the wait), make sure the job names the `/v2` image and execute the dry run. The update changes nothing where the deploy has moved the job:
 
 ```
 gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="${V2_IMAGE:?record it before the rollback}" \
