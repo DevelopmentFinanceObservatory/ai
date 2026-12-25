@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from harness.agents.host.events import GraphEvent, StepProgress
+from harness.agents.planner.translate.asked_prices import share_prices
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import worded_fix
@@ -286,12 +287,12 @@ def _computed_asks(plan: PlannerPlan, answers: Collection[str]) -> list[int]:
 def _moved_prices(state: SessionState, plan: PlannerPlan, answers: Container[str]) -> list[str]:
     """What the reader is told of prices that changed: what pricing said of an edited plan
     (`PRICES_MOVED_SLOT`), else that the money `answers`, the answering steps of `plan` that ran,
-    show is in another unit than the money shown last (`moved_prices`)."""
-    if said := PRICES_MOVED_SLOT.read(state):
-        return list(said)
+    show is in another unit than the money shown last (`moved_prices`); then the prices its
+    shares are calculated in (`share_prices`)."""
     terminal = plan.translation.terminal if plan.translation is not None else ()
     stopped = [step for step in terminal if step not in answers]
-    return list(moved_prices(state, plan_money(state, plan, stopped)))
+    said = PRICES_MOVED_SLOT.read(state) or moved_prices(state, plan_money(state, plan, stopped))
+    return [*said, *share_prices(state, plan, stopped)]
 
 
 def _kept_asks(

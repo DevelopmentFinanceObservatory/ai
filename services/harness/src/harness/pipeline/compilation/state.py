@@ -10,7 +10,7 @@ from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
 from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import Plan, entities_named, split_of
+from harness.plan.model.plan import Plan, entities_named, requirements_as_read, split_of
 from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
@@ -120,8 +120,9 @@ class BuildBase:
         # The requirements as the plan states them, before each whole reads its part's
         # coverage (`_check_whole_sum`).
         self.plan_requirements = stated
-        self.requirements: dict[str, EvidenceRequirement] = stated | wholes_on_their_sources(
-            stated, discovered, summed=self.summed
+        read = requirements_as_read(plan)
+        self.requirements: dict[str, EvidenceRequirement] = read | wholes_on_their_sources(
+            read, discovered, summed=self.summed
         )
         # The sources the requirements' names are read on: a whole's viewed with its
         # part's name facts (`sources_named_by_parts`), stored as discovered (`workflow`).

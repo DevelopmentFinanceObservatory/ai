@@ -58,7 +58,7 @@ from harness.plan.model.decisions import (
     PlanStatus,
     settle_decisions,
 )
-from harness.plan.model.plan import Plan, frame_shapes
+from harness.plan.model.plan import Plan, frame_shapes, with_share_copies
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -10057,6 +10057,57 @@ def test_a_share_over_the_whole_search_derived_is_not_checked_again(
     )
 
     assert (Code.SHARE_PART_OUTSIDE_WHOLE in _codes(result)) is not declared, result.issues
+
+
+def test_a_share_reading_a_copy_of_its_part_is_over_the_whole_of_that_copy(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    derived_requirement: Callable[..., Any],
+    source: SourceFactory,
+) -> None:
+    """Aid to Africa by year, beside its share of the whole Search derived from it, with a
+    copy of the aid for the share (`Plan.share_copies`). The whole holds the copy, as it
+    holds the aid, though its source's countries do not say so."""
+    aid = requirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[Entity(name="G7", role="donor"), Entity(name="Africa", role="recipient")],
+    )
+    total = requirement(
+        id="total",
+        measure="official development assistance",
+        entities=[],
+        whole_of=WholeOf(part="aid", axis="recipient"),
+    )
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="total"),
+    )
+    shown = derived_requirement(id="by_year", input_id="aid")
+    plan = with_share_copies(_draft([decision()], [aid, total, share, shown]), ["aid"])
+    ((copy_id, _),) = [(copy.copy_id, copy.origin_id) for copy in plan.share_copies]
+    of_aid = _flow_source(source, SPEC_KENYA, recipients=[_AFRICA], groups=[_AFRICA_GROUP])
+    of_total = _flow_source(
+        source,
+        SPEC_OTHER,
+        recipients=[ResolvedEntity(role="destination", ref="country/DEU", label="Germany")],
+        groups=[
+            ResolvedGroup(
+                role="destination", label="developing countries (DAC)", ref="groups/OECD.DAC"
+            )
+        ],
+    )
+
+    result = build(
+        plan,
+        build_translation(plan, {"aid": SPEC_KENYA, copy_id: SPEC_KENYA, "total": SPEC_OTHER}),
+        discovered={"aid": of_aid, copy_id: of_aid, "total": of_total},
+    )
+
+    assert Code.SHARE_PART_OUTSIDE_WHOLE not in _codes(result), result.issues
 
 
 @pytest.mark.parametrize("one", [None, "France"], ids=["every-donor-kept", "narrowed-to-france"])

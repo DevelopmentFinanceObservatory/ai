@@ -34,7 +34,7 @@ from harness.agents.planner.run import on_record
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
-from harness.agents.planner.translate.asked_prices import prices_not_as_asked
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked, share_prices
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import card_rows, card_title, shown_asks
@@ -59,7 +59,7 @@ from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from harness.plan.model.asks import ServedYears
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, authored
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -79,6 +79,7 @@ from harness.plan.search.answer import ANSWER_ENTRY_KEY, source_of_answer, spec_
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
     EDITED_PRICES_SLOT,
     NO_SHARED_UNIT_REASON,
@@ -1274,12 +1275,9 @@ async def test_the_users_pick_for_one_amount_governs_every_amount_of_the_plan() 
     assert _decision_unit(conversation.state, _UK) == ("default", _CONSTANT_2022)
 
 
-async def test_a_share_ends_the_unit_its_sides_are_paired_in() -> None:
+async def test_two_shares_compared_are_each_in_current_prices() -> None:
     """The user picked constant 2024 US dollars for US total ODA and constant 2022 ones for
-    French. The plan compares the US share of US and UK ODA with the French share of French
-    and German ODA. A share is in per cent whatever its sides' unit, so the comparison pairs
-    no side of one share with a side of the other: the UK part is read in the US pick, the
-    German part in the French one."""
+    French. The plan compares the US share of UK ODA with the French share of German ODA."""
     conversation = await _conversation(_US, _UK, _FR, _DE, fetches={_US_TOTAL_ID: _TREND})
     _decide(conversation.state, _US, decided(_IN_2024, source="user"))
     _decide(conversation.state, _FR, decided(_CONSTANT_2022, source="user"))
@@ -1313,9 +1311,124 @@ async def test_a_share_ends_the_unit_its_sides_are_paired_in() -> None:
         ]
     )
 
-    for requirement_id, unit in (("uk_oda", _IN_2024), ("de_oda", _CONSTANT_2022)):
-        identity = conversation.identity(conversation.retrieved(requirement_id))
-        assert UnitChoice.model_validate(_unit_requested(identity)) == unit, requirement_id
+    assert (
+        _read_units(conversation, "us_oda", "uk_oda", "fr_oda", "de_oda") == [_SERVED_CURRENT] * 4
+    )
+
+
+def _share(top: str = "us_oda", under: str = "uk_oda") -> ShareOfRequirement:
+    return ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id=top),
+        denominator=RequirementSide(input_id=under),
+        over=(),
+    )
+
+
+@pytest.mark.parametrize("over", ["one-year", "each-year", "pooled"])
+@pytest.mark.parametrize("chosen", ["by-default", "by-a-pick", "in-words"])
+async def test_a_share_is_in_current_prices_and_the_amount_beside_it_keeps_its_own(
+    over: str, chosen: str
+) -> None:
+    conversation = await _conversation(_US, _UK)
+    if chosen != "in-words":
+        held = _BY_USER if chosen == "by-a-pick" else decided(_CONSTANT_2022, source="default")
+        _decide(conversation.state, _US, held)
+    period = Period(start=2022, end=2022) if over == "one-year" else _TREND_YEARS
+    pooled = [
+        AggregateRequirement(
+            id=f"{name}_pooled", input_id=f"{name}_oda", reduction=Reduction.SUM, group_by=()
+        )
+        for name in ("us", "uk")
+    ]
+    sides = ("us_pooled", "uk_pooled") if over == "pooled" else ("us_oda", "uk_oda")
+    uk = _uk().model_copy(update={"period": period})
+    plan = [_dataset(period=period), uk, _totals(), *(pooled if over == "pooled" else ())]
+    words = "US aid in constant 2022 dollars" if chosen == "in-words" else "US aid"
+
+    answered = [AskAnswer(ask=0, outputs=("totals",)), AskAnswer(ask=1, outputs=("share",))]
+    ASKS_SLOT.write(conversation.state, ["US aid by year", "The US share of UK aid"])
+    ASKS_ACROSS_YEARS_SLOT.write(conversation.state, [1] if over == "pooled" else [])
+
+    with user_message(f"{words}, and its share of UK aid"):
+        await conversation.propose(
+            [*plan, _share(*sides)], answered=[each.model_dump(mode="json") for each in answered]
+        )
+        said = share_prices(conversation.state, conversation.plan)
+        apart = prices_not_as_asked(conversation.state, conversation.plan)
+
+    recorded = conversation.plan
+    copies = {copy.origin_id: copy.copy_id for copy in recorded.share_copies}
+    assert _read_units(conversation, "us_oda", copies["us_oda"], "uk_oda") == [
+        _IN_2022,
+        _SERVED_CURRENT,
+        _SERVED_CURRENT,
+    ]
+    (sentence,) = said
+    assert "current prices" in sentence and "price index" in sentence
+    assert apart == ()
+    # The copy is no step of the planner's, and the money shown is the amount alone.
+    assert copies.keys() <= {r.id for r in authored(recorded).evidence_requirements}
+    assert not {r.id for r in authored(recorded).evidence_requirements} & set(copies.values())
+    assert [m.shown.unit for m in plan_money(conversation.state, recorded, ())] == [_CONSTANT_2022]
+    rows = {str(row["id"]): str(row["description"]) for row in card_rows(recorded)}
+    assert [step for step, text in rows.items() if "current prices" in text] == ["share"]
+    assert not set(copies.values()) & rows.keys()
+
+
+async def test_a_share_alone_is_in_current_prices_though_its_amounts_were_asked_in_constant() -> (
+    None
+):
+    """The unit each requirement states stays what the planner wrote."""
+    conversation = await _conversation(_US, _UK)
+    constant = Unit(currency="USD", prices="constant", base_year=2022)
+    uk = _uk().model_copy(update={"unit": constant})
+
+    with user_message("The US share of UK aid in constant 2022 dollars"):
+        await conversation.propose([_dataset(unit=constant), uk, _share()])
+        (sentence,) = share_prices(conversation.state, conversation.plan)
+
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
+    assert conversation.plan.share_copies == ()
+    assert [conversation.requirement(name).unit for name in ("us_oda", "uk_oda")] == [constant] * 2
+    assert "price index" in sentence
+    assert plan_money(conversation.state, conversation.plan, ()) == []
+
+
+async def test_a_share_in_the_prices_of_the_amounts_beside_it_reads_no_copy() -> None:
+    conversation = await _conversation(_US, _UK)
+    year = Period(start=2022, end=2022)
+
+    await conversation.propose(
+        [
+            _dataset(period=year),
+            _uk().model_copy(update={"period": year}),
+            _totals(),
+            _share(),
+        ]
+    )
+
+    assert conversation.plan.share_copies == ()
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
+    (sentence,) = share_prices(conversation.state, conversation.plan)
+    assert "current prices" in sentence and "price index" not in sentence
+    assert share_prices(conversation.state, conversation.plan, only_why=True) == ()
+
+
+async def test_a_share_whose_whole_has_no_current_prices_follows_the_amounts_rule() -> None:
+    whole = _in_unit(_UK, _CONSTANT_2022)
+    conversation = await _conversation(_US, whole)
+    conversation.translation.refused_donor = "GBR"
+    conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    _decide(conversation.state, _US, _BY_USER)
+
+    await conversation.propose(
+        [_dataset(), _dataset(requirement_id="uk_oda", pin=whole.id, donor="GBR"), _share()]
+    )
+
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_IN_2022] * 2
+    (sentence,) = share_prices(conversation.state, conversation.plan)
+    assert "constant 2022" in sentence and "not all of the amounts" in sentence
 
 
 def _ratio(
@@ -3409,7 +3522,7 @@ async def test_a_plans_default_prices_last_once_its_figures_were_shown(
     await conversation.propose(
         [_dataset(), _totals()] if answer == "total" else [_dataset(), _uk(), share]
     )
-    assert _decision_unit(conversation.state, _US) is not None
+    assert (_decision_of(conversation.state, _US) is None) is (answer == "share")
     if chosen:
         _decide(conversation.state, _US, _BY_USER)
     if ran:

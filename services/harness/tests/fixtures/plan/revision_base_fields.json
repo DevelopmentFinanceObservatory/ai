@@ -244,6 +244,10 @@
     "copy_id",
     "origin_id"
   ],
+  "ShareCopy": [
+    "copy_id",
+    "origin_id"
+  ],
   "RollingCopy": [
     "copy_id",
     "origin_id"

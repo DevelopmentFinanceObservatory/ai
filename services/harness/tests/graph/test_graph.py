@@ -1985,8 +1985,8 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
     edited: bool,
 ) -> None:
     """`execute` hands `plan_done` the notes `answer_notes` writes, after what is said of figures
-    in other prices than an edited plan's or the last answer's, and `plan_done` gives each to the agent under
-    `totals`."""
+    in other prices than an edited plan's or the last answer's and of the prices of its shares,
+    and `plan_done` gives each to the agent under `totals`."""
     moved = (
         "The change to the plan moved the figures from constant 2024 US dollars to current ones."
     )
@@ -1995,6 +1995,8 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
         "sum of 74 indicators."
     )
     monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [sentence])
+    shares = "The share is calculated in current prices."
+    monkeypatch.setattr(execute_module, "share_prices", lambda *a: (shares,))
     if not edited:
         monkeypatch.setattr(execute_module, "moved_prices", lambda *a: (moved,))
     plan = _planner_plan(schemas=real_schemas)
@@ -2011,9 +2013,9 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
 
     events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
-    assert output_of(events, "execute")["stat_var_totals"] == [moved, sentence]
+    assert output_of(events, "execute")["stat_var_totals"] == [moved, shares, sentence]
     _, body = handed_back(model)
-    assert body["totals"] == [moved, sentence]
+    assert body["totals"] == [moved, shares, sentence]
 
 
 async def test_a_none_tool_surface_refuses_loudly_rather_than_executing_nothing(

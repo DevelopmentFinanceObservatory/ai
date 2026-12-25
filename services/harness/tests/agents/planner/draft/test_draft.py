@@ -2509,6 +2509,38 @@ def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
     assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
 
 
+@pytest.mark.parametrize("shown", [False, True], ids=["for-the-share", "shown-beside-it"])
+def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_series(
+    shown: bool,
+) -> None:
+    readings = _named_oda_readings()
+    oda = readings.readings[_ODA["spec"]]
+    whole = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
+    current = (UnitChoice.model_validate(_CURRENT.model_dump(mode="json")), None)
+    readings = dataclasses.replace(
+        readings,
+        readings={r.spec_id: r for r in (oda, whole)},
+        plan_units=lambda *_: {_ODA["id"]: current, "whole": current},
+    )
+    steps = [
+        {**_ODA, "unit": _CONSTANT.model_dump(), **({"ask": [1]} if shown else {})},
+        {**_ODA, "id": "whole", "spec": whole.spec_id},
+        {
+            "id": "share",
+            "op": "share_of",
+            "of": _ODA["id"],
+            "per": "whole",
+            "how": "share",
+            "ask": [0],
+        },
+    ]
+
+    found, settled, _ = lower_settling(Draft.model_validate({"steps": steps}), readings)
+
+    codes = [p["code"] for p in (found if isinstance(found, list) else settled)]
+    assert ("unit_not_in_reading" in codes) is shown, codes
+
+
 @pytest.mark.parametrize(
     ("other", "words", "taken"),
     [

@@ -58,10 +58,13 @@ from harness.plan.model.requirements import (
     BaseYearUnstatedError,
     DatasetRequirement,
     EvidenceRequirement,
+    ShareOfRequirement,
     Unit,
+    dataset_roots,
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, source_of_answer
+from harness.plan.state.held_plan import stored_source
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.terms.workflow import SelectedSource
@@ -850,6 +853,24 @@ def source_unit(source: SelectedSource) -> UnitReading:
     if reading.currency is None:
         reading = reading._replace(currency=read_unit_currency(source.unit_ref, source.unit_label))
     return reading
+
+
+def shares_of_money(plan: Plan) -> dict[str, frozenset[UnitReading]]:
+    """The units of the amounts each share of money in `plan`, a compiled plan, is worked out
+    from, by the share's requirement id."""
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    shares: dict[str, frozenset[UnitReading]] = {}
+    for requirement in plan.evidence_requirements:
+        if not isinstance(requirement, ShareOfRequirement):
+            continue
+        units = {
+            source_unit(source)
+            for each in dataset_roots(by_id, requirement.id)
+            if (source := stored_source(plan, each)) is not None
+        }
+        if money := frozenset(unit for unit in units if unit.currency is not None):
+            shares[requirement.id] = money
+    return shares
 
 
 class _Wanted(NamedTuple):
