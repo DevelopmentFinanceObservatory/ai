@@ -791,8 +791,8 @@ class PlannerAdapter:
         the orchestrator read, whether another plan for the same ask could
         succeed, and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
-        as asking the new question, when it named one, and a run that spent its
-        `plan` calls, under `last_refusal`, the code the last one was refused on
+        as asking the new question, when it named one, and a run that
+        made no plan, under `last_refusal`, the code its last draft was refused on
         (`ended`), and one that declines every ask, under `because`, the one cause
         its declines share (`declined_because`)."""
         detail = refused.get("detail")

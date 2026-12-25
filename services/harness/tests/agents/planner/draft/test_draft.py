@@ -51,7 +51,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
-from harness.agents.planner.prompt.refusals import SAY_CHARS
+from harness.agents.planner.prompt.refusals import SAY_CHARS, admission_problems
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.cards.plan_card.steps import step_label
@@ -63,7 +63,7 @@ from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.checks.references import AnswerMode
+from harness.plan.checks.references import AnswerMode, AskRoleDroppedError
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
 from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
 from harness.plan.model.requirements import EvidenceRequirement, UnsupportedOperation
@@ -85,7 +85,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.searches import conversation_readings, store_search
 from harness.turn.slots.units import definitions_on_record
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
 
@@ -350,6 +350,7 @@ async def _lowered_plan(
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
     ends: Mapping[str, int] | None = None,
     opened: Collection[str] = (),
+    declined: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[Proposal, Plan]:
     """The proposal a draft of `steps` for `asks` lowers to over task `task_id`'s
     recording, and its compiled plan. A read's `spec` is the start of its reading's
@@ -380,7 +381,8 @@ async def _lowered_plan(
             readings, readings={**readings.readings, reading.spec_id: reading}
         )
     pinned = [step | {"spec": pin(step["spec"])} if "spec" in step else step for step in steps]
-    *_, draft = lower_settling(Draft.model_validate({"steps": pinned}), readings)
+    program = {"steps": pinned, "declined": list(declined)}
+    *_, draft = lower_settling(Draft.model_validate(program), readings)
     proposal = lower(draft, readings)
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
@@ -603,6 +605,193 @@ async def test_a_change_from_a_fixed_year_is_refused_over_latest_years_alone(
     [answer] = [step.args for step in plan.workflow.steps if step.id == "answer"]
     assert answer["window_start"] == "2010"
     assert "window_start" not in (answer.get("rolling") or {})
+
+
+_UGANDA_AID = ("comparison-uganda-health-education-aid", "spec_69e5f0e1")
+_GHANA_GDP = ("series-gdp-ghana", "spec_09e0ec54")
+_WORLD_GROWTH = ("rank-fastest-gdp-growth", "spec_f7821e61")
+
+
+@pytest.mark.parametrize(
+    ("aid", "by", "total", "kept"),
+    [
+        (_UGANDA_AID, "recipient", True, True),
+        (_UGANDA_AID, "country", True, True),
+        (_UGANDA_AID, "donor", True, False),
+        (_UGANDA_AID, "donor", False, True),
+        (_GHANA_GDP, "country", False, True),
+        (_GHANA_GDP, "recipient", False, True),
+        (_WORLD_GROWTH, "recipient", False, False),
+        (_WORLD_GROWTH, "country", False, False),
+    ],
+    ids=[
+        "one-recipient",
+        "one-country",
+        "donors-summed",
+        "donors-read",
+        "one-place",
+        "one-place-as-recipient",
+        "world",
+        "world-as-recipient",
+    ],
+)
+async def test_an_answer_read_for_one_country_lists_every_country_it_has(
+    aid: tuple[str, str], by: BreakdownWord, total: bool, kept: bool
+) -> None:
+    """An ask by country or recipient that reads one country, named as the recipient or as a
+    place with no role, has that country's figure as its whole list. A total of every donor drops the donors an ask lists, and the World
+    figure drops the countries."""
+    task_id, spec = aid
+    steps: list[dict[str, Any]] = [{"id": "read", "op": "read", "spec": spec}]
+    if total:
+        steps.append({"id": "total", "op": "aggregate", "of": "read"})
+    steps[-1]["ask"] = [0]
+    planned = _lowered_plan(task_id, steps, AskedOutput(text="figures by year", by=[by]))
+
+    if not kept:
+        with pytest.raises(AssertionError, match="ask_role_dropped"):
+            await planned
+        return
+    _, plan = await planned
+    assert plan.answered[0].outputs
+
+
+def _two_flows(health: str, education: str, side: str) -> Readings:
+    """Two readings of aid by every donor, one to each named recipient of a comma list."""
+
+    def aid(spec: str, names: str) -> Reading:
+        parties = tuple(Party(name=name, role=side) for name in names.split(", "))
+        return Reading(spec_id=spec, window=(2015, 2023), parties=parties, across=("donor",))
+
+    read = {_SPEC: aid(_SPEC, health), _OTHER_SPEC: aid(_OTHER_SPEC, education)}
+    return Readings(question="q", readings=read)
+
+
+_HEALTH = {"id": "health", "op": "read", "spec": _SPEC}
+_EDUCATION = {"id": "education", "op": "read", "spec": _OTHER_SPEC}
+_TWO_TOTALS = [
+    _HEALTH,
+    _EDUCATION,
+    {"id": "health_total", "op": "aggregate", "of": "health"},
+    {"id": "education_total", "op": "aggregate", "of": "education"},
+]
+_GAP = {
+    "id": "gap",
+    "op": "compare",
+    "of": "health_total",
+    "with": "education_total",
+    "how": "difference",
+    "ask": [0],
+}
+_ONE_TOTAL = [_HEALTH, {"id": "health_total", "op": "aggregate", "of": "health", "ask": [0]}]
+
+
+def _dropped(
+    proposal: Proposal, by: BreakdownWord, *, over: tuple[BreakdownWord, ...] = ()
+) -> dict[int, tuple[BreakdownWord, ...]]:
+    """What admission's `ask_role_dropped` refusal of `proposal` names, empty where it is taken."""
+    try:
+        _admitted(proposal, "q", by=(by,), over=over)
+    except ValidationError as refused:
+        causes = [error.get("ctx", {}).get("error") for error in refused.errors()]
+        [cause] = [cause for cause in causes if isinstance(cause, AskRoleDroppedError)]
+        return cause.dropped
+    return {}
+
+
+@pytest.mark.parametrize(
+    ("other", "read", "total", "dropped"),
+    [
+        ("Kenya", {}, {}, {}),
+        ("Kenya", {"across": ["donor"]}, {}, {}),
+        ("Kenya", {"across": ["recipient"]}, {"by": "recipient"}, {}),
+        ("Ghana", {}, {}, {0: ("recipient",)}),
+    ],
+    ids=["as-read", "over-donors", "by-recipient", "a-recipient-each"],
+)
+def test_a_difference_of_two_totals_for_one_recipient_answers_an_ask_by_recipient(
+    other: str,
+    read: dict[str, Any],
+    total: dict[str, Any],
+    dropped: dict[int, tuple[BreakdownWord, ...]],
+) -> None:
+    """The three drafts the planner sent for health aid compared with education aid to Kenya,
+    one ask by recipient over donor. The difference alone answers it."""
+    steps = [
+        *({**step, **(read if step["op"] == "read" else total)} for step in _TWO_TOTALS),
+        _GAP,
+    ]
+    readings = _two_flows("Kenya", other, "recipient")
+
+    *_, draft = lower_settling(Draft.model_validate({"steps": steps}), readings)
+
+    assert _dropped(lower(draft, readings), "recipient", over=("donor",)) == dropped
+
+
+@pytest.mark.parametrize(
+    ("steps", "names", "by"),
+    [
+        (_ONE_TOTAL, "Kenya", "donor"),
+        (_ONE_TOTAL, "Kenya, Ghana", "recipient"),
+        ([*_TWO_TOTALS, _GAP], "Kenya", "donor"),
+        ([*_TWO_TOTALS, _GAP], "Kenya, Ghana", "recipient"),
+    ],
+    ids=["total-of-donors", "total-of-two", "difference-over-donors", "difference-for-two"],
+)
+def test_the_fix_of_a_dropped_side_is_a_draft_admission_takes(
+    steps: list[dict[str, Any]], names: str, by: BreakdownWord
+) -> None:
+    """The refusal's fix, put in place of the steps it names, is lowered and admitted."""
+    draft = Draft.model_validate({"steps": steps})
+    readings = _two_flows(names, names, "recipient")
+    proposal = lower(draft, readings)
+    dropped = _dropped(proposal, by)
+    assert dropped == {0: (by,)}
+
+    [problem] = admission_problems(
+        {
+            "code": "ask_role_dropped",
+            "detail": {"dropped": [{"ask": 0, "by": list(dropped[0])}]},
+        },
+        {"evidence_requirements": list(proposal.evidence_requirements)},
+        tuple(step.id for step in draft.steps),
+        draft.steps,
+    )
+
+    fixed = {step["id"]: step for step in problem["fix"]}
+    assert problem["step"] == steps[-1]["id"] and fixed
+    # The words say to keep a comparison, and to leave out a total whose ask its read answers.
+    left_out = steps is _ONE_TOTAL and "health_total" not in fixed
+    kept = steps[:-1] if left_out else steps
+    mended = Draft.model_validate({"steps": [fixed.get(step["id"], step) for step in kept]})
+    assert _dropped(lower(mended, readings), by) == {}
+
+
+async def test_an_ask_by_a_side_no_read_holds_is_taken_with_its_breakdown_declined() -> None:
+    """GDP has no donors: the refusal names the decline to add, and the draft holding it is
+    admitted and compiled."""
+    task_id, spec = _GHANA_GDP
+    steps = [{"id": "gdp", "op": "read", "spec": spec, "ask": [0]}]
+    ask = AskedOutput(text="figures by year", by=["donor"])
+    with pytest.raises(AssertionError, match="ask_role_dropped"):
+        await _lowered_plan(task_id, steps, ask)
+
+    [problem] = admission_problems(
+        {"code": "ask_role_dropped", "detail": {"dropped": [{"ask": 0, "by": ["donor"]}]}},
+        {
+            "evidence_requirements": [
+                {"id": "gdp", "entities": [{"name": "Ghana"}]},
+                {"id": "oda", "across": ["donor"]},
+            ]
+        },
+        ("gdp", "oda"),
+        # Another ask's read holds donors, which gives this one none.
+        Draft.model_validate({"steps": [*steps, {**_ODA, "ask": [1]}]}).steps,
+    )
+    decline = json.loads(re.findall(r"\{.*\}", problem["say"])[0])
+
+    _, plan = await _lowered_plan(task_id, steps, ask, declined=[decline])
+    assert (problem["step"], plan.answered[0].outputs) == ("gdp", ("gdp",))
 
 
 def _left_to_the_model(draft: Draft, readings: Readings) -> None:
@@ -3831,7 +4020,13 @@ def _searched(searched: Searched, question: str) -> Readings:
     return Readings.from_state(state)
 
 
-def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = ()) -> Plan:
+def _admitted(
+    proposal: Any,
+    question: str,
+    *,
+    by: tuple[BreakdownWord, ...] = (),
+    over: tuple[BreakdownWord, ...] = (),
+) -> Plan:
     """The plan `proposal` states for the one ask `question` makes, broken down by `by`,
     its decisions settled off the requirements citing them, as `propose_plan` settles them."""
     requirements = [
@@ -3843,7 +4038,7 @@ def _admitted(proposal: Any, question: str, *, by: tuple[BreakdownWord, ...] = (
             "question": question,
             "status": "pending_approval",
             "asks": [question],
-            "ask_breakdowns": [{"ask": 0, "by": by}] if by else [],
+            "ask_breakdowns": [{"ask": 0, "by": by, "over": over}] if by else [],
             "evidence_requirements": list(proposal.evidence_requirements),
             "decisions": [
                 d.model_dump(mode="json", exclude_none=True)

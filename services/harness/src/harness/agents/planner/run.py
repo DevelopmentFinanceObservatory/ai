@@ -1036,8 +1036,9 @@ class _Run:
                 # The next entry on this plan edits this program.
                 store_program(self.state, self.record.plan, self.program)
             return {"outcome": Outcome.OK.value}
+        steps = self.draft.steps if self.draft is not None else ()
         if outcome != Outcome.OK.value:
-            return self._answer(admission_problems(answer, arguments, self.draft_ids))
+            return self._answer(admission_problems(answer, arguments, self.draft_ids, steps))
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
         if gap := translation.get("gap"):
@@ -1047,10 +1048,8 @@ class _Run:
             # The plan compiled, and the execution gate held it back.
             return self._answer(admission_problems(gate, arguments, self.draft_ids))
         return self._answer(
-            translation_problems(
-                translation, self.draft_ids, self.draft.steps if self.draft is not None else ()
-            )
-            or admission_problems(answer, arguments, self.draft_ids)
+            translation_problems(translation, self.draft_ids, steps)
+            or admission_problems(answer, arguments, self.draft_ids, steps)
         )
 
     def _ending(self, answer: Mapping[str, Any], call: DraftCall) -> dict[str, Any] | None:

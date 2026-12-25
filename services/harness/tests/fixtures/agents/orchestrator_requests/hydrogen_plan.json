@@ -2306,7 +2306,7 @@
             "function_response": {
               "name": "plan",
               "response": {
-                "result": "The planner could not make a plan: the planner ran out of rounds\nFetch the series the question rests on, by the spec_ids search returned, and chart them labelled as what they are; then say which calculation could not be made. A brief that avoids the problem may be planned once more."
+                "result": "The planner could not make a plan: the planner ran out of rounds\nFetch the series the question rests on, by the spec_ids search returned, and chart them labelled as what they are; then say which calculation was not made. A brief that avoids the problem may be planned once more."
               }
             }
           }

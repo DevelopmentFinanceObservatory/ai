@@ -305,7 +305,7 @@ class RefusingPlanner:
 
     It records each entry's question and readings, and the asks, their
     breakdowns and the asks across years the entry's state holds. Its refusal
-    names `last_refusal` when given, as a planner that spent its drafts does, and `code`."""
+    names `last_refusal` when given, as a planner whose last draft was refused does, and `code`."""
 
     def __init__(
         self, *, final: bool = False, last_refusal: str | None = None, code: str | None = None

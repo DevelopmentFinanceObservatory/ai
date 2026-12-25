@@ -106,6 +106,7 @@ from harness.agents.planner.submit.held import (
 )
 from harness.agents.planner.submit.pins import (
     ask_list,
+    breakdowns_to_keep,
     canonical_pins,
     entity_refs,
     pinned_sources,
@@ -794,6 +795,10 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     }
     evidence_requirements = _aligned_requirements(evidence_requirements, entries, on_record)
     requirements_after = _aligned_requirements(requirements_after, entries, on_record)
+    answered = patch.answered or (previous.answered if previous is not None else ())
+    breakdowns = breakdowns_to_keep(
+        ASK_BREAKDOWNS_SLOT.read(view.state), answered, requirements_after, on_record
+    )
     try:
         if previous is not None:
             plan = previous.amend(
@@ -805,7 +810,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 removed_evidence_requirements=removed_evidence_requirements,
                 declined=patch.declined,
                 asks=ASKS_SLOT.read(view.state),
-                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                ask_breakdowns=breakdowns,
                 asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),
@@ -822,7 +827,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 evidence_requirements=evidence_requirements,
                 declined=patch.declined,
                 asks=ASKS_SLOT.read(view.state),
-                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                ask_breakdowns=breakdowns,
                 asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),

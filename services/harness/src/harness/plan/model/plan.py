@@ -115,6 +115,7 @@ from harness.plan.model.requirements import (
     check_wholes_name_their_parts,
     comparison_shape,
     copy_origins,
+    dataset_roots,
     growth_shape,
     inputs_of,
     is_dataset,
@@ -239,6 +240,30 @@ def _keeps_word(dimension: RoleDimension, word: BreakdownWord) -> bool:
     return dimension.role is not None and same_party(flow_word(word), dimension.role)
 
 
+def _reads_one_member(word: BreakdownWord, roots: Iterable[EvidenceRequirement]) -> bool:
+    """Whether every dataset in `roots` names one and the same member of the party `word`.
+
+    That member's figure is then the whole breakdown, whatever sums or
+    compares it. A set named for its members, and a party a dataset holds
+    open, stand for several. `country` is never one member here, since a
+    plan cannot tell a country named alone from a region.
+    """
+    if word == COUNTRY:
+        return False
+    side = flow_word(word)
+    named: list[Entity] = []
+    for root in roots:
+        assert isinstance(root, DatasetRequirement)
+        members = [entity for entity in root.entities if same_party(side, entity.role or "")]
+        if len(members) != 1 or members[0].members:
+            return False
+        if any(same_party(side, party) for party in root.across):
+            return False
+        named += members
+    dcids = {entity.dcid for entity in named if entity.dcid is not None}
+    return len({entity.name.casefold() for entity in named}) == 1 and len(dcids) <= 1
+
+
 def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     """Each ask of `plan.ask_breakdowns` whose answer drops a party it breaks down by, with those parties.
 
@@ -248,7 +273,9 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     that role, or with none for `country`, carried to the output as the
     shape algebra carries it
     (`frame_shapes`). An output is one flow, with one party on each side,
-    so side decides. The
+    so side decides. An output also keeps a party every dataset under it
+    names the same single member of (`_reads_one_member`), as a difference
+    of two totals of aid to Kenya keeps the recipient. The
     parties of one ask are one result, so an answer keeps the breakdown when
     one of its outputs keeps every party at once; an output per party keeps
     none of the pairs. Otherwise the parties dropped are the ones the output
@@ -259,6 +286,7 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
     if not plan.ask_breakdowns:
         return {}
     shapes = frame_shapes(plan)
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     outputs = {answer.ask: answer.outputs for answer in plan.answered}
     dropped: dict[int, tuple[BreakdownWord, ...]] = {}
     for breakdown in plan.ask_breakdowns:
@@ -267,6 +295,9 @@ def roles_not_kept(plan: Plan) -> dict[int, tuple[BreakdownWord, ...]]:
                 word
                 for word in breakdown.by
                 if not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
+                and not _reads_one_member(
+                    word, (by_id[root] for root in dataset_roots(by_id, output))
+                )
             )
             for output in outputs.get(breakdown.ask, ())
         ]
