@@ -81,7 +81,7 @@ from harness.cards.plan_card.titles import (
     who,
 )
 from harness.pipeline.compilation.unit_pairs import money_read, money_taken
-from harness.pipeline.evidence.spoken import money_agrees
+from harness.pipeline.evidence.spoken import money_agrees, years_agree
 from harness.pipeline.prices import source_unit
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
@@ -111,8 +111,9 @@ _PLAN_TITLE = "Research plan"
 
 def shown_asks(plan: Plan) -> list[str]:
     """Each ask of `plan` as the card shows it and the model reads it back: its own words, or,
-    for an answered one that names other money than its answer is served in (`_served_as_asked`),
-    the label of the step answering it. The plan settles its prices after the ask was written.
+    for an answered one that says anything of money or years the plan does not serve
+    (`_served_as_asked`), the label of the step answering it. The plan settles its prices after
+    the ask was written, and an edit moves its years.
     The label leaves out the number that tells the card's steps apart
     (`_CardNames.unnumbered`). An ask not answered keeps its words, which can be why.
 
@@ -133,9 +134,10 @@ def shown_asks(plan: Plan) -> list[str]:
 
 
 def _served_as_asked(plan: Plan, ask: str, steps: Sequence[str]) -> bool:
-    """Whether the money `ask` names is the one the figures of each of `steps`, the steps
-    answering it, are in, or are worked out from where they are in none
-    (`harness.pipeline.evidence.spoken.money_agrees`)."""
+    """Whether all `ask` says of money and years holds of each of `steps`, the steps answering
+    it: the money their figures are in, or are worked out from where they are in none
+    (`harness.pipeline.evidence.spoken.money_agrees`), and the years they cover
+    (`harness.pipeline.evidence.spoken.years_agree`)."""
     assert plan.translation is not None, "an answered ask needs a plan carrying a translation"
     units = {
         requirement.id: unit
@@ -149,7 +151,12 @@ def _served_as_asked(plan: Plan, ask: str, steps: Sequence[str]) -> bool:
         money_read(operations, step, money=units) or money_taken(operations, step, money=units)
         for step in steps
     ]
-    return all(money_agrees(ask, [units[each] for each in of]) for of in read)
+    if not all(money_agrees(ask, [units[each] for each in of]) for of in read):
+        return False
+    shapes = frame_shapes(plan)
+    covered = [shapes[operations[step].requirement_id].period for step in steps]
+    periods = [(period.start, period.end) for period in covered if period is not None]
+    return years_agree(ask, periods, edited=plan.version > 1)
 
 
 def card_title(plan: Plan) -> str:

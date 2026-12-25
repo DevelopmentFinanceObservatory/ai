@@ -1,9 +1,9 @@
-"""What `harness.pipeline.evidence.spoken` reads of the money a sentence names."""
+"""What `harness.pipeline.evidence.spoken` reads of the money and the years a sentence names."""
 
 from __future__ import annotations
 
 import pytest
-from harness.pipeline.evidence.spoken import money_agrees
+from harness.pipeline.evidence.spoken import money_agrees, years_agree
 from harness.pipeline.evidence.units import UnitReading
 
 _CURRENT = UnitReading("USD", "current")
@@ -60,3 +60,95 @@ def test_words_agree_only_with_the_money_they_name(
 ) -> None:
     """A currency or prices the reading cannot settle agree with none."""
     assert money_agrees(words, units) is agrees
+
+
+_CONSTANT_2024 = UnitReading("USD", "constant", 2024)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "in constant US dollars (2015 base)",
+        "in constant US dollars, 2015=100",
+        "in dollars of 2015",
+        "in USD 2015",
+        "in 2015USD",
+        "in 2015 constant prices",
+        "at 2015 constant USD",
+        "in constant prices, base 2015",
+        "deflated to 2015",
+        "(constant 2017 international $)",
+        "not in constant prices",
+        "that isn't adjusted for inflation",
+        "never adjusted for inflation",
+        "which shouldn't be adjusted",
+        "in cash terms",
+        "in today's values",
+        "at 2015 values",
+        "at purchasing power parity",
+        "in FCFA",
+        "in A$",
+        "in S$",
+        "in KSh",
+        "in Rs",
+        "in \u20b9",
+        "in kes",
+        "in PKR",
+        "in won",
+        "in soles",
+        "in reais",
+        "in kwachas",
+        "in Kenya's currency",
+    ],
+)
+def test_money_words_the_reader_cannot_settle_agree_with_no_unit(words: str) -> None:
+    assert not money_agrees(f"GDP of Kenya {words}", [_CONSTANT_2024])
+
+
+@pytest.mark.parametrize(
+    ("words", "unit"),
+    [
+        ("Aid to Kenya in constant US dollars, 2015 to 2022", _CONSTANT_2024),
+        ("Aid to Kenya, 2015-2022, constant 2024 USD", _CONSTANT_2024),
+        ("Aid to Kenya in US$ from 2015 to 2022", _CURRENT),
+        ("GDP of Kenya in Kenyan shillings", _SHILLINGS),
+        ("GDP of Kenya in kes", _SHILLINGS),
+        ("GDP of Nigeria in naira", UnitReading("NGN", "current")),
+        ("GDP per person, PPP", UnitReading("PPP")),
+        ("Real interest rate in Kenya", _CURRENT),
+        ("Consumer prices in Ghana in 2022", _CURRENT),
+        ("Countries which got over 1000 dollars per person", _CURRENT),
+    ],
+)
+def test_money_words_the_reader_settles_agree_with_the_unit_they_name(
+    words: str, unit: UnitReading
+) -> None:
+    assert money_agrees(words, [unit])
+
+
+@pytest.mark.parametrize(
+    ("words", "period", "drafted", "edited"),
+    [
+        ("Debt service, 2015 to 2022", (2015, 2022), True, True),
+        ("Debt service, 2015-22", (2015, 2022), True, True),
+        ("Debt service, 2015 to 2022", (2018, 2022), False, False),
+        ("Debt service, 2015 to 2022", (2010, 2022), False, False),
+        ("Debt service in the 2010s", (2010, 2019), True, True),
+        ("Debt service in the 2010s", (2012, 2019), False, False),
+        ("Debt service in 2020", (2020, 2020), True, True),
+        ("Debt service in 2020", (2018, 2022), True, False),
+        ("Debt service since 2015", (2015, 2022), True, False),
+        ("Debt service since 2015", (2018, 2022), False, False),
+        ("Debt service over the last five years", (2018, 2022), True, False),
+        ("The latest debt service", (2022, 2022), True, False),
+        ("Debt service each year", (2015, 2022), True, True),
+        ("Debt service each year", (2022, 2022), False, False),
+        ("Debt service in 2015 dollars", (2018, 2022), True, True),
+        ("Debt service", (2018, 2022), True, True),
+    ],
+)
+def test_words_agree_only_with_the_years_they_name(
+    words: str, period: tuple[int, int], drafted: bool, edited: bool
+) -> None:
+    assert years_agree(words, [period], edited=False) is drafted
+    assert years_agree(words, [period], edited=True) is edited

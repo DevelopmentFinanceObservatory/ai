@@ -344,17 +344,11 @@ def user_prices(
     )
 
 
-def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
+def _names_prices(message: str, unit: UnitChoice) -> bool:
     """Whether `message`, the user's own, names the prices of `unit`
     (`harness.pipeline.evidence.spoken.prices_said`): current ones, or constant ones, at the base
-    year of `unit` where the message names any. A currency is a noun or code dfo-apis lists for
-    a dataset of the conversation (`held_currency_offers`), or one the reader knows."""
-    held = [each for of in held_currency_offers(state).values() for each in of.values()]
-    said = prices_said(
-        message,
-        nouns=(option.label.split()[-1].rstrip("s") for option in held),
-        codes=(option.id for option in held),
-    )
+    year of `unit` where the message names any."""
+    said = prices_said(message)
     if unit.prices is UnitPrices.CURRENT:
         return said.current
     return unit.base_year in said.years if said.years else said.constant
@@ -371,7 +365,7 @@ def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any])
     held = spec_price_decision(state, spec_id) or {}
     wanted = unit.model_dump(mode="json", exclude_none=True)
     source = held.get("source")
-    if _names_prices(state, current_user_message.get() or "", unit):
+    if _names_prices(current_user_message.get() or "", unit):
         if source != "user" or held["unit"] != wanted:
             user_prices(state, [spec_id], wanted)
         return

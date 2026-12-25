@@ -1486,6 +1486,8 @@ def _constant(year: int) -> UnitChoice:
         ("in 2015 dollars and in prices of 2020", _constant(2020), True),
         ("not adjusted for inflation", _CURRENT_CHOICE, True),
         ("unadjusted", _CURRENT_CHOICE, True),
+        ("it shouldn't be adjusted for inflation", _CURRENT_CHOICE, True),
+        ("in current won", _CURRENT_CHOICE, True),
         ("Switch to current", _CURRENT_CHOICE, True),
         ("Thanks. Can you change it to current?", _CURRENT_CHOICE, True),
         ("switch from constant to current", _CURRENT_CHOICE, True),
@@ -1518,6 +1520,12 @@ def _constant(year: int) -> UnitChoice:
         ("Kenya's 2020 GDP", _CURRENT_CHOICE, False),
         ("Kenya's 2020 GDP", _constant(2020), False),
         ("the 2020 value", _constant(2020), False),
+        ("Change the start to 2010 and the end to current", _CURRENT_CHOICE, False),
+        ("Move the end to current", _CURRENT_CHOICE, False),
+        ("Oil prices in 2020 and US aid since 2010", _constant(2020), False),
+        ("Countries where US aid stayed constant since 2010", _constant(2015), False),
+        ("Countries which got over 2000 dollars per person", _constant(2000), False),
+        ("aid in 2015 million US dollars", _constant(2015), False),
         ("Kenya's current GDP", _CURRENT_CHOICE, False),
         ("Show US aid again", _CURRENT_CHOICE, False),
         ("What are current food prices and inflation?", _CURRENT_CHOICE, False),
@@ -2293,6 +2301,24 @@ async def test_an_ask_keeps_its_words_where_its_own_step_serves_the_prices_they_
     shown = [label] * len(asks) if by_step else list(asks)
     assert shown_asks(plan) == shown
     assert card_title(plan) in shown
+
+
+async def test_an_edit_of_the_years_titles_the_plan_by_its_step() -> None:
+    """The ask names the years of the first draft, which the edited plan no longer reads."""
+    ask = f"US aid, {_TREND_YEARS.start} to {_TREND_YEARS.end}"
+    conversation = await _conversation(_US)
+    shown = []
+    for start in (_TREND_YEARS.start, _TREND_YEARS.start + 1):
+        years = Period(start=start, end=_TREND_YEARS.end)
+        await conversation.propose(
+            [_dataset(period=years)],
+            amends_version=conversation.plan.version if shown else None,
+        )
+        answered = (AskAnswer(ask=0, outputs=("us_oda",)),)
+        plan = conversation.plan.model_copy(update={"asks": (ask,), "answered": answered})
+        shown.append(card_title(plan))
+
+    assert shown == [ask, "Fetch US total ODA for USA"]
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
