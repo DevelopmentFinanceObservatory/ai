@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, overload
 
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
+from harness.plan.search.envelope import NAMED_SETS_BLOCK_KEY
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_SLOT,
@@ -73,10 +74,17 @@ DEFINITION_BLOCK_KEY = "_definition"
 
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
-# asked with, the entity rows it bound (`harness.pipeline.answer_digest`),
+# asked with, the entity rows it bound (`harness.pipeline.answer_digest`), the sets a
+# scope switch kept (`harness.plan.search.envelope.with_switched_names`),
 # the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
 # recorded those rows (`READ_ROWS_BLOCK_KEY`).
-SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
+SHOWING_KEYS = (
+    "_resolved_sources",
+    "_bound_refs",
+    NAMED_SETS_BLOCK_KEY,
+    FOUND_BY_BLOCK_KEY,
+    READ_ROWS_BLOCK_KEY,
+)
 
 
 @overload

@@ -83,7 +83,9 @@ async def test_a_switch_posts_the_alternatives_edit_and_holds_the_described_part
     option = part_alternatives(_PART).option("provider:inclusive")
     assert option is not None
 
-    edited = await _edited(_target(), axis="provider", option_id=option.id, label=option.label)
+    edited = await _edited(
+        _target(), state={}, axis="provider", option_id=option.id, label=option.label
+    )
 
     post, describe = [r for r in requests if r.method == "POST"]
     assert [r.url.path for r in requests if r.method == "GET"] == [
@@ -103,7 +105,9 @@ async def test_a_switch_to_an_option_with_no_edit_posts_nothing(
     requests: list[httpx2.Request],
 ) -> None:
     with pytest.raises(SwitchFailedError) as raised:
-        await _edited(_target(), axis="provider", option_id="provider:contributions", label="x")
+        await _edited(
+            _target(), state={}, axis="provider", option_id="provider:contributions", label="x"
+        )
 
     assert raised.value.code == "requested_option_unavailable"
     assert requests == []
@@ -179,7 +183,7 @@ async def test_a_source_of_the_resolve_route_is_described_before_its_edit_is_pos
         label="all providers",
     )
     edited = await _edited(
-        target, axis="provider", option_id="provider:inclusive", label="all providers"
+        target, state={}, axis="provider", option_id="provider:inclusive", label="all providers"
     )
 
     assert surface.posted == [{"spec_id": old}]

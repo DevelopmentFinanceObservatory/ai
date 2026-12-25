@@ -251,6 +251,19 @@ def test_a_reason_names_a_requirement_by_its_readers_name_and_never_by_its_id(
         assert "official development assistance" in text
 
 
+def test_a_switch_the_plan_could_not_read_says_nothing_of_the_datas_coverage() -> None:
+    """An option Search offers for the same data that the revised plan cannot read is a
+    failure of the plan. Any other refusal keeps its reason."""
+    unmeetable = {"kind": ReferralKind.REQUIREMENT_UNMEETABLE, "requirement_id": None}
+    refused = {"code": StopCode.PLAN_NOT_READY, "detail": unmeetable}
+    covers = REFERRAL_REASONS[ReferralKind.REQUIREMENT_UNMEETABLE][1:]
+
+    assert covers in refusal_reason(refused)
+    assert covers not in refusal_reason(refused, switched=True)
+    other = {"code": StopCode.PLAN_NOT_READY, "detail": {"kind": ReferralKind.SOURCE_AMBIGUOUS}}
+    assert refusal_reason(other, switched=True) == refusal_reason(other)
+
+
 @pytest.mark.parametrize("code", [*StopCode, *ProblemCode])
 def test_a_reason_is_one_sentence_saying_why_alone(code: StrEnum) -> None:
     reason = refusal_reason({"code": code})

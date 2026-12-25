@@ -73,6 +73,10 @@ _OVER_COMBINED = "the system cannot calculate further on a comparison or a combi
 _NOT_COVERED = (
     "the data found does not cover what was asked, such as the period or the places named"
 )
+# Why a switch on the plan card did not apply where the compiled plan could not read the
+# option's dataset. The option is one Search offers for the same data, so the plan's own
+# reading of it failed, which says nothing of what the data covers.
+_NOT_SWITCHED = "the plan could not be changed to that option, so it stays as it was"
 _SOURCE_MISMATCH = "the source named holds none of this data, but other sources do"
 _PLAN_FAULT = "the drafted plan was malformed, a fault in the system rather than in the request"
 _ROLLING_FAULT = (
@@ -633,14 +637,21 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     return (template or _UNKNOWN_REFUSAL).format_map(_refusal_fields(refused, None))
 
 
-def refusal_reason(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
+def refusal_reason(
+    refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
+) -> str:
     """Why `refused` refused, as one sentence for the user (`STOP_REASONS`),
     naming the plan's requirements by `words`, since an id reads as a
     fault. A code in no table gives a plain clause that claims nothing
-    about why."""
+    about why. `switched` is a revision a switch on the plan card made in code,
+    whose `requirement_unmeetable` refusal states that the option was not
+    applied (`_NOT_SWITCHED`) and nothing about the data."""
     code = refused.get("code")
     template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
-    reason = template.format_map(_refusal_fields(refused, words))
+    fields = _refusal_fields(refused, words)
+    if switched and fields["why"] == _NOT_COVERED:
+        fields["why"] = _NOT_SWITCHED
+    reason = template.format_map(fields)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
 

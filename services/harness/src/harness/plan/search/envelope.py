@@ -195,6 +195,13 @@ def source_from_spec_block(
     update: dict[str, Any] = {}
     try:
         update["bound_refs"] = _BOUND_ENTITIES.validate_python(block.get("_bound_refs", ()))
+        if NAMED_SETS_BLOCK_KEY in block:
+            stated = {group.role for group in source.groups}
+            kept = _NAMED_SETS.validate_python(block[NAMED_SETS_BLOCK_KEY])
+            update["groups"] = (
+                *source.groups,
+                *(group for group in kept if group.role not in stated),
+            )
         if "_resolved_sources" in block:
             update["resolved_sources"] = tuple(
                 ResolvedSourceMention.model_validate(mention)
@@ -203,6 +210,10 @@ def source_from_spec_block(
     except ValueError as exc:
         raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
     return source.model_copy(update=update)
+
+
+NAMED_SETS_BLOCK_KEY = "_named_sets"
+"""The block key `with_switched_names` keeps the named sets of a switched dataset under."""
 
 
 def readable_source(
@@ -271,6 +282,98 @@ def with_origin_showing_keys(
     return carried
 
 
+def with_switched_names(block: Mapping[str, Any], *, origin: Mapping[str, Any]) -> dict[str, Any]:
+    """`block`, the spec block of the dataset a scope switch stored, with the names its
+    parties had on `origin`, the block of the dataset it was switched from.
+
+    dfo-apis describes a stored dataset by the parties its definition binds, with no
+    words, so a set the question named ("Africa") is no name on it, whatever parties the
+    option moved the set to. The switch changed how the set is counted, not which set was
+    asked for, so on each role column where `origin` states a set, `block` states none
+    and binds a party:
+
+    - the set is kept under `NAMED_SETS_BLOCK_KEY` (`_switched_set`), and names the
+      parties `block`'s own definition binds there;
+    - a row of `origin`'s `_bound_refs` naming the set binds those parties, and so does a
+      row for the label `origin` gave it, where the switch changed the label.
+
+    A row naming other parties is kept where `block` binds them too (`_still_names`). A
+    column `block` leaves open keeps no set. A block either side of which is not readable
+    as a source (`readable_source`) is left as it is."""
+    carried = dict(block)
+    named, switched = readable_source(origin), readable_source(block)
+    if named is None or switched is None:
+        return carried
+    stated = {group.role for group in switched.groups}
+    sets = [
+        (group, _switched_set(group, named, switched))
+        for group in named.groups
+        if group.role not in stated and _parties_on(switched, group.role)
+    ]
+    rows = list(switched.bound_refs)
+    held = {row.identity.casefold() for row in rows}
+    relabelled = [
+        BoundEntity(identity=old.label, text=old.label, refs=(old.ref or old.label,))
+        for old, new in sets
+        if new.label != old.label
+    ]
+    for row in (*named.bound_refs, *relabelled):
+        if row.identity.casefold() in held:
+            continue
+        held.add(row.identity.casefold())
+        moved = next(
+            (new for old, new in sets if row.identity == old.label or _names_set(row, old, named)),
+            None,
+        )
+        if moved is not None:
+            parties = _parties_on(switched, moved.role)
+            refs = tuple(dict.fromkeys((moved.ref or row.refs[0], *parties)))
+            rows.append(row.model_copy(update={"refs": refs}))
+        elif _still_names(row, named, switched):
+            rows.append(row)
+    if sets:
+        carried[NAMED_SETS_BLOCK_KEY] = [new.model_dump(mode="json") for _, new in sets]
+    if rows:
+        carried["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
+    return carried
+
+
+def _parties_on(source: SelectedSource, role: str) -> tuple[str, ...]:
+    """The refs of the entities `source` binds on the role column `role`, in order."""
+    return tuple(dict.fromkeys(one.ref for one in source.entities if one.role == role))
+
+
+def _names_set(row: BoundEntity, group: ResolvedGroup, source: SelectedSource) -> bool:
+    """Whether `row` names `group`, a set of `source`: by its ref, total or registry id,
+    or as exactly the parties `source` binds there, after the set's own ref if it leads."""
+    if {group.ref, group.total, group.group_id}.intersection(row.refs):
+        return True
+    parties = set(_parties_on(source, group.role))
+    return bool(parties) and parties in (set(row.refs), set(row.refs[1:]))
+
+
+def _switched_set(
+    group: ResolvedGroup, origin: SelectedSource, switched: SelectedSource
+) -> ResolvedGroup:
+    """`group`, a set `origin` states, as `switched` binds it. Over the same parties it is
+    the same set. Over others it keeps its identity alone, since what Search said of its
+    members and total was said of `origin`'s parties. Its label may count those parties
+    ("the 54 countries in Africa"), so it is then labelled by the words of the row that
+    names it ("Africa"), where there is one. The one party `switched` binds is the set's
+    published total, unless it is a member `origin` read the set as."""
+    before, now = _parties_on(origin, group.role), _parties_on(switched, group.role)
+    if set(before) == set(now):
+        return group
+    members = () if group.total is not None else before
+    total = now[0] if len(now) == 1 and now[0] not in members else None
+    label = next(
+        (row.text for row in origin.bound_refs if _names_set(row, group, origin)), group.label
+    )
+    return ResolvedGroup(
+        role=group.role, label=label, ref=group.ref, group_id=group.group_id, total=total
+    )
+
+
 def _still_names(row: BoundEntity, origin: SelectedSource, block: SelectedSource) -> bool:
     """Whether `row`, a row of the search that served `origin`, names on `block`
     what it names on `origin` (`with_origin_showing_keys`).
@@ -314,3 +417,4 @@ def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedS
 
 
 _BOUND_ENTITIES: TypeAdapter[tuple[BoundEntity, ...]] = TypeAdapter(tuple[BoundEntity, ...])
+_NAMED_SETS: TypeAdapter[tuple[ResolvedGroup, ...]] = TypeAdapter(tuple[ResolvedGroup, ...])

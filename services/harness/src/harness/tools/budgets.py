@@ -26,7 +26,7 @@ from harness.pipeline.window_copy import read_as_stored
 from harness.plan.search.answer import pin_block_held_back
 from harness.plan.terms.licence import Licence, closed_range, include_for
 from harness.tools.call import OrchestratorCall
-from harness.tools.texts import ANSWER_NOW, LEFT_OUT
+from harness.tools.texts import ANSWER_NOW, ASK_AGAIN, LEFT_OUT
 from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call, turn_budgets
@@ -245,12 +245,16 @@ def figures_unread() -> dict[str, Any]:
 
 def spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dict[str, Any] | None:
     """Count one call under the budget `tool`; the failed answer when it is
-    spent. The answer names the call as `named`, which defaults to `tool`."""
+    spent. The answer names the call as `named`, which defaults to `tool`, and says
+    that asking again carries it out where the turn's budget allows the tool at all."""
     spent = used(call, tool)
-    if spent >= budgets(call)[tool]:
+    limit = budgets(call)[tool]
+    if spent >= limit:
+        again = f" {ASK_AGAIN}" if limit else ""
         return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
-            f"{named or tool} has been called {spent} time(s) this turn, its limit. {ANSWER_NOW}",
+            f"{named or tool} has been called {spent} time(s) this turn, its limit. "
+            f"{ANSWER_NOW}{again}",
         )
     count_call(call.state, tool)
     return None
