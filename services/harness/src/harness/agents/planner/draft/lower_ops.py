@@ -61,8 +61,6 @@ class Lowering:
     open_reads: set[str] = field(default_factory=set)
     # The filters that keep years up to a fixed one.
     capped: set[str] = field(default_factory=set)
-    # The pinned reads whose unit is the reading's own: no user's pick or row put it there.
-    read_units: set[str] = field(default_factory=set)
     # The place-level filter the server put after each read over every country, by read.
     countries: dict[str, str] = field(default_factory=dict)
     # The filter the server put after each read of its latest years, keeping them, by read.

@@ -613,7 +613,8 @@ def used_readings(
 
     The turn used a part when a fetch of its spec_id returned data, or a
     plan record names it as a source, directly or as the spec_id a windowed
-    copy was copied from (`PlanSource.windowed_from`), and, when `stated`,
+    copy was copied from (`PlanSource.windowed_from`) or whose part a series in the
+    part's unit serves (`PlanSource.series_of`), and, when `stated`,
     as a pin alignment moved onto a compile (`PlanSource.aligned_from`).
 
     Args:
@@ -629,6 +630,7 @@ def used_readings(
         for spec_id in (
             source.get("spec_id"),
             source.get("windowed_from"),
+            source.get("series_of"),
             *(source.get("aligned_from") or () if stated else ()),
         )
         if spec_id is not None
@@ -704,7 +706,9 @@ def aligned_bases(
         for source in plan.get("sources") or ():
             if not isinstance(source, Mapping) or not source.get("aligned_basis"):
                 continue
-            compiled = str(source.get("windowed_from") or source["spec_id"])
+            compiled = str(
+                source.get("windowed_from") or source.get("series_of") or source["spec_id"]
+            )
             if compiled not in read and source["spec_id"] not in read:
                 bases[compiled] = AlignedBasis.model_validate(source["aligned_basis"])
     return list(bases.values())

@@ -9,7 +9,7 @@ over, years only where the question names them, and which ask each step answers.
 `lower(draft, readings)` writes everything else, as a pure function of the draft and
 what the turn already holds (`Readings`): the question, `answer_mode`, every
 `Decision` and the `decision_ids` citing it, `answered`; for a pinned read its
-parties, open sides, measure, period, open end and unit, from the reading's spec
+parties, open sides, measure, period and open end, from the reading's spec
 block; rank `among` and `reduction`, the year a ranking reads, a growth window, the
 place-level filter before a step over every country, the sector breakdown a
 by-sector step needs, a share's `whole_of` total and its pooled denominator, and
@@ -59,7 +59,6 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.alternatives import held_scope
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.part_reads import served_unit_facts
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -323,7 +322,7 @@ class Ask:
 class Reading:
     """What lowering reads of one search reading: its spec id, the words it was
     searched by, the years it holds and whether its window runs to the newest data,
-    and, from its spec block, the parties it names, the sides it holds open and its unit."""
+    and, from its spec block, the parties it names and the sides it holds open."""
 
     spec_id: str
     text: str | None = None
@@ -331,7 +330,6 @@ class Reading:
     open_end: bool = False
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
-    unit: Mapping[str, Any] | None = None
     providers: ProviderChoice | None = None
     # Whether the spec block leaves a summable CRS purpose unbound, so the reading
     # can be broken down by sector, and the sectors its block lists for that
@@ -443,7 +441,7 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     (`harness.agents.planner.submit.held.held_units`): over the steps `state` holds, against `plan`,
     the plan admission reads the draft against, as the planner states it
     (`harness.agents.planner.submit.pins.statement`). A part whose prices only another series
-    serves, or that no series shown serves, has none: its read keeps its reading's unit, and
+    serves, or that no series shown serves, has none: its read states no unit, and
     admission says what it needs."""
     if plan is not None:
         state = {**state, PLAN_STATE_KEY: plan.model_dump_json()}
@@ -606,8 +604,7 @@ def _reading(
     definition on record for its dataset
     (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
     for, the parties and sets the source the block keeps binds, read with the
-    definition so it states the entity axes the part leaves open, the unit the part is
-    served in (`harness.plan.search.part_reads.served_unit_facts`), the party words
+    definition so it states the entity axes the part leaves open, the party words
     the definition's slots call for (`_party_words`), and whether the part leaves the
     CRS purpose open (`_sector_open`). A `/v2` part names no sector options, so a
     reading leaves `sectors` unset."""
@@ -624,7 +621,6 @@ def _reading(
         open_end=asked.get("kind") == "range" and asked.get("end_year") is None,
         parties=_source_parties(source, words),
         across=_open_sides(reading, words),
-        unit=_served_unit(block),
         providers=_provider_choice(str(reading.spec_id), block),
         sector=_sector_open(source),
         source=source,
@@ -731,19 +727,6 @@ def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> 
         if group.total is not None and group.role not in grouped
     )
     return tuple(parties)
-
-
-def _served_unit(block: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The unit the `/v2` part `block` keeps is served in, where it states a currency
-    in current prices (`served_unit_facts`). A currency alone says nothing of the price
-    basis, so a part that states no prices gives no unit."""
-    stated = served_unit_facts(block).stated or {}
-    currency = stated.get("currency")
-    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
-        return None
-    if stated.get("prices") != "current":
-        return None
-    return {"currency": currency, "prices": "current"}
 
 
 @dataclass(frozen=True)

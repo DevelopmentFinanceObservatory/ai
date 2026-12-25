@@ -30,6 +30,9 @@ from harness.agents.planner.draft.model import (
     inputs,
     year_of,
 )
+from harness.plan.search.breakdowns import only_code
+from harness.plan.state.plan_slots import ONE_SECTOR_REASON
+from harness.plan.terms.records import BreakdownDimension
 
 _SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
 
@@ -137,12 +140,10 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     if reading.across:
         body["across"] = list(reading.across)
     body["source_spec_id"] = step.spec
-    # The unit the user chose prices for, else the reading's: the server writes it,
-    # and a draft states none.
-    if (unit := state.readings.units.get(str(step.spec)) or reading.unit) is not None:
+    # The unit the user chose prices for. Any other read states none, so pricing reads its
+    # part in the part's one unit (`harness.turn.price_gate.price_plan_reads`).
+    if (unit := state.readings.units.get(str(step.spec))) is not None:
         body["unit"] = dict(unit)
-        if str(step.spec) not in state.readings.units:
-            state.read_units.add(step.id)
     if (option := _stated_option(state, step, reading)) is not None:
         body["scope_options"] = [option]
     _finish_read(
@@ -285,6 +286,7 @@ def _finish_read(
     filter keeping its `last` latest years, and the place-level filter after a read over
     every country."""
     if derived_breakdown(state, step) is not None:
+        _refuse_one_sector(state, step)
         body["breakdown"] = {"dimension": SECTOR, "level": 0}
         body["stat_vars"] = "separate"
     state.parties[step.id], state.across[step.id] = parties, across
@@ -310,6 +312,26 @@ def _finish_read(
         state.latest[countries] = span[1]
         if last is not None:
             state.counted[countries] = last
+
+
+def _refuse_one_sector(state: Lowering, step: Step) -> None:
+    """A `one_sector` problem for a read by sector of a reading that holds one sector code
+    alone (`harness.plan.search.breakdowns.only_code`), which has no codes to break down by.
+    Its total answers another question than a figure per sector, so it offers no fix."""
+    reading = state.readings.readings.get(str(step.spec)) if step.spec is not None else None
+    source = reading.source if reading is not None else None
+    if source is None or only_code(BreakdownDimension.SECTOR, source) is None:
+        return
+    state.problems.append(
+        Problem(
+            step.id,
+            "spec",
+            ONE_SECTOR_REASON,
+            f"{step.spec} holds one sector, and no step can split it into the sectors below "
+            f"it; read a listed reading of each, or decline the asks by sector and total "
+            f"{step.id} with no sector in by or over for the rest",
+        )
+    )
 
 
 def _country_filter_follows(state: Lowering, read: Step) -> bool:

@@ -70,7 +70,12 @@ from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import (
+    ONE_SECTOR,
+    StopCode,
+    decline_reason,
+    refusal_sentence,
+)
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -1107,6 +1112,29 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
 
 
+async def test_a_split_of_one_sector_is_declined_for_that_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Education aid to Kenya by sector, over a reading that holds education alone: the
+    first program is refused, and the decline after it says why, so the reader learns to
+    ask for the smaller sectors by name."""
+    read = {"id": "aid", "op": "read", "spec": "spec_9b726782749ae6c578a60f94b37e0305"}
+    split = {"id": "split", "op": "aggregate", "of": "aid", "by": "sector", "ask": [0]}
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal(
+        [[("plan", {"steps": [read, split]})], [("plan", declined)]],
+        task_id="aggregate-total-education-oda-kenya-all-providers",
+    )
+
+    ((_, run),) = runs
+    (answered,) = _answers(model.requests[1])
+    assert [p["code"] for p in answered["problems"]] == ["one_sector"]
+    assert run.closing is not None
+    assert ONE_SECTOR in refusal_sentence(run.closing)
+
+
 async def _declined_after_a_gap(
     monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], *, first_draft: bool
 ) -> agent.MinimalRun:
@@ -1921,10 +1949,10 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
 
 
-async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> None:
-    """The model's read states no unit; lowering writes the reading's current US
-    dollars on the dataset requirement, and the summary counts each apart, as on a task
-    whose question names no unit."""
+async def test_a_read_naming_no_unit_plans_none() -> None:
+    """The model's read states no unit and neither does the dataset requirement lowering
+    writes, on a task whose question names no unit, so the summary counts none stated in
+    the program or in the plan."""
     task_id = "comparison-uganda-health-education-aid"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
@@ -1946,7 +1974,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     reduced = summarise.reduce_run(record, task.model_copy(update={"unit_asked": False}))
 
     assert (reduced.unit_said, reduced.reads_said) == (0, 1)
-    assert (reduced.unit_stated, reduced.datasets) == (1, 1)
+    assert (reduced.unit_stated, reduced.datasets) == (0, 1)
 
 
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:

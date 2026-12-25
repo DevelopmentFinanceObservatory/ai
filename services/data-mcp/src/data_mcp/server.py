@@ -181,7 +181,7 @@ mcp.tool(read_version_types, version="1")
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         fields={
-            "parts": "One entry per variable asked about, at most 6.",
+            "parts": search_tool.SEARCH_PARTS_RULE,
             "parts.entities.members": (
                 "true when text names a set of places and the ask is for each member: "
                 "'African countries' is {text: 'Africa', members: true}."

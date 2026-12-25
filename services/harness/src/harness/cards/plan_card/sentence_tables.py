@@ -18,7 +18,7 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, UNSTATED_REASON
+from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, ONE_SECTOR_REASON, UNSTATED_REASON
 
 
 class StopCode(StrEnum):
@@ -205,6 +205,9 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
 # Why an ask is declined where no `UnsupportedOperation` says, with no cause claimed.
 _UNSTATED = "the system could not calculate this"
 
+# Why an ask by sector is declined where its data holds one sector (`ONE_SECTOR_REASON`).
+ONE_SECTOR = "the data covers that sector whole, and its parts must be asked for by name"
+
 # Why an ask is declined, by why Search gave no series for a read it rests on. Each is a
 # whole clause that reads after "because", with "it" the ask.
 GAP_REASONS: Mapping[Gap, str] = {
@@ -235,6 +238,8 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
     this release does not know claims no cause."""
     if reason is None or code is not UnsupportedOperation.UNSUPPORTED_ASK:
         return DECLINE_REASONS[code]
+    if reason == ONE_SECTOR_REASON:
+        return ONE_SECTOR
     if reason != UNSTATED_REASON:
         with suppress(ValueError):
             return GAP_REASONS[Gap(reason)]

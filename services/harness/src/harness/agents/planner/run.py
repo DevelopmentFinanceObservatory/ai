@@ -177,6 +177,7 @@ from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
     DECLINE_REASONS_SLOT,
+    ONE_SECTOR_REASON,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
@@ -1222,6 +1223,9 @@ class _Run:
                 ),
             )
         if not isinstance(found, Lowered):
+            for said in found:
+                if said["code"] == ONE_SECTOR_REASON:
+                    self._note_gap(said["step"], ONE_SECTOR_REASON)
             return found
         logger.info(
             "plan draft %d reads years: %s",
@@ -1251,7 +1255,7 @@ class _Run:
         )
 
     def _note_gap(self, step_id: str, gap: str) -> None:
-        """Record why Search gave no series for the read `step_id` of the last program,
+        """Record why Search gave no series the read `step_id` of the last program can use,
         by each ask that rests on it, for the decline a later program makes of the ask."""
         if self.draft is None:
             return

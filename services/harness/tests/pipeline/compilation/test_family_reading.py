@@ -1391,9 +1391,6 @@ _PATHS = {
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", True, 0, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", False, 0, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", True, 2, 2),
-        (("CRSPurposeCode120",), "value", True, 0, 2),
-        (("CRSPurposeCode120",), "set", False, 0, 2),
-        (("CRSPurposeCode12220",), "set", False, 0, 3),
         (("CRSPurposeCode120", "CRSPurposeCode12220"), "set", True, 0, 2),
         ((), "value", True, 0, 0),
     ],
@@ -1401,9 +1398,6 @@ _PATHS = {
         "health-and-population-part-below-their-shared-parent",
         "health-and-population-with-no-expansion-stated",
         "a-finer-stated-level-is-kept",
-        "one-code-reads-its-children",
-        "one-code-with-no-expansion-stated-reads-its-children",
-        "a-leaf-in-an-open-slot-reads-its-own-level",
         "a-code-under-another-parts-below-it",
         "no-code-keeps-the-stated-level",
     ],
@@ -1418,9 +1412,7 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
 ) -> None:
     """ "Health and population ODA to Kenya by sector": the two share social
     infrastructure (100) at the top level, so a breakdown there is one total; it reads
-    level 1, where they are two sectors. "Health ODA by sector" reads health's
-    subsectors, whether or not Search states the expansion, since the graph says health
-    has children; a leaf has none and reads itself."""
+    level 1, where they are two sectors."""
     source = (
         _naming_sectors(
             codes,
@@ -1449,9 +1441,8 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
     [
         (("CRSPurposeCode120", "CRSPurposeCode130"), True, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), False, 1),
-        (("CRSPurposeCode120",), False, 2),
     ],
-    ids=["health-and-population", "health-and-population-unwidened", "health-alone-as-a-set"],
+    ids=["health-and-population", "health-and-population-unwidened"],
 )
 def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     compile_question: Callable[..., CompileResult],
@@ -1481,16 +1472,31 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     }
 
 
-def test_a_breakdown_of_one_leaf_as_search_binds_it_is_unusable(
+@pytest.mark.parametrize("stated", [0, 2], ids=["top-level", "level-below-the-code"])
+@pytest.mark.parametrize(
+    ("code", "binding", "expanded"),
+    [
+        ("CRSPurposeCode120", "value", True),
+        ("CRSPurposeCode120", "set", False),
+        ("CRSPurposeCode12220", "value", False),
+        ("CRSPurposeCode12220", "set", False),
+    ],
+    ids=["health", "health-as-a-set", "a-leaf", "a-leaf-as-a-set"],
+)
+def test_a_breakdown_of_a_source_naming_one_sector_is_unusable(
     compile_question: Callable[..., CompileResult],
+    code: str,
+    binding: str,
+    expanded: bool,
+    stated: int,
 ) -> None:
-    """ "Basic health care ODA by sector": Search binds the leaf as one value with no
-    expansion, so the family holds one sector and has nothing to break down by."""
-    source = _naming_sectors(
-        ("CRSPurposeCode12220",), {"CRSPurposeCode12220": _BASIC_HEALTH_CARE_PATH}, expanded=False
-    )
+    """ "Health ODA by sector": `get_data` cannot split health into the codes below it, and
+    basic health care has none, so neither has a breakdown at any level."""
+    source = _naming_sectors((code,), {code: _PATHS[code]}, binding=binding, expanded=expanded)
 
-    result = _compile_top_sectors(compile_question, source)
+    result = _compile_top_sectors(
+        compile_question, source, Breakdown(dimension=BreakdownDimension.SECTOR, level=stated)
+    )
 
     assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
         (CompileIssueCode.SOURCE_UNUSABLE, "oda")
