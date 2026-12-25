@@ -4,8 +4,8 @@ lines apart and the periods those lines hold.
 dfo-apis reads the same facts from a definition to check a posted derive
 (`dfo_apis.datasets.analysis.builds.lines`). `base_lines` reads a public base definition as it
 does: a role bound to several members, an open role, and a slot bound to a set are `keys`, and a
-role bound to one member is a column that tells no line apart. An unbound place is a key, since
-the dataset holds every place. Any other column the frame holds and its definition leaves unbound
+role bound to one member is a column that tells no line apart. A place is a key of a definition
+that names no role, bound or open, since that dataset holds every place. Any other column the frame holds and its definition leaves unbound
 is in neither set, so no step can name it. It is `unbound` here,
 for a refusal to say so. `step_lines` gives the lines of one step from those of what it reads,
 and `derived_lines` those of a derived dataset.
@@ -28,6 +28,8 @@ _STAT_VAR_PREFIX = "stat_var_"
 _PARTY_WORDS = {"origin": "provider", "destination": "recipient", "place": "place"}
 PLACE_WORDS = frozenset(_PARTY_WORDS.values())
 """The words of the columns that hold a place or a party."""
+PARTIES = PLACE_WORDS - {"place"}
+"""The words of the two sides of a flow."""
 
 type Kind = Literal["points", "span", "ratio"]
 
@@ -54,7 +56,8 @@ class Lines:
     `stat_var_<slot>` columns. `kind` is dfo-apis' own reading of the periods, and `spans` says
     that each line has one row labelled with a whole span, which a ratio of two spans has too.
     `one_period` says that every version holds one period. `positions` says that the values are
-    rank positions. `unit` is the one unit of the values, `None` when it is not known, and
+    rank positions, or figures made of them, and `combined` that they are the latter, such as
+    the places a member moved. `unit` is the one unit of the values, `None` when it is not known, and
     `rate` says that the values are of one measure per another, which have no sum.
     """
 
@@ -67,6 +70,7 @@ class Lines:
     spans: bool = False
     one_period: bool = False
     positions: bool = False
+    combined: bool = False
     base: bool = False
     unit: UnitCell | None = None
     rate: bool = False
@@ -85,7 +89,7 @@ class Lines:
 def base_lines(
     definition: Mapping[str, Any],
     *,
-    columns: Iterable[str] = (),
+    columns: Iterable[str],
     unit: UnitCell | None = None,
 ) -> Lines:
     """The lines of a base dataset, from its public identity version 2 `definition`.
@@ -93,8 +97,8 @@ def base_lines(
     Args:
         definition: The dataset's definition, as `GET /v2/datasets/{id}` serves it.
         columns: The role columns of the dataset's frame, which name the ones the
-            definition leaves unbound. A place among them is a key all the same, since a
-            definition that binds no place holds every one.
+            definition leaves unbound. A place among them is a key when the definition
+            names no role, since the dataset then holds every place.
         unit: The one unit of the frame's values. Left out, it is the unit the definition
             binds, when it binds one.
     """
@@ -105,8 +109,7 @@ def base_lines(
     for role, members in (definition.get("roles") or {}).items():
         several = isinstance(members, list) and len(members) > 1
         (keys if several else single).add(column_word(role))
-    if "place" in named - single:
-        # A definition with no place holds every place.
+    if "place" in named and not keys and not single:
         keys.add("place")
     bound = (definition.get("shape") or {}).get("slots") or {}
     slots = (opened - PLACE_WORDS) | {
@@ -171,7 +174,7 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
                 spans=True,
                 one_period=True,
                 base=False,
-                positions=False,
+                combined=source.positions,
                 unit=RELATIVE_CHANGE_UNIT if relative else source.unit,
                 rate=source.rate and not relative,
             )
@@ -185,13 +188,15 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
 def _aggregate_lines(step: Mapping[str, Any], source: Lines) -> Lines:
     words = (item["role"] if isinstance(item, Mapping) else item for item in step["by"])
     keys = frozenset(words) - {PERIOD}
+    # Directly over a base dataset, a step may name a code column the definition leaves out.
+    codes = keys - source.names - PLACE_WORDS if source.base else frozenset[str]()
     lines = replace(
         source,
         keys=keys,
         columns=frozenset(),
         unbound=frozenset(),
-        single=keys - source.members,
-        slots=source.slots & keys,
+        single=keys - source.members - codes,
+        slots=(source.slots & keys) | codes,
         base=False,
     )
     if step.get("period") != "all":
@@ -264,19 +269,23 @@ def _paired_lines(step: Mapping[str, Any], source: Lines, of: Lines) -> Lines:
             slots=source.slots & keys,
             spans=spans,
             one_period=one_period,
+            positions=source.positions or of.positions,
+            combined=source.positions or of.positions,
             base=False,
         )
-    keys = source.keys | renamed(of.keys)
+    # A join has only the columns it matches on, one with a single member among them.
+    keys = frozenset(pairs) & source.keys
     return replace(
         source,
         keys=keys,
-        columns=(source.columns | renamed(of.columns)) - keys,
-        unbound=source.unbound | renamed(of.unbound),
-        single=keys - source.members - renamed(of.members),
-        slots=source.slots | renamed(of.slots),
+        columns=frozenset(pairs) - source.keys,
+        unbound=frozenset(),
+        single=keys - (source.members & renamed(of.members)),
+        slots=source.slots & keys,
         spans=spans,
         one_period=one_period,
         positions=source.positions or of.positions,
+        combined=source.combined or of.combined,
         base=False,
         unit=source.unit if source.unit == of.unit else None,
         rate=source.rate or of.rate,

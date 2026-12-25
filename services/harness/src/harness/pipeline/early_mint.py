@@ -14,8 +14,8 @@ sends the dataset's version request with `Prefer: wait=0`
 (`data_mcp.get_data.version_path.request_in_background`) and answers `minted` when
 dfo-apis stores the latest version or `queued` when a job builds it, which is what this
 module logs. dfo-apis runs the job whether or not the card is approved. A call that
-asks for a derived dataset (a scope, a sum or a breakdown) refuses
-`derived_dataset_unavailable` before any request, as the run's own call does.
+asks for a derived dataset (a scope, a sum or a breakdown) starts that dataset's build
+the same way.
 
 The calls go out at the offer, `max_concurrent` of a card's at a time, the
 cap the run's own steps go out under (`executor_max_concurrent_steps`). The

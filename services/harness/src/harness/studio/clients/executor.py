@@ -146,9 +146,9 @@ from harness.studio.clients.resolver import (
 )
 from harness.studio.clients.summaries import (
     Written,
+    calculated_frame,
     card_withheld_words,
     complete_frame,
-    derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
     presentation_refusal_outcome,
@@ -335,12 +335,10 @@ class McpExecutor:
         # collected while they do.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
         # The rules for a card whose period follows the latest data, with the
-        # frames and replays they have found, shared by every conversation. Cards
-        # passed in are closed by the refresh that built them
-        # (`harness.studio.refresh.LiveRefresh.rolling_cards`); cards built here
-        # replay nothing.
+        # frames they have found, shared by every conversation. A caller
+        # that passes its own closes them.
         self._rolling_cards = (
-            rolling_cards if rolling_cards is not None else RollingCards(replay=None, clock=clock)
+            rolling_cards if rolling_cards is not None else RollingCards(clock=clock)
         )
         self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
@@ -379,7 +377,6 @@ class McpExecutor:
             named = restored.named
 
             async def send(admitted: AdmittedWrite) -> dict[str, Any]:
-                self._share_provenance(admitted)
                 sent = await self._retried(
                     tool, admitted.args, on_progress=on_progress, call=self._write
                 )
@@ -690,32 +687,6 @@ class McpExecutor:
         )
         return outcome
 
-    def _share_provenance(self, admitted: AdmittedWrite) -> None:
-        """Give the frame a write was moved to, a replay of the frame the intent named
-        for the card's own series, the lineage of that frame, because the replay
-        computes the same recipe and so rests on the same retrievals and carries the
-        same StatVars."""
-        if admitted.replayed_from is None:
-            return
-        conversation = current_conversation_id.get()
-        source = (
-            admitted.replayed_from.get("spec_id"),
-            admitted.replayed_from.get("content_version"),
-        )
-        target = admitted.args["intent"]["frame_ref"]
-        self._provenance.alias(
-            conversation=conversation,
-            spec_id=target["spec_id"],
-            content_version=target["content_version"],
-            sources=[source],
-            stat_var_count=self._provenance.stat_var_count(
-                conversation=conversation, spec_id=source[0], content_version=source[1]
-            ),
-            warnings=self._provenance.warnings(
-                conversation=conversation, spec_id=source[0], content_version=source[1]
-            ),
-        )
-
     async def _frame_view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any] | None:
         """The view of `frame_ref`, or `None` when presentation-mcp refuses it."""
         described = await self._presentation("describe_frame", {"frame_ref": dict(frame_ref)})
@@ -987,10 +958,11 @@ class McpExecutor:
         from the cached mint manifest(s) of that frame. The component's own
         `warnings`, where `reply` states any, ride as given. A card drawn from a
         derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`derived_frame_warnings`), then those the
-        step that produced the frame raised (`ProvenanceStore.warnings`),
-        after the retrievals' own and each code once, so a failed manifest
-        read still states what the step raised. `period`, the period members
+        that frame's manifest (`calculated_frame`) under codes the step
+        that produced the frame did not raise, then those the step raised
+        (`ProvenanceStore.warnings`), after the retrievals' own and each code
+        and message once, so a failed manifest read still states what the
+        step raised. `period`, the period members
         the result carries in `_meta` (`Written.period`), rides under
         `STREAM_PERIOD_KEY`, which only the stream frames read.
 
@@ -1045,7 +1017,12 @@ class McpExecutor:
             spec_id=frame_ref.get("spec_id"),
             content_version=frame_ref.get("content_version"),
         )
-        frame_warnings = [*await derived_frame_warnings(frame_ref), *step_warnings]
+        raised = {warning.get("code") for warning in step_warnings}
+        calculated = await calculated_frame(frame_ref)
+        frame_warnings = [
+            *(warning for warning in calculated.warnings if warning.get("code") not in raised),
+            *step_warnings,
+        ]
         component = {
             "component_id": component_id,
             "revision": revision,
@@ -1073,6 +1050,7 @@ class McpExecutor:
                 partial_period=envelope_partial_period(envelope),
                 drawn=platform_facts.get("window") or axis_window(envelope["component"]),
                 frame_warnings=frame_warnings,
+                data_date=calculated.data_date,
             ),
         }
         if warnings := stated_warnings(reply.get("warnings")):

@@ -6,10 +6,12 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal
 
 import pyarrow as pa
+from common.apis.definition_roles import word_of
 from common.reading.lists import joined
 from pydantic import ConfigDict, Field, JsonValue, field_validator
 
 from harness.pipeline.surface.frame_columns import columns_on_axes
+from harness.pipeline.surface.retrieved import SummedDataset
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
 from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
@@ -63,6 +65,10 @@ class RetrievalEvidence(StrictModel):
     and `identity` are `None` when the side that supplied the evidence stated
     nothing, which is unverified rather than fine; a manifest always counts
     its rows, so only discovery leaves `has_data` unknown.
+
+    `summed` is the dataset the retrieval added up, from the definition of the
+    calculation it read (`RetrievedCalculation.summed`), whose own id is `spec_id`.
+    `None` for a stored dataset read as it stands and for any other calculation.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics
     actually carried observations for, used only by `series_issues`.
@@ -120,6 +126,7 @@ class RetrievalEvidence(StrictModel):
     origin: Literal["discovery", "manifest"]
     spec_id: SpecId
     has_data: bool | None
+    summed: SummedDataset | None = None
     stat_vars: tuple[str, ...] = ()
     entities: tuple[ResolvedEntity, ...] = ()
     open_entity_axes: tuple[OpenEntityAxis, ...] | None = None
@@ -827,7 +834,9 @@ def _open_axis_issues(
     (`open_axes_for`). A manifest states none, so at run time the approved
     source's answer it, and the retrieval has to hold at least two distinct
     entities under the column it carries each covered axis in
-    (`_retrieved_column`), the fewest a population has. Each axis holding
+    (`_retrieved_column`), the fewest a population has. A sum of the approved
+    dataset names no entity on an axis it adds up, so there the members it
+    adds up have to be two or more (`_added_up_count`). Each axis holding
     fewer is its own finding. The count is not compared with the axis's
     `member_count`: that counts the members (a flow side's parties, a place
     axis's places) `search` found with data in the years the source was
@@ -852,6 +861,23 @@ def _open_axis_issues(
         return []
     issues: list[EvidenceIssue] = []
     for word, axis in zip(across, axes, strict=True):
+        if (count := _added_up_count(axis, evidence, approved)) is not None:
+            if count < _POPULATION_MINIMUM:
+                issues.append(
+                    EvidenceIssue(
+                        code=EvidenceIssueCode.OPEN_AXIS_UNRESOLVED,
+                        severity=Severity.ERROR,
+                        requirement_id=requirement.id,
+                        detail=(
+                            f"the retrieval adds up {count} on the {axis.column!r} axis, which "
+                            f"the plan was approved to read as every {word!r}; a population "
+                            f"holds at least {_POPULATION_MINIMUM}"
+                        ),
+                        found=count,
+                        required=word,
+                    )
+                )
+            continue
         column = _retrieved_column(axis.column, evidence)
         found = sorted({one.ref for one in evidence.entities if one.role == column})
         if len(found) >= _POPULATION_MINIMUM:
@@ -874,6 +900,26 @@ def _open_axis_issues(
             )
         )
     return issues
+
+
+def _added_up_count(
+    axis: OpenEntityAxis, evidence: RetrievalEvidence, approved: SelectedSource | None
+) -> int | None:
+    """How many members of `axis` a sum of the `approved` dataset adds up, or `None` where the
+    retrieval is no such sum or keeps the axis apart, whose members its rows name.
+
+    The count is the one the result states for the version it was summed from
+    (`SummedDataset.added_up`). A result that states none is a sum of the approved dataset all
+    the same, so the count that dataset was approved with stands."""
+    summed, word = evidence.summed, word_of(axis.column)
+    if (
+        summed is None
+        or approved is None
+        or summed.spec_id != approved.spec_id
+        or word in summed.by
+    ):
+        return None
+    return summed.added_up.get(word, axis.member_count)
 
 
 def _retrieved_column(column: str, evidence: RetrievalEvidence) -> str | None:

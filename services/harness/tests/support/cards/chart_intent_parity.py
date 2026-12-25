@@ -24,6 +24,7 @@ type FrameName = Literal[
     "rolling",
     "fixed",
     "share",
+    "ratio",
     "commitments",
     "export_credits",
     "life_expectancy",
@@ -102,8 +103,9 @@ async def held_frame(s: Surfaces, name: FrameName) -> Held:
         case "rolling" | "fixed":
             root = await s.fetched(KENYA_BY_DONOR, every_year=True)
             return await s.growth(root, rolling=name == "rolling")
-        case "share":
-            return await s.share(await s.fetched(KENYA_BY_DONOR))
+        case "share" | "ratio":
+            divided = s.share if name == "share" else s.ratio
+            return await divided(await s.fetched(KENYA_BY_DONOR))
         case "commitments":
             return await s.fetched(COMMITMENTS_BY_DONOR)
         case "export_credits":
@@ -195,15 +197,16 @@ ROWS: dict[str, Row] = {
     # The latest four periods of a frame of one span reach the span, so each surface
     # writes the card with no window, the card `fixed-bar-listed` writes.
     "fixed-bar-listed-relative": Row(frame="fixed", recipe="ranked_bar", relative=True),
-    # The kinds of a derived frame's members are not read, so its typed role is not cut,
-    # and both surfaces refuse it before the write once its rows count more members
-    # than it draws.
-    "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all", expect="show_over_cap"),
+    # The kinds of a calculated frame's members are read as a stored one's are, so both
+    # surfaces cut it to the largest members, and state the cut.
+    "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all"),
     "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
     # No window and, over one period, no change: the card `fixed-headline-one` writes.
     "fixed-headline-one-relative": Row(frame="fixed", recipe="headline", show="one", relative=True),
     # A ratio in `Percent` over several years: both cards state one change.
     "share-headline-one": Row(frame="share", recipe="headline", show="one"),
+    # One donor's aid measured against another's, which is a quotient and no share.
+    "ratio-headline-one": Row(frame="ratio", recipe="headline", show="one"),
     "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
     "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),
     "export_credits-bar-all": Row(frame="export_credits", recipe="ranked_bar", show="all"),
@@ -211,27 +214,3 @@ ROWS: dict[str, Row] = {
     "life_expectancy-bar-all": Row(frame="life_expectancy", recipe="ranked_bar", show="all"),
     "life_expectancy-trend-all": Row(frame="life_expectancy", recipe="trend", show="all"),
 }
-
-
-# Why a row fails today on /v2, as the open defects that close it name it.
-# analysis-mcp refuses a verb over a `/v2` version (`derived_dataset_unavailable`), since
-# dfo-apis' analysis door reads version 1 snapshots only.
-ANALYSIS_READS_NO_V2_VERSION = (
-    "analysis-mcp derives nothing from a /v2 version, since dfo-apis' analysis door reads "
-    "version 1 snapshots only, so there is no growth, share or rolling frame to chart"
-)
-# Each row that fails today, with the defect that closes it.
-FAILING: dict[str, str] = dict.fromkeys(
-    (
-        "rolling-trend-all",
-        "rolling-bar-all",
-        "fixed-bar-listed",
-        "fixed-trend-listed",
-        "fixed-bar-listed-relative",
-        "fixed-bar-all",
-        "fixed-headline-one",
-        "fixed-headline-one-relative",
-        "share-headline-one",
-    ),
-    ANALYSIS_READS_NO_V2_VERSION,
-)

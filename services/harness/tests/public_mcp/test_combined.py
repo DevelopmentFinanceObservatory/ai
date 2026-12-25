@@ -113,7 +113,7 @@ from harness.public_mcp.combined import (
     build_combined_mcp,
 )
 from harness.public_mcp.ops.executor import ChildExecutor
-from harness.public_mcp.ops.refusals import public_message
+from harness.public_mcp.ops.refusals import PUBLIC_REFUSALS, public_message
 from harness.public_mcp.server import admission, middleware, request_log
 from harness.public_mcp.server import parent as public_parent
 from harness.public_mcp.server.admission import UNIT_TOOL_COST
@@ -1880,11 +1880,11 @@ class _NativeComponents(_CardUnits):
                 payload={"chart": chart, "rows": []},
             )
         stored = self.minted[key][1]
-        headers = {"etag": '"0000000000000001"'}
-        if replayed:
-            return httpx2.Response(200, json=stored, headers=headers)
-        headers["location"] = f"/v2/components/{stored['id']}"
-        return httpx2.Response(201, json=stored, headers=headers)
+        headers = {
+            "etag": '"0000000000000001"',
+            "location": f"/v2/components/{stored['id']}",
+        }
+        return httpx2.Response(200 if replayed else 201, json=stored, headers=headers)
 
 
 @pytest.mark.parametrize(
@@ -4713,8 +4713,9 @@ def _presentation_codes() -> set[str]:
     ],
 )
 def test_every_refusal_code_a_child_writes_is_one_mcp_can_send(codes: set[str]) -> None:
+    replaced = {code for (_, code), row in PUBLIC_REFUSALS.items() if row.sends is not None}
     assert codes
-    assert codes - PUBLIC_CODES == set()
+    assert codes - PUBLIC_CODES - replaced == set()
 
 
 def test_every_public_code_is_the_registrys() -> None:

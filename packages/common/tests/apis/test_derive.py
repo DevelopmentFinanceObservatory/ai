@@ -16,6 +16,7 @@ from common.apis.derive import (
     InputVersion,
     RowsOverCeiling,
     build_derived,
+    derivation_of,
     derived_rows,
 )
 from common.apis.errors import ApisCallError
@@ -398,3 +399,10 @@ async def test_a_body_no_recording_holds_fails_by_name(client: LiveApisClient) -
             read={},
             deadline=CallDeadline.after(30.0),
         )
+
+
+def test_a_calculations_frame_keeps_the_date_of_the_data_under_it() -> None:
+    made = {"inputs": {"in0": "cv_" + "1" * 32}, "data_built_at": "2026-11-02T00:00:00Z"}
+
+    assert derivation_of({**made, "built_at": "2026-12-25T00:00:00Z", "warnings": []}) == made
+    assert derivation_of({"data_built_at": made["data_built_at"]}) is None

@@ -67,7 +67,7 @@ The `compare` step of `run_steps` accepts two frame references, or one frame ref
 
 <!-- TODO: replace this paragraph with a real session that runs search, get_data and compare. No recorded session calls compare yet. -->
 
-`run_steps` runs analysis steps over frame references. `aggregate` groups and reduces, `compare` subtracts or adds two series, `growth` measures change across a window, `rank` orders entities, `share_of` gives one entity's share of another in one unit or divides one measure by another in any two units, `filter` keeps matching rows, and `join` combines two frames.
+`run_steps` runs analysis steps over frame references. `aggregate` groups and reduces, `compare` subtracts or adds two series, `growth` measures change across a window, `rank` orders entities, `share_of` gives a part's share of a total that contains it, or divides any one series by another, `filter` keeps matching rows, and `join` combines two frames.
 
 ## Dividing one measure by another
 

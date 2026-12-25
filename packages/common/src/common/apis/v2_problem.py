@@ -36,6 +36,8 @@ class V2Problem:
     # The query parameter or header the problem is about, such as `view` or `rebuild`.
     parameter: str | None = None
     cause: str | None = None
+    # The values the problem names, such as the `amounts` its `detail` tells of.
+    params: Mapping[str, Any] = field(default_factory=dict)
     retry_after_s: float | None = None
     trace_id: str | None = None
     # On a 422 only: the other things dfo-apis could serve, each with its `relation` and
@@ -100,6 +102,7 @@ def v2_problem(
         pointer=_text(document.get("pointer")),
         parameter=_text(document.get("parameter")),
         cause=_text(document.get("cause")),
+        params=dict(params) if isinstance(params := document.get("params"), Mapping) else {},
         retry_after_s=wait if wait is not None else _seconds(retry_after),
         trace_id=_text(document.get("trace_id")),
         alternatives=_objects(document.get("alternatives")),

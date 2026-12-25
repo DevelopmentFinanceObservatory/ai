@@ -89,6 +89,7 @@ _TOOL_LABELS = {
     "filter": "Filtering data",
     "join": "Joining data",
     "resolve_anchor": "Finding the latest year",
+    "latest_year": "Finding the latest year",
     "describe_frame": "Checking data",
     "describe_component": "Reading a card",
     "write_component": "Adding a chart",

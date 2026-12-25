@@ -13,8 +13,8 @@ Search
   replacing the plan the user changed (`on_record`). A compiled program ends the run
   with no further model call. Otherwise the call answers every problem found at that
   stage at once, each as `{step, field, code, say, fix}`, at most `MAX_PROBLEMS`. A
-  problem whose one fix is the step without the fields it may not state is applied by
-  the server, which records it under `server_set`. A second `plan` call in one
+  problem whose one fix is the step without the fields it may not state, or a read with
+  the `last` of the read it is paired with, is applied by the server, which records it under `server_set`. A second `plan` call in one
   generation is refused unread. After `MAX_PLAN_CALLS` first calls that did not
   compile, the run ends on a typed refusal. A program of declines with no steps, which
   lowering takes only where they cover every ask, goes to admission as a plan stating
@@ -117,8 +117,8 @@ from harness.agents.planner.carried import (
     warned_steps,
 )
 from harness.agents.planner.draft.lower import Lowered
-from harness.agents.planner.draft.lower_ops import year_of
 from harness.agents.planner.draft.model import (
+    LATEST,
     Draft,
     Op,
     Readings,
@@ -127,6 +127,7 @@ from harness.agents.planner.draft.model import (
     picked_candidates,
     raw_steps,
     session_steps,
+    year_of,
 )
 from harness.agents.planner.draft.model import Step as DraftStep
 from harness.agents.planner.draft.program import store_program
@@ -181,6 +182,7 @@ from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     READ_GAPS_SLOT,
+    UNSTATED_REASON,
     clear_plan,
     windowed_origins,
 )
@@ -338,15 +340,20 @@ class DraftCall:
 
 def takes_searched_years(step: DraftStep) -> bool:
     """Whether `step` is a read no reading serves whose years Search's window settles:
-    one that leaves an end out, or states it as `latest` or `latest-N`."""
+    one that leaves an end out, or counts it from `latest`, or counts its
+    latest years (`last`)."""
     fixed = all(end is not None and end.isdigit() for end in (step.from_, step.to))
     return step.op is Op.READ and step.spec is None and step.measure is not None and not fixed
 
 
 def with_window(step: DraftStep, window: tuple[int, int]) -> DraftStep:
     """`step` with each end it leaves out taken from `window`, the years Search finds
-    for it, and each it states as `latest` or `latest-N` counted back from the
-    window's end."""
+    for it, and each it counts from `latest` counted back from the
+    window's end. The latest years it counts (`last`) are the window's own last ones."""
+    if step.last is not None:
+        start = max(window[0], window[1] - step.last + 1)
+        years = {"from_": str(start), "to": str(window[1]), "last": None}
+        return step.model_copy(update=years)
 
     def bound(text: str | None, default: int) -> str:
         if text is None:
@@ -357,6 +364,71 @@ def with_window(step: DraftStep, window: tuple[int, int]) -> DraftStep:
     return step.model_copy(
         update={"from_": bound(step.from_, window[0]), "to": bound(step.to, window[1])}
     )
+
+
+# A step stating no id, as `harness.agents.planner.carried.validation_problems` names it.
+_UNNAMED_STEP = re.compile(r"(?:reads|steps)\[\d+\]")
+_STEP_FIELDS = frozenset(name.rstrip("_") for name in DraftStep.model_fields)
+
+
+def problem_place(said: Mapping[str, Any], drafts: Sequence[Mapping[str, Any]]) -> str:
+    """Where the problem `said` lies in the last of `drafts`, in no words of the model's:
+    the step's place, reads first, and the field where a step declares one of that name."""
+    step = str(said["step"])
+    if not step:
+        place = "the plan"
+    elif _UNNAMED_STEP.fullmatch(step):
+        place = step
+    else:
+        sent = (raw_steps(drafts[-1]) if drafts else None) or ()
+        ids = [str(raw.get("id")) if isinstance(raw, Mapping) else None for raw in sent]
+        place = f"step {ids.index(step) + 1}" if step in ids else "a step it does not hold"
+    return f"{place}.{said['field']}" if said["field"] in _STEP_FIELDS else place
+
+
+def stated_years(draft: Draft) -> str:
+    """The years each step of `draft` states, by the step's place and operation. A bound
+    that is no year is `?`: it and the step's id are words that can quote the user."""
+
+    def bound(text: str) -> str:
+        return text if text.isdigit() or LATEST.match(text) else "?"
+
+    said = []
+    for place, step in enumerate(draft.steps, 1):
+        years = [f"last={step.last}"] if step.last is not None else []
+        ends = (("from", step.from_), ("to", step.to))
+        years += [f"{name}={bound(text)}" for name, text in ends if text is not None]
+        if years:
+            said.append(f"{place} {step.op}({', '.join(years)})")
+    return "; ".join(said) or "none"
+
+
+def lowered_years(requirements: Sequence[Mapping[str, Any]]) -> str:
+    """The years each of `requirements` keeps, by its place and kind, each that follows the
+    newest year with the years it lies from it:
+    `1 dataset(2021..2025, open); 2 filter(gte 2021@-4, lte 2025@0)`."""
+
+    def year(value: object, relative: Mapping[str, Any] | None) -> str:
+        return f"{value}@{relative['offset']}" if relative else str(value)
+
+    kept = []
+    for place, requirement in enumerate(requirements, 1):
+        years: list[str] = []
+        if (period := requirement.get("period")) is not None:
+            years.append(f"{period['start']}..{period['end']}")
+            years += ["open"] if requirement.get("period_end_open") else []
+        if requirement.get("window_start") is not None:
+            rolling = requirement.get("rolling") or {}
+            ends = (year(requirement[n], rolling.get(n)) for n in ("window_start", "window_end"))
+            years.append("..".join(ends))
+        years += [
+            f"{predicate['op']} {year(predicate['year'], predicate.get('rolling'))}"
+            for predicate in requirement.get("predicates") or ()
+            if predicate["kind"] == "period_threshold"
+        ]
+        if years:
+            kept.append(f"{place} {requirement['kind']}({', '.join(years)})")
+    return "; ".join(kept) or "none"
 
 
 def note_answer(
@@ -903,7 +975,7 @@ class _Run:
         if isinstance(proposal, _PicksNotHeld):
             # The user's pick, which the server keeps and this draft cannot hold: the
             # entry ends refused once, the plan they hold kept (`end`).
-            logger.error("the draft holds no room for the user's picks %s", list(proposal.picks))
+            logger.error("the draft holds no room for %d of the user's picks", len(proposal.picks))
             self.record.picks_not_held = list(proposal.picks)
             self.end("refused", ProblemCode.USER_PICK_NOT_HELD.value)
             return {"outcome": "refused", "code": ProblemCode.USER_PICK_NOT_HELD.value}
@@ -1087,6 +1159,7 @@ class _Run:
             return validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
         self.draft = draft
+        logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
         draft, problems = await self._found_years(draft)
         return problems or self._lowered(draft)
 
@@ -1095,6 +1168,16 @@ class _Run:
         pick it lists is warned of once the model reads it (`warn`)."""
         answer = problems_answer(problems)
         self.record.problems.update(problem["code"] for problem in answer["problems"])
+        # A problem's `say`, the id of a step and the name of a key are words that can
+        # quote the user's question.
+        logger.info(
+            "plan draft %d rejected: %s",
+            len(self.record.drafts),
+            ", ".join(
+                f"{said['code']} at {problem_place(said, self.record.drafts)}"
+                for said in answer["problems"]
+            ),
+        )
         self.record.answers.append(answer["problems"])
         for said in answer["problems"]:
             if said["code"] == "picked_step_dropped":
@@ -1127,11 +1210,43 @@ class _Run:
             kind=self.kind,
         )
         self.record.server_set += server_set
+        if server_set:
+            logger.info(
+                "plan draft %d: the server set %s",
+                len(self.record.drafts),
+                ", ".join(
+                    f"{one['code']} at {problem_place(one, self.record.drafts)}"
+                    for one in server_set
+                ),
+            )
         if not isinstance(found, Lowered):
             return found
+        logger.info(
+            "plan draft %d reads years: %s",
+            len(self.record.drafts),
+            lowered_years(found.proposal.evidence_requirements),
+        )
         self.program = lowered_from
         self.decline_reasons = found.reasons
+        self._log_unexplained_declines()
         return found.proposal
+
+    def _log_unexplained_declines(self) -> None:
+        """Warn of each ask the draft declines for no reason a code states, with the
+        codes of the problems the draft before it was refused for, which the model declined
+        it over: a problem's words can quote the user. The issue behind a
+        `requirement_unmeetable` is logged by its code as translation refers it
+        (`harness.agents.planner.translate.repairs`)."""
+        asks = [ask for ask, reason in self.decline_reasons.items() if reason == UNSTATED_REASON]
+        if not asks:
+            return
+        before = self.record.answers[-1] if self.record.answers else []
+        logger.warning(
+            "the planner declined asks %s with no code that explains it; the draft before was "
+            "refused for: %s",
+            sorted(asks),
+            ", ".join(said["code"] for said in before) or "nothing",
+        )
 
     def _note_gap(self, step_id: str, gap: str) -> None:
         """Record why Search gave no series for the read `step_id` of the last program,

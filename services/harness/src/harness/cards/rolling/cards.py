@@ -1,51 +1,36 @@
 """The rules for a card on a frame whose period follows the latest data.
 
-A rolling frame is a derived frame whose recipe states a period against the
-latest one (the runner's recipe gives it an `anchor`). The latest period is the
-newest one at least half of a population of series hold, and the population is
-hashed into the frame's rolling op-specs, so a frame stands for one population.
-Two rules follow. A card must stand on the frame of the series it draws, and a
-card whose period moves must not name in its title a period it will move past,
-one worked out from the latest data.
+A rolling frame is a calculated frame one of whose steps names a year against the latest
+one, or that reads another such frame. The latest year is the newest one at least half of
+the series the calculation reads hold, so it moves as data arrives. A card on such a frame
+must not name in its title a year it will move past, one worked out from the latest data.
 
-`RollingCards.admit` applies both rules to one `write_component` call.
+What rolls is read from what a frame's calculation states (`RollingCards.frame`):
+
+- A frame of a derived `/v2` dataset, a `spec_` pair: the steps of the dataset's definition
+  state the relative years, and the version's facts the latest year they were counted from.
+  Its `inputs` are followed, since a calculation over a rolling frame moves with it. dfo-apis
+  builds the dataset again when its data moves and redraws the card, and it counts the latest year over every series the
+  calculation reads, whichever of them a card draws.
+- A frame an earlier conversation computed on dfo-apis' version 1 analysis runner, an `ops_`
+  pair: its recipe names the `anchor`, the latest period, and the series it was counted over
+  (its populations). The frame is served as it was computed and nothing computes it again. A
+  card that draws other series than those has another latest period, so it is refused with
+  words that say to compute it anew.
+
+`RollingCards.admit` applies the rules to one `write_component` call.
 `harness.studio.clients.executor.McpExecutor` runs it on every write, the one
 call every card passes through: the orchestrator's `make_charts` and the Edit
 Card route.
 
 A create (an intent with a `frame_ref` and no `component_id`):
 
-1. On a rolling frame, `title_refusal` refuses a title naming one of the
-   frame's resolved periods (`frame_periods`): the recipe's latest period and
-   each window bound or filter year a rolling reference set. A year the plan
-   fixed, and any other number, may be named.
-2. On a rolling frame, `card_selection` keeps the dimensions of the card's
-   select that say which series count: one the frame's population already
-   binds, and one that lists fewer values than the frame's view holds for it.
-   A dimension pinned to the only value the frame holds narrows nothing.
-3. A selection that keeps nothing leaves the write as it is: the card draws the
-   frame its recipe describes, whose latest period was taken over the roots the
-   recipe names (its stored `anchor_roots` included), and a refresh takes it
-   over them again. Otherwise `dfo_analysis_engine.spec.rolling.anchor_populations`
-   builds the card's populations from the recipe's tree, that selection, and
-   the column names of each root frame the tree reads
-   (`common.apis.recipe.read_roots`). A root is read from the store under the
-   pair the recipe names it by, the pair dfo-apis' analysis runner gave it.
-   data-mcp registers a frame under a pair of its own, which agrees with the
-   runner's for the default rendering alone, so a root the store holds nothing
-   for under the runner's pair (one with columns, or one past the store's
-   retention) is read again at its dataset's latest stored version
-   (`data_mcp.get_data.version_path.read_recorded_root`) under the pair that read
-   names; a summed or cut root refuses there. A replay that follows takes that read
-   in place of its own. A card whose populations cannot be built is refused
-   `rolling_replay_refused`.
-4. Populations equal to the frame's own leave the write as it is. Otherwise the
-   recipe is replayed with them, which resolves the latest period again over
-   the tree's own rolling roots, runs the rolling steps on it, and gives the
-   new frame dfo-apis' analysis runner stored with its recipe. The write is
-   sent with that frame in place of the one it named, once the title has passed
-   the new frame's resolved periods too.
-5. An intent that itself states a relative period has its periods resolved by
+1. On a rolling frame, `title_refusal` refuses a title naming one of the frame's resolved
+   periods (`RollingFrame.periods`): the latest one, and each year counted back from it. A
+   year the plan fixed, and any other number, may be named.
+2. On a rolling `ops_` frame, a select that keeps other series than the frame's populations
+   (`card_selection`) is refused `rolling_replay_refused`.
+3. An intent that itself states a relative period has its periods resolved by
    the platform as it stores the card. `written_title_refusal` reads them from
    the stored card and refuses a title naming one, after the write: the
    platform then holds a revision that no canvas shows.
@@ -56,62 +41,13 @@ only for a patch that could break a rule: one that changes `select`, `window`
 or `change` (the members that can move the periods a card resolves), or whose
 title holds four digits in a row. Its title is held to the frame's resolved
 periods. A merged card that states a relative period is marked like a create
-that does (step 5): its title is judged after the write, against the periods
+that does (step 3): its title is judged after the write, against the periods
 the new revision resolved. A patch that changes none of those three members
 leaves those periods as the stored revision resolved them, so its title is
 also judged before the write, against the window and the `change.basis` the
 stored card resolved, and no revision is stored for a title that would be
-refused. A revise cannot move a card to another frame, so a select that counts
-other series is refused `rolling_select_needs_new_frame`, and the caller
-writes the merged intent as a new card.
-
-The first card on a rolling frame that names a selection reads those roots'
-column names: one store read for each, and a mint request to apis for each the
-store holds nothing for under the runner's pair. Names read through a mint of
-another version of a root's dataset are not kept, so the next card mints again.
-Cards written side by side on the frame share that read. One replay costs a
-mint request to apis for each root that read did not mint, one `resolve_anchor`
-call, one call of each rolling verb and of every verb above it (a population is
-part of an op-spec's identity, so each mints a new frame) on dfo-apis'
-analysis runner, and one read of the final frame's recipe.
-
-A replay's frame is kept, for the `MAX_REPLAYS_KEPT` most recently used, under
-the frame it was replayed from, the populations, and the dataset version the
-replay read each root at (`harness.cards.rolling.recipe_replay.Replayed.roots`),
-so a later card of the same series on that frame is written on it with no call.
-A card looks a replay up under the versions the frame's last replay read, or
-those of the roots it minted itself for their columns. Kept column names and
-kept replays serve cards for `KEPT_FOR_S`, so a dataset that moves is seen by
-the first card written that long after the read that last saw it, and a replay
-over the new version is kept under that version, not under the one it replaced.
-
-A replay that gave no frame is kept, so the cards drawn beside it on the same
-series are withheld without another attempt: for the wait the replay itself
-named when it ended `Pending` (a second or two, after which the runner answers
-the next attempt's finished steps from the frames it stored), and for
-`WITHHELD_FOR_S` when it was refused, ran past its hard stop, or had no
-replayer. A card's column read and its replay share one deadline of
-`CARD_REPLAY_DEADLINE_S`, however many roots the recipe has, and each is
-cancelled `_HARD_STOP_GRACE_S` after it, when the card also stops waiting. A
-card that joins a read or a replay another card started waits no longer than
-its own hard stop. A card that stops waiting on a replay at its hard stop holds
-the replay's series as a replay that ran past its hard stop does. A replay
-keeps its own frame or refusal, so one that ends after its cards stopped
-waiting still serves the next card. A column read that was refused or ran past
-its hard stop is held the same way, for `WITHHELD_FOR_S`, so the cards on that
-frame mint no root again until the hold lapses. A root whose dataset moved
-between its mint and its read is minted once more, as a replay is replayed once
-more, and a read whose root moved on both mints is held for the wait a replay
-that ends so names. Any other read that ended pending is tried again by the
-next card.
-
-Whether a frame rolls is read from its recipe alone (`RollingCards.frame`). The
-recipe is the one dfo-apis' analysis runner stored with the frame. A recipe at
-`common.apis.recipe.RECIPE_SCHEMA_VERSION` keeps its form under its pair, so what is
-read from it is kept. Any other may be rewritten under the same pair by dfo-apis'
-recipe migration, so it is read again on each write and nothing read from it is
-kept: a card withheld as `recipe_not_migrated` replays the migrated recipe once
-its wait has passed.
+refused. A select that keeps other series than a rolling `ops_` frame's is refused
+`rolling_select_needs_new_frame`.
 
 A card, created or revised, that states a relative period on a frame that
 does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
@@ -120,8 +56,10 @@ could never move. A definition with no end year, or of another kind, is drawn.
 
 Studio and `/mcp` read that window the same way, from stored objects any instance
 can read (`RollingCards.window`). A frame rests on the retrievals
-`RollingCards.retrievals` names: a dataset frame on its own mint record, and a
-derived frame on its recipe's roots. The window of a frame resting on one retrieval
+`RollingCards.retrievals` names: a dataset frame on its own mint record, and an
+`ops_` frame on its recipe's roots. A derived `/v2` dataset's definition states no window
+but its inputs, so one input's window is the frame's, and several give it none. The window
+of a frame resting on one retrieval
 is the `requested_window` of the definition that retrieval names, else of the
 definition under the frame's own `spec_id` when it has no record. The definition is
 the identity the definition store holds. On a miss, a record's definition is read from
@@ -155,72 +93,46 @@ import json
 import logging
 import re
 import time
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final, Literal, Protocol
+from http import HTTPStatus
+from typing import Any, Final, Literal
 
-import rfc8785
 from analysis_mcp.runner.derived import DerivedUnread
-from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
+from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError, LiveApisTransportError
 from common.apis.identity_view import identity_window as stated_window
-from common.apis.recipe import read_roots, recipe_migration
+from common.apis.recipe import recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
-from common.materialisation.records.record_lookup import record_lookup_client
+from common.materialisation.records.record_lookup import frame_lookup_client, record_lookup_client
 from common.materialisation.records.record_verdict import Verdict, frame_verdict
-from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
 from common.materialisation.stores.holder import get_store
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
-from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
-from data_mcp.get_data.version_path import RootRead, VersionPending, read_recorded_root
-from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from dfo_analysis_engine.spec.rolling import (
-    anchor_populations,
-    canonical_populations,
-    flat_populations,
-)
+from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populations
 from dfo_frame_grammar.grammar import parse_time_period
-from fastmcp.tools import ToolResult
 from pydantic import ValidationError
 
 from harness.cards.frames.derived import derived_recipe
-from harness.cards.rolling.recipe_replay import (
-    MintRoot,
-    Pending,
-    Refused,
-    Replayed,
-    minted_root_refusal,
-    recipe_refusal,
-    refusing_walk,
-    replay_stop,
-    retried_on_upstream_change,
-)
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
-from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 
 __all__ = [
     "CALLER_WAIT_RETRY_S",
-    "CARD_REPLAY_DEADLINE_S",
-    "KEPT_FOR_S",
     "MAX_FRAMES_KEPT",
-    "MAX_REPLAYS_KEPT",
-    "REPLAYS_BUSY_RETRY_S",
     "WINDOW_KEPT_S",
     "WINDOW_READ_LIMIT_S",
     "WINDOW_RETRY_S",
     "WINDOW_WAIT_S",
-    "WITHHELD_FOR_S",
     "AdmittedWrite",
-    "CardReplay",
     "CardWithheld",
     "ClosedWindow",
     "DrawnPeriods",
@@ -250,20 +162,17 @@ _TITLE_MESSAGE = (
     "move past when newer data arrives. Give it a title that leaves that period out."
 )
 _PENDING_MESSAGE = (
-    "The latest period of the series this card shows could not be worked out in time. "
+    "The latest period of the data this card shows could not be worked out in time. "
     "Asking again shortly may work."
 )
-_NOT_MIGRATED_MESSAGE = (
-    "The latest period of the series this card shows could not be worked out yet. "
-    "An operator step on the data service clears it."
-)
 _REFUSED_MESSAGE = (
-    "The latest period of the series this card shows could not be worked out, so the "
-    "card was not drawn."
+    "The latest period of the data this card shows could not be worked out, so the "
+    "card was not drawn. Compute it again, then draw the card on the new result."
 )
-_NOT_CONFIGURED_MESSAGE = (
-    "This deployment cannot work out the latest period of a card's own series, so the "
-    "card was not drawn."
+_OTHER_SERIES_MESSAGE = (
+    "This data was computed the earlier way, with its latest period worked out over other "
+    "series than the ones selected. Compute it again for the series wanted, then draw the "
+    "card on the new result."
 )
 _CLOSED_WINDOW_MESSAGE = (
     "This data is defined to end at {end_year}, so a period counted back from the latest "
@@ -275,8 +184,6 @@ _NEW_FRAME_MESSAGE = (
     "computed for, so the card cannot be changed in place."
 )
 
-# Seconds a card is told to wait when `max_replays` replays are running.
-REPLAYS_BUSY_RETRY_S: Final = 5.0
 # Seconds a frame's window, as `kept_window` read it, serves the calls that follow. A
 # frame's window is fixed when it is fetched, so this only bounds what is held.
 WINDOW_KEPT_S: Final = 60.0
@@ -287,42 +194,17 @@ WINDOW_READ_LIMIT_S: Final = 30.0
 WINDOW_WAIT_S: Final = 2.0
 # Seconds a card is told to wait when its frame's window could not be read.
 WINDOW_RETRY_S: Final = 5.0
-# Seconds a card is told to wait when its caller stopped waiting on the work it joined,
-# which runs on to its own deadline and serves the next call.
+# Seconds a card is told to wait when whether its frame rolls was not known in time.
 CALLER_WAIT_RETRY_S: Final = 5.0
-# The fewest seconds a caller must have left (its `deadline`) for its card to start or join
-# a column read or a replay: a mint is sent at once, and a caller below this leaves
-# before the first answer could arrive.
-MIN_CALLER_WAIT_S: Final = 2.0
-# Seconds one replay has before it starts no new step. A root mint starts only
-# with 25 s of it left (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`).
-CARD_REPLAY_DEADLINE_S: Final = 45.0
-# How long after its deadline a replay is cancelled. The deadline stops new
-# steps; this bounds the one already in flight.
-_HARD_STOP_GRACE_S: Final = 8.0
-# Seconds a replay that was refused, ran past its hard stop, or had no replayer
-# withholds the cards of its series without another attempt. That is longer than
-# one replay, so cards drawn beside it share it. A replay that ended `Pending` is
-# kept for its own `retry_after_s` instead.
-WITHHELD_FOR_S: Final = 90.0
-# Seconds a frame's kept root column names, and a kept replay, serve cards. A
-# replay mints its roots at their dataset's version then, so a dataset that moves
-# is seen by the first card written this long after the read that last saw it,
-# with no version call per card. Cards written in one turn fall well inside it.
-KEPT_FOR_S: Final = 300.0
 # Frame answers kept, least recently used out first. A rolling frame's entry
 # holds its whole recipe, which presentation-mcp caps at 1,000,000 encoded bytes
 # and which is a few thousand for a plan of a handful of steps.
 MAX_FRAMES_KEPT: Final = 128
-# Replayed frames kept, least recently used out first. An entry is two frame
-# pairs and one population list, under a kilobyte.
-MAX_REPLAYS_KEPT: Final = 1024
-
 _DERIVED_PREFIX = "ops_"
 _ROLLING = "rolling"
 # The refusal of a window read that may pass if repeated.
 _UNAVAILABLE = "service_unavailable"
-# Why a card or a window read met the process's shutdown (`common.service.lifecycle`).
+# Why a window read met the process's shutdown (`common.service.lifecycle`).
 _CLOSED = "the rolling cards are closed"
 # The codes of a window no stored object states.
 _FRAME_UNAVAILABLE = "frame_unavailable"
@@ -330,6 +212,8 @@ _INTEGRITY_FAILED = "frame_integrity_failed"
 _RECIPE_NOT_FOUND = "recipe_not_found"
 
 _YEAR = re.compile(r"\d{4}")
+# The members of a derived step that hold the name of a step or an input.
+_STEP_NAMES: Final = frozenset({"as", "input", "of"})
 # The members of a revise patch that can move the periods a card resolves.
 _PERIOD_MEMBERS: Final = frozenset({"select", "window", "change"})
 
@@ -465,14 +349,49 @@ def resolved_basis(envelope: object) -> Sequence[object] | None:
     return basis if isinstance(basis, list) else None
 
 
+def relative_offsets(steps: Iterable[Mapping[str, Any]]) -> frozenset[int]:
+    """The years the `steps` of a derived definition count against the latest one, each as its
+    distance from it, with 0 for the latest itself: `"latest"`, `{"latest": -3}`, and the
+    first of `{"last": 3}`. Empty for steps that name none."""
+    offsets: set[int] = set()
+
+    def walk(value: object, name: str = "") -> None:
+        if isinstance(value, Mapping):
+            if isinstance(back := value.get("latest"), int):
+                offsets.update((0, back))
+            if isinstance(last := value.get("last"), int):
+                offsets.update((0, 1 - last))
+            for key, member in value.items():
+                walk(member, key)
+        elif isinstance(value, list):
+            for member in value:
+                walk(member, name)
+        elif value == "latest" and name not in _STEP_NAMES:
+            offsets.add(0)
+
+    walk(list(steps))
+    return frozenset(offsets)
+
+
 @dataclass(frozen=True, kw_only=True)
 class RollingFrame:
-    """A derived frame whose recipe rolls: its pair, its recipe, and the
-    populations its latest period was taken over, in canonical form."""
+    """A calculated frame that rolls: its pair, the `periods` its relative years resolved to,
+    and for an `ops_` frame the `populations` its latest period was taken over, in canonical
+    form."""
 
     ref: FrameRef
-    recipe: Mapping[str, Any]
-    populations: list[dict[str, Any]]
+    periods: frozenset[str]
+    populations: Sequence[Mapping[str, Any]] = ()
+    # An `ops_` frame's recipe, whose roots are the retrievals it rests on.
+    recipe: Mapping[str, Any] | None = None
+
+    def bound(self) -> dict[str, set[str]]:
+        """The members the populations keep, by column."""
+        kept: dict[str, set[str]] = defaultdict(set)
+        for population in flat_populations(list(self.populations)):
+            for column, members in population["bindings"].items():
+                kept[column].update(map(str, members))
+        return dict(kept)
 
 
 def _rolling_populations(tree: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -522,37 +441,15 @@ def card_selection(
     return selection
 
 
-class CardReplay(Protocol):
-    """Replays a rolling recipe over other populations for `surface`, as
-    `harness.cards.rolling.recipe_replay.replay_recipe` does with `populations` and `minted`
-    given. `harness.studio.refresh.LiveRefresh.replay` is one."""
-
-    async def __call__(
-        self,
-        recipe: Mapping[str, Any],
-        *,
-        deadline: CallDeadline,
-        surface: str,
-        populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootRead | None],
-    ) -> Replayed | Pending | Refused: ...
-
-
 class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a refusal
     """A write is refused before it is sent. `refusal` is a harness refusal
     whose `message` says why in words for the person who asked. `held_for_s`
-    is how long a replay that ended this way is not attempted again."""
+    is how long to wait before the write is sent again, 0 for no wait."""
 
-    def __init__(self, refusal: dict[str, Any], *, held_for_s: float = WITHHELD_FOR_S) -> None:
+    def __init__(self, refusal: dict[str, Any], *, held_for_s: float = 0.0) -> None:
         self.refusal = refusal
         self.held_for_s = held_for_s
         super().__init__(refusal["message"])
-
-
-class _StillMoving(CardWithheld):
-    """A root's dataset moved on every mint of it the retry allowed
-    (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`). Its frame is held for
-    `held_for_s`, as a replay that ends the same way holds its series."""
 
 
 class ClosedWindow(CardWithheld):
@@ -620,80 +517,44 @@ class _Withheld:
     traceback holds outlive the raise."""
 
     refusal: dict[str, Any]
-    held_for_s: float
     # The recipe the refusal was found in, which a window read of the frame uses.
     recipe: Mapping[str, Any] | None = None
 
     def raised(self) -> CardWithheld:
         """A new `CardWithheld` carrying this refusal."""
-        return CardWithheld(self.refusal, held_for_s=self.held_for_s)
+        return CardWithheld(self.refusal)
 
 
-def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
-    """`rolling_replay_refused` for an engine walk of a stored recipe that raised
-    `exc` (`harness.cards.rolling.recipe_replay.refusing_walk`)."""
-    return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
+def _walk_withheld(exc: Exception) -> CardWithheld:
+    """`rolling_replay_refused` for a stored recipe whose tree could not be read."""
+    logger.error("a card was withheld: the tree of a stored recipe raised %r", exc, exc_info=exc)
+    return _refused_frame()
 
 
-def _closed_withheld() -> CardWithheld:
-    """The answer to a card that needs a read, a replay or a kept frame once the
-    process lifecycle's gate has shut, or whose column read or replay the shutdown
-    ended: pending, as for a caller that stopped waiting, so nothing is held against
-    the series."""
-    return _withheld(
-        HarnessCode.ROLLING_REPLAY_PENDING,
-        _PENDING_MESSAGE,
-        _CLOSED,
-        held_for_s=CALLER_WAIT_RETRY_S,
+def _refused_frame() -> CardWithheld:
+    return CardWithheld(
+        harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_REFUSED_MESSAGE)
     )
 
 
 def recipe_pending(cause: object) -> CardWithheld:
-    """The refusal of a card whose frame's recipe could not be read in time to tell
-    whether it rolls: `rolling_replay_pending`, to repeat after
-    `CALLER_WAIT_RETRY_S`, as a retryable recipe read refuses (`RollingCards.frame`)."""
+    """The refusal of a card whose frame's recipe or definition could not be read in time to
+    tell whether it rolls: `rolling_replay_pending`, to repeat after
+    `CALLER_WAIT_RETRY_S`, as a retryable read refuses (`RollingCards.frame`)."""
     logger.warning("whether %s rolls was not known in time", cause)
     refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_PENDING, message=_PENDING_MESSAGE)
     return CardWithheld(refusal, held_for_s=CALLER_WAIT_RETRY_S)
 
 
-def _withheld(
-    code: HarnessCode,
-    message: str,
-    cause: object,
-    *,
-    held_for_s: float = WITHHELD_FOR_S,
-    engine_fault: bool = False,
-) -> CardWithheld:
-    """The refusal `code` with `message`, the cause logged beside it. `engine_fault`
-    marks an exception out of the engine's walk other than its typed refusals, which
-    a stored tree the engine cannot read or an engine fault can both raise, and logs
-    it at error."""
-    if engine_fault:
-        logger.error(
-            "a card on a rolling frame was withheld as %s: the engine's walk raised "
-            "%r, an engine fault or unreadable stored tree",
-            code,
-            cause,
-            exc_info=cause if isinstance(cause, BaseException) else None,
-        )
-    else:
-        logger.warning("a card on a rolling frame was withheld as %s: %s", code, cause)
-    return CardWithheld(harness_refusal(code=code, message=message), held_for_s=held_for_s)
-
-
 @dataclass(frozen=True, kw_only=True)
 class AdmittedWrite:
     """A `write_component` call's arguments as they are to be sent.
-    `replayed_from` is the frame the intent named when the write was moved to a
-    frame replayed from it, whose provenance the new frame shares.
     `stored_card` is the card as the platform will store it (a revise's stored
     intent with the patch merged in), given when it states a relative period:
     its title is still to pass `written_title_refusal` against the periods the
     platform resolves as it stores it."""
 
     args: dict[str, Any]
-    replayed_from: dict[str, Any] | None = None
     stored_card: dict[str, Any] | None = None
 
 
@@ -743,27 +604,6 @@ ReadView = Callable[[Mapping[str, Any]], Awaitable[Mapping[str, Any] | None]]
 ReadStored = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 
 _FrameKey = tuple[str, str]
-_ReplayKey = tuple[str, str, bytes]
-# The dataset version each root of a recipe was read at, by its index in the
-# recipe's `roots`, `None` for a root not read (`harness.cards.rolling.recipe_replay.Replayed.roots`).
-_RootVersions = tuple[FrameRef | None, ...]
-
-
-def _replay_key(
-    frame: RollingFrame, populations: list[dict[str, Any]], *, roots: _RootVersions | None
-) -> _ReplayKey:
-    """What a replay of `frame`'s recipe over `populations` is kept under: the
-    frame's pair, the populations, and `roots`, the dataset version of each root
-    the replay read. Replays over other data are other replays. `roots` is `None`
-    for the key a replay runs under before any replay of the frame has said which
-    versions its roots are at; such a key keeps no frame, only the replay in flight
-    and a refusal's hold."""
-    versions = None if roots is None else [None if r is None else r.model_dump() for r in roots]
-    return (
-        frame.ref.spec_id,
-        frame.ref.content_version,
-        rfc8785.dumps({"populations": populations, "roots": versions}),
-    )
 
 
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
@@ -802,7 +642,7 @@ def _log_no_recipe(frame: FrameRef, exc: Exception) -> None:
 
 def _refuse_title(title: object, frame: RollingFrame) -> None:
     """Raise `CardWithheld` for a title naming one of `frame`'s resolved periods."""
-    if (refusal := title_refusal(title, frame_periods(frame.recipe))) is not None:
+    if (refusal := title_refusal(title, frame.periods)) is not None:
         raise CardWithheld(refusal)
 
 
@@ -872,7 +712,8 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     read from its dataset route (route 6, `GET /v2/datasets/{id}`,
     `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
     dfo-apis client, as an identity's `requested_window`
-    (`harness.plan.state.plan_slots.requested_window`). `None` when the process holds no
+    (`harness.plan.state.plan_slots.requested_window`). A derived dataset has the window of its
+    one input, and none over several. `None` when the process holds no
     client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
     other failed read."""
     client = record_lookup_client()
@@ -885,7 +726,55 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
+    if definition.get("steps"):
+        inputs = {str(source) for source in definition["inputs"].values()}
+        if len(inputs) > 1:
+            return _Stated(window=None)
+        return await _stored_dataset_window(inputs.pop())
     return _Stated(window=stated_window(definition))
+
+
+async def _held_as_derived(frame: FrameRef) -> bool | None:
+    """Whether the store holds `frame` with a trace that names a derivation, as a derived
+    dataset's does and no other's. `None` for a frame it does not hold or cannot read."""
+    try:
+        trace = await get_store().get_trace(frame)
+    except Exception:
+        # Broad on purpose: the store's failures belong to its backend.
+        logger.warning("frame %s unreadable", frame.spec_id, exc_info=True)
+        return None
+    return trace.derivation is not None if isinstance(trace, MaterialisationTrace) else None
+
+
+async def _moving_periods(
+    client: LiveApisClient, dataset_id: str, version_id: str
+) -> frozenset[str] | None:
+    """The periods the relative years of the derived dataset version resolved to, its rolling
+    inputs' own included. `None` for a base dataset, and for a calculation that names no
+    relative year and reads no such one.
+
+    Raises:
+        LiveApisError: dfo-apis did not serve the dataset or the version.
+    """
+    definition = await client.read_dataset_definition(dataset_id=dataset_id)
+    if not (steps := definition.get("steps")):
+        return None
+    facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
+    built = facts.get("inputs") or {}
+    read = await asyncio.gather(
+        *(
+            _moving_periods(client, str(source), str(built[name]))
+            for name, source in definition["inputs"].items()
+            if name in built
+        )
+    )
+    moving = [periods for periods in read if periods is not None]
+    offsets = relative_offsets(steps)
+    if not offsets and not moving:
+        return None
+    latest = str((facts.get("resolved_periods") or {}).get("period") or "")
+    own = {str(int(latest) + offset) for offset in offsets} if latest.isdecimal() else set()
+    return frozenset(own).union(*moving)
 
 
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
@@ -911,82 +800,33 @@ def _drawn_frame(ref: Mapping[str, Any]) -> FrameRef | str | None:
 class RollingCards:
     """The rolling-card rules for every write of one process. See the module docstring.
 
-    It remembers four things, each bounded. What a frame pair is, rolling or
-    not, for `MAX_FRAMES_KEPT` pairs whose recipe is migrated. The column names
-    of each such frame's roots, and the dataset versions the last replay of the
-    frame read its roots at, for `KEPT_FOR_S` and `MAX_FRAMES_KEPT` frames. The
-    frame a recipe replayed to for given populations and root versions
-    (`_replay_key`), for `KEPT_FOR_S` and `MAX_REPLAYS_KEPT` replays: a card
-    whose populations and frame's root versions match is written on that frame
-    with no call, and any other replays. And each replay that gave no frame, for
-    the wait its `CardWithheld` carries.
+    It remembers what a frame pair is, rolling or not, for `MAX_FRAMES_KEPT` pairs whose
+    recipe or definition no later write changes, and the window of each frame a card with a
+    relative period was judged on, for `WINDOW_KEPT_S`.
 
-    Its window reads, column reads and replays run as shared work
-    (`common.service.flight.SingleFlight`), so cards written side by side share
-    each. The work names no conversation, since other conversations may join it,
-    and serves the surface the rules were built for (`shared_work_context`). It is
-    shielded, so a caller that goes away leaves it to the others waiting on it, and
-    a mint it sent keeps its answer; the work ends itself at its own hard stop. Its
-    exception is marked read when it ends, since every caller may have gone by then.
-    The process lifecycle keeps the work and its shutdown ends it
-    (`common.service.lifecycle.LIFECYCLE`).
-
-    Once the lifecycle's gate has shut, a card that needs no shared work goes through:
-    a write whose intent is no mapping, a card on a dataset frame stating no relative
-    period, a revise whose patch can break no rule, and `frame` of a dataset frame. Each
-    entry reads the gate just before it first needs shared work, and answers closed
-    when it is shut: `frame` before it looks up a derived frame's kept recipe,
-    `kept_window` before it looks up a kept window, `admit` before a revise reads the
-    stored card and before a rolling card reads its frame's view.
-
-    A write that passed a check before the gate shut and was waiting at an await
-    (a recipe read, the stored card, the frame's view, a replay or a column read) goes
-    on only through steps that look up nothing kept here, and its replay or column read
-    may still finish and keep its answer. Such a write is sent when its card is drawn on
-    the frame it names, or is a revise of a card on a dataset frame stating no relative
-    period. A later `frame` of a derived frame (the replay's target, or the frame of the
-    revised card) answers closed, so that write is withheld pending after its replay
-    has finished, and a later `kept_window` answers `WindowUnread`. No write starts or
-    joins work once the gate has shut, since every `SingleFlight` reads the gate as
-    well.
+    Its window reads run as shared work (`common.service.flight.SingleFlight`), so cards
+    written side by side share each. The work names no conversation, since other
+    conversations may join it, and serves the surface the rules were built for
+    (`shared_work_context`). It is shielded, so a caller that goes away leaves it to the
+    others waiting on it. The process lifecycle keeps the work and its shutdown ends it
+    (`common.service.lifecycle.LIFECYCLE`); a window read once its gate has shut answers
+    `WindowUnread`.
     """
 
     def __init__(
         self,
         *,
-        replay: CardReplay | None,
-        mint_root: MintRoot = read_recorded_root,
-        deadline_s: float = CARD_REPLAY_DEADLINE_S,
         clock: Callable[[], float] = time.monotonic,
         surface: str = STUDIO_SURFACE,
-        max_replays: int | None = None,
     ) -> None:
-        """Build it over its dependencies.
-
-        Args:
-            replay: Replays a recipe over other populations. `None` withholds
-                every card that needs a replay.
-            mint_root: Mints a recipe's root again, for the frame its columns are
-                read from when the store holds none under the recipe's pair.
-            deadline_s: Seconds a card's column read and replay have together.
-            clock: Times those deadlines, and how long a replay that gave no
-                frame is remembered.
-            surface: The delivery surface a replay, and the work it joins, is run
-                for: Studio's, or `/mcp`'s (`common.service.caller.MCP_SURFACE`).
-            max_replays: The most replays running at once, `None` for no bound. A
-                card that would start another is withheld as pending for
-                `REPLAYS_BUSY_RETRY_S`.
-        """
+        """Build it for the delivery `surface` its reads name: Studio's, or `/mcp`'s
+        (`common.service.caller.MCP_SURFACE`). `clock` times how long a window is kept."""
         self._surface = surface
-        self._max_replays = max_replays
-        self._replay = replay
-        self._mint_root = mint_root
-        self._deadline_s = deadline_s
         self._clock = clock
-        # What a pair was found to be: its rolling frame, `None` for one that does
-        # not roll, or the refusal of a rolling recipe that carries no anchor
-        # (`_Withheld`), for a pair whose recipe is migrated (`_settled`), whose
-        # form no later read changes.
+        # What a pair was found to be: its rolling frame, `None` or `_Fixed` for one that
+        # does not roll, or the refusal of a rolling recipe that carries no anchor
+        # (`_Withheld`), for a `/v2` version and for a pair whose recipe is migrated
+        # (`_settled`), whose form no later read changes.
         self._frames: OrderedDict[_FrameKey, RollingFrame | _Withheld | _Fixed | None] = (
             OrderedDict()
         )
@@ -1001,51 +841,26 @@ class RollingCards:
         self._window_flights: SingleFlight[_FrameKey, Mapping[str, Any] | None] = SingleFlight(
             on_failure=None
         )
-        # Each frame's root column names, with when they stop serving cards.
-        self._root_columns: dict[_FrameKey, tuple[float, list[frozenset[str]]]] = {}
-        # The dataset versions the last replay of each frame read its roots at.
-        self._root_versions: OrderedDict[_FrameKey, _RootVersions] = OrderedDict()
-        # Each frame whose column read was refused, with its refusal and when it
-        # may be tried again.
-        self._unread: dict[_FrameKey, tuple[float, dict[str, Any]]] = {}
-        # Column reads in flight, so cards written side by side share one.
-        self._reading: SingleFlight[
-            _FrameKey, tuple[list[frozenset[str]], list[RootRead | None]]
-        ] = SingleFlight(on_failure=None)
-        # Each replay's frame, with when it stops serving cards.
-        self._replayed: OrderedDict[_ReplayKey, tuple[float, FrameRef]] = OrderedDict()
-        # Each replay that gave no frame, with its refusal and when it may be tried again.
-        self._withheld: dict[_ReplayKey, tuple[float, dict[str, Any]]] = {}
-        # Replays in flight, so cards written side by side share one.
-        self._running: SingleFlight[_ReplayKey, FrameRef] = SingleFlight(on_failure=None)
 
     async def frame(self, ref: Mapping[str, Any]) -> RollingFrame | None:
         """The rolling frame held under `ref`, or `None` for a frame that cannot roll.
 
-        A dataset frame, a derived frame of fixed periods, and a derived frame
-        with no recipe to be had (`_recipe_of`) all answer `None`: none of them is
-        replayed when data moves, so a card on one shows the periods it was
-        written with.
+        A base dataset's frame, a calculated frame of fixed periods, and an `ops_` frame
+        with no recipe to be had (`_recipe_of`) all answer `None`: a card on one shows the
+        periods it was written with.
 
         Raises:
             CardWithheld: `rolling_replay_pending` when dfo-apis failed a read of the
-                frame's recipe that may succeed if tried again (`DerivedUnread` with
-                `retryable`), so whether the frame rolls is not known, and
-                `rolling_replay_refused` for a recipe whose tree rolls and that
-                carries no anchor, which dfo-apis' runner never stores, or whose
-                tree the engine cannot read. `rolling_replay_pending` too for a
-                derived frame once the process lifecycle's gate has shut, checked
-                before its kept recipe is looked up (`_closed_withheld`); a dataset
-                frame still answers `None`.
+                frame's recipe or definition that may succeed if tried again, so whether the
+                frame rolls is not known, and `rolling_replay_refused` for a recipe whose
+                tree rolls and that carries no anchor, which dfo-apis' runner never stores,
+                or whose tree the engine cannot read.
         """
-        if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
-            return None
         frame = _drawn_frame(ref)
         if not isinstance(frame, FrameRef):
-            # No store holds a frame under a pair of another form.
+            # No store holds a frame under a pair of another form, and a dataset named with
+            # no version is one the platform picks as it draws.
             return None
-        if not LIFECYCLE.admitting:
-            raise _closed_withheld()
         key = (frame.spec_id, frame.content_version)
         if key in self._frames:
             self._frames.move_to_end(key)
@@ -1053,18 +868,51 @@ class RollingCards:
             if isinstance(held, _Withheld):
                 raise held.raised()
             return None if isinstance(held, _Fixed) else held
+        if frame.spec_id.startswith(_DERIVED_PREFIX):
+            return await self._recipe_frame(frame)
+        return await self._version_frame(frame)
+
+    async def _version_frame(self, frame: FrameRef) -> RollingFrame | None:
+        """`frame` of a `spec_` pair, from its dataset's definition and its version's facts.
+        A frame the store holds as a base dataset's is known from its trace, with no read of
+        dfo-apis. One it holds nothing of is asked about only where the process serves a
+        durable frame store (`frame_lookup_client`), as its mint record is."""
+        derived = await _held_as_derived(frame)
+        client = frame_lookup_client() if derived is None else record_lookup_client()
+        if client is None:
+            return None
+        key = (frame.spec_id, frame.content_version)
+        if derived is False:
+            self._keep(key, None)
+            return None
+        try:
+            periods = await _moving_periods(client, frame.spec_id, frame.content_version)
+        except LiveApisError as exc:
+            if exc.status == HTTPStatus.NOT_FOUND:
+                return None
+            if _unread_code(exc, f"the calculation of {frame.spec_id}") == _UNAVAILABLE:
+                raise recipe_pending(frame.spec_id) from exc
+            return None
+        found = None if periods is None else RollingFrame(ref=frame, periods=periods)
+        self._keep(key, found)
+        return found
+
+    def _keep(self, key: _FrameKey, found: RollingFrame | _Withheld | _Fixed | None) -> None:
+        self._frames[key] = found
+        while len(self._frames) > MAX_FRAMES_KEPT:
+            self._frames.popitem(last=False)
+
+    async def _recipe_frame(self, frame: FrameRef) -> RollingFrame | None:
+        """`frame` of an `ops_` pair, from the recipe dfo-apis' analysis runner stored with
+        it. One dfo-apis' recipe migration may still rewrite is read again on each write."""
+        key = (frame.spec_id, frame.content_version)
         try:
             recipe = await _recipe_of(frame)
         except DerivedUnread as exc:
             if exc.retryable:
                 # The same read may succeed shortly, so whether the frame rolls is
                 # unknown, and a card written now would be fixed or refused wrongly.
-                raise _withheld(
-                    HarnessCode.ROLLING_REPLAY_PENDING,
-                    _PENDING_MESSAGE,
-                    exc,
-                    held_for_s=CALLER_WAIT_RETRY_S,
-                ) from exc
+                raise recipe_pending(frame.spec_id) from exc
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             # An empty recipe records that dfo-apis holds none (`recipe_not_found`), so the
@@ -1074,32 +922,23 @@ class RollingCards:
             return None
         found: RollingFrame | _Withheld | None = None
         try:
-            with refusing_walk(_walk_withheld):
-                # A tree with no rolling op-spec carries no population.
-                populations = _rolling_populations(recipe["tree"])
-        except CardWithheld as withheld:
-            # Kept like any refusal of the frame, for a migrated recipe (`_settled`).
-            found = _Withheld(
-                refusal=withheld.refusal, held_for_s=withheld.held_for_s, recipe=recipe
-            )
-        else:
-            if populations and recipe["anchor"] is None:
-                refused = _withheld(
-                    HarnessCode.ROLLING_REPLAY_REFUSED,
-                    _REFUSED_MESSAGE,
-                    f"the rolling recipe of {frame.spec_id} at {frame.content_version} "
-                    "has no anchor",
-                )
-                found = _Withheld(
-                    refusal=refused.refusal, held_for_s=refused.held_for_s, recipe=recipe
+            # A tree with no rolling op-spec carries no population.
+            populations = _rolling_populations(recipe["tree"])
+            if populations and recipe["anchor"] is not None:
+                found = RollingFrame(
+                    ref=frame,
+                    periods=frame_periods(recipe),
+                    populations=populations,
+                    recipe=recipe,
                 )
             elif populations:
-                found = RollingFrame(ref=frame, recipe=recipe, populations=populations)
+                logger.warning("the rolling recipe of %s has no anchor", frame.spec_id)
+                found = _Withheld(refusal=_refused_frame().refusal, recipe=recipe)
+        except Exception as exc:
+            # Broad on purpose: the tree is stored JSON that any member of can be unreadable.
+            found = _Withheld(refusal=_walk_withheld(exc).refusal, recipe=recipe)
         if _settled(recipe):
-            self._frames[key] = _Fixed(recipe=recipe) if found is None else found
-            while len(self._frames) > MAX_FRAMES_KEPT:
-                dropped, _ = self._frames.popitem(last=False)
-                self._root_columns.pop(dropped, None)
+            self._keep(key, _Fixed(recipe=recipe) if found is None else found)
         elif not isinstance(found, RollingFrame):
             # Read again on every call, so kept only for the call that is reading it. A
             # refusal of the recipe keeps it too: a card that gets past it, a revise of the
@@ -1207,7 +1046,7 @@ class RollingCards:
         recipe = self.fixed_recipe(ref)
         if recipe is None:
             with contextlib.suppress(CardWithheld):
-                if (rolling := await self.frame(ref)) is not None:
+                if (rolling := await self.frame(ref)) is not None and rolling.recipe is not None:
                     return self._roots(spec_id, rolling.recipe)
             recipe = self.fixed_recipe(ref)
         if recipe is None:
@@ -1404,7 +1243,6 @@ class RollingCards:
         *,
         read_view: ReadView,
         read_stored: ReadStored,
-        deadline: CallDeadline | None = None,
     ) -> AdmittedWrite:
         """The arguments to send for the `write_component` call `args`.
 
@@ -1412,17 +1250,9 @@ class RollingCards:
             args: The call's arguments: `intent`, and `component_id` on a revise.
             read_view: Reads a frame's view (`describe_frame`).
             read_stored: Reads a component's stored intent (`describe_component`).
-            deadline: The instant the caller's whole call must end by, less whatever it
-                keeps for the write that follows, `None` for no bound but the card's own.
-                The card waits on a replay no later than this, so every await the caller
-                made before the call counts against it.
 
         Raises:
-            CardWithheld: A rule refuses the write. Nothing is to be sent. Once the
-                process lifecycle's gate has shut, a write that needs shared work is
-                withheld pending (`_closed_withheld`, or `WindowUnread` from
-                `kept_window`) before its first read or kept-cache lookup, as the class
-                docstring states; one that needs none goes through.
+            CardWithheld: A rule refuses the write. Nothing is to be sent.
         """
         intent = args.get("intent")
         if not isinstance(intent, Mapping):
@@ -1434,7 +1264,6 @@ class RollingCards:
                 intent,
                 read_view=read_view,
                 read_stored=read_stored,
-                deadline=deadline,
             )
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(card))
         ref = intent.get("frame_ref")
@@ -1443,25 +1272,13 @@ class RollingCards:
             await self._refuse_closed_window(intent)
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
         _refuse_title(intent.get("title"), frame)
-        if not LIFECYCLE.admitting:
-            raise _closed_withheld()
-        target = await self._frame_for(
-            frame,
-            select=intent.get("select") or {},
-            view=await read_view(frame.ref.model_dump()),
-            deadline=deadline,
-        )
-        if target == frame.ref:
-            return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
-        # The card is drawn on the replayed frame, whose periods may be others.
-        replayed = await self.frame(target.model_dump())
-        if replayed is not None:
-            _refuse_title(intent.get("title"), replayed)
-        return AdmittedWrite(
-            args={**args, "intent": {**intent, "frame_ref": target.model_dump()}},
-            replayed_from=frame.ref.model_dump(),
-            stored_card=_resolved_later(intent),
-        )
+        if await self._draws_other_series(frame, intent.get("select"), read_view=read_view):
+            raise CardWithheld(
+                harness_refusal(
+                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_OTHER_SERIES_MESSAGE
+                )
+            )
+        return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
 
     async def written[T](
         self,
@@ -1471,7 +1288,6 @@ class RollingCards:
         read_stored: ReadStored,
         send: Callable[[AdmittedWrite], Awaitable[T]],
         drawn: Callable[[T], DrawnPeriods | None],
-        deadline: CallDeadline | None = None,
         log: logging.Logger = logger,
     ) -> T:
         """Write the card of `args` under the rules, and return what `send` answered:
@@ -1491,7 +1307,6 @@ class RollingCards:
             read_stored: As `admit`.
             send: Sends the admitted write and answers.
             drawn: The periods the card `send` stored was drawn on.
-            deadline: As `admit`.
             log: The logger a refusal after the write is logged on, the caller's own.
 
         Raises:
@@ -1501,7 +1316,6 @@ class RollingCards:
             args,
             read_view=read_view,
             read_stored=read_stored,
-            deadline=deadline,
         )
         answer = await send(admitted)
         card = admitted.stored_card
@@ -1531,7 +1345,6 @@ class RollingCards:
         *,
         read_view: ReadView,
         read_stored: ReadStored,
-        deadline: CallDeadline | None,
     ) -> Mapping[str, Any] | None:
         """Refuse the revise `patch` of `component_id` when the card it leaves
         breaks a rule, and return that card: the stored intent with `patch`
@@ -1544,8 +1357,6 @@ class RollingCards:
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
             return None
-        if not LIFECYCLE.admitting:
-            raise _closed_withheld()
         body = await read_stored(component_id)
         stored = body.get("stored_intent") if body is not None else None
         if body is None or not isinstance(stored, Mapping):
@@ -1583,13 +1394,7 @@ class RollingCards:
                 raise CardWithheld(refusal)
         if frame is None or merged.get("select") == stored.get("select"):
             return merged
-        target = await self._frame_for(
-            frame,
-            select=merged.get("select") or {},
-            view=await read_view(frame.ref.model_dump()),
-            deadline=deadline,
-        )
-        if target != frame.ref:
+        if await self._draws_other_series(frame, merged.get("select"), read_view=read_view):
             raise CardWithheld(
                 harness_refusal(
                     code=HarnessCode.ROLLING_SELECT_NEEDS_NEW_FRAME, message=_NEW_FRAME_MESSAGE
@@ -1597,612 +1402,17 @@ class RollingCards:
             )
         return merged
 
-    async def _frame_for(
-        self,
-        frame: RollingFrame,
-        *,
-        select: Mapping[str, Any],
-        view: Mapping[str, Any] | None,
-        deadline: CallDeadline | None,
-    ) -> FrameRef:
-        """The pair a card with `select` is written on: `frame`'s own, or that of
-        its recipe replayed over the series the card draws.
-
-        The roots' column read and the replay share one deadline of `deadline_s`,
-        and the card stops waiting on them `_HARD_STOP_GRACE_S` after it. That work
-        serves every card of the series, so its deadline does not depend on the caller.
-        With `deadline`, the card stops waiting when it passes, at the
-        latest and answers pending without a hold; the work goes on, and a later call
-        joins it or its kept answer. A `deadline` under `MIN_CALLER_WAIT_S` away answers
-        pending where a read or replay would start or be joined, so a card whose
-        answer is kept is written.
-
-        Raises:
-            CardWithheld: The card's populations cannot be built, a root frame
-                cannot be read for its columns, the replay gave no frame, the card
-                waited past its hard stop, its caller stopped waiting, or the
-                process's shutdown ended the work or shut the gate first.
-        """
-        selection = self._selection(frame, select=select, view=view or {})
-        if not selection:
-            # The card draws the series the frame's recipe describes.
-            return frame.ref
-        within_s = None if deadline is None else deadline.remaining()
-        # The work the card joins runs on its own deadline, whoever started it.
-        work = CallDeadline.after(self._deadline_s, clock=self._clock)
-        work_s = work.remaining() + _HARD_STOP_GRACE_S
-        caller_bound = within_s is not None and within_s < work_s
-        # The key the replay runs under, its populations and the card's root mints,
-        # once the card reaches the replay.
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]] = []
-        try:
-            async with asyncio.timeout(within_s if caller_bound else work_s):
-                return await self._frame_within(
-                    frame, selection=selection, deadline=work, reached=reached, caller=deadline
-                )
-        except TimeoutError as exc:
-            if reached and (
-                replayed := self._kept_replay(frame, reached[0][1], minted=reached[0][2])
-            ):
-                # The replay kept its frame as the card stopped waiting on it.
-                return replayed
-            if caller_bound:
-                # Only the caller stopped waiting. The work goes on and keeps its
-                # answer for the next call, so nothing is held against it.
-                raise _withheld(
-                    HarnessCode.ROLLING_REPLAY_PENDING,
-                    _PENDING_MESSAGE,
-                    "the caller stopped waiting",
-                    held_for_s=CALLER_WAIT_RETRY_S,
-                ) from exc
-            withheld = _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                "the card waited past its hard stop",
-            )
-            # The replay or the column read ends at the same instant, so the hold
-            # does not wait on which of the two timers fires first. A replay that
-            # was refused at that instant keeps its own hold.
-            if reached:
-                self._check_hold(self._withheld, reached[0][0])
-                self._hold(self._withheld, reached[0][0], withheld)
-            else:
-                self._hold(self._unread, (frame.ref.spec_id, frame.ref.content_version), withheld)
-            raise withheld from exc
-
-    async def _frame_within(
-        self,
-        frame: RollingFrame,
-        *,
-        selection: Mapping[str, list[str]],
-        deadline: CallDeadline,
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]],
-        caller: CallDeadline | None,
-    ) -> FrameRef:
-        """`_frame_for` once the card's selection counts, inside `deadline`. The
-        replay's key, populations and root mints are put in `reached` before the
-        replay is awaited. `caller` is the caller's own deadline, which a read or replay
-        the card would start or join must leave `MIN_CALLER_WAIT_S` of."""
-        pair = (frame.ref.spec_id, frame.ref.content_version)
-        if not self._columns_kept(pair):
-            # A refusal held for the frame's column read answers before any check of the
-            # caller's time or of the replays running, as it answers a card that waits. A
-            # card that finds the names kept needs no read, so the hold does not bind it.
-            self._check_hold(self._unread, pair)
-            self._check_caller_time(caller)
-        self._check_replay_room(frame)
-        root_columns, minted = await self._columns(frame, deadline=deadline)
-        populations = self._populations(frame, selection=selection, root_columns=root_columns)
-        if populations == frame.populations:
-            return frame.ref
-        if (kept := self._kept_replay(frame, populations, minted=minted)) is not None:
-            return kept
-        key = _replay_key(frame, populations, roots=self._known_roots(frame, minted=minted))
-        self._check_hold(self._withheld, key)
-        if (
-            self._max_replays is not None
-            and key not in self._running
-            and len(self._running) >= self._max_replays
-        ):
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                f"{len(self._running)} replays are running",
-                held_for_s=REPLAYS_BUSY_RETRY_S,
-            )
-        self._check_caller_time(caller)
-        reached.append((key, populations, minted))
-        # Shared with every card written side by side that needs the same replay.
-        try:
-            return await self._running.join(
-                key,
-                lambda: self._replay_kept(
-                    frame, populations, key=key, minted=minted, deadline=deadline
-                ),
-                context=lambda: shared_work_context(surface=self._surface),
-            )
-        except FlightClosedError as exc:
-            raise _closed_withheld() from exc
-
-    def _check_replay_room(self, frame: RollingFrame) -> None:
-        """Refuse a card pending before its column read when `max_replays` replays are
-        running, none of them of `frame`, and the read would be new work: its names are
-        not kept (or their keeping has lapsed) and no read of them is in flight. Until
-        the names are read it is not known whether the card needs a replay, so a card
-        that finds them kept, which `_frame_within` then holds to the bound only where
-        its replay would start, or that joins work already running, passes.
-
-        Raises:
-            CardWithheld: As `_frame_within` refuses a replay past the bound.
-        """
-        pair = (frame.ref.spec_id, frame.ref.content_version)
-        if (
-            self._max_replays is None
-            or len(self._running) < self._max_replays
-            or any(key[:2] == pair for key in self._running)
-            or pair in self._reading
-            or self._columns_kept(pair)
-        ):
-            return
-        raise _withheld(
-            HarnessCode.ROLLING_REPLAY_PENDING,
-            _PENDING_MESSAGE,
-            f"{len(self._running)} replays are running",
-            held_for_s=REPLAYS_BUSY_RETRY_S,
-        )
-
     @staticmethod
-    def _check_caller_time(caller: CallDeadline | None) -> None:
-        """Refuse a card pending, holding nothing, when `caller` has under
-        `MIN_CALLER_WAIT_S` left: a read or replay it would start or join cannot answer
-        before the caller leaves, and the card whose answer is kept never reaches here.
-
-        Raises:
-            CardWithheld: `rolling_replay_pending`.
-        """
-        if caller is not None and (left := caller.remaining()) < MIN_CALLER_WAIT_S:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                f"the caller had {left:.1f}s left",
-                held_for_s=CALLER_WAIT_RETRY_S,
-            )
-
-    def _columns_kept(self, pair: _FrameKey) -> bool:
-        """Whether the column names of the frame `pair` are kept and still serve cards."""
-        held = self._root_columns.get(pair)
-        return held is not None and self._clock() < held[0]
-
-    def _known_roots(
-        self, frame: RollingFrame, *, minted: Sequence[RootRead | None]
-    ) -> _RootVersions | None:
-        """The dataset versions a replay of `frame` would read its roots at, as far as
-        this process knows: those the last replay of the frame read
-        (`_root_versions`), with each root the card minted for its columns at the
-        version that mint gave, which the replay takes in place of its own. `None`
-        while no replay of the frame has read them and the card minted no root."""
-        held = self._root_versions.get((frame.ref.spec_id, frame.ref.content_version))
-        given = {index: root.dataset for index, root in enumerate(minted) if root is not None}
-        if not given:
-            return held
-        count = len(frame.recipe["roots"])
-        if held is None or len(held) != count:
-            if set(given) != set(read_roots(frame.recipe["tree"])):
-                return None
-            held = (None,) * count
-        return tuple(given.get(index, version) for index, version in enumerate(held))
-
-    def _kept_replay(
-        self,
-        frame: RollingFrame,
-        populations: list[dict[str, Any]],
-        *,
-        minted: Sequence[RootRead | None],
-    ) -> FrameRef | None:
-        """The frame a replay of `frame` over `populations` gave, kept under the root
-        versions a replay would read now (`_known_roots`) and for no longer than
-        `KEPT_FOR_S`; `None` when none is kept."""
-        roots = self._known_roots(frame, minted=minted)
-        if roots is None:
-            return None
-        key = _replay_key(frame, populations, roots=roots)
-        if (kept := self._replayed.get(key)) is None:
-            return None
-        until, replayed = kept
-        if self._clock() >= until:
-            del self._replayed[key]
-            return None
-        self._replayed.move_to_end(key)
-        return replayed
-
-    def _check_hold[K](self, holds: dict[K, tuple[float, dict[str, Any]]], key: K) -> None:
-        """Raise the refusal `holds` keeps under `key` while its hold lasts.
-
-        Raises:
-            CardWithheld: `holds` holds `key` and its hold has not lapsed.
-        """
-        if (held := holds.get(key)) is not None:
-            if self._clock() < held[0]:
-                raise CardWithheld(held[1])
-            del holds[key]
-
-    def _hold[K](
-        self, holds: dict[K, tuple[float, dict[str, Any]]], key: K, withheld: CardWithheld
-    ) -> None:
-        """Keep `withheld` in `holds` under `key` for its `held_for_s`."""
-        now = self._clock()
-        # Refusals whose wait has passed go, so the map holds only live ones.
-        for lapsed in [kept for kept, held in holds.items() if held[0] <= now]:
-            del holds[lapsed]
-        holds[key] = (now + withheld.held_for_s, withheld.refusal)
-
-    @staticmethod
-    def _selection(
-        frame: RollingFrame, *, select: Mapping[str, Any], view: Mapping[str, Any]
-    ) -> dict[str, list[str]]:
-        """The dimensions of the card's `select` that say which series count."""
-        # The columns some population narrows, those on each side of a pairing included.
-        bound = frozenset(
-            column
-            for population in flat_populations(frame.populations)
-            for column in population["bindings"]
-        )
-        return card_selection(select, view=view, bound=bound)
-
-    @staticmethod
-    def _populations(
-        frame: RollingFrame,
-        *,
-        selection: Mapping[str, list[str]],
-        root_columns: list[frozenset[str]],
-    ) -> list[dict[str, Any]]:
-        with refusing_walk(_walk_withheld):
-            return anchor_populations(
-                frame.recipe["tree"],
-                frame.recipe["roots"],
-                root_columns=root_columns,
-                selection=selection,
-            )
-
-    async def _columns(
-        self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
-        """The column names of each root frame of `frame`'s recipe, indexed by root
-        as `anchor_populations` reads them, and the roots that read minted
-        (`_read_columns`). The names are read once for each rolling frame whose
-        recipe is migrated (`_settled`) and on every call for any other. Once the
-        names are kept no root is minted, and none is returned. Cards written side
-        by side on the frame share one read."""
-        key = (frame.ref.spec_id, frame.ref.content_version)
-        if (held := self._root_columns.get(key)) is not None:
-            until, columns = held
-            if self._clock() < until:
-                return columns, []
-            del self._root_columns[key]
-        self._check_hold(self._unread, key)
-        # Shared with every card written side by side on the frame.
-        try:
-            return await self._reading.join(
-                key,
-                lambda: self._read_columns(frame, deadline=deadline),
-                context=lambda: shared_work_context(surface=self._surface),
-            )
-        except FlightClosedError as exc:
-            raise _closed_withheld() from exc
-
-    async def _read_columns(
-        self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
-        """Read the column names of the roots `frame`'s recipe tree reads
-        (`common.apis.recipe.read_roots`), with the mint of each root that was minted
-        to read them. Both lists hold one entry for each root of the recipe, in
-        its `roots` order: no columns and no mint for a root the tree does not
-        read, such as one only its `anchor_roots` name, which `anchor_populations`
-        never reads, so an expired one refuses no card.
-
-        The names are kept for the frame when its recipe is migrated (`_settled`)
-        and no root was minted under another version of its dataset than its
-        record names. A read that was refused, or ran past its hard stop, holds
-        the frame for `WITHHELD_FOR_S`, so no card on it sends the same mints
-        again until the hold lapses. A read whose root moved on every mint the
-        retry allowed (`_StillMoving`) holds it for the wait that names. Any
-        other read that ended pending is tried again by the next card.
-
-        Raises:
-            CardWithheld: A root cannot be read (`_read_root`), the read ran past
-                its hard stop, or any root ended pending.
-        """
-        key = (frame.ref.spec_id, frame.ref.content_version)
-        try:
-            async with asyncio.timeout(deadline.remaining() + _HARD_STOP_GRACE_S):
-                columns, minted, current = await self._read_roots(frame, deadline=deadline)
-        except CardWithheld as withheld:
-            if withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED or isinstance(
-                withheld, _StillMoving
-            ):
-                self._hold(self._unread, key, withheld)
-            raise
-        except TimeoutError as exc:
-            withheld = _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                "a root read ran past its hard stop",
-            )
-            self._hold(self._unread, key, withheld)
-            raise withheld from exc
-        if current and _settled(frame.recipe):
-            self._root_columns[key] = (self._clock() + KEPT_FOR_S, columns)
-        return columns, minted
-
-    async def _read_roots(
-        self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootRead | None], bool]:
-        """`_read_columns`' two lists, and whether every root minted for them
-        names the version of its dataset its record names.
-
-        Roots are read one after another. A root that ends pending leaves the read
-        going, so one read requests every root it lacks, and the read is
-        pending once all are sent. A recipe the replay refuses before any mint
-        (`harness.cards.rolling.recipe_replay.recipe_refusal`) mints no root: the first root the
-        store lacks withholds the card as its replay would.
-        """
-        roots = frame.recipe["roots"]
-        refused = recipe_refusal(frame.recipe)
-        columns: list[frozenset[str]] = [frozenset()] * len(roots)
-        minted: list[RootRead | None] = [None] * len(roots)
-        current = True
-        pending: list[str] = []
-        read = sorted(read_roots(frame.recipe["tree"]))
-        for index in read:
-            try:
-                columns[index], minted[index], same = await self._read_root(
-                    frame, roots[index], deadline, refused=refused
-                )
-            except CardWithheld as withheld:
-                if (
-                    refused is not None
-                    or withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING
-                    or isinstance(withheld, _StillMoving)
-                ):
-                    raise
-                pending.append(str(roots[index].get("dataset", {}).get("spec_id")))
-                continue
-            current = current and same
-        if pending:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                f"{len(pending)} of {len(read)} root frames pending: {', '.join(pending)}",
-            )
-        return columns, minted, current
-
-    async def _read_root(
-        self,
-        frame: RollingFrame,
-        root: Mapping[str, Any],
-        deadline: CallDeadline,
-        *,
-        refused: Refused | None,
-    ) -> tuple[frozenset[str], RootRead | None, bool]:
-        """The column names of the recipe root `root`, its mint when it was minted
-        to read them, and whether that mint names the version of its dataset the
-        root's record names.
-
-        The root is read from the store under the pair the recipe names it by.
-        The recipe names it under the pair dfo-apis' analysis runner gave it, and
-        data-mcp registers a frame under a pair of its own, which agrees with the
-        runner's for the default rendering alone. A root the store holds no live
-        frame for under that pair, such as a summed root, one with columns, or
-        one past the store's retention, is read as a mint record, read again at
-        its dataset's latest stored version
-        (`data_mcp.get_data.version_path.read_recorded_root`), and read under the pair
-        that read names. Only such a root has to be a mint record, and
-        it is minted only when the replay would mint it: `refused`, the
-        replay's own refusal of `frame`'s recipe before any mint, withholds the
-        card as the replay's would (`_replay_withheld`).
-
-        Raises:
-            CardWithheld: The root's pair or, for a root to mint, its record
-                cannot be read, no replayer is configured to use the mint, the
-                recipe is `refused`, the root frame cannot be read, or its mint
-                was queued or refused.
-        """
-        try:
-            ref = FrameRef.model_validate(root["frame"])
-        except ValidationError as exc:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
-        held = await _held_columns(ref)
-        if held is not None:
-            return held, None, True
-        if self._replay is None:
-            # The card is withheld at its replay whatever the columns say.
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
-                _NOT_CONFIGURED_MESSAGE,
-                "no replayer was given",
-            )
-        if refused is not None:
-            raise _replay_withheld(frame, refused)
-        try:
-            record = read_mint_record(root)
-        except ValidationError as exc:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
-        root_mint = await self._mint(record, deadline)
-        held = await _held_columns(root_mint.frame)
-        if held is None:
-            # The mint confirmed the frame a moment ago, so the store has
-            # evicted it since, and the next card mints it again.
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                f"the store evicted the root frame {record.dataset.spec_id}",
-            )
-        return held, root_mint, root_mint.dataset == record.dataset
-
-    async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootRead:
-        """The root `record` describes, minted again inside `deadline`. A mint
-        refused for a dataset that moved since is sent again as a replay's is
-        (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`).
-
-        Raises:
-            CardWithheld: The mint was queued or refused, or names another
-                dataset (`harness.cards.rolling.recipe_replay.minted_root_refusal`).
-            _StillMoving: The dataset moved on every mint the retry allowed.
-        """
-        with use_call_budget(EXTERNAL_CALL_BUDGET):
-            minted = await retried_on_upstream_change(
-                lambda _: self._mint_root(record, deadline=deadline)
-            )
-        if isinstance(minted, Pending):
-            # The dataset moved on every mint the retry allowed, as a replay's
-            # does before the same wait.
-            raise _StillMoving(
-                _withheld(
-                    HarnessCode.ROLLING_REPLAY_PENDING,
-                    _PENDING_MESSAGE,
-                    f"{record.dataset.spec_id} moved on each mint",
-                ).refusal,
-                held_for_s=minted.retry_after_s,
-            )
-        # Not kept: the next card sends the same mint, which apis answers from
-        # the operation it holds.
-        if isinstance(minted, VersionPending):
-            raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, minted)
-        if isinstance(minted, ToolResult):
-            outcome = replay_stop(minted.structured_content, stage="mint")
-            if isinstance(outcome, Pending):
-                raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, outcome)
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
-        if (refused := minted_root_refusal(record, minted)) is not None:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, refused)
-        return minted
-
-    async def _replay_kept(
-        self,
-        frame: RollingFrame,
-        populations: list[dict[str, Any]],
-        *,
-        key: _ReplayKey,
-        minted: list[RootRead | None],
-        deadline: CallDeadline,
-    ) -> FrameRef:
-        """`_replay_once`, with its frame kept under the root versions the replay
-        read, for `KEPT_FOR_S`, and those versions kept as the frame's
-        (`_root_versions`), or its refusal held under `key`, the key it ran under.
-        The replay keeps its own outcome, so a frame it gives after every card
-        stopped waiting on it serves the next card of its series.
-
-        Raises:
-            CardWithheld: As `_replay_once`.
-        """
-        try:
-            replayed = await self._replay_once(frame, populations, minted=minted, deadline=deadline)
-        except CardWithheld as withheld:
-            self._hold(self._withheld, key, withheld)
-            raise
-        pair = (frame.ref.spec_id, frame.ref.content_version)
-        self._root_versions[pair] = replayed.roots
-        self._root_versions.move_to_end(pair)
-        while len(self._root_versions) > MAX_FRAMES_KEPT:
-            self._root_versions.popitem(last=False)
-        kept = _replay_key(frame, populations, roots=replayed.roots)
-        self._replayed[kept] = (self._clock() + KEPT_FOR_S, replayed.frame)
-        self._replayed.move_to_end(kept)
-        while len(self._replayed) > MAX_REPLAYS_KEPT:
-            self._replayed.popitem(last=False)
-        return replayed.frame
-
-    async def _replay_once(
-        self,
-        frame: RollingFrame,
-        populations: list[dict[str, Any]],
-        *,
-        minted: list[RootRead | None],
-        deadline: CallDeadline,
-    ) -> Replayed:
-        """`frame`'s recipe replayed over `populations` inside `deadline`, a root in
-        `minted` standing for the replay's own mint of it.
-
-        Raises:
-            CardWithheld: No replayer is configured, or the replay ended
-                `Pending`, `Refused`, past its hard stop, or on a failed call.
-        """
-        if self._replay is None:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
-                _NOT_CONFIGURED_MESSAGE,
-                "no replayer was given",
-            )
-        try:
-            async with asyncio.timeout(deadline.remaining() + _HARD_STOP_GRACE_S):
-                outcome = await self._replay(
-                    frame.recipe,
-                    deadline=deadline,
-                    surface=self._surface,
-                    populations=populations,
-                    minted=minted,
-                )
-        except TimeoutError as exc:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                "the replay ran past its hard stop",
-            ) from exc
-        except LiveApisNotConfigured as exc:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED, _NOT_CONFIGURED_MESSAGE, exc
-            ) from exc
-        except (LiveApisError, ToolSurfaceUnavailableError) as exc:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
-        if isinstance(outcome, Pending):
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_PENDING,
-                _PENDING_MESSAGE,
-                outcome,
-                held_for_s=outcome.retry_after_s,
-            )
-        if isinstance(outcome, Refused):
-            raise _replay_withheld(frame, outcome)
-        return outcome
-
-
-def _replay_withheld(frame: RollingFrame, outcome: Refused) -> CardWithheld:
-    """What a replay of `frame`'s recipe refused as `outcome` withholds a card as:
-    a wait for `recipe_not_migrated`, which an operator step on dfo-apis
-    clears, and `rolling_replay_refused` for any other refusal."""
-    if outcome.code == "recipe_not_migrated":
-        return _withheld(
-            HarnessCode.ROLLING_REPLAY_PENDING,
-            _NOT_MIGRATED_MESSAGE,
-            f"recipe_not_migrated for {frame.ref.spec_id} at {frame.ref.content_version}",
-        )
-    return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
-
-
-async def _held_columns(root: FrameRef) -> frozenset[str] | None:
-    """The column names of the frame the store holds under `root`, or `None` when
-    it holds none, or held one that has expired: a mint registers it again.
-
-    Raises:
-        CardWithheld: The frame states no row count, fails its integrity check, is
-            too large, or its rows do not fit the row budget now.
-    """
-    try:
-        held = await get_store().open(root)
-        if held is None:
-            return None
-        if held.num_rows is None:
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_REFUSED,
-                _REFUSED_MESSAGE,
-                f"the store holds no countable root frame {root.spec_id}",
-            )
-        with row_budget().claim(held.num_rows):
-            read, _ = await held.read(max_rows=held.num_rows)
-    except FrameExpired:
-        return None
-    except RowBudgetExhausted as exc:
-        raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, exc) from exc
-    except (FrameIntegrityError, FrameTooLarge) as exc:
-        raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
-    return frozenset(read.table.column_names)
+    async def _draws_other_series(
+        frame: RollingFrame, select: Mapping[str, Any] | None, *, read_view: ReadView
+    ) -> bool:
+        """Whether a card with `select` draws other series than those the latest period of an
+        `ops_` frame was taken over: `select` keeps other members of a column its populations
+        bind, or fewer members than the frame holds of another. A `/v2` frame has no
+        populations, since dfo-apis takes the latest year over every series."""
+        if not frame.populations or not select:
+            return False
+        view = await read_view(frame.ref.model_dump()) or {}
+        bound = frame.bound()
+        kept = card_selection(select, view=view, bound=frozenset(bound))
+        return any(set(members) != bound.get(column) for column, members in kept.items())

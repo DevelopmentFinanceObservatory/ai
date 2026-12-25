@@ -68,6 +68,7 @@ from harness.plan.terms.records import (
     Identifier,
     OpenPeriodFault,
     Period,
+    PeriodIn,
     PeriodThreshold,
     PlaceLevel,
     Predicate,
@@ -1178,9 +1179,9 @@ def side_entities(
     """The entities a calculation's `side` names, its requirements looked up in `requirements_by_id`.
 
     A side names the entities of the dataset requirement it reads, directly
-    or through aggregates; narrowed to one `entity`, it names the entities
-    of that name alone, or that name with no role when it reads no dataset
-    requirement naming it. A side reading through any other kind names none.
+    or through aggregates and filters keeping years alone; narrowed to one
+    `entity`, it names the entities of that name alone, or that name with no
+    role when it reads no dataset requirement naming it. A side reading through any other kind names none.
     """
     dataset = side_dataset(requirements_by_id, side.input_id)
     entities = () if dataset is None else dataset.entities
@@ -1194,11 +1195,19 @@ def side_entities(
 def side_dataset(
     requirements_by_id: Mapping[str, EvidenceRequirement], input_id: str
 ) -> DatasetRequirement | None:
-    """The dataset requirement `input_id` reads, directly or through aggregates, or `None` through any other kind."""
+    """The dataset requirement `input_id` reads, directly or through aggregates and filters keeping
+    years alone, which leave its parties as they are; `None` through any other kind."""
     item = requirements_by_id[input_id]
-    while isinstance(item, AggregateRequirement):
+    while isinstance(item, AggregateRequirement) or (
+        isinstance(item, FilterRequirement) and keeps_years_alone(item)
+    ):
         item = requirements_by_id[item.input_id]
     return item if isinstance(item, DatasetRequirement) else None
+
+
+def keeps_years_alone(requirement: FilterRequirement) -> bool:
+    """Whether every predicate of `requirement` is on the year, so it keeps its input's parties."""
+    return all(isinstance(p, PeriodThreshold | PeriodIn) for p in requirement.predicates)
 
 
 def no_refs(_dataset: DatasetRequirement | None, _entity: Entity) -> frozenset[str]:
@@ -2324,10 +2333,10 @@ def rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, RelativeP
 def check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
     """Reject rolling years that stand for different newest years where a run reads one, or for one the data lacks.
 
-    The run resolves one newest year for each group of rolling requirements
+    The run finds one newest year for each group of rolling requirements
     (`rolling_groups`, as `harness.pipeline.compilation.rolling.anchor_groups` groups their
-    steps) and writes every rolling year of the group as that year moved by
-    its offset (`harness.pipeline.compilation.rolling.resolved_arguments`). Every rule here
+    steps) and counts every rolling year of the group from that year by
+    its offset (`harness.pipeline.compilation.rolling.relative_arguments`). Every rule here
     reads the years a plan states, so all of a group's rolling years state
     one newest year (`RelativePeriod.latest_implied_by`): within one filter
     or window, and across the steps one result reads. That year is one the

@@ -1,0 +1,696 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/KEN"
+          ]
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "step0",
+        "where": {
+          "column": "value",
+          "comparison": ">",
+          "value": 20000000.0
+        }
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+  },
+  "dataset_id": "spec_873ff91df33986a188af9d2894a396d9",
+  "version_id": "cv_25962e22a3b9ce5048dbccd6850b6ade",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/KEN"
+                ]
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "step0",
+              "where": {
+                "column": "value",
+                "comparison": ">",
+                "value": 20000000.0
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9"
+        },
+        "body": {
+          "id": "spec_873ff91df33986a188af9d2894a396d9",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/KEN"
+                  ]
+                }
+              },
+              {
+                "as": "step1",
+                "input": "step0",
+                "op": "filter",
+                "where": {
+                  "column": "value",
+                  "comparison": ">",
+                  "value": 20000000
+                }
+              }
+            ]
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_25962e22a3b9ce5048dbccd6850b6ade",
+          "dataset": {
+            "id": "spec_873ff91df33986a188af9d2894a396d9",
+            "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9"
+          },
+          "built_at": "2026-12-24T11:26:58Z",
+          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "series": [
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 36462486.0,
+                "period": "2018"
+              },
+              "label": "Canada, Kenya",
+              "change": 0.081,
+              "latest": {
+                "value": 39419090.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 32051208.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 39419090.0,
+                "period": "2022"
+              },
+              "change_value": 2956604.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 82670168.0,
+                "period": "2018"
+              },
+              "label": "Germany, Kenya",
+              "change": -0.093,
+              "latest": {
+                "value": 74954346.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 61865000.0,
+                "period": "2019"
+              },
+              "highest": {
+                "value": 88965818.0,
+                "period": "2021"
+              },
+              "change_value": -7715822.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 38697242.0,
+                "period": "2018"
+              },
+              "label": "Denmark, Kenya",
+              "change": 0.384,
+              "latest": {
+                "value": 53542234.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 38697242.0,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 60299642.0,
+                "period": "2020"
+              },
+              "change_value": 14844992.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 59831219.0,
+                "period": "2018"
+              },
+              "label": "France, Kenya",
+              "change": -0.298,
+              "latest": {
+                "value": 41989796.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 41989796.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 161984925.0,
+                "period": "2020"
+              },
+              "change_value": -17841423.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 154892418.0,
+                "period": "2018"
+              },
+              "label": "United Kingdom, Kenya",
+              "change": -0.642,
+              "latest": {
+                "value": 55388349.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 55388349.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 171432044.0,
+                "period": "2019"
+              },
+              "change_value": -99504069.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 21501138.0,
+                "period": "2022"
+              },
+              "label": "Italy, Kenya",
+              "latest": {
+                "value": 21501138.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 21501138.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 21501138.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 137994230.0,
+                "period": "2018"
+              },
+              "label": "Japan, Kenya",
+              "change": 0.346,
+              "latest": {
+                "value": 185715457.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 137322884.0,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 228518000.0,
+                "period": "2021"
+              },
+              "change_value": 47721227.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 21274702.0,
+                "period": "2018"
+              },
+              "label": "South Korea, Kenya",
+              "change": 0.742,
+              "latest": {
+                "value": 37053028.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 21274702.0,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 37053028.0,
+                "period": "2022"
+              },
+              "change_value": 15778326.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 54681384.0,
+                "period": "2018"
+              },
+              "label": "Sweden, Kenya",
+              "change": -0.141,
+              "latest": {
+                "value": 46947785.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 46947785.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 57206289.0,
+                "period": "2021"
+              },
+              "change_value": -7733599.0
+            },
+            {
+              "unit": "US dollars",
+              "first": {
+                "value": 829231420.0,
+                "period": "2018"
+              },
+              "label": "United States of America, Kenya",
+              "change": -0.288,
+              "latest": {
+                "value": 590766301.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 590766301.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 829231420.0,
+                "period": "2018"
+              },
+              "change_value": -238465119.0
+            }
+          ],
+          "preview": [
+            {
+              "value": 36462486.0,
+              "period": "2018",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 37623788.0,
+              "period": "2019",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 33923859.0,
+              "period": "2020",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 32051208.0,
+              "period": "2021",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 39419090.0,
+              "period": "2022",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 82670168.0,
+              "period": "2018",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 61865000.0,
+              "period": "2019",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 73299078.0,
+              "period": "2020",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 88965818.0,
+              "period": "2021",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 74954346.0,
+              "period": "2022",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 38697242.0,
+              "period": "2018",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 41875097.0,
+              "period": "2019",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 60299642.0,
+              "period": "2020",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 52693888.0,
+              "period": "2021",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 53542234.0,
+              "period": "2022",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 59831219.0,
+              "period": "2018",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 68100919.0,
+              "period": "2019",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 161984925.0,
+              "period": "2020",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 73161192.0,
+              "period": "2021",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 41989796.0,
+              "period": "2022",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 154892418.0,
+              "period": "2018",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 171432044.0,
+              "period": "2019",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 117940243.0,
+              "period": "2020",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 99027953.0,
+              "period": "2021",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 55388349.0,
+              "period": "2022",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 21501138.0,
+              "period": "2022",
+              "financingProvider": "Italy",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 137994230.0,
+              "period": "2018",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 213904160.0,
+              "period": "2019",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 137322884.0,
+              "period": "2020",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 228518000.0,
+              "period": "2021",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 185715457.0,
+              "period": "2022",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 21274702.0,
+              "period": "2018",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 23335202.0,
+              "period": "2019",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 23038518.0,
+              "period": "2020",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 35678349.0,
+              "period": "2021",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 37053028.0,
+              "period": "2022",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 54681384.0,
+              "period": "2018",
+              "financingProvider": "Sweden",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 47395597.0,
+              "period": "2019",
+              "financingProvider": "Sweden",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 52406860.0,
+              "period": "2020",
+              "financingProvider": "Sweden",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 57206289.0,
+              "period": "2021",
+              "financingProvider": "Sweden",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 46947785.0,
+              "period": "2022",
+              "financingProvider": "Sweden",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 829231420.0,
+              "period": "2018",
+              "financingProvider": "United States of America",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 685357860.0,
+              "period": "2019",
+              "financingProvider": "United States of America",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 679416944.0,
+              "period": "2020",
+              "financingProvider": "United States of America",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 701439440.0,
+              "period": "2021",
+              "financingProvider": "United States of America",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 590766301.0,
+              "period": "2022",
+              "financingProvider": "United States of America",
+              "financingRecipient": "Kenya"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2018,
+            "rows": 46,
+            "series": 10
+          },
+          "rows_sha256": "388894f675fef2c290d95c2d37031eac256ed4921c4847838713df3ae1a68480",
+          "facts_format": 1,
+          "series_total": 10,
+          "inputs": {
+            "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=bundle",
+              "state": "pending",
+              "ready_in": 3
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=csv",
+              "bytes": 15675,
+              "sha256": "7b2d48cca73ab07a790110d81327f3528ca7c156f1189d3402f6b54d82323a73",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=frame",
+              "bytes": 4525,
+              "sha256": "472a5b8669851d3bdca7cd2d46387f0204deecd4ff99a216ff541bc2b35c38c2",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=parquet",
+              "bytes": 9367,
+              "sha256": "191e3545e292a775a66a9510213e0272d151c28fa8ddd111de4a60dd6b60ad81",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=xlsx",
+              "state": "pending",
+              "ready_in": 3
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-23T11:01:57Z",
+          "cite_as": "https://data.example/v/cv_25962e22a3b9ce5048dbccd6850b6ade"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_873ff91df33986a188af9d2894a396d9/versions/cv_25962e22a3b9ce5048dbccd6850b6ade/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://files.example/cv_25962e22a3b9ce5048dbccd6850b6ade.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_25962e22a3b9ce5048dbccd6850b6ade.frame": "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QUFBa0FBQUFCQUFBQUFBQUFBQVJBQUFBYldWaGMzVnlaVzFsYm5STlpYUm9iMlFBQUFDNC9mLy85UDMvL3dBQUFRMGNBQUFBSkFBQUFBUUFBQUFEQUFBQURBRUFBRVFBQUFBVUFBQUFCQUFBQUhWdWFYUUFBQUFBN1AzLy95aisvLzhBQUFFRkVBQUFBQndBQUFBRUFBQUFBQUFBQUFnQUFBQmpiMjF3YjNObFpBQUFBQUFZL3YvL1ZQNy8vd0FBQVEwY0FBQUFKQUFBQUFRQUFBQURBQUFBZ0FBQUFGUUFBQUFVQUFBQUJ3QUFBSEpsY1hWbGMzUUFUUDcvLzRqKy8vOEFBQUVDRUFBQUFDUUFBQUFFQUFBQUFBQUFBQWtBQUFCaVlYTmxYM2xsWVhJQUFBQUlBQXdBQ0FBSEFBZ0FBQUFBQUFBQlFBQUFBTVQrLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBWUFBQUJ3Y21salpYTUFBTEQrLy8vcy92Ly9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFJQUFBQVkzVnljbVZ1WTNrQUFBQUEzUDcvL3hqLy8vOEFBQUVGRUFBQUFCUUFBQUFFQUFBQUFBQUFBQU1BQUFCeVpXWUFBUC8vL3p6Ly8vOEFBQUVERUFBQUFCd0FBQUFFQUFBQUFBQUFBQVVBQUFCMllXeDFaUUFHQUFnQUJnQUdBQUFBQUFBQ0FHei8vLzhBQUFFRkVBQUFBQndBQUFBRUFBQUFBQUFBQUFzQUFBQjBhVzFsWDNCbGNtbHZaQUJjLy8vL21QLy8vd0FBQVFVUUFBQUFKQUFBQUFRQUFBQUFBQUFBRWdBQUFHWnBibUZ1WTJsdVoxSmxZMmx3YVdWdWRBQUFrUC8vLzh6Ly8vOEFBQUVGRUFBQUFDUUFBQUFFQUFBQUFBQUFBQkVBQUFCbWFXNWhibU5wYm1kUWNtOTJhV1JsY2dBQUFNVC8vLzhRQUJRQUNBQUdBQWNBREFBQUFCQUFFQUFBQUFBQUFRVVFBQUFBSUFBQUFBUUFBQUFBQUFBQUNBQUFBSE4wWVhSZmRtRnlBQUFBQUFRQUJBQUVBQUFBABggcGFycXVldC1jcHAtYXJyb3cgdmVyc2lvbiAyNi4wLjEZ3BwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAAAAICwAAUEFSMQ=="
+  }
+}

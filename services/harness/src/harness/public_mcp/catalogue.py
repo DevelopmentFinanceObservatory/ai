@@ -92,14 +92,14 @@ GLOSS = {
     "filter": "keep rows passing every predicate",
     "aggregate": "total or average over groups",
     "rank": "order entities by value, keep the top or bottom limit",
-    "share_of": "a side's share of a whole, or a quotient of two measures",
+    "share_of": "a side's share of a total that contains it, or any other quotient",
     "growth": "change between two periods, per entity",
     "compare": "right minus left, or their sum, per period",
     "join": "put two results side by side on shared keys and period",
-    "top_n": "the n largest members of one side over the window",
+    "top_n": "the n largest members of one side, in the latest year or over a window",
     "share_of_total": "a part's share of the whole of one side, per period",
     "change_over": "growth over a window, summing several measures first",
-    "total_by": "sum per period, by at most one side",
+    "total_by": "sum per period, by the sides named",
     CHART: "as the chart tool",
 }
 
@@ -298,7 +298,7 @@ _ROLE = "a role word (donor, recipient, creditor, debtor, place) or a column the
 
 
 class TopN(BaseModel):
-    """The n largest on one side over the window, as the frame's stated rank reads it."""
+    """The n largest on one side, in the latest year or over the window."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -323,7 +323,7 @@ class ShareOfTotal(BaseModel):
 
 
 class ChangeOver(BaseModel):
-    """The growth the frame's facts state, over their window or a narrower one."""
+    """The change of each line or member from the first year to the latest, or over the window."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -335,7 +335,7 @@ class ChangeOver(BaseModel):
 
 
 class TotalBy(BaseModel):
-    """A sum per period, by at most one side, where the frame's facts state it runs."""
+    """A sum per period, by the sides named."""
 
     model_config = ConfigDict(extra="forbid")
 

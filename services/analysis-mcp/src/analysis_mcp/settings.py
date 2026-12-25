@@ -23,8 +23,8 @@ class Settings(FrameServiceSettings):
     local development or an eval run against a live analysis-mcp instance.
 
     `max_frame_rows` (`common.service.settings.FrameServiceSettings`, shared with
-    data-mcp and presentation-mcp) is unused here: dfo-apis' analysis runner
-    computes every verb.
+    data-mcp and presentation-mcp) is the most rows read of a `/v2` dataset version
+    (`analysis_mcp.derive.sources`). dfo-apis' analysis runner reads its own frames.
 
     `frame_store_bucket` names the GCS bucket the materialisation store
     persists to; `None` (the default) selects the in-process store, which

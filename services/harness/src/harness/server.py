@@ -13,7 +13,7 @@ from typing import Any
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
-from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.caller import STUDIO_SURFACE
 from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
@@ -43,6 +43,7 @@ from harness.agents.models.surface import (
 from harness.agents.models.title import TitleWriter
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.frames.provenance import ProvenanceStore
+from harness.cards.rolling.cards import RollingCards
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.engine import DatabaseHandle, build_database, database_url
 from harness.db.errors import own_refusal
@@ -62,7 +63,6 @@ from harness.studio.clients.early_load import EarlyLoadSurface, start_early_load
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
-from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import SHUTDOWN_WAIT_S
@@ -346,10 +346,6 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to close the title writer during shutdown")
     try:
-        await app.state.live_refresh.aclose()
-    except Exception:
-        logger.exception("failed to close the live refresh clients during shutdown")
-    try:
         await app.state.stated_scope.aclose()
     except Exception:
         logger.exception("failed to close the stated-scope reader during shutdown")
@@ -428,19 +424,7 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    #
-    # The refresh is built first, since the combined server replays a rolling frame
-    # through it when a chart draws other series than the frame's latest period was
-    # taken over, as the studio stack does below. The refresh builds both surfaces'
-    # rolling cards; the process lifecycle ends their work before its `aclose` closes
-    # the clients the work calls through.
-    live_refresh = build_live_refresh(settings=resolved_settings)
-    combined_mcp = build_combined_mcp(
-        settings=resolved_settings,
-        rolling_cards=live_refresh.rolling_cards(
-            surface=MCP_SURFACE, max_replays=resolved_settings.live_refresh_max_in_flight
-        ),
-    )
+    combined_mcp = build_combined_mcp(settings=resolved_settings)
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             gated,
@@ -481,8 +465,6 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    app.state.live_refresh = live_refresh
-
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
     # Resolver and executor call the child servers in process; the agents build
@@ -522,13 +504,11 @@ def create_app(
     # function is bound to it (conversation resolved per request via
     # contextvar).
     store = StudioStore(engine, lineage_engine=database.lineage_engine)
-    # The executor replays a rolling frame through the refresh's clients when
-    # a card draws other series than the frame's latest period was taken over.
     executor = McpExecutor(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        rolling_cards=live_refresh.rolling_cards(surface=STUDIO_SURFACE),
+        rolling_cards=RollingCards(surface=STUDIO_SURFACE),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
@@ -676,15 +656,6 @@ def create_app(
     )
     app.state.studio = studio
     app.include_router(create_studio_router(studio, settings=resolved_settings))
-
-    # `POST /api/studio/refresh` sits on a router of its own: it takes the
-    # live-refresh principal as its bearer and runs no model.
-    if resolved_settings.live_refresh_principal is None:
-        logger.warning(
-            "LIVE REFRESH IS CLOSED: LIVE_REFRESH_PRINCIPAL is unset, so "
-            "POST /api/studio/refresh refuses every caller with 401."
-        )
-    app.include_router(create_live_refresh_router(settings=resolved_settings))
 
     # The combined server's `/mcp/healthz` reports its children's. Starlette
     # matches mounts in registration order, so the combined mount at `/mcp`

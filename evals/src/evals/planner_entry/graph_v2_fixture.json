@@ -1,5 +1,5 @@
 {
-  "apis_commit": "ab53a309903fb9d7bf14792ad1ac31c8b0929516",
+  "apis_commit": "b620e34c0116f1f2156a01842c08b9d97015245f",
   "capture": "local API TestClient with its recorded code index",
   "fixture_route": "tests/apis/v2/test_graph_routes.py::graph_client",
   "tasks": [

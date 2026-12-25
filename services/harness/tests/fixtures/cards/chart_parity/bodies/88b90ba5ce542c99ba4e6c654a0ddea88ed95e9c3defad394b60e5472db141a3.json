@@ -1,0 +1,36 @@
+{
+  "checked_at": "2026-12-25T05:46:07Z",
+  "definition": {
+    "identity_version": 2,
+    "inputs": {
+      "in0": "spec_8c851d498d3e806d71b21abb3f785f47"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "input": "in0",
+        "op": "growth",
+        "operation": "relative",
+        "period": {
+          "from": 2019,
+          "to": 2022
+        }
+      }
+    ]
+  },
+  "id": "spec_91fbbc91bc406359560d87f4f17d3094",
+  "kind": "derived",
+  "latest_version": {
+    "built_at": "2026-12-25T05:46:08Z",
+    "data_built_at": "2026-12-25T05:39:53Z",
+    "expires_at": "2027-01-24T05:21:07Z",
+    "href": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094/versions/cv_721afe5c80a76101a91cd0ce7ed99a25",
+    "id": "cv_721afe5c80a76101a91cd0ce7ed99a25",
+    "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+    "retention": "temporary",
+    "stale": false
+  },
+  "links": {
+    "versions": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094/versions"
+  }
+}

@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import warnings
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -51,8 +51,10 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
+from harness.agents.planner.prompt.refusals import SAY_CHARS
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.cards.plan_card.steps import step_label
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
@@ -66,6 +68,7 @@ from harness.plan.model.decisions import DecisionDraft, settle_decisions
 from harness.plan.model.plan import Plan, roles_not_kept, unstated_result_scopes
 from harness.plan.model.requirements import EvidenceRequirement, UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
+from harness.plan.state.latest_years import result_latest_years
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.parties import BreakdownWord
 from harness.plan.terms.workflow import ResolvedEntity, ResolvedGroup, SelectedSource, Workflow
@@ -340,24 +343,44 @@ _OFFICIAL_DONORS = {
 }
 
 
-async def _lowered_and_compiled(
+async def _lowered_plan(
     task_id: str,
-    spec: str,
     steps: list[dict[str, Any]],
     *asks: AskedOutput,
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
-) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """The requirements by id, and each compiled step's arguments by id, of a draft of
-    `steps` for `asks` over task `task_id`'s recording, its read `oda` pinned to the
-    reading whose spec_id starts `spec`, the planner's calls answered by `surface` of the
-    recording where given. Fails where admission or the compiler refuses."""
+    ends: Mapping[str, int] | None = None,
+    opened: Collection[str] = (),
+) -> tuple[Proposal, Plan]:
+    """The proposal a draft of `steps` for `asks` lowers to over task `task_id`'s
+    recording, and its compiled plan. A read's `spec` is the start of its reading's
+    spec_id, `ends` gives a reading, by the same, another last year, and `opened` names those
+    that run to the newest data. The draft is lowered as a `plan` call lowers it. The planner's
+    calls are answered by `surface` of the recording where given. Fails where admission or
+    the compiler refuses."""
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
     recording = recordings.load_recording(task_id)
     asked = task.model_copy(update={"asks": list(asks)})
     readings = Readings.from_state((await validate.served_state(asked, recording)).state)
-    [pin] = [spec_id for spec_id in readings.readings if spec_id.startswith(spec)]
-    draft = Draft.model_validate({"steps": [{"id": "oda", "op": "read", "spec": pin}, *steps]})
+
+    def pin(start: str) -> str:
+        [spec_id] = [spec_id for spec_id in readings.readings if spec_id.startswith(start)]
+        return spec_id
+
+    for start, end in (ends or {}).items():
+        reading = readings.readings[pin(start)]
+        assert reading.window is not None
+        moved = dataclasses.replace(reading, window=(reading.window[0], end))
+        readings = dataclasses.replace(
+            readings, readings={**readings.readings, reading.spec_id: moved}
+        )
+    for start in opened:
+        reading = dataclasses.replace(readings.readings[pin(start)], open_end=True)
+        readings = dataclasses.replace(
+            readings, readings={**readings.readings, reading.spec_id: reading}
+        )
+    pinned = [step | {"spec": pin(step["spec"])} if "spec" in step else step for step in steps]
+    *_, draft = lower_settling(Draft.model_validate({"steps": pinned}), readings)
     proposal = lower(draft, readings)
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
@@ -368,10 +391,614 @@ async def _lowered_and_compiled(
     )
     plan = load_plan(state)
     assert plan is not None and plan.workflow is not None
+    return proposal, plan
+
+
+async def _lowered_and_compiled(
+    task_id: str,
+    spec: str,
+    steps: list[dict[str, Any]],
+    *asks: AskedOutput,
+    surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """The requirements by id, and each compiled step's arguments by id, of a draft of
+    `steps` after a read `oda` of the reading whose spec_id starts `spec` (`_lowered_plan`)."""
+    oda = {"id": "oda", "op": "read", "spec": spec}
+    proposal, plan = await _lowered_plan(task_id, [oda, *steps], *asks, surface=surface)
+    assert plan.workflow is not None
     return (
         {r["id"]: r for r in proposal.evidence_requirements},
         {step.id: step.args for step in plan.workflow.steps},
     )
+
+
+_SPEC = "spec_00000000000000000000000000000000"
+_OTHER_SPEC = "spec_" + "1" * 32
+_KENYA_AID = ("aggregate-total-aid-kenya-all-years", "spec_4208b1033")
+_FRANCE_AID = ("quotient-oda-per-person-france", "spec_4d3b0d74f")
+_G7_AID = ("share-g7-africa-of-g7-total-aid", "spec_1aead9e30")
+_MALAWI_AID = ("rank-top-donors-malawi", "spec_b16c3fbe1")
+_GDP = ("quotient-external-debt-gdp-kenya-nigeria", "spec_84036e610")
+
+
+@pytest.mark.parametrize(
+    ("dataset", "steps", "ask", "ends", "kept", "drawn"),
+    [
+        (_FRANCE_AID, [{}], {}, {}, ["oda_years"], 5),
+        (
+            _KENYA_AID,
+            [{"op": "aggregate", "of": "oda"}],
+            {"over": ("donor",), "across_years": True},
+            {},
+            ["oda_years"],
+            None,
+        ),
+        (
+            _MALAWI_AID,
+            [{"op": "top_n", "of": "oda", "by": "donor", "n": 3}],
+            {"by": ("donor",), "across_years": True},
+            {},
+            ["oda_years"],
+            None,
+        ),
+        (
+            _MALAWI_AID,
+            [{"op": "share_of_total", "of": "oda", "over": "donor"}],
+            {"by": ("donor",)},
+            {},
+            ["oda_years"],
+            5,
+        ),
+        (
+            _G7_AID,
+            [{"op": "share_of_total", "of": "oda", "over": "recipient"}],
+            {},
+            {},
+            ["oda_years", "oda_whole_years"],
+            5,
+        ),
+        (
+            _FRANCE_AID,
+            [
+                {"id": "people", "op": "read", "spec": "spec_53ff69d7e", "last": 5},
+                {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"},
+            ],
+            {},
+            {"spec_53ff69d7e": 2023},
+            ["oda_years", "people_years"],
+            5,
+        ),
+        (_FRANCE_AID, [{"op": "change_over", "of": "oda"}], {}, {}, ["oda_years"], None),
+        (
+            _FRANCE_AID,
+            [
+                {"id": "people", "op": "read", "spec": "spec_53ff69d7e", "last": 5},
+                {
+                    "id": "each",
+                    "op": "share_of",
+                    "of": "oda",
+                    "per": "people",
+                    "how": "ratio",
+                    "over": "none",
+                },
+                {"op": "change_over", "of": "each"},
+            ],
+            {},
+            {"spec_53ff69d7e": 2023},
+            ["oda_years", "people_years"],
+            None,
+        ),
+        (
+            _GDP,
+            [
+                {"id": "kenya", "op": "filter", "of": "oda", "keep": ["Kenya"]},
+                {"id": "nigeria", "op": "filter", "of": "oda", "keep": ["Nigeria"]},
+                {"op": "compare", "of": "kenya", "with": "nigeria"},
+            ],
+            {},
+            {},
+            ["oda_years"],
+            5,
+        ),
+    ],
+    ids=[
+        "read",
+        "sum",
+        "ranking",
+        "share-of-an-open-side",
+        "share-of-a-total",
+        "ratio-of-two-ends",
+        "change",
+        "change-in-a-ratio-of-two-ends",
+        "comparison",
+    ],
+)
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
+    dataset: tuple[str, str],
+    steps: list[dict[str, Any]],
+    ask: dict[str, Any],
+    ends: dict[str, int],
+    kept: list[str],
+    drawn: int | None,
+    opened: bool,
+) -> None:
+    """Reads that state `last` 5 are admitted and compile under each common step, over
+    readings that end in a year or run to the newest: every read is kept to the same five years, the last of them the earliest of the datasets' own,
+    and a change with no years of its own runs over them. The card's label and the count its
+    chart is titled by (`result_latest_years`) say five."""
+    task_id, spec = dataset
+    read = {"id": "oda", "op": "read", "spec": spec, "last": 5}
+    # The last step is the answer; a row with no step of its own answers with the read.
+    if steps == [{}]:
+        draft = [read | {"ask": 0}]
+    else:
+        *between, last = steps
+        draft = [read, *between, last | {"id": "answer", "ask": 0}]
+
+    proposal, plan = await _lowered_plan(
+        task_id,
+        draft,
+        AskedOutput(text="over the latest five years", **ask),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        ends=ends,
+        opened=[spec, *ends] if opened else (),
+    )
+
+    assert plan.workflow is not None
+    compiled_steps = {step.id: step.args for step in plan.workflow.steps}
+    windows = {
+        step_id: [(p["op"], p["value"], p["rolling"]["offset"]) for p in args["predicates"]]
+        for step_id, args in compiled_steps.items()
+        if step_id.endswith("_years")
+    }
+    assert sorted(windows) == sorted(kept)
+    [window] = {tuple(bounds) for bounds in windows.values()}
+    (_, first, back), (_, newest, latest) = window
+    assert (back, latest, int(newest) - int(first)) == (-4, 0, 4)
+    for end in ends.values():
+        assert newest == str(end)
+    assert {step_label(step_id, plan).split(" (")[0] for step_id in kept} == {
+        "Keep the latest 5 years"
+    }
+    [output] = proposal.answered[0]["outputs"]
+    assert result_latest_years(plan, output) == drawn
+    answer = compiled_steps.get("answer", {})
+    if steps[-1].get("op") == "change_over":
+        assert (answer["window_start"], answer["window_end"]) == (first, newest)
+        assert answer["rolling"]["window_start"]["offset"] == -4
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("read", "keep", "refused"),
+    [({"last": 5}, "year>=2023", True), ({}, "year>=2010", False)],
+    ids=["latest-years", "every-year"],
+)
+async def test_a_change_from_a_fixed_year_is_refused_over_latest_years_alone(
+    read: dict[str, Any], keep: str, refused: bool, opened: bool
+) -> None:
+    """The latest five years leave a fixed first year behind as the data grows, so a change
+    from it is refused; over a read of every year it holds."""
+    task_id, spec = _FRANCE_AID
+    steps = [
+        {"id": "oda", "op": "read", "spec": spec, **read},
+        {"id": "kept", "op": "filter", "of": "oda", "keep": [keep]},
+        {"id": "answer", "op": "change_over", "of": "kept", "ask": 0},
+    ]
+    planned = _lowered_plan(
+        task_id,
+        steps,
+        AskedOutput(text="change since a year"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        opened=[spec] if opened else (),
+    )
+
+    if refused:
+        with pytest.raises(AssertionError, match="rolling_years_run_out"):
+            await planned
+        return
+    _, plan = await planned
+    assert plan.workflow is not None
+    [answer] = [step.args for step in plan.workflow.steps if step.id == "answer"]
+    assert answer["window_start"] == "2010"
+    assert "window_start" not in (answer.get("rolling") or {})
+
+
+def _left_to_the_model(draft: Draft, readings: Readings) -> None:
+    """Fails where the server applies a fix of `draft` itself, on any entry."""
+    for kind in ("amendment", "repair", "pick"):
+        found, settled, left = lower_settling(draft, readings, kind=kind)
+        assert isinstance(found, list)
+        assert (settled, left) == ([], draft)
+
+
+_PAIR = [
+    {"id": "oda", "op": "read", "spec": _SPEC, "last": 5},
+    {"id": "all", "op": "read", "spec": _OTHER_SPEC},
+    {"id": "answer", "op": "share_of", "of": "oda", "per": "all", "how": "share", "ask": [0]},
+]
+_ALONE = {"id": "alone", "op": "aggregate", "of": "all", "ask": [1]}
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("years", "extra", "held"),
+    [
+        ({}, [], "2015 to 2023"),
+        ({"from": "2015", "to": "2022"}, [], "2015 to 2022"),
+        ({"from": "2016", "to": "latest"}, [], "2016 to 2023"),
+        ({"ask": [1]}, [], "2015 to 2023"),
+        ({}, [_ALONE], "2015 to 2023"),
+    ],
+    ids=["no-years", "own-years", "own-first-year", "answers-an-ask", "read-alone-too"],
+)
+def test_a_read_beside_one_of_the_latest_years_is_offered_their_count(
+    years: dict[str, Any], extra: list[dict[str, Any]], held: str, opened: bool
+) -> None:
+    """A step over two results has one window. The read without a count is the model's to
+    settle, told the years it holds, with the read as it would count them as the fix."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    reading = dataclasses.replace(reading, open_end=opened)
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2015, 2023))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
+    oda, whole, answer = _PAIR
+    draft = Draft.model_validate({"steps": [oda, whole | years, *extra, answer]})
+    counted = {"id": "all", "op": "read", "spec": _OTHER_SPEC, "last": 5}
+    # A read an ask is answered from besides keeps its years, and the step takes a second one.
+    alone = bool(extra) or "ask" in years
+    fix = [counted | {"id": "all_latest"}, answer | {"per": "all_latest"}] if alone else [counted]
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code, [dict(fix) for fix in problem.fix]) == (
+        "all",
+        "last_not_shared",
+        fix,
+    )
+    assert held in problem.say
+    _left_to_the_model(draft, readings)
+
+
+_SUM = {"id": "part", "op": "aggregate", "of": "oda", "over": "years"}
+_SUM_OF_ALL = {"id": "each", "op": "aggregate", "of": "all", "over": "years"}
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("window", "between", "added"),
+    [
+        ((2000, 2024), [], None),
+        ((2000, 2024), [_SUM, _SUM_OF_ALL], None),
+        ((2000, 2024), [_SUM, _SUM_OF_ALL | {"over": None}], None),
+        ((2000, 2024), [_SUM], None),
+        (
+            (2000, 2024),
+            [
+                {"id": "part", "op": "change_over", "of": "oda"},
+                {"id": "each", "op": "change_over", "of": "all"},
+            ],
+            None,
+        ),
+        ((2020, 2024), [_SUM, _SUM_OF_ALL], None),
+        ((2020, 2025), [_SUM, _SUM_OF_ALL], None),
+        ((2022, 2024), [], 2022),
+        ((2022, 2024), [_SUM, _SUM_OF_ALL], 2022),
+    ],
+    ids=[
+        "year-by-year",
+        "summed",
+        "summed-for-an-ask-across-years",
+        "only-the-counted-side-summed",
+        "changes",
+        "summed-over-the-counted-years-alone",
+        "summed-past-the-counted-years",
+        "from-a-later-year",
+        "summed-from-a-later-year",
+    ],
+)
+def test_the_server_sets_no_years_on_a_read_beside_a_counted_one(
+    window: tuple[int, int], between: list[dict[str, Any]], added: int | None, opened: bool
+) -> None:
+    """The latest five years as a share of all since 2000 is another figure once both sides
+    hold five years, so the model settles it in every shape. Where the count takes in years
+    before the reading's first, the problem says so."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    reading = dataclasses.replace(reading, open_end=opened)
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=window)
+    readings = dataclasses.replace(
+        readings,
+        readings={_SPEC: reading, _OTHER_SPEC: other},
+        asks=(Ask(text="share", across_years=bool(between)),),
+    )
+    oda, whole, answer = _PAIR
+    sides = {step["of"]: step["id"] for step in between}
+    answer = answer | {"of": sides.get("oda", "oda"), "per": sides.get("all", "all")}
+    draft = Draft.model_validate({"steps": [oda, whole, *between, answer]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code) == ("all", "last_not_shared")
+    assert [dict(step) for step in problem.fix] == [whole | {"last": 5}]
+    assert f"{window[0]} to {window[1]}" in problem.say
+    assert (f"adds years before {added}" in problem.say) is (added is not None)
+    _left_to_the_model(draft, readings)
+
+
+@pytest.mark.parametrize("extra", [[], [_ALONE]], ids=["one-read", "second-read"])
+def test_the_text_on_unshared_years_is_whole_with_long_step_ids(
+    extra: list[dict[str, Any]],
+) -> None:
+    """Both meanings reach the model where the ids of the steps are 35 characters long."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2022, 2024))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
+    oda, whole, answer = _PAIR
+    counted = "o" * 35
+    steps = [oda | {"id": counted}, whole, *extra, answer | {"id": "a" * 35, "of": counted}]
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert "adds years before 2022" in problem.say
+    assert len(problem.say) <= SAY_CHARS
+
+
+def _corrected(steps: list[dict[str, Any]], fix: Sequence[Mapping[str, Any]]) -> Draft:
+    """The draft of `steps` as a model that takes `fix` writes it: the reads it adds first,
+    then every other step of the fix in its step's place, or before the step that reads it."""
+    fixes = {str(step["id"]): dict(step) for step in fix}
+    held = {step["id"] for step in steps}
+    added = [step for name, step in fixes.items() if name not in held]
+    reads = [step for step in added if step["op"] == "read"]
+    copies = [step for step in added if step["op"] != "read"]
+    kept = [fixes.get(step["id"], step) for step in steps]
+    return Draft.model_validate({"steps": [*reads, *kept[:-1], *copies, kept[-1]]})
+
+
+@pytest.mark.parametrize(
+    ("extra", "between", "added"),
+    [
+        ([_ALONE], [], ["all_latest", "answer"]),
+        ([_ALONE], [_SUM, _SUM_OF_ALL], ["all_latest", "each"]),
+        ([], [_SUM, _SUM_OF_ALL | {"ask": [1]}], ["all_latest", "each_latest", "answer"]),
+    ],
+    ids=["the-read", "a-total-only-the-step-reads", "a-total-that-answers"],
+)
+def test_a_read_that_answers_besides_keeps_its_years_beside_a_second(
+    extra: list[dict[str, Any]], between: list[dict[str, Any]], added: list[str]
+) -> None:
+    """The fix adds a read of the latest years for the step pairing them, by way of any step
+    between, and the read that answers the other ask holds all its years."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
+    asks = tuple(Ask(text=text, across_years=bool(between)) for text in ("share", "all"))
+    readings = dataclasses.replace(
+        readings, readings={_SPEC: reading, _OTHER_SPEC: other}, asks=asks
+    )
+    oda, whole, answer = _PAIR
+    if between:
+        answer = answer | {"of": "part", "per": "each"}
+    steps = [oda, whole, *extra, *between, answer]
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+    [problem] = raised.value.problems
+    assert (problem.code, [step["id"] for step in problem.fix]) == ("last_not_shared", added)
+
+    draft = _corrected(steps, problem.fix)
+    lower(draft, readings)
+    lasts = {step.id: step.last for step in draft.steps if step.op == "read"}
+    assert lasts == {"oda": 5, "all": None, "all_latest": 5}
+
+
+@pytest.mark.parametrize("order", [(5, 3), (3, 5)], ids=["more-first", "fewer-first"])
+@pytest.mark.parametrize("summed", [0, 1, 2], ids=["year-by-year", "one-side-summed", "summed"])
+def test_a_read_paired_twice_takes_the_largest_count(order: tuple[int, int], summed: int) -> None:
+    """Matching years leaves each step its own number. Where the years are summed first, each
+    step needs a read of its own count."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2000, 2024))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
+    steps: list[dict[str, Any]] = [{"id": "all", "op": "read", "spec": _OTHER_SPEC}]
+    for ask, last in enumerate(order):
+        part = {"id": f"oda{last}", "op": "read", "spec": _SPEC, "last": last}
+        share = {"id": f"share{last}", "op": "share_of", "how": "share", "ask": [ask]}
+        if summed:
+            sums = [
+                {"id": f"{ref}_sum{last}", "op": "aggregate", "of": ref, "over": "years"}
+                for ref in (part["id"], "all")[:summed]
+            ]
+            per = sums[1]["id"] if summed == 2 else "all"
+            steps += [part, *sums, share | {"of": sums[0]["id"], "per": per}]
+        else:
+            steps += [part, share | {"of": part["id"], "per": "all"}]
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": steps}), readings)
+
+    problems = [p for p in raised.value.problems if p.field == "last"]
+    counts = [step["last"] for p in problems for step in p.fix if step["op"] == "read"]
+    assert {p.code for p in problems} == {"last_not_shared"}
+    assert counts == (list(order) if summed else [5])
+
+
+def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -> None:
+    """A read with no reading has fixed years, so the counted read beside it states as many
+    fixed years, to the last year both hold."""
+    oda, _, answer = _PAIR
+    people = {"id": "all", "op": "read", "measure": "population", "who": [{"name": "Kenya"}]}
+    draft = Draft.model_validate({"steps": [oda, people | {"from": "2000", "to": "2023"}, answer]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings(open_end=True))
+
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code) == ("oda", "last_not_shared")
+    [fix] = problem.fix
+    assert dict(fix) == {"id": "oda", "op": "read", "spec": _SPEC, "from": "2019", "to": "2023"}
+    _left_to_the_model(draft, _oda_readings(open_end=True))
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+async def test_an_answer_beside_an_earlier_source_leaves_the_other_its_newest_year(
+    opened: bool,
+) -> None:
+    """Aid over its latest five years ends in its own newest year, though aid per person ends
+    where population does. The plan reads aid for each, and is admitted."""
+    task_id, spec = _FRANCE_AID
+    ratio = {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"}
+    proposal, plan = await _lowered_plan(
+        task_id,
+        [
+            {"id": "oda", "op": "read", "spec": spec, "last": 5, "ask": [0]},
+            {"id": "people", "op": "read", "spec": "spec_53ff69d7e", "last": 5},
+            ratio | {"id": "answer", "ask": [1]},
+        ],
+        AskedOutput(text="aid over the latest five years"),
+        AskedOutput(text="aid per person over the latest five years"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        ends={spec: 2024, "spec_53ff69d7e": 2023},
+        opened=[spec, "spec_53ff69d7e"] if opened else (),
+    )
+
+    assert plan.workflow is not None
+    newest = {
+        r["id"]: r["predicates"][1]["year"]
+        for r in proposal.evidence_requirements
+        if r["kind"] == "filter"
+    }
+    assert newest == {"oda_years": 2024, "oda_latest_years": 2023, "people_years": 2023}
+    assert [answer["outputs"] for answer in proposal.answered] == [["oda_years"], ["answer"]]
+
+
+def test_a_choice_on_a_copied_step_is_made_on_the_step_it_stands_for() -> None:
+    """A ranking that answers an ask and is compared with a source ending earlier is lowered
+    twice. A card switch of either count edits the one ranking the program holds, and both
+    take the user's pick."""
+    readings = _oda_readings(open_end=True)
+    [reading] = readings.readings.values()
+    earlier = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2015, 2023))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: earlier})
+    top = {"op": "top_n", "by": "donor", "per_period": True}
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "oda", "op": "read", "spec": _SPEC, "last": 5},
+                {"id": "other", "op": "read", "spec": _OTHER_SPEC, "last": 5},
+                top | {"id": "top", "of": "oda", "ask": [0]},
+                {"id": "both", "op": "join", "of": "top", "with": "other", "ask": [1]},
+            ]
+        }
+    )
+    sites = [site for site in lowered(draft, readings).sites.values() if site.edit == "n"]
+    assert [site.steps for site in sites] == [("top",), ("top",)]
+
+    program = edited(draft, sites[1], "3")
+
+    assert program is not None
+    ranks = [r for r in lower(program, readings).evidence_requirements if r["kind"] == "rank"]
+    assert [(r["id"], r["limit"]) for r in ranks] == [("top", 3), ("top_latest", 3)]
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+async def test_a_draft_with_a_second_read_of_the_latest_years_is_admitted(opened: bool) -> None:
+    """The fix of a read that answers besides compiles: two reads of one reading, one of every
+    year and one of the latest five."""
+    task_id, spec = _FRANCE_AID
+    people = {"op": "read", "spec": "spec_53ff69d7e"}
+    ratio = {"op": "share_of", "of": "oda", "per": "people_latest", "how": "ratio", "over": "none"}
+    _, plan = await _lowered_plan(
+        task_id,
+        [
+            {"id": "oda", "op": "read", "spec": spec, "last": 5},
+            people | {"id": "people", "ask": [1]},
+            people | {"id": "people_latest", "last": 5},
+            ratio | {"id": "answer", "ask": [0]},
+        ],
+        AskedOutput(text="aid per person over the latest five years"),
+        AskedOutput(text="population"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        ends={"spec_53ff69d7e": 2023},
+        opened=[spec, "spec_53ff69d7e"] if opened else (),
+    )
+
+    assert plan.workflow is not None
+    kept = [step.id for step in plan.workflow.steps if step.id.endswith("_years")]
+    assert sorted(kept) == ["oda_years", "people_latest_years"]
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("last", "between", "window", "moves"),
+    [
+        (5, {"op": "top_n", "by": "donor", "last": 3, "per_period": True}, (2022, 2024), True),
+        (None, {"op": "top_n", "by": "donor", "last": 5, "per_period": True}, (2020, 2024), True),
+        (None, {"op": "filter", "keep": ["year>=2018"]}, (2018, 2024), None),
+        (None, {"op": "filter", "keep": ["year>2018", "year<2022"]}, (2019, 2021), False),
+    ],
+    ids=["ranking-of-fewer", "ranking-of-every-year", "first-year", "both-years"],
+)
+def test_a_change_runs_over_the_years_the_step_before_it_keeps(
+    last: int | None,
+    between: dict[str, Any],
+    window: tuple[int, int],
+    moves: bool | None,
+    opened: bool,
+) -> None:
+    """A change with no years of its own takes those a ranking's `last` or a filter's years
+    leave, and each end follows the newest year only where that step's does."""
+    read = {"id": "oda", "op": "read", "spec": _SPEC} | ({"last": last} if last else {})
+    kept = between | {"id": "kept", "of": "oda"}
+    change = {"id": "change", "op": "change_over", "of": "kept", "ask": [0]}
+
+    lowered = lower(
+        Draft.model_validate({"steps": [read, kept, change]}), _oda_readings(open_end=opened)
+    )
+
+    growth = lowered.evidence_requirements[-1]
+    assert (growth["window_start"], growth["window_end"]) == window
+    ends = {"window_start", "window_end"} if moves else {"window_end"} if moves is None else set()
+    assert set(growth.get("rolling", {})) == (ends if opened or last else set())
+
+
+@pytest.mark.parametrize(
+    ("years", "code", "fixed"),
+    [
+        ({"from": "5 years before latest"}, "field_not_taken", True),
+        ({"from": "7 years before latest"}, "years_not_held", False),
+        ({"from": "2022"}, "years_not_held", False),
+        ({"to": "2022"}, "years_not_held", False),
+        ({"from": "2 years before latest", "to": "latest"}, None, False),
+    ],
+    ids=["the-count", "earlier", "fixed-first", "fixed-last", "within"],
+)
+def test_a_change_over_counted_years_takes_them(
+    years: dict[str, str], code: str | None, fixed: bool
+) -> None:
+    """A change over a read of its latest five years may start `5 years before latest`, the
+    count said the other way, which the server drops. Any other year outside them is the
+    model's to settle."""
+    read = {"id": "oda", "op": "read", "spec": _SPEC, "last": 5}
+    change = {"id": "change", "op": "change_over", "of": "oda", "ask": [0]}
+    draft = Draft.model_validate({"steps": [read, change | years]})
+
+    if code is None:
+        lower(draft, _oda_readings(open_end=True))
+        return
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings(open_end=True))
+    [problem] = raised.value.problems
+    assert problem.code == code
+    assert [dict(fix) for fix in problem.fix] == ([change] if fixed else [])
 
 
 class RoundTripWarning(UserWarning):
@@ -746,8 +1373,8 @@ def _named_oda_readings() -> Readings:
     [
         (True, {}, {"window_start": 0, "window_end": 0}),
         (False, {}, None),
-        (True, {"from": "latest-4"}, {"window_start": -4, "window_end": 0}),
-        (False, {"from": "latest-4"}, None),
+        (True, {"last": 5}, {"window_start": -4, "window_end": 0}),
+        (False, {"last": 5}, None),
         (True, {"to": "2020"}, None),
     ],
     ids=[
@@ -777,6 +1404,105 @@ def test_a_latest_bound_follows_the_newest_data(
     assert lower(project(lowered, readings), readings).evidence_requirements[1] == rank
 
 
+def _year_kept(op: str, year: int, offset: int) -> dict[str, Any]:
+    rolling = {"anchor": "latest", "offset": offset}
+    return {"kind": "period_threshold", "op": op, "year": year, "rolling": rolling}
+
+
+@pytest.mark.parametrize(
+    ("stated", "start", "back"),
+    [
+        ({"last": 5}, 2020, -4),
+        ({"last": 1}, 2024, 0),
+        ({"from": "latest", "to": "latest"}, 2024, 0),
+    ],
+    ids=["five", "one", "from-the-latest"],
+)
+@pytest.mark.parametrize("across", [("donor",), ("country",)], ids=["donors", "countries"])
+def test_a_read_of_its_latest_years_counts_them_from_the_newest_year(
+    stated: dict[str, Any], start: int, back: int, across: tuple[str, ...]
+) -> None:
+    """The server keeps the years by a filter whose two ends move with the newest year,
+    and every step reads through it."""
+    readings = _oda_readings()
+    (spec, reading), *_ = readings.readings.items()
+    held = dataclasses.replace(reading, across=across)
+    readings = dataclasses.replace(readings, readings={spec: held})
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": spec, **stated}],
+            "steps": [
+                {"id": "total", "op": "aggregate", "of": "oda", "ask": 0},
+                {"id": "large", "op": "filter", "of": "oda", "keep": [">1e9"], "ask": 1},
+            ],
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    assert by_id["oda"]["period"] == {"start": start, "end": 2024}
+    assert by_id["oda"]["period_end_open"] is True
+    assert by_id["oda_years"]["input_id"] == "oda"
+    assert by_id["oda_years"]["predicates"] == [
+        _year_kept("gte", start, back),
+        _year_kept("lte", 2024, 0),
+    ]
+    reached = by_id["total"]["input_id"]
+    assert reached == ("oda_countries" if across == ("country",) else "oda_years")
+    assert by_id[reached]["input_id"] == ("oda_years" if across == ("country",) else "oda")
+    assert by_id["large"]["input_id"] == "oda_years"
+    projected = project(lowered, readings)
+    read = next(step for step in projected.steps if step.id == "oda")
+    assert (read.last, read.from_, read.to) == (1 - back, None, None)
+    assert lower(projected, readings).evidence_requirements == lowered.evidence_requirements
+
+
+def test_the_years_of_a_read_that_answers_alone_are_summed_through_its_filter() -> None:
+    readings = _oda_readings()
+    (spec, reading), *_ = readings.readings.items()
+    readings = dataclasses.replace(
+        readings,
+        asks=(Ask(text="total", across_years=True),),
+        readings={spec: dataclasses.replace(reading, across=())},
+    )
+
+    lowered = lower(
+        Draft.model_validate({"reads": [{"id": "oda", "spec": spec, "last": 5, "ask": 0}]}),
+        readings,
+    )
+
+    total = lowered.evidence_requirements[-1]
+    assert (total["kind"], total["input_id"]) == ("aggregate", "oda_years")
+
+
+@pytest.mark.parametrize(
+    ("years", "code"),
+    [
+        ({"from": "latest-5"}, ("from", "bad_year")),
+        ({"from": "4 years before latest", "to": "latest"}, ("from", "bad_year")),
+        ({"last": 5, "from": "2020"}, ("last", "bad_value")),
+        ({"last": 5, "to": "latest"}, ("last", "bad_value")),
+    ],
+)
+@pytest.mark.parametrize("counts", ["read", "ranking"])
+def test_a_first_year_counted_back_to_the_newest_is_refused(
+    years: dict[str, Any], code: tuple[str, str], counts: str
+) -> None:
+    """A read or a ranking states how many latest years it takes, by `last` alone."""
+    spec = "spec_00000000000000000000000000000000"
+    read = {"id": "oda", "spec": spec} | (years if counts == "read" else {})
+    top = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": 0}
+    draft = Draft.model_validate(
+        {"reads": [read], "steps": [top | (years if counts == "ranking" else {})]}
+    )
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    assert [(p.field, p.code) for p in raised.value.problems] == [code]
+
+
 @pytest.mark.parametrize(
     ("to", "rolling"),
     [
@@ -798,7 +1524,13 @@ def test_a_growth_between_latest_bounds_rolls(to: str, rolling: dict[str, Any] |
         steps=(
             Step(id="oda", op="read", spec="spec_00000000000000000000000000000000", to=to),
             Step.model_validate(
-                {"id": "change", "op": "change_over", "of": "oda", "ask": 0, "from": "latest-5"}
+                {
+                    "id": "change",
+                    "op": "change_over",
+                    "of": "oda",
+                    "ask": 0,
+                    "from": "5 years before latest",
+                }
             ),
         )
     )
@@ -2560,7 +3292,6 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
     ],
 )
 def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
-    caplog: pytest.LogCaptureFixture,
     why: str,
     known: dict[str, Any],
     code: str,
@@ -2582,7 +3313,6 @@ def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
 
     assert found.proposal.declined[0]["code"] == code
     assert found.reasons.get(1) == reason
-    assert bool(caplog.records) is (reason == "unstated")
 
 
 def test_a_total_over_a_result_without_parties_keeps_no_entity() -> None:
@@ -2752,6 +3482,40 @@ def test_a_requirement_the_server_adds_takes_an_id_no_step_holds(
     ids = [r["id"] for r in lowered.evidence_requirements]
     assert len(ids) == len(set(ids)), ids
     assert project(lowered, readings()).steps == tuple(steps)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"op": "share_of_total", "of": "oda", "over": "recipient"},
+        {"op": "change_over", "of": "oda"},
+    ],
+    ids=["share-of-a-total", "change"],
+)
+def test_a_step_over_counted_years_round_trips(answer: dict[str, Any]) -> None:
+    """The whole kept to its part's years folds into the share, and a change's first year
+    that the read's count gives is left out."""
+    read = {"id": "oda", "op": "read", "spec": _SPEC, "last": 5}
+    draft = Draft.model_validate({"steps": [read, answer | {"id": "answer", "ask": [0]}]})
+    readings = _oda_readings(open_end=True)
+
+    assert project(lower(draft, readings), readings).steps == draft.steps
+
+
+@pytest.mark.parametrize("last", [None, 5], ids=["every-year", "latest-years"])
+def test_the_note_on_summed_years_survives_a_plan_read_back(last: int | None) -> None:
+    """The total of the years lowering writes for an ask that names no way folds into the
+    step it totals, so lowering the draft again writes it and its choice of a mean."""
+    readings = _across_years()
+    [spec] = readings.readings
+    draft = Draft.model_validate({"steps": [_DEBT | {"spec": spec, "last": last}]})
+    lowered = lower(draft, readings)
+    assert [d["slot"] for d in lowered.decisions] == ["debt_total_years"]
+
+    projected = project(lowered, readings)
+
+    assert projected.steps == draft.steps
+    assert lower(projected, readings) == lowered
 
 
 def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:

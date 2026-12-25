@@ -1,0 +1,2135 @@
+{
+  "built_at": "2026-12-25T05:48:20Z",
+  "cite_as": "https://v2.invalid/v/cv_a7fa02796ebfab2bcd237c7326c8b025",
+  "coverage": {
+    "from": 2015,
+    "rows": 505,
+    "series": 78,
+    "to": 2022
+  },
+  "data_built_at": "2026-12-25T05:44:33Z",
+  "dataset": {
+    "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b",
+    "id": "spec_4787550e7cdf05c64099f7f687ecaa3b"
+  },
+  "expires_at": "2027-01-24T05:23:19Z",
+  "facts_format": 1,
+  "files": {
+    "bundle": {
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions/cv_a7fa02796ebfab2bcd237c7326c8b025/data?format=bundle",
+      "state": "stored"
+    },
+    "csv": {
+      "bytes": 120769,
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions/cv_a7fa02796ebfab2bcd237c7326c8b025/data?format=csv",
+      "sha256": "ae52169698ccb53ec524b72c325fa4b39848852df5b71a985a9c4abbedda539d",
+      "state": "stored"
+    },
+    "frame": {
+      "bytes": 9214,
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions/cv_a7fa02796ebfab2bcd237c7326c8b025/data?format=frame",
+      "sha256": "fa5874ba7ccb8b1d1f351e347d8956effb9a64cfb00fcce153c42116562d9702",
+      "state": "stored"
+    },
+    "parquet": {
+      "bytes": 14277,
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions/cv_a7fa02796ebfab2bcd237c7326c8b025/data?format=parquet",
+      "sha256": "c1a5edb1b859123674c18fac5d60fba1db1b58d7d5e46175120c5bf356b7cfa6",
+      "state": "stored"
+    },
+    "xlsx": {
+      "href": "/v2/datasets/spec_4787550e7cdf05c64099f7f687ecaa3b/versions/cv_a7fa02796ebfab2bcd237c7326c8b025/data?format=xlsx",
+      "state": "stored"
+    }
+  },
+  "id": "cv_a7fa02796ebfab2bcd237c7326c8b025",
+  "inputs": {
+    "in0": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "party_totals_left_out": [],
+  "preview": [
+    {
+      "financingProvider": "Adaptation Fund",
+      "period": "2018",
+      "value": 0.047529787995452294
+    },
+    {
+      "financingProvider": "Adaptation Fund",
+      "period": "2020",
+      "value": 0.007013599374476888
+    },
+    {
+      "financingProvider": "Adaptation Fund",
+      "period": "2022",
+      "value": 0.015628497379708887
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "period": "2018",
+      "value": 0.005073741305962203
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "period": "2019",
+      "value": 0.006878328528532275
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "period": "2020",
+      "value": 0.009571645279405343
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "period": "2021",
+      "value": 0.0023460332590745925
+    },
+    {
+      "financingProvider": "African Development Bank",
+      "period": "2022",
+      "value": 0.0010969049811468121
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2015",
+      "value": 3.0540637193652973
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2016",
+      "value": 2.6646976225709307
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2017",
+      "value": 2.283121187754835
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2018",
+      "value": 2.080135274054655
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2019",
+      "value": 0.44942055963989375
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2020",
+      "value": 0.12027142403796054
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2021",
+      "value": 0.07638554364768947
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "period": "2022",
+      "value": 0.035060895985471206
+    },
+    {
+      "financingProvider": "Arab Bank for Economic Development in Africa",
+      "period": "2015",
+      "value": -0.006735617623127595
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2017",
+      "value": 0.12693730955974294
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2018",
+      "value": 0.05944577121235607
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2019",
+      "value": 0.06805888706828504
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2020",
+      "value": 0.029067970402855775
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2021",
+      "value": 0.04309921838738391
+    },
+    {
+      "financingProvider": "Central Emergency Response Fund",
+      "period": "2022",
+      "value": 0.1040608083812553
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2015",
+      "value": 0.053044192787047
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2016",
+      "value": 0.018540491958597007
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2017",
+      "value": 0.04022202125714086
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2018",
+      "value": 0.02498337658653833
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2020",
+      "value": 0.005533880987657744
+    },
+    {
+      "financingProvider": "Climate Investment Funds",
+      "period": "2022",
+      "value": 0.027182327309956313
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2015",
+      "value": 1.5221343664581997
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2016",
+      "value": 2.10448325948603
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2017",
+      "value": 1.9540420044466777
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2018",
+      "value": 1.10364127193495
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2019",
+      "value": 0.6840732583151199
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2020",
+      "value": 0.9193758374184884
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2021",
+      "value": 1.1092848474929897
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "period": "2022",
+      "value": 1.3067441735820595
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "period": "2018",
+      "value": 0.009133126207616598
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "period": "2019",
+      "value": 0.00837999249475993
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "period": "2020",
+      "value": 0.006653139769017417
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "period": "2021",
+      "value": 0.005077451610700081
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "period": "2022",
+      "value": 0.006183209985367485
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2015",
+      "value": 0.8501089450950652
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2016",
+      "value": 0.43698840254668025
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2017",
+      "value": 0.39117711293032265
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2018",
+      "value": 0.28820016091593353
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2019",
+      "value": 0.30653489156413694
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2020",
+      "value": 0.2450636206268661
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2021",
+      "value": 0.2730125978342271
+    },
+    {
+      "financingProvider": "Gavi, the Vaccine Alliance",
+      "period": "2022",
+      "value": 0.17775024191890235
+    }
+  ],
+  "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+  "retention": "temporary",
+  "rows_sha256": "335b87b18558da470805629191e3c34b0ab730b0093f7bb48324fe2c625bcf10",
+  "series": [
+    {
+      "change": -0.671,
+      "change_value": -0.031901290615743406,
+      "first": {
+        "period": "2018",
+        "value": 0.047529787995452294
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.047529787995452294
+      },
+      "label": "Adaptation Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.015628497379708887
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.007013599374476888
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.784,
+      "change_value": -0.003976836324815391,
+      "first": {
+        "period": "2018",
+        "value": 0.005073741305962203
+      },
+      "highest": {
+        "period": "2020",
+        "value": 0.009571645279405343
+      },
+      "label": "African Development Bank",
+      "latest": {
+        "period": "2022",
+        "value": 0.0010969049811468121
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0010969049811468121
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.989,
+      "change_value": -3.019002823379826,
+      "first": {
+        "period": "2015",
+        "value": 3.0540637193652973
+      },
+      "highest": {
+        "period": "2015",
+        "value": 3.0540637193652973
+      },
+      "label": "African Development Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.035060895985471206
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.035060895985471206
+      },
+      "unit": "Percent"
+    },
+    {
+      "first": {
+        "period": "2015",
+        "value": -0.006735617623127595
+      },
+      "highest": {
+        "period": "2015",
+        "value": -0.006735617623127595
+      },
+      "label": "Arab Bank for Economic Development in Africa",
+      "latest": {
+        "period": "2015",
+        "value": -0.006735617623127595
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -0.006735617623127595
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.18,
+      "change_value": -0.02287650117848764,
+      "first": {
+        "period": "2017",
+        "value": 0.12693730955974294
+      },
+      "highest": {
+        "period": "2017",
+        "value": 0.12693730955974294
+      },
+      "label": "Central Emergency Response Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.1040608083812553
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.029067970402855775
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.488,
+      "change_value": -0.025861865477090688,
+      "first": {
+        "period": "2015",
+        "value": 0.053044192787047
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.053044192787047
+      },
+      "label": "Climate Investment Funds",
+      "latest": {
+        "period": "2022",
+        "value": 0.027182327309956313
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.005533880987657744
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.142,
+      "change_value": -0.2153901928761402,
+      "first": {
+        "period": "2015",
+        "value": 1.5221343664581997
+      },
+      "highest": {
+        "period": "2016",
+        "value": 2.10448325948603
+      },
+      "label": "European Union institutions",
+      "latest": {
+        "period": "2022",
+        "value": 1.3067441735820595
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.6840732583151199
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.323,
+      "change_value": -0.002949916222249113,
+      "first": {
+        "period": "2018",
+        "value": 0.009133126207616598
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.009133126207616598
+      },
+      "label": "Food and Agriculture Organization of the United Nations",
+      "latest": {
+        "period": "2022",
+        "value": 0.006183209985367485
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 0.005077451610700081
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.791,
+      "change_value": -0.6723587031761629,
+      "first": {
+        "period": "2015",
+        "value": 0.8501089450950652
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.8501089450950652
+      },
+      "label": "Gavi, the Vaccine Alliance",
+      "latest": {
+        "period": "2022",
+        "value": 0.17775024191890235
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.17775024191890235
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.305,
+      "change_value": -0.01563750388946948,
+      "first": {
+        "period": "2015",
+        "value": 0.051297873379863426
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.07984714807405964
+      },
+      "label": "Global Environment Facility",
+      "latest": {
+        "period": "2022",
+        "value": 0.035660369490393945
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.016738722400636244
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.727,
+      "change_value": 1.008534741913627,
+      "first": {
+        "period": "2015",
+        "value": 1.386558075282581
+      },
+      "highest": {
+        "period": "2022",
+        "value": 2.395092817196208
+      },
+      "label": "Global Fund",
+      "latest": {
+        "period": "2022",
+        "value": 2.395092817196208
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.8001339781848612
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 139.71,
+      "change_value": 0.058459681736029306,
+      "first": {
+        "period": "2015",
+        "value": 0.00041843542100556015
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.058878117157034865
+      },
+      "label": "Green Climate Fund",
+      "latest": {
+        "period": "2021",
+        "value": 0.058878117157034865
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.00041843542100556015
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.012,
+      "change_value": 0.004772602895597842,
+      "first": {
+        "period": "2015",
+        "value": 0.004714766689652938
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.00948736958525078
+      },
+      "label": "International Atomic Energy Agency",
+      "latest": {
+        "period": "2022",
+        "value": 0.00948736958525078
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.00236924047963272
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.022,
+      "change_value": -1.08420160774429e-05,
+      "first": {
+        "period": "2021",
+        "value": 0.000501436697190871
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.000501436697190871
+      },
+      "label": "International Centre for Genetic Engineering and Biotechnology",
+      "latest": {
+        "period": "2022",
+        "value": 0.0004905946811134281
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0004905946811134281
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.885,
+      "change_value": 4.585270804278061,
+      "first": {
+        "period": "2015",
+        "value": 5.183907313001313
+      },
+      "highest": {
+        "period": "2019",
+        "value": 11.535951397539899
+      },
+      "label": "International Development Association",
+      "latest": {
+        "period": "2022",
+        "value": 9.769178117279374
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 4.898985388499915
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 2.425,
+      "change_value": 0.19859269352605116,
+      "first": {
+        "period": "2015",
+        "value": 0.08189655557388613
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.2804892490999373
+      },
+      "label": "International Fund for Agricultural Development",
+      "latest": {
+        "period": "2022",
+        "value": 0.2804892490999373
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.03799365003284035
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.053,
+      "change_value": 0.0038453220579977338,
+      "first": {
+        "period": "2015",
+        "value": 0.0036529355811261892
+      },
+      "highest": {
+        "period": "2019",
+        "value": 0.014195200077348369
+      },
+      "label": "International Labour Organization",
+      "latest": {
+        "period": "2022",
+        "value": 0.007498257639123923
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.0036529355811261892
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 2.2888165584979165,
+      "first": {
+        "period": "2015",
+        "value": -0.8092661534765107
+      },
+      "highest": {
+        "period": "2020",
+        "value": 3.9993649674167666
+      },
+      "label": "International Monetary Fund",
+      "latest": {
+        "period": "2021",
+        "value": 1.479550405021406
+      },
+      "lowest": {
+        "period": "2018",
+        "value": -1.7574229550925846
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.296,
+      "change_value": -0.0004186958769360271,
+      "first": {
+        "period": "2020",
+        "value": 0.001415931415815273
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.0016084255999385367
+      },
+      "label": "International Trade Centre",
+      "latest": {
+        "period": "2022",
+        "value": 0.0009972355388792459
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0009972355388792459
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.151,
+      "change_value": 0.0002599137865399022,
+      "first": {
+        "period": "2016",
+        "value": 0.0017161697463776218
+      },
+      "highest": {
+        "period": "2017",
+        "value": 0.0066781375757658246
+      },
+      "label": "Islamic Development Bank",
+      "latest": {
+        "period": "2022",
+        "value": 0.001976083532917524
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0016127369286981677
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.381,
+      "change_value": -0.003940027193352861,
+      "first": {
+        "period": "2021",
+        "value": 0.010341744064159306
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.010341744064159306
+      },
+      "label": "Joint SDG Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.006401716870806445
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.006401716870806445
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.963,
+      "change_value": -0.01553867907336278,
+      "first": {
+        "period": "2015",
+        "value": 0.01613169040208504
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.019494430842266257
+      },
+      "label": "Joint United Nations Programme on HIV/AIDS",
+      "latest": {
+        "period": "2022",
+        "value": 0.0005930113287222595
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0005930113287222595
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 0.007577949495575507,
+      "first": {
+        "period": "2015",
+        "value": -0.00655835128897513
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.007987954497036594
+      },
+      "label": "Nordic Development Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.0010195982066003777
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -0.00655835128897513
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 0.08873464934003865,
+      "first": {
+        "period": "2015",
+        "value": -0.037948063179830474
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.05078658616020818
+      },
+      "label": "The OPEC Fund for International Development",
+      "latest": {
+        "period": "2022",
+        "value": 0.05078658616020818
+      },
+      "lowest": {
+        "period": "2021",
+        "value": -0.05124574629340429
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.929,
+      "change_value": 0.004988837789267165,
+      "first": {
+        "period": "2021",
+        "value": 0.002586789060888221
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.007575626850155386
+      },
+      "label": "Private Infrastructure Development Group",
+      "latest": {
+        "period": "2022",
+        "value": 0.007575626850155386
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 0.002586789060888221
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.094,
+      "change_value": 0.000881033914518485,
+      "first": {
+        "period": "2021",
+        "value": 0.009407281306761979
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.010288315221280464
+      },
+      "label": "United Nations Entity for Gender Equality and the Empowerment of Women",
+      "latest": {
+        "period": "2022",
+        "value": 0.010288315221280464
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 0.009407281306761979
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.176,
+      "change_value": -0.02763573072527841,
+      "first": {
+        "period": "2015",
+        "value": 0.15716021891742687
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.24483683529997136
+      },
+      "label": "United Nations Children's Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.12952448819214846
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.08614595578334133
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.588,
+      "change_value": 0.00603835119522649,
+      "first": {
+        "period": "2019",
+        "value": 0.0102666350936881
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.01630498628891459
+      },
+      "label": "United Nations Development Coordination Office",
+      "latest": {
+        "period": "2022",
+        "value": 0.01630498628891459
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.00896724308611099
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.571,
+      "change_value": -0.033860023862864706,
+      "first": {
+        "period": "2015",
+        "value": 0.05929184025423154
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.07078511449588078
+      },
+      "label": "United Nations Development Programme",
+      "latest": {
+        "period": "2022",
+        "value": 0.025431816391366834
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.022265213803489173
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.379,
+      "change_value": 0.016958491799255165,
+      "first": {
+        "period": "2017",
+        "value": 0.044688171693884296
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.13336265002897063
+      },
+      "label": "Office of the United Nations High Commissioner for Refugees",
+      "latest": {
+        "period": "2022",
+        "value": 0.06164666349313946
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0003503058137563864
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 6.339,
+      "change_value": 0.00024810114958913185,
+      "first": {
+        "period": "2020",
+        "value": 3.9137899785647135e-05
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.000287239049374779
+      },
+      "label": "United Nations Industrial Development Organization",
+      "latest": {
+        "period": "2022",
+        "value": 0.000287239049374779
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 3.9137899785647135e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 0.010406522562222539,
+      "first": {
+        "period": "2015",
+        "value": -4.417240970089779e-07
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.01040608083812553
+      },
+      "label": "United Nations Peacebuilding Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.01040608083812553
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -4.417240970089779e-07
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.366,
+      "change_value": -0.02899259642047814,
+      "first": {
+        "period": "2015",
+        "value": 0.07931692365769512
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.07931692365769512
+      },
+      "label": "United Nations Population Fund",
+      "latest": {
+        "period": "2022",
+        "value": 0.05032432723721698
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.029486830437977264
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.907,
+      "change_value": -0.005482952533884796,
+      "first": {
+        "period": "2021",
+        "value": 0.006046473029511808
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.006046473029511808
+      },
+      "label": "WHO Strategic Preparedness and Response Plan",
+      "latest": {
+        "period": "2022",
+        "value": 0.0005635204956270118
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0005635204956270118
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.892,
+      "change_value": -0.12818241974311548,
+      "first": {
+        "period": "2015",
+        "value": 0.14367997740763824
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.14367997740763824
+      },
+      "label": "World Food Programme",
+      "latest": {
+        "period": "2022",
+        "value": 0.015497557664522751
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 0.0021838208220913216
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.679,
+      "change_value": -0.05269531253323937,
+      "first": {
+        "period": "2015",
+        "value": 0.0775565427000901
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.0775565427000901
+      },
+      "label": "World Health Organization",
+      "latest": {
+        "period": "2022",
+        "value": 0.024861230166850733
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.010516618806354464
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.941,
+      "change_value": -0.024621377400604265,
+      "first": {
+        "period": "2015",
+        "value": 0.02616537964496114
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.05879860634521937
+      },
+      "label": "United Arab Emirates",
+      "latest": {
+        "period": "2022",
+        "value": 0.0015440022443568757
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.0015440022443568757
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.224,
+      "change_value": -0.02119636577381194,
+      "first": {
+        "period": "2015",
+        "value": 0.09456709227362972
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.09456709227362972
+      },
+      "label": "Australia",
+      "latest": {
+        "period": "2022",
+        "value": 0.07337072649981778
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.01709898816024581
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.471,
+      "change_value": -0.016435938822601363,
+      "first": {
+        "period": "2015",
+        "value": 0.03490468231234907
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.0959975924236079
+      },
+      "label": "Austria",
+      "latest": {
+        "period": "2022",
+        "value": 0.018468743489747707
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.009839275747248948
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.036,
+      "change_value": 0.0055015431442154,
+      "first": {
+        "period": "2015",
+        "value": 0.1531080138330598
+      },
+      "highest": {
+        "period": "2017",
+        "value": 0.2985834364854605
+      },
+      "label": "Belgium",
+      "latest": {
+        "period": "2022",
+        "value": 0.1586095569772752
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.05671231986022025
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.042,
+      "change_value": -0.01819978010369972,
+      "first": {
+        "period": "2015",
+        "value": 0.42839801720904547
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.5391015884586526
+      },
+      "label": "Canada",
+      "latest": {
+        "period": "2022",
+        "value": 0.41019823710534575
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.2188410406929988
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.192,
+      "change_value": -0.02782434806447423,
+      "first": {
+        "period": "2015",
+        "value": 0.14521210970822768
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.1541836639533663
+      },
+      "label": "Switzerland",
+      "latest": {
+        "period": "2022",
+        "value": 0.11738776164375345
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0781125389865283
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.107,
+      "change_value": 0.001302877532494502,
+      "first": {
+        "period": "2015",
+        "value": 0.00117656894272483
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.002683326423680507
+      },
+      "label": "Czech Republic",
+      "latest": {
+        "period": "2022",
+        "value": 0.002479446475219332
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0001264837318439399
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.358,
+      "change_value": 0.2054927583031593,
+      "first": {
+        "period": "2015",
+        "value": 0.5744882253416717
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.9937078062758018
+      },
+      "label": "Germany",
+      "latest": {
+        "period": "2022",
+        "value": 0.779980983644831
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 0.4144536791155856
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.18,
+      "change_value": -0.1222516195872521,
+      "first": {
+        "period": "2015",
+        "value": 0.6794164348450854
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.6794164348450854
+      },
+      "label": "Denmark",
+      "latest": {
+        "period": "2022",
+        "value": 0.5571648152578333
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.3558644971912633
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 0.024791037649219243,
+      "first": {
+        "period": "2015",
+        "value": -0.049939829453950736
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.0012876936440287426
+      },
+      "label": "Spain",
+      "latest": {
+        "period": "2022",
+        "value": -0.025148791804731493
+      },
+      "lowest": {
+        "period": "2016",
+        "value": -0.0532124936899182
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 25.311,
+      "change_value": 0.009990572197592017,
+      "first": {
+        "period": "2015",
+        "value": 0.0003947172910189392
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.010882212227072327
+      },
+      "label": "Estonia",
+      "latest": {
+        "period": "2022",
+        "value": 0.010385289488610956
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.00010464728997316033
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.728,
+      "change_value": -0.18683200715929202,
+      "first": {
+        "period": "2015",
+        "value": 0.25675554247810645
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.25675554247810645
+      },
+      "label": "Finland",
+      "latest": {
+        "period": "2022",
+        "value": 0.06992353531881444
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.06992353531881444
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.494,
+      "change_value": -0.427358561997377,
+      "first": {
+        "period": "2015",
+        "value": 0.864307773549777
+      },
+      "highest": {
+        "period": "2020",
+        "value": 1.044956281759612
+      },
+      "label": "France",
+      "latest": {
+        "period": "2022",
+        "value": 0.4369492115524
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 0.4274477368857466
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.802,
+      "change_value": -2.340228083133902,
+      "first": {
+        "period": "2015",
+        "value": 2.9166037203182116
+      },
+      "highest": {
+        "period": "2015",
+        "value": 2.9166037203182116
+      },
+      "label": "United Kingdom",
+      "latest": {
+        "period": "2022",
+        "value": 0.5763756371843094
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 0.5763756371843094
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.602,
+      "change_value": -0.00024878979565087257,
+      "first": {
+        "period": "2015",
+        "value": 0.0004134660249142091
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.03251568434700456
+      },
+      "label": "Greece",
+      "latest": {
+        "period": "2022",
+        "value": 0.00016467622926333653
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 8.823991994150369e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "first": {
+        "period": "2017",
+        "value": 4.603493312505757e-05
+      },
+      "highest": {
+        "period": "2017",
+        "value": 4.603493312505757e-05
+      },
+      "label": "Croatia",
+      "latest": {
+        "period": "2017",
+        "value": 4.603493312505757e-05
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 4.603493312505757e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 106.926,
+      "change_value": 0.045358141134982675,
+      "first": {
+        "period": "2015",
+        "value": 0.0004242023744942885
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.045782343509476964
+      },
+      "label": "Hungary",
+      "latest": {
+        "period": "2022",
+        "value": 0.045782343509476964
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.0004242023744942885
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.283,
+      "change_value": 0.02758444778044796,
+      "first": {
+        "period": "2015",
+        "value": 0.09754740475614929
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.12513185253659725
+      },
+      "label": "Ireland",
+      "latest": {
+        "period": "2022",
+        "value": 0.12513185253659725
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.05924969047772279
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 2.944,
+      "change_value": 0.0042484421690056826,
+      "first": {
+        "period": "2016",
+        "value": 0.0014429972481136667
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.005691439417119349
+      },
+      "label": "Iceland",
+      "latest": {
+        "period": "2022",
+        "value": 0.005691439417119349
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0007716043071140662
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.581,
+      "change_value": 0.0031652049828122734,
+      "first": {
+        "period": "2015",
+        "value": 0.0054461390931617466
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.01642501788359996
+      },
+      "label": "Israel",
+      "latest": {
+        "period": "2022",
+        "value": 0.00861134407597402
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.0020059238529531237
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.619,
+      "change_value": 0.08552843535787452,
+      "first": {
+        "period": "2015",
+        "value": 0.13821414478181818
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.2237425801396927
+      },
+      "label": "Italy",
+      "latest": {
+        "period": "2022",
+        "value": 0.2237425801396927
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.059732118151625845
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.032,
+      "change_value": -0.0640228600491544,
+      "first": {
+        "period": "2015",
+        "value": 1.9965929184805802
+      },
+      "highest": {
+        "period": "2015",
+        "value": 1.9965929184805802
+      },
+      "label": "Japan",
+      "latest": {
+        "period": "2022",
+        "value": 1.9325700584314258
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.885862744728539
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 4.305,
+      "change_value": 0.3128951413699435,
+      "first": {
+        "period": "2015",
+        "value": 0.07268166329538521
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.38557680466532873
+      },
+      "label": "South Korea",
+      "latest": {
+        "period": "2022",
+        "value": 0.38557680466532873
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.07268166329538521
+      },
+      "unit": "Percent"
+    },
+    {
+      "change_value": 0.017841871014385603,
+      "first": {
+        "period": "2015",
+        "value": -0.020750443451207554
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.24252532244307662
+      },
+      "label": "Kuwait",
+      "latest": {
+        "period": "2022",
+        "value": -0.0029085724368219526
+      },
+      "lowest": {
+        "period": "2015",
+        "value": -0.020750443451207554
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 18.466,
+      "change_value": 4.764977311971487e-05,
+      "first": {
+        "period": "2020",
+        "value": 2.5803790859170683e-06
+      },
+      "highest": {
+        "period": "2022",
+        "value": 5.023015220563194e-05
+      },
+      "label": "Lithuania",
+      "latest": {
+        "period": "2022",
+        "value": 5.023015220563194e-05
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 2.5803790859170683e-06
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.382,
+      "change_value": -0.002685785135855587,
+      "first": {
+        "period": "2015",
+        "value": 0.007039106618000374
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.008537637263836103
+      },
+      "label": "Luxembourg",
+      "latest": {
+        "period": "2022",
+        "value": 0.004353321482144787
+      },
+      "lowest": {
+        "period": "2018",
+        "value": 0.002205180628348787
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.986,
+      "change_value": -0.0031532072281586646,
+      "first": {
+        "period": "2021",
+        "value": 0.003196839925112925
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.003196839925112925
+      },
+      "label": "Latvia",
+      "latest": {
+        "period": "2022",
+        "value": 4.363269695426035e-05
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 4.363269695426035e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.595,
+      "change_value": -0.0004070037828923405,
+      "first": {
+        "period": "2015",
+        "value": 0.0006843778676325765
+      },
+      "highest": {
+        "period": "2019",
+        "value": 0.001629400966031665
+      },
+      "label": "Malta",
+      "latest": {
+        "period": "2022",
+        "value": 0.000277374084740236
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 2.3268924144358442e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.559,
+      "change_value": -0.12270518069751504,
+      "first": {
+        "period": "2015",
+        "value": 0.21932780574432492
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.26903262813987466
+      },
+      "label": "Netherlands",
+      "latest": {
+        "period": "2022",
+        "value": 0.09662262504680988
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.04016542609050246
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.282,
+      "change_value": -0.04795823177058109,
+      "first": {
+        "period": "2015",
+        "value": 0.1701363182612764
+      },
+      "highest": {
+        "period": "2018",
+        "value": 0.17582006587869337
+      },
+      "label": "Norway",
+      "latest": {
+        "period": "2022",
+        "value": 0.12217808649069531
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.06308577879106284
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.477,
+      "change_value": -0.007317842252606241,
+      "first": {
+        "period": "2015",
+        "value": 0.015337642257256178
+      },
+      "highest": {
+        "period": "2017",
+        "value": 0.020276999374357976
+      },
+      "label": "New Zealand",
+      "latest": {
+        "period": "2022",
+        "value": 0.008019800004649937
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.0043988367372399745
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.257,
+      "change_value": 0.010032914049170442,
+      "first": {
+        "period": "2015",
+        "value": 0.007980469749181728
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.1257278673857147
+      },
+      "label": "Poland",
+      "latest": {
+        "period": "2022",
+        "value": 0.01801338379835217
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.007980469749181728
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 15.181,
+      "change_value": 0.0011633955929325824,
+      "first": {
+        "period": "2016",
+        "value": 7.663462406180836e-05
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.0012400302169943908
+      },
+      "label": "Portugal",
+      "latest": {
+        "period": "2022",
+        "value": 0.0012400302169943908
+      },
+      "lowest": {
+        "period": "2016",
+        "value": 7.663462406180836e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 104.322,
+      "change_value": 0.028334296327408103,
+      "first": {
+        "period": "2019",
+        "value": 0.0002716036533654543
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.0799289095620322
+      },
+      "label": "Qatar",
+      "latest": {
+        "period": "2022",
+        "value": 0.028605899980773557
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.0002716036533654543
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.185,
+      "change_value": 7.176137164167403e-05,
+      "first": {
+        "period": "2015",
+        "value": 0.00038749019398732007
+      },
+      "highest": {
+        "period": "2022",
+        "value": 0.0004592515656289941
+      },
+      "label": "Romania",
+      "latest": {
+        "period": "2022",
+        "value": 0.0004592515656289941
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 2.214640552785901e-05
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.575,
+      "change_value": 0.007063752614464089,
+      "first": {
+        "period": "2017",
+        "value": 0.012289090529913926
+      },
+      "highest": {
+        "period": "2020",
+        "value": 0.019352843144378015
+      },
+      "label": "Russia",
+      "latest": {
+        "period": "2020",
+        "value": 0.019352843144378015
+      },
+      "lowest": {
+        "period": "2019",
+        "value": 0.008498236963875291
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.043,
+      "change_value": -0.00069486134504704,
+      "first": {
+        "period": "2015",
+        "value": 0.016196550223662527
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.030150858991313752
+      },
+      "label": "Slovakia",
+      "latest": {
+        "period": "2022",
+        "value": 0.015501688878615487
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.007045015489847928
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 5.638,
+      "change_value": 0.004604121964810856,
+      "first": {
+        "period": "2015",
+        "value": 0.0008166496944591537
+      },
+      "highest": {
+        "period": "2021",
+        "value": 0.00542077165927001
+      },
+      "label": "Slovenia",
+      "latest": {
+        "period": "2021",
+        "value": 0.00542077165927001
+      },
+      "lowest": {
+        "period": "2017",
+        "value": 0.0003740307593684602
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.375,
+      "change_value": -0.2928589049183945,
+      "first": {
+        "period": "2015",
+        "value": 0.7814013507993317
+      },
+      "highest": {
+        "period": "2015",
+        "value": 0.7814013507993317
+      },
+      "label": "Sweden",
+      "latest": {
+        "period": "2022",
+        "value": 0.4885424458809372
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 0.33807391375645945
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 0.366,
+      "change_value": 0.0003753077971058609,
+      "first": {
+        "period": "2015",
+        "value": 0.0010263704796279719
+      },
+      "highest": {
+        "period": "2017",
+        "value": 0.0021039414550833835
+      },
+      "label": "Thailand",
+      "latest": {
+        "period": "2022",
+        "value": 0.0014016782767338328
+      },
+      "lowest": {
+        "period": "2021",
+        "value": 0.00013228814282070447
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": 1.021,
+      "change_value": 0.002380187567570967,
+      "first": {
+        "period": "2015",
+        "value": 0.002331321623102939
+      },
+      "highest": {
+        "period": "2016",
+        "value": 0.02786453793036105
+      },
+      "label": "Turkey",
+      "latest": {
+        "period": "2022",
+        "value": 0.004711509190673906
+      },
+      "lowest": {
+        "period": "2015",
+        "value": 0.002331321623102939
+      },
+      "unit": "Percent"
+    },
+    {
+      "change": -0.296,
+      "change_value": -2.585441821658411,
+      "first": {
+        "period": "2015",
+        "value": 8.73300370630481
+      },
+      "highest": {
+        "period": "2016",
+        "value": 11.513316647583135
+      },
+      "label": "United States of America",
+      "latest": {
+        "period": "2022",
+        "value": 6.147561884646399
+      },
+      "lowest": {
+        "period": "2020",
+        "value": 4.38288318228822
+      },
+      "unit": "Percent"
+    }
+  ],
+  "series_total": 78,
+  "warnings": [
+    {
+      "code": "members_left_out",
+      "detail": "111 figures for group totals, such as African Development Bank Group, DAC countries, DAC EU members, DAC EU members and EU institutions, multilaterals (DAC), and 9 more, are left out, because the figures beside them can include the same amounts.",
+      "params": {
+        "kind": "total",
+        "members": [
+          {
+            "id": "AfricanDevelopmentBankGroup",
+            "label": "African Development Bank Group"
+          },
+          {
+            "id": "DACCountriesTotal",
+            "label": "DAC countries"
+          },
+          {
+            "id": "DACEUMembers",
+            "label": "DAC EU members"
+          },
+          {
+            "id": "DACEUMembersAndEUInstitutions",
+            "label": "DAC EU members and EU institutions"
+          },
+          {
+            "id": "DACMultilaterals",
+            "label": "multilaterals (DAC)"
+          },
+          {
+            "id": "DACNonDACCountries",
+            "label": "non-DAC countries (DAC)"
+          },
+          {
+            "id": "DACOfficialDonors",
+            "label": "official donors (DAC)"
+          },
+          {
+            "id": "DACOtherMultilateralOrganisations",
+            "label": "other multilateral organisations (DAC)"
+          },
+          {
+            "id": "DACRegionalDevelopmentBanks",
+            "label": "regional development banks (DAC)"
+          },
+          {
+            "id": "DACUnitedNations",
+            "label": "United Nations entities (DAC)"
+          },
+          {
+            "id": "DACWorldBank",
+            "label": "World Bank (DAC)"
+          },
+          {
+            "id": "GroupOfSeven",
+            "label": "Group of Seven"
+          },
+          {
+            "id": "IMFConcessionalTrustFunds",
+            "label": "IMF Concessional Trust Funds"
+          },
+          {
+            "id": "WorldBankGroup",
+            "label": "World Bank Group"
+          }
+        ],
+        "rows": 111,
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "members_left_out",
+      "detail": "16 figures for group totals, such as DAC countries and Group of Seven, are left out, because the figures beside them can include the same amounts.",
+      "params": {
+        "kind": "total",
+        "members": [
+          {
+            "id": "DACCountriesTotal",
+            "label": "DAC countries"
+          },
+          {
+            "id": "GroupOfSeven",
+            "label": "Group of Seven"
+          }
+        ],
+        "rows": 16,
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "places_or_donors_overlap",
+      "detail": "A figure here adds up or averages non-DAC countries (DAC) and United Arab Emirates for 2018. non-DAC countries (DAC) may include United Arab Emirates in some years only, so the figure may count some amounts twice.",
+      "params": {
+        "in_some_years_of": "DACNonDACCountries",
+        "members": [
+          {
+            "id": "DACNonDACCountries",
+            "label": "non-DAC countries (DAC)"
+          },
+          {
+            "id": "country/ARE",
+            "label": "United Arab Emirates"
+          }
+        ],
+        "period": "2018",
+        "shared": {
+          "id": "country/ARE",
+          "label": "United Arab Emirates"
+        }
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "official_donors_read",
+      "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "inputs": [
+        "in0"
+      ],
+      "severity": "info"
+    }
+  ]
+}

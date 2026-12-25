@@ -1,0 +1,1186 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+      "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/GHA"
+          ]
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "in1",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/GHA"
+          ]
+        }
+      },
+      {
+        "as": "step2",
+        "op": "share",
+        "input": "step0",
+        "of": "step1",
+        "operation": "share",
+        "by": "provider",
+        "match": "pooled"
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+    "in1": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+  },
+  "dataset_id": "spec_4fc8f2d20910a561488afedcf488928a",
+  "version_id": "cv_cc32e0e8bf3ecf0fe66062b419b30aa9",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+            "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/GHA"
+                ]
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "in1",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/GHA"
+                ]
+              }
+            },
+            {
+              "as": "step2",
+              "op": "share",
+              "input": "step0",
+              "of": "step1",
+              "operation": "share",
+              "by": "provider",
+              "match": "pooled"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a"
+        },
+        "body": {
+          "id": "spec_4fc8f2d20910a561488afedcf488928a",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+              "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/GHA"
+                  ]
+                }
+              },
+              {
+                "as": "step1",
+                "input": "in1",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/GHA"
+                  ]
+                }
+              },
+              {
+                "as": "step2",
+                "by": "provider",
+                "input": "step0",
+                "match": "pooled",
+                "of": "step1",
+                "op": "share",
+                "operation": "share"
+              }
+            ]
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_cc32e0e8bf3ecf0fe66062b419b30aa9",
+          "dataset": {
+            "id": "spec_4fc8f2d20910a561488afedcf488928a",
+            "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a"
+          },
+          "built_at": "2026-12-24T11:29:48Z",
+          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "series": [
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.27733364449065645,
+                "period": "2018"
+              },
+              "label": "Australia",
+              "change": -0.486,
+              "latest": {
+                "value": 0.14259639808152397,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.14259639808152397,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 0.27733364449065645,
+                "period": "2018"
+              },
+              "change_value": -0.13473724640913248
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.46411051470221953,
+                "period": "2018"
+              },
+              "label": "Austria",
+              "change": 1.162,
+              "latest": {
+                "value": 1.0034928932815272,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.3885773264262806,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1.0034928932815272,
+                "period": "2022"
+              },
+              "change_value": 0.5393823785793077
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.86512871469111,
+                "period": "2018"
+              },
+              "label": "Belgium",
+              "change": 0.084,
+              "latest": {
+                "value": 0.9377479762976539,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.08713236035398937,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 0.9377479762976539,
+                "period": "2022"
+              },
+              "change_value": 0.0726192616065439
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 11.164659303430334,
+                "period": "2018"
+              },
+              "label": "Canada",
+              "change": 0.268,
+              "latest": {
+                "value": 14.151917376171369,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 6.856276986498701,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 14.151917376171369,
+                "period": "2022"
+              },
+              "change_value": 2.987258072741035
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 2.8391637709932604,
+                "period": "2018"
+              },
+              "label": "Switzerland",
+              "change": -0.118,
+              "latest": {
+                "value": 2.5051570336882567,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 2.5051570336882567,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 3.7498451294297657,
+                "period": "2020"
+              },
+              "change_value": -0.3340067373050037
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.02060467052918026,
+                "period": "2018"
+              },
+              "label": "Czech Republic",
+              "change": 5.095,
+              "latest": {
+                "value": 0.12557931963556634,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.01673017498162822,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 0.12557931963556634,
+                "period": "2022"
+              },
+              "change_value": 0.10497464910638608
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 11.3465553362121,
+                "period": "2018"
+              },
+              "label": "Germany",
+              "change": 0.835,
+              "latest": {
+                "value": 20.825932527525403,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 11.3465553362121,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 34.13550828192273,
+                "period": "2021"
+              },
+              "change_value": 9.479377191313302
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 6.5331692956425655,
+                "period": "2018"
+              },
+              "label": "Denmark",
+              "change": -0.895,
+              "latest": {
+                "value": 0.6877075757622925,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.6877075757622925,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 6.5331692956425655,
+                "period": "2018"
+              },
+              "change_value": -5.845461719880273
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": -0.6202721691845557,
+                "period": "2018"
+              },
+              "label": "Spain",
+              "latest": {
+                "value": -0.9603634403290746,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": -0.9603634403290746,
+                "period": "2022"
+              },
+              "highest": {
+                "value": -0.14221652724006853,
+                "period": "2021"
+              },
+              "change_value": -0.3400912711445189
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.001701094437750293,
+                "period": "2018"
+              },
+              "label": "Estonia",
+              "change": 0.016,
+              "latest": {
+                "value": 0.001728728865131213,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.001701094437750293,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.10622631182060635,
+                "period": "2021"
+              },
+              "change_value": 2.763442738092e-05
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.120856498006591,
+                "period": "2018"
+              },
+              "label": "Finland",
+              "change": 0.055,
+              "latest": {
+                "value": 0.12751373702964044,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.120856498006591,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.1777944926894791,
+                "period": "2019"
+              },
+              "change_value": 0.00665723902304944
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 5.725380851895187,
+                "period": "2018"
+              },
+              "label": "France",
+              "change": -1.284,
+              "latest": {
+                "value": -1.624782389601588,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": -1.624782389601588,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 7.150789314102959,
+                "period": "2020"
+              },
+              "change_value": -7.350163241496775
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 8.04907937712302,
+                "period": "2018"
+              },
+              "label": "United Kingdom",
+              "change": -0.515,
+              "latest": {
+                "value": 3.9018374201496737,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 3.9018374201496737,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 11.713420616337409,
+                "period": "2019"
+              },
+              "change_value": -4.147241956973346
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.0024208005574311267,
+                "period": "2018"
+              },
+              "label": "Greece",
+              "change": 54.934,
+              "latest": {
+                "value": 0.13540387942840873,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 0.001381291140457698,
+                "period": "2019"
+              },
+              "highest": {
+                "value": 0.13540387942840873,
+                "period": "2021"
+              },
+              "change_value": 0.1329830788709776
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.16173305105500566,
+                "period": "2018"
+              },
+              "label": "Hungary",
+              "change": 3.555,
+              "latest": {
+                "value": 0.736769118766745,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.16173305105500566,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.736769118766745,
+                "period": "2022"
+              },
+              "change_value": 0.5750360677117393
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.008235942727375666,
+                "period": "2018"
+              },
+              "label": "Ireland",
+              "change": 5.261,
+              "latest": {
+                "value": 0.05156494295261527,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.008235942727375666,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.06649714044539232,
+                "period": "2021"
+              },
+              "change_value": 0.043329000225239604
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.0013600300778829587,
+                "period": "2020"
+              },
+              "label": "Iceland",
+              "latest": {
+                "value": 0.0013600300778829587,
+                "period": "2020"
+              },
+              "lowest": {
+                "value": 0.0013600300778829587,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 0.0013600300778829587,
+                "period": "2020"
+              }
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.27500236679056883,
+                "period": "2018"
+              },
+              "label": "Italy",
+              "change": 0.505,
+              "latest": {
+                "value": 0.41380689490346667,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.15192620897889395,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 0.42328043957866124,
+                "period": "2019"
+              },
+              "change_value": 0.13880452811289784
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 11.231294897604709,
+                "period": "2018"
+              },
+              "label": "Japan",
+              "change": 0.134,
+              "latest": {
+                "value": 12.733631885815209,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 4.130310245951988,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 12.733631885815209,
+                "period": "2022"
+              },
+              "change_value": 1.5023369882105
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 2.762228243777659,
+                "period": "2018"
+              },
+              "label": "South Korea",
+              "change": 1.811,
+              "latest": {
+                "value": 7.765210879903985,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 2.762228243777659,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 7.765210879903985,
+                "period": "2022"
+              },
+              "change_value": 5.002982636126326
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.00024358544905085633,
+                "period": "2018"
+              },
+              "label": "Lithuania",
+              "change": 20.531,
+              "latest": {
+                "value": 0.005244543780428379,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.00024358544905085633,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.005244543780428379,
+                "period": "2022"
+              },
+              "change_value": 0.0050009583313775224
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.0004942174199677466,
+                "period": "2018"
+              },
+              "label": "Luxembourg",
+              "change": 16.018,
+              "latest": {
+                "value": 0.008410626551608902,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.0004942174199677466,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.012262590000354026,
+                "period": "2019"
+              },
+              "change_value": 0.007916409131641156
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.00023336377419795617,
+                "period": "2020"
+              },
+              "label": "Latvia",
+              "change": 0.076,
+              "latest": {
+                "value": 0.000251100282086098,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.00023336377419795617,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 0.000251100282086098,
+                "period": "2022"
+              },
+              "change_value": 1.773650788814183e-05
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 2.9987716551127597,
+                "period": "2018"
+              },
+              "label": "Netherlands",
+              "change": -0.814,
+              "latest": {
+                "value": 0.5587790879616514,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.5587790879616514,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 3.5371629772198343,
+                "period": "2019"
+              },
+              "change_value": -2.4399925671511085
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.663686430994088,
+                "period": "2018"
+              },
+              "label": "Norway",
+              "change": 1.907,
+              "latest": {
+                "value": 1.9295289524121917,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.47628164918138705,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 1.9295289524121917,
+                "period": "2022"
+              },
+              "change_value": 1.2658425214181037
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.035075824218650624,
+                "period": "2018"
+              },
+              "label": "New Zealand",
+              "change": -0.559,
+              "latest": {
+                "value": 0.015480476228740069,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.015480476228740069,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 0.0797367363402794,
+                "period": "2020"
+              },
+              "change_value": -0.019595347989910555
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.014048522525732557,
+                "period": "2018"
+              },
+              "label": "Poland",
+              "change": 3.854,
+              "latest": {
+                "value": 0.06819098716223095,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.014048522525732557,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.09019887454232543,
+                "period": "2020"
+              },
+              "change_value": 0.05414246463649839
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.01593329633889087,
+                "period": "2021"
+              },
+              "label": "Portugal",
+              "change": 2.409,
+              "latest": {
+                "value": 0.05431142934407418,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.01593329633889087,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 0.05431142934407418,
+                "period": "2022"
+              },
+              "change_value": 0.03837813300518331
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.0007076724096893122,
+                "period": "2021"
+              },
+              "label": "Slovakia",
+              "latest": {
+                "value": 0.0007076724096893122,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 0.0007076724096893122,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 0.0007076724096893122,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.008274191656112696,
+                "period": "2020"
+              },
+              "label": "Slovenia",
+              "change": 0.392,
+              "latest": {
+                "value": 0.01151801890189364,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 0.008274191656112696,
+                "period": "2020"
+              },
+              "highest": {
+                "value": 0.01151801890189364,
+                "period": "2021"
+              },
+              "change_value": 0.003243827245780944
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 0.15022688158889333,
+                "period": "2018"
+              },
+              "label": "Sweden",
+              "change": 3.604,
+              "latest": {
+                "value": 0.6916752478955172,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 0.15022688158889333,
+                "period": "2018"
+              },
+              "highest": {
+                "value": 0.6916752478955172,
+                "period": "2022"
+              },
+              "change_value": 0.5414483663066239
+            },
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 34.90906667720869,
+                "period": "2018"
+              },
+              "label": "United States of America",
+              "change": -0.051,
+              "latest": {
+                "value": 33.14107866948207,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 31.30430792223158,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 38.55726029540965,
+                "period": "2019"
+              },
+              "change_value": -1.76798800772662
+            }
+          ],
+          "preview": [
+            {
+              "value": 0.27733364449065645,
+              "period": "2018",
+              "financingProvider": "Australia"
+            },
+            {
+              "value": 0.27613364869298596,
+              "period": "2019",
+              "financingProvider": "Australia"
+            },
+            {
+              "value": 0.23421213532183607,
+              "period": "2020",
+              "financingProvider": "Australia"
+            },
+            {
+              "value": 0.21849866970465576,
+              "period": "2021",
+              "financingProvider": "Australia"
+            },
+            {
+              "value": 0.14259639808152397,
+              "period": "2022",
+              "financingProvider": "Australia"
+            },
+            {
+              "value": 0.46411051470221953,
+              "period": "2018",
+              "financingProvider": "Austria"
+            },
+            {
+              "value": 0.6037390597818106,
+              "period": "2019",
+              "financingProvider": "Austria"
+            },
+            {
+              "value": 0.7033099744913502,
+              "period": "2020",
+              "financingProvider": "Austria"
+            },
+            {
+              "value": 0.3885773264262806,
+              "period": "2021",
+              "financingProvider": "Austria"
+            },
+            {
+              "value": 1.0034928932815272,
+              "period": "2022",
+              "financingProvider": "Austria"
+            },
+            {
+              "value": 0.86512871469111,
+              "period": "2018",
+              "financingProvider": "Belgium"
+            },
+            {
+              "value": 0.4617791779705006,
+              "period": "2019",
+              "financingProvider": "Belgium"
+            },
+            {
+              "value": 0.08713236035398937,
+              "period": "2020",
+              "financingProvider": "Belgium"
+            },
+            {
+              "value": 0.1321779859696816,
+              "period": "2021",
+              "financingProvider": "Belgium"
+            },
+            {
+              "value": 0.9377479762976539,
+              "period": "2022",
+              "financingProvider": "Belgium"
+            },
+            {
+              "value": 11.164659303430334,
+              "period": "2018",
+              "financingProvider": "Canada"
+            },
+            {
+              "value": 8.455169661846224,
+              "period": "2019",
+              "financingProvider": "Canada"
+            },
+            {
+              "value": 9.065857170772123,
+              "period": "2020",
+              "financingProvider": "Canada"
+            },
+            {
+              "value": 6.856276986498701,
+              "period": "2021",
+              "financingProvider": "Canada"
+            },
+            {
+              "value": 14.151917376171369,
+              "period": "2022",
+              "financingProvider": "Canada"
+            },
+            {
+              "value": 2.8391637709932604,
+              "period": "2018",
+              "financingProvider": "Switzerland"
+            },
+            {
+              "value": 3.4986106248458317,
+              "period": "2019",
+              "financingProvider": "Switzerland"
+            },
+            {
+              "value": 3.7498451294297657,
+              "period": "2020",
+              "financingProvider": "Switzerland"
+            },
+            {
+              "value": 2.6835765127721225,
+              "period": "2021",
+              "financingProvider": "Switzerland"
+            },
+            {
+              "value": 2.5051570336882567,
+              "period": "2022",
+              "financingProvider": "Switzerland"
+            },
+            {
+              "value": 0.02060467052918026,
+              "period": "2018",
+              "financingProvider": "Czech Republic"
+            },
+            {
+              "value": 0.034867804559816154,
+              "period": "2019",
+              "financingProvider": "Czech Republic"
+            },
+            {
+              "value": 0.01673017498162822,
+              "period": "2020",
+              "financingProvider": "Czech Republic"
+            },
+            {
+              "value": 0.09829374640324522,
+              "period": "2021",
+              "financingProvider": "Czech Republic"
+            },
+            {
+              "value": 0.12557931963556634,
+              "period": "2022",
+              "financingProvider": "Czech Republic"
+            },
+            {
+              "value": 11.3465553362121,
+              "period": "2018",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 15.603531066775009,
+              "period": "2019",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 15.91258472244655,
+              "period": "2020",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 34.13550828192273,
+              "period": "2021",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 20.825932527525403,
+              "period": "2022",
+              "financingProvider": "Germany"
+            },
+            {
+              "value": 6.5331692956425655,
+              "period": "2018",
+              "financingProvider": "Denmark"
+            },
+            {
+              "value": 1.4005615653266126,
+              "period": "2019",
+              "financingProvider": "Denmark"
+            },
+            {
+              "value": 1.3637906052529662,
+              "period": "2020",
+              "financingProvider": "Denmark"
+            },
+            {
+              "value": 0.9929700213081984,
+              "period": "2021",
+              "financingProvider": "Denmark"
+            },
+            {
+              "value": 0.6877075757622925,
+              "period": "2022",
+              "financingProvider": "Denmark"
+            },
+            {
+              "value": -0.6202721691845557,
+              "period": "2018",
+              "financingProvider": "Spain"
+            },
+            {
+              "value": -0.7074312307244208,
+              "period": "2019",
+              "financingProvider": "Spain"
+            },
+            {
+              "value": -0.816054515575309,
+              "period": "2020",
+              "financingProvider": "Spain"
+            },
+            {
+              "value": -0.14221652724006853,
+              "period": "2021",
+              "financingProvider": "Spain"
+            },
+            {
+              "value": -0.9603634403290746,
+              "period": "2022",
+              "financingProvider": "Spain"
+            },
+            {
+              "value": 0.001701094437750293,
+              "period": "2018",
+              "financingProvider": "Estonia"
+            },
+            {
+              "value": 0.0032737672308490707,
+              "period": "2019",
+              "financingProvider": "Estonia"
+            },
+            {
+              "value": 0.02057008655580264,
+              "period": "2020",
+              "financingProvider": "Estonia"
+            },
+            {
+              "value": 0.10622631182060635,
+              "period": "2021",
+              "financingProvider": "Estonia"
+            },
+            {
+              "value": 0.001728728865131213,
+              "period": "2022",
+              "financingProvider": "Estonia"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2018,
+            "rows": 140,
+            "series": 32
+          },
+          "rows_sha256": "43f2293085383c806743e2fb35b133feb62bef4139be4fcd8f824535a8d2534f",
+          "facts_format": 1,
+          "series_total": 32,
+          "inputs": {
+            "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+            "in1": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=bundle",
+              "state": "pending",
+              "ready_in": 8
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=csv",
+              "bytes": 22228,
+              "sha256": "7f52bb001bff3e5c967c262764c7f4932ec79afc67e2dee43a7c87286661e699",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=frame",
+              "bytes": 5124,
+              "sha256": "3c4121356cda6ea72a5aa9c3d6cb27d03e7b2959e4a37772f23a1eedad86ef6a",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=parquet",
+              "bytes": 7948,
+              "sha256": "ce40b3024149cad1f314c3a5c6ce6803f896df7fa97ef3a78b334d34d7058fde",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=xlsx",
+              "state": "pending",
+              "ready_in": 3
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-23T11:04:47Z",
+          "cite_as": "https://data.example/v/cv_cc32e0e8bf3ecf0fe66062b419b30aa9"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://files.example/cv_cc32e0e8bf3ecf0fe66062b419b30aa9.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_cc32e0e8bf3ecf0fe66062b419b30aa9.frame": "UEFSMRUEFVoVbEwVAhUAEgAAKLUv/SAtaQEAKQAAAGRjaWQ6b3BzXzczMThiY2E4YmVmYzNjYTRiMDQyNzc1MDJhODhlMDQ0FQAVFhUoLBWYAhUQFQYVBhw2ACgpZGNpZDpvcHNfNzMxOGJjYThiZWZjM2NhNGIwNDI3NzUwMmE4OGUwNDQYKWRjaWQ6b3BzXzczMThiY2E4YmVmYzNjYTRiMDQyNzc1MDJhODhlMDQ0EREAAAAotS/9IAtZAAADAAAAmAIBAZgCABUEFcAHFbYCTBVAFQASAAAotS/9YOAAjQQAYkUTGYC3DsDIMGGOGr8iRJSetCYzISkBoAkYPy3Yn8ku186s6WOGdNEB/l2ZrW0Ieiur/XSYzYG8yvDWufYTvUyLR9N4PxYHQkFgGARKKUQfAIBDcDAgO8A1IDfANXA0cDjANXA0cDjAOcA5wDUgC3AMwA3AYXAMwGFwDOAukAfgMDgGHBccGBwDcAO4S+RZBxUAFcYBFdgBLBWYAhUQFQYVBhw2ACgLY291bnRyeS9VU0EYC2NvdW50cnkvQVVTEREAAAAotS/9IGMZAwADAAAAmAIBBSUAAABCCCEIIYQYY4xBCCGklFKKMcaYc845CCGEUkopKaWUWmutxRhjrLXmnHPuvfcejDHGKKWUcs45J6WU1lprtfbeey/GGOOcc85aa6335r17773///8PAAAVBBVQFU5MFQoVABIAACi1L/0gKPUAAKAEAAAAMjAxODkyMDEEAAAAMjAyMgMAICMYbFmJAxUAFX4VggEsFZgCFRAVBhUGHDYAKAQyMDIyGAQyMDE4EREAAAAotS/9ID/FAQDkAgMAAACYAgEDJYhGRCOiEdGIaEQ0IhoRjYZoRDQK0YhoRDRCI6JRxnEaohHRCAACAEFlhWxzDBUEFcARFdQRTBWYAhUAEgAAKLUv/WBgAwEjADi+Sp3Vv9E/rImddyys0T9pTcTKqfrNP6btTLDD98s/Ms4kSZlAwj90DJiW/LPdP9CUopPUUeM/nIJs64OB5j+U8z1vc97YP+uZZpBODvA//rgNaiKv6z8i2tZAyo3dP6XHJG5OTrY/xtZ+TzXrwD/e1UILCALuP0xuZjlOVCZAloV3/wvpIEDCWPUHuCEiQEJR1d/TbBtASLNEHchNLECSO8N+m7YGQDE1OZEn/QtA0bmfza7/DUAlXHX29ncFQJFIWMWPCgRABE9FCGQZlT/qE4lgMdqhPwMcnAm3IZE/kwg0ascpuT+IwHGv+xLAPw2SdrNvsSZAWtYjBgI1L0BueQNOPtMvQP+Y21VYEUFAmmxqUHDTNECQEMAh9yEaQEPMcT6zaPY/4nQCGRbS9T8Yq+0QacbvPx+JY1GzAeY/XYgoBUXZ479iLATSRqPmvzjFBFweHeq/VTC5siY0wr/4mA8cTLvuv/kYkD7o3ls/O2seZpbRaj/o2iEkUxCVPw6EPselMbs/NfYefNBSXD+liHKSc/C+PwRPwU34wcY/F+OMb0fAxj9S5f5XXGPAP2GhKsFeUsA/RiPwPMrmFkCkXo3BRTTsP0mikoNomhxAYxHUeuc0F0DwSafRG//5v4dNn+4gGSBANOyOd0VtJ0C3sQeGo0YgQNJMYHIf5RFAnNCOifY2D0A5gi1nydRjP9O9kRGOoVY/6cHyEOpUwT+HVXsqq7PEPzKw/7IOKNE/kvS4EQIJ0D8TKRuxkxbePwPKudSck+c/5pJThQHegD+btjyi2b6tP9ohUsn2M6I/BpB94/QFsT9gAzRfuGaqP3B5MC1hSFY/qQnshqOZ0T/6t0HXBhfbP3vu/UiSu8Y/Nxx8aVFywz+KDx7qz3vaP0bj6UhsdiZAvJsGasnAIkBJOhNE7eciQD/KkgxwhRBAHcI5mZ53KUCG5hgfCxkGQHnt+ukOOxFAlwEJc6I5CUAJzzjOTq0UQIvs3nCTDx9A+EktE1/tLz9QD6DtzVVFPwp3KjU1pkI/gGFPgE17dT8DtvPTyzFAP8hPIPggHYk/xidu55pViD8KkUWIbxaEPyAB0y+XOYE/BPZ2jmOWLj89OeR/w3QwP3sMV/57/QdA3D9eGhxMDECOxw33LSECQBwMoh2nR/M/7nyProTh4T/qZH1T6zzlPyfqFSbsyeg/8NC6BmZ73j9SA/WYQvboP2K6NMBZ3/4/f3fMW3X1oT8BOOSOmLOmP90L33KgabQ/AG2yOJ1CpD/MEwhZOrSPP5XtcMZ4xYw/oCovQnsNsT9vmEsARhe3PzetlRxAAbI/mWW+6/Z0sT8npcVq0VCQP3DjqSm1zqs/VwmO7WIwRz+avoI0D/KAP0Ob/FPCloc/HcKza6I6wz8J3F2YdL3FP9wJnrh/rdU/oRseaVYX4j/9PiUhNCLmP1M/AExcdEFAZhIsTlRHQ0D3j665E+1CQPrlvR/nTT9AWsun3Q6SQEAVABWyAhXEAiwVmAIVEBUGFQYcGAhmEixOVEdDQBgI8Emn0Rv/+b8WACgIZhIsTlRHQ0AYCPBJp9Eb//m/EREAAAAotS/9IJnJBAADAAAAmAIBCCUAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKiwAAAAAVBBUWFShMFQIVABIAACi1L/0gC1kAAAcAAABQZXJjZW50FQAVFhUoLBWYAhUQFQYVBhw2ACgHUGVyY2VudBgHUGVyY2VudBERAAAAKLUv/SALWQAAAwAAAJgCAgGYAgAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAAAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcNpgCAAAAKLUv/SAIQQAAAwAAAJgCAAAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFRAVIiwVmAIVEBUGFQYcAAAAKLUv/SAIQQAAAwAAAJgCAAAVBBn8DzUAGAZzY2hlbWEVEAAVDCUCGAhzdGF0X3ZhciUATBwAAAAVDCUCGBFmaW5hbmNpbmdQcm92aWRlciUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQA1AhgEdW5pdBUGABUMJQIYA3JlZiUATBwAAAA1AhgHcmVxdWVzdBUGABUMJQIYCGN1cnJlbmN5JQBMHAAAABUMJQIYBnByaWNlcyUATBwAAAAVBCUCGAliYXNlX3llYXIAFQwlAhgIY29tcG9zZWQlAEwcAAAAFQwlAhgRbWVhc3VyZW1lbnRNZXRob2QlAEwcAAAAFQwlAhgKcHJvdmVuYW5jZSUATBwAAAAVAiUCGAZzdGF0dXNsvAAAABaYAhkcGcwmABwVDBk1AAYQGRgIc3RhdF92YXIVDBaYAhboAhaMAyaQASYIHDYAKClkY2lkOm9wc183MzE4YmNhOGJlZmMzY2E0YjA0Mjc3NTAyYTg4ZTA0NBgpZGNpZDpvcHNfNzMxOGJjYThiZWZjM2NhNGIwNDI3NzUwMmE4OGUwNDQREQAZLBUEFQAVAgAVABUQFQIAPBbYWRkGGSYAmAIAAAAmABwVDBk1AAYQGRgRZmluYW5jaW5nUHJvdmlkZXIVDBaYAhaOChaWBSbqBSaUAxw2ACgLY291bnRyeS9VU0EYC2NvdW50cnkvQVVTEREAGSwVBBUAFQIAFQAVEBUCADwWiBgZBhkmAJgCAAAAJgAcFQwZNQAGEBkYC3RpbWVfcGVyaW9kFQwWmAIWtAIWtgImlAkmqggcNgAoBDIwMjIYBDIwMTgREQAZLBUEFQAVAgAVABUQFQIAPBbgCBkGGSYAmAIAAAAmABwVChk1AAYQGRgFdmFsdWUVDBaYAhaYFRa+FSbWHCbgChwYCGYSLE5UR0NAGAjwSafRG//5vxYAKAhmEixOVEdDQBgI8Emn0Rv/+b8REQAZLBUEFQAVAgAVABUQFQIAPCkGGSYAmAIAAAAmABwVDBk1AAYQGSgEdW5pdANyZWYVDBaYAhacARbAASbiICaeIBw2ACgHUGVyY2VudBgHUGVyY2VudBERABksFQQVABUCABUAFRAVAgA8FqgPGQYZNgAAmAIAAAAmABwVDBk1AAYQGTgEdW5pdAdyZXF1ZXN0CGN1cnJlbmN5FQwWmAIWWhZ+JowiJt4hHDaYAgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZRgCYAgAAAAAAJgAcFQwZNQAGEBk4BHVuaXQHcmVxdWVzdAZwcmljZXMVDBaYAhZaFn4miiMm3CIcNpgCABksFQQVABUCABUAFRAVAgA8FgAZBhlGAJgCAAAAAAAmABwVBBk1AAYQGTgEdW5pdAdyZXF1ZXN0CWJhc2VfeWVhchUMFpgCFloWfiaIJCbaIxw2mAIAGSwVBBUAFQIAFQAVEBUCADwpBhlGAJgCAAAAAAAmABwVDBk1AAYQGSgEdW5pdAhjb21wb3NlZBUMFpgCFloWfiaGJSbYJBw2mAIAGSwVBBUAFQIAFQAVEBUCADwWABkGGTYAmAIAAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQwWmAIWWhZ+JoQmJtYlHDaYAgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZJpgCAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQwWmAIWWhZ+JoInJtQmHDaYAgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZJpgCAAAAACYAHBUCGTUABhAZGAZzdGF0dXMVDBaYAhZUFngmgCgm0icpLBUEFQAVAgAVABUQFQIAPCkGGSaYAgAAAAAWzioWmAImCBbCKAAZHBgMQVJST1c6c2NoZW1hGPgHLy8vLy8vQUNBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWdBQUFDUUFnQUFTQUlBQUJnQ0FBRGtBUUFBbUFBQUFHQUFBQUF3QUFBQUJBQUFBS0Q5Ly84QUFBRUJFQUFBQUJnQUFBQUVBQUFBQUFBQUFBWUFBQUJ6ZEdGMGRYTUFBSXo5Ly8vSS9mLy9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFLQUFBQWNISnZkbVZ1WVc1alpRQUF1UDMvLy9UOS8vOEFBQUVGRUFBQUFDUUFBQUFFQUFBQUFBQUFBQkVBQUFCdFpXRnpkWEpsYldWdWRFMWxkR2h2WkFBQUFPejkvLzhvL3YvL0FBQUJEUndBQUFBa0FBQUFCQUFBQUFNQUFBQU1BUUFBUkFBQUFCUUFBQUFFQUFBQWRXNXBkQUFBQUFBZy92Ly9YUDcvL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUNBQUFBR052YlhCdmMyVmtBQUFBQUV6Ky8vK0kvdi8vQUFBQkRSd0FBQUFrQUFBQUJBQUFBQU1BQUFDQUFBQUFWQUFBQUJRQUFBQUhBQUFBY21WeGRXVnpkQUNBL3YvL3ZQNy8vd0FBQVFJUUFBQUFKQUFBQUFRQUFBQUFBQUFBQ1FBQUFHSmhjMlZmZVdWaGNnQUFBQWdBREFBSUFBY0FDQUFBQUFBQUFBRkFBQUFBK1A3Ly93QUFBUVVRQUFBQUdBQUFBQVFBQUFBQUFBQUFCZ0FBQUhCeWFXTmxjd0FBNVA3Ly95RC8vLzhBQUFFRkVBQUFBQndBQUFBRUFBQUFBQUFBQUFnQUFBQmpkWEp5Wlc1amVRQUFBQUFRLy8vL1RQLy8vd0FBQVFVUUFBQUFGQUFBQUFRQUFBQUFBQUFBQXdBQUFISmxaZ0EwLy8vL2NQLy8vd0FBQVFNUUFBQUFIQUFBQUFRQUFBQUFBQUFBQlFBQUFIWmhiSFZsQUFZQUNBQUdBQVlBQUFBQUFBSUFvUC8vL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUN3QUFBSFJwYldWZmNHVnlhVzlrQUpELy8vL00vLy8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBUkFBQUFabWx1WVc1amFXNW5VSEp2ZG1sa1pYSUFBQURFLy8vL0VBQVVBQWdBQmdBSEFBd0FBQUFRQUJBQUFBQUFBQUVGRUFBQUFDQUFBQUFFQUFBQUFBQUFBQWdBQUFCemRHRjBYM1poY2dBQUFBQUVBQVFBQkFBQUFBPT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI2LjAuMRnMHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAANcJAABQQVIx"
+  }
+}

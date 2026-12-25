@@ -11,9 +11,10 @@ from pydantic import TypeAdapter
 
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.lower_ops import requirement_inputs
-from harness.agents.planner.draft.lower_reads import is_place_level, party
+from harness.agents.planner.draft.lower_reads import is_place_level, latest_years_kept, party
 from harness.agents.planner.draft.model import (
     DEFAULT_TOP_N,
+    LATEST,
     NO_PARTY,
     PICKED_FIXES,
     PLACE_COLUMN,
@@ -32,6 +33,7 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
+    before_latest,
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
@@ -52,8 +54,20 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
 
     Raises `InexpressibleError` for a proposal whose requirements the draft vocabulary
     cannot state, naming why, and for one the full draft lowers to another plan
-    (`_same_plan`), so a draft shown as a plan is always that plan.
+    (`_same_plan`), so a draft shown as a plan is always that plan. A total of the years
+    lowering writes folds into the step it totals, which brings its note back, and stays a
+    step of its own where the step without it lowers to another plan.
     """
+    if totals := _year_totals(proposal):
+        try:
+            return _projected(proposal, readings, totals)
+        except InexpressibleError:
+            pass
+    return _projected(proposal, readings, frozenset())
+
+
+def _projected(proposal: Proposal, readings: Readings, totals: frozenset[str]) -> Draft:
+    """`proposal` as a draft (`project`), the requirements `totals` folded into their input."""
     requirements = _sides_unnarrowed([dict(r) for r in proposal.evidence_requirements], readings)
     by_id = {r["id"]: r for r in requirements}
     asks: dict[str, list[int]] = {}
@@ -68,6 +82,7 @@ def project(proposal: Proposal, readings: Readings) -> Draft:
             by_id,
             asks,
             _defaulted_limits(proposal) | {i for i, p in picked.items() if p.n is not None},
+            totals,
         )
     ]
     if unreferred := [d for d in proposal.declined if d.get("ask_ref") is None]:
@@ -507,6 +522,24 @@ def _defaulted_limits(proposal: Proposal) -> frozenset[str]:
     )
 
 
+def _year_totals(proposal: Proposal) -> frozenset[str]:
+    """The totals over the years lowering writes for asks that put several years to one figure
+    and name no way: each cites a planner default of its reduction, and no step reads it."""
+    slots = {
+        d["slot"]
+        for d in proposal.decisions
+        if d.get("resolved_by") == "planner_default" and _fixed(d) == (PICKED_FIXES["years"],)
+    }
+    read = {ref for r in proposal.evidence_requirements for ref in requirement_inputs(r)}
+    return frozenset(
+        r["id"]
+        for r in proposal.evidence_requirements
+        if r.get("kind") == "aggregate"
+        and r["id"] not in read
+        and slots & set(r.get("decision_ids") or ())
+    )
+
+
 def _fixed(decision: Mapping[str, Any]) -> tuple[str, ...]:
     """The requirement fields `decision` fixes: the names a lowered decision lists, or
     the fields a stored one states a value for."""
@@ -551,17 +584,25 @@ def _full_steps(
     by_id: Mapping[str, dict[str, Any]],
     asks: Mapping[str, list[int]],
     defaulted: frozenset[str] = frozenset(),
+    totals: frozenset[str] = frozenset(),
 ) -> list[Step]:
     """One step per requirement, every field the vocabulary has stated, with the
-    server's own expansions `_folded` tells by shape folded back into the step they
-    came from."""
-    skipped = _folded(requirements, by_id)
+    server's own expansions `_folded` tells by shape, and its `totals` over the years,
+    folded back into the step they came from."""
+    skipped = _folded(requirements, by_id) | totals
     steps: list[Step] = []
     rewire = {
         r["id"]: r["input_id"]
         for r in requirements
         if r["id"] in skipped and r["kind"] in ("filter", "aggregate")
     }
+
+    def unfolded(ref: str) -> str:
+        return unfolded(rewire[ref]) if ref in rewire else ref
+
+    # A total may follow a read's place-level filter, and that the filter to its latest years.
+    rewire = {folded: unfolded(source) for folded, source in rewire.items()}
+    last = {rewire[i]: years for i, years in _year_filters(requirements).items()}
     # A folded filter's asks are those of the step it follows, which answers through it.
     owned = {key: list(value) for key, value in asks.items()}
     for folded, read in rewire.items():
@@ -570,7 +611,8 @@ def _full_steps(
         if requirement["id"] in skipped:
             continue
         step = _step(requirement, by_id, rewire, defaulted)
-        steps.append(step.model_copy(update={"ask": tuple(owned.get(step.id, ()))}))
+        years = {"from_": None, "to": None, "last": last[step.id]} if step.id in last else {}
+        steps.append(step.model_copy(update={"ask": tuple(owned.get(step.id, ())), **years}))
     return steps
 
 
@@ -587,32 +629,58 @@ def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
             and len(predicates) == 1
             and is_place_level(predicates[0])
         ):
-            source = by_id.get(requirement["input_id"], {})
+            source = _unfiltered(requirement["input_id"], by_id)
             if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
                 found[requirement["id"]] = requirement["input_id"]
     return found
 
 
+def _year_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """How many latest years each filter lowering writes after a read of them keeps, by
+    the filter's id (`latest_years_kept`)."""
+    by_id = {r["id"]: r for r in requirements}
+    return {
+        r["id"]: last
+        for r in requirements
+        if (last := latest_years_kept(r)) is not None
+        and by_id.get(r["input_id"], {}).get("kind") == "dataset"
+    }
+
+
+def _unfiltered(step_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The requirement `step_id` names, or the read it keeps the latest years of."""
+    requirement = by_id.get(step_id, {})
+    if requirement and latest_years_kept(requirement) is not None:
+        return by_id.get(requirement["input_id"], {})
+    return requirement
+
+
 def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
-    """The requirements lowering writes itself, told by their shape alone: a
-    place-level filter alone after a read over every country, and a whole that a share
+    """The requirements lowering writes itself, told by their shape alone: the filter
+    after a read of its latest years, a place-level filter alone after a read over every
+    country, and a whole that a share
     divides the whole's part by."""
-    folded = set(_place_filters(requirements))
+    folded = {*_place_filters(requirements), *_year_filters(requirements)}
     readers: dict[str, list[dict[str, Any]]] = {}
     for requirement in requirements:
         for ref in requirement_inputs(requirement):
             readers.setdefault(ref, []).append(requirement)
 
     def through(ref: str) -> str:
-        return by_id[ref]["input_id"] if ref in folded else ref
+        while ref in folded:
+            ref = by_id[ref]["input_id"]
+        return ref
 
     for requirement in requirements:
         if requirement["kind"] == "dataset" and requirement.get("whole_of"):
-            users = readers.get(requirement["id"], [])
+            read, users = requirement["id"], readers.get(requirement["id"], [])
+            if len(users) == 1 and latest_years_kept(users[0]) is not None:
+                # The whole of a read of its latest years, kept to the same years.
+                read, users = users[0]["id"], readers.get(users[0]["id"], [])
             share = users[0] if len(users) == 1 else {}
             if (
                 share.get("kind") == "share_of"
-                and share["denominator"]["input_id"] == requirement["id"]
+                and share["denominator"]["input_id"] == read
                 and through(share["numerator"]["input_id"]) == requirement["whole_of"]["part"]
             ):
                 folded.add(requirement["id"])
@@ -625,14 +693,13 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
 
 def _bounds(requirement: Mapping[str, Any]) -> tuple[str | None, str | None]:
     """A rank's or growth's window as a draft states it: a bound that follows the
-    newest data as `latest` or `latest-N`, a fixed one as its year."""
+    newest data as the years before it (`before_latest`), a fixed one as its year."""
     rolling = requirement.get("rolling") or {}
 
     def bound(name: str) -> str | None:
         relative = rolling.get(name)
         if relative is not None:
-            offset = int(relative.get("offset") or 0)
-            return "latest" if offset == 0 else f"latest{offset}"
+            return before_latest(-int(relative.get("offset") or 0))
         year = requirement.get(name)
         return None if year is None else str(year)
 
@@ -682,6 +749,9 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             if requirement.get("among") not in (None, "population"):
                 raise InexpressibleError(f"{step_id}: ranks among {requirement['among']!r}")
             start, end = _bounds(requirement)
+            last = None
+            if end == "latest" and (counted := LATEST.match(start or "")) and counted.group(1):
+                start, end, last = None, None, int(counted.group(1)) + 1
             return Step(
                 id=step_id,
                 op=Op.TOP_N,
@@ -691,6 +761,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 how="lowest" if requirement["direction"] == "lowest_first" else "largest",
                 from_=start,
                 to=end,
+                last=last,
                 per_period=bool(requirement.get("per_period")),
             )
         case "growth":
@@ -727,7 +798,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 with_=ref(requirement["right_id"]),
             )
         case "filter":
-            return _filter_step(requirement, by_id)
+            return _filter_step(requirement, by_id, ref)
         case "share_of":
             return _share_step(requirement, by_id, ref)
         case "quotient_of":
@@ -788,10 +859,12 @@ def _sector_breakdown(requirement: Mapping[str, Any]) -> bool:
     )
 
 
-def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, Any]]) -> Step:
+def _filter_step(
+    requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, Any]], ref: Any
+) -> Step:
     keep: list[str] = []
     role: str | None = None
-    source = by_id.get(requirement["input_id"], {})
+    source = _unfiltered(requirement["input_id"], by_id)
     predicates = list(requirement["predicates"])
     if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
         if not predicates or not is_place_level(predicates[0]):
@@ -814,7 +887,11 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")
     return Step(
-        id=requirement["id"], op=Op.FILTER, of=requirement["input_id"], keep=tuple(keep), by=role
+        id=requirement["id"],
+        op=Op.FILTER,
+        of=source["id"] if source else requirement["input_id"],
+        keep=tuple(keep),
+        by=role,
     )
 
 
@@ -824,7 +901,7 @@ def _share_step(
     step_id = requirement["id"]
     numerator = _side(requirement, "numerator")
     denominator = _side(requirement, "denominator")
-    whole = by_id.get(denominator, {}).get("whole_of")
+    whole = _unfiltered(denominator, by_id).get("whole_of")
     if whole is not None:
         if whole["part"] != ref(numerator):
             raise InexpressibleError(f"{step_id}: divides by the whole of another part")

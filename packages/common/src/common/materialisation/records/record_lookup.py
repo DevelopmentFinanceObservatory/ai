@@ -48,10 +48,11 @@ keeps the old name row, so the route checks the file before it answers: the anal
 runner reads the file linked now, and an answer for a replaced file would hand the caller
 another file's rows.
 
-The lookup runs once a service installs a client (`install_record_lookup`), which each
-service's lifespan does when it serves a durable frame store; the services of one process
-share it, and it closes when the last of them exits. With none ever installed, every pair
-is `FrameNotNamed`.
+Each service's lifespan installs the client (`install_record_lookup`), since the readers of
+`/v2` definitions share it. The services of one process share one client, and it closes when
+the last of them exits. Frames are looked up through it only where a service serves a
+durable frame store (`names_frames`): an in-memory store is written by this process alone,
+so every pair it holds no record for is `FrameNotNamed`, as with no client installed.
 """
 
 from __future__ import annotations
@@ -144,12 +145,13 @@ type NamedRecord = (
 @dataclass
 class _Installed:
     """The process's lookup client, `None` until a service installs one, the dfo-apis
-    origin it was installed for, how many services hold it, and whether the last of them
-    closed it."""
+    origin it was installed for, how many services hold it, whether one of them has it name
+    frames, and whether the last of them closed a client that did."""
 
     client: LiveApisClient | None = None
     base_url: str | None = None
     owners: int = 0
+    names_frames: bool = False
     closed: bool = False
 
 
@@ -161,13 +163,17 @@ _swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar
 _logger = logging.getLogger(__name__)
 
 
-def install_record_lookup(*, base_url: str) -> None:
-    """Hold the lookup's dfo-apis client at `base_url`, with the Cloud Run ID token
+def install_record_lookup(*, base_url: str, names_frames: bool) -> None:
+    """Hold the process's dfo-apis client at `base_url`, with the Cloud Run ID token
     (`apis_auth_provider`), building it unless one is already installed. Each service
-    that mounts a durable frame store calls it once and `aclose_record_lookup` once on
-    shutdown; the services of one process share the first client, which closes when the
-    last of them exits. A later install naming another `base_url` keeps the first
-    client and logs a warning, since every lookup goes to the first origin."""
+    calls it once as it starts and `aclose_record_lookup` once on shutdown; the services of
+    one process share the first client, which closes when the last of them exits. A later
+    install naming another `base_url` keeps the first client and logs a warning, since every
+    read goes to the first origin.
+
+    `names_frames` is whether the caller serves a durable frame store, so a pair with no
+    record may be another process's: `named_record` and `served_version` ask dfo-apis once
+    one caller states it, until the client closes."""
     if _installed.client is not None and _installed.base_url not in (None, base_url):
         _logger.warning(
             "record lookup already asks %s; the install for %s shares it",
@@ -185,13 +191,15 @@ def install_record_lookup(*, base_url: str) -> None:
             backoff_base_s=_BACKOFF_BASE_S,
         )
     _installed.owners += 1
+    _installed.names_frames = _installed.names_frames or names_frames
     _installed.closed = False
 
 
 def set_record_lookup(client: LiveApisClient | None) -> None:
-    """Set (or clear) the lookup's client, held by no service. Tests install one over a
-    mock transport."""
+    """Set (or clear) the lookup's client, held by no service and naming frames. Tests
+    install one over a mock transport."""
     _installed.client, _installed.owners, _installed.closed = client, 0, False
+    _installed.names_frames = client is not None
     _installed.base_url = None
 
 
@@ -217,6 +225,12 @@ def record_lookup_client() -> LiveApisClient | None:
     return _swapped.get() or _installed.client
 
 
+def frame_lookup_client() -> LiveApisClient | None:
+    """The client a frame this process holds nothing of is looked up through: the swapped
+    one, else the installed one where a service has it name frames, else `None`."""
+    return _swapped.get() or (_installed.client if _installed.names_frames else None)
+
+
 def record_lookup_held() -> bool:
     """Whether a lookup client is installed or swapped in, or the last service holding
     one closed it: the state `reset_record_lookup` clears."""
@@ -234,12 +248,14 @@ async def reset_record_lookup() -> None:
 
 async def aclose_record_lookup() -> None:
     """Release one service's hold of the lookup's client, closing and clearing it when
-    none holds it any more. A lookup after that answers `NameUnread`."""
+    none holds it any more. A frame looked up after that answers `NameUnread` where the
+    client named frames."""
     if _installed.owners > 1:
         _installed.owners -= 1
         return
     client = _installed.client
-    _installed.client, _installed.owners, _installed.closed = None, 0, True
+    _installed.client, _installed.owners = None, 0
+    _installed.closed, _installed.names_frames = _installed.names_frames, False
     _installed.base_url = None
     if client is not None:
         await client.aclose()
@@ -248,7 +264,7 @@ async def aclose_record_lookup() -> None:
 async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
     """The record of the `spec_` frame `ref` as dfo-apis names it now. See the module
     docstring. Failures are logged on `logger`, the caller's own."""
-    client = record_lookup_client()
+    client = frame_lookup_client()
     try:
         return await _looked_up(client, ref, logger=logger)
     except Exception as exc:
@@ -286,7 +302,7 @@ async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef |
     read a retry may mend, as `named_record` reads one: a failed or timed-out call, a
     5xx, a refused token (401), anything marked retryable, a closed lookup, or too
     little of the call's deadline left to ask."""
-    client = record_lookup_client()
+    client = frame_lookup_client()
     if client is None:
         return NameUnread() if _installed.closed else None
     deadline = current_call_deadline()
@@ -367,7 +383,7 @@ async def _looked_up(
     """`named_record` through `client` before its catch-all."""
     if client is None:
         # A process shutting down has closed the client it served with; a process
-        # serving no durable store never installed one.
+        # serving no durable store looks no frame up.
         return NameUnread() if _installed.closed else FrameNotNamed()
     deadline = current_call_deadline()
     budget = LOOKUP_TIMEOUT_S if deadline is None else min(LOOKUP_TIMEOUT_S, deadline.remaining())

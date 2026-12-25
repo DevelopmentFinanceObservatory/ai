@@ -1,0 +1,192 @@
+{
+  "created_at": "2026-12-25T05:49:43Z",
+  "drawn_on": {
+    "expires_at": "2027-01-24T05:24:42Z",
+    "retention": "temporary",
+    "since": "2026-12-25T05:49:43.933100+00:00",
+    "version": "cv_07b74286b1222d1b49a46452b0fc4a2b"
+  },
+  "history": [
+    {
+      "revision": 1,
+      "since": "2026-12-25T05:49:43.933100+00:00",
+      "version": "cv_07b74286b1222d1b49a46452b0fc4a2b"
+    }
+  ],
+  "id": "comp_01MANVZ03KWV2ADJYDZJ5XFZRE",
+  "kind": "key_number",
+  "links": {
+    "image": "/v2/components/comp_01MANVZ03KWV2ADJYDZJ5XFZRE?format=png",
+    "rows": "/v2/components/comp_01MANVZ03KWV2ADJYDZJ5XFZRE?format=csv",
+    "version_data": "/v2/datasets/spec_e981a29d28836708bb1cf57018d81bd3/versions/cv_07b74286b1222d1b49a46452b0fc4a2b/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "rows": [
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "ops_6acfda5b5699000d61ea5ebb9d53b0e2",
+        "stat_var_label": "Net disbursements to Kenya for official development assistance per net disbursements to Kenya for official development assistance (United States of America)",
+        "status": null,
+        "time_period": "2021",
+        "unit": "{\"denominator\":\"CurrencyUSD\",\"numerator\":\"CurrencyUSD\"}",
+        "unit_label": null,
+        "value": 0.10430150890859516
+      },
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "ops_6acfda5b5699000d61ea5ebb9d53b0e2",
+        "stat_var_label": "Net disbursements to Kenya for official development assistance per net disbursements to Kenya for official development assistance (United States of America)",
+        "status": null,
+        "time_period": "2022",
+        "unit": "{\"denominator\":\"CurrencyUSD\",\"numerator\":\"CurrencyUSD\"}",
+        "unit_label": null,
+        "value": 0.07107683009156611
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-25T05:49:43Z",
+      "revision": 1,
+      "version": "cv_07b74286b1222d1b49a46452b0fc4a2b"
+    }
+  ],
+  "select": {
+    "intent": {
+      "change": {
+        "basis": [
+          "2021",
+          "2022"
+        ],
+        "derivation": "percent_change"
+      },
+      "select": {
+        "financingProvider": "country/FRA"
+      },
+      "window": {
+        "end": "2022",
+        "start": "2021"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_e981a29d28836708bb1cf57018d81bd3",
+      "id": "spec_e981a29d28836708bb1cf57018d81bd3"
+    },
+    "version": "cv_07b74286b1222d1b49a46452b0fc4a2b"
+  },
+  "title": "Aid by donor",
+  "warnings": [
+    {
+      "code": "members_left_out",
+      "detail": "111 figures for group totals, such as African Development Bank Group, DAC countries, DAC EU members, DAC EU members and EU institutions, multilaterals (DAC), and 9 more, are left out, because the figures beside them can include the same amounts.",
+      "params": {
+        "kind": "total",
+        "members": [
+          {
+            "id": "AfricanDevelopmentBankGroup",
+            "label": "African Development Bank Group"
+          },
+          {
+            "id": "DACCountriesTotal",
+            "label": "DAC countries"
+          },
+          {
+            "id": "DACEUMembers",
+            "label": "DAC EU members"
+          },
+          {
+            "id": "DACEUMembersAndEUInstitutions",
+            "label": "DAC EU members and EU institutions"
+          },
+          {
+            "id": "DACMultilaterals",
+            "label": "multilaterals (DAC)"
+          },
+          {
+            "id": "DACNonDACCountries",
+            "label": "non-DAC countries (DAC)"
+          },
+          {
+            "id": "DACOfficialDonors",
+            "label": "official donors (DAC)"
+          },
+          {
+            "id": "DACOtherMultilateralOrganisations",
+            "label": "other multilateral organisations (DAC)"
+          },
+          {
+            "id": "DACRegionalDevelopmentBanks",
+            "label": "regional development banks (DAC)"
+          },
+          {
+            "id": "DACUnitedNations",
+            "label": "United Nations entities (DAC)"
+          },
+          {
+            "id": "DACWorldBank",
+            "label": "World Bank (DAC)"
+          },
+          {
+            "id": "GroupOfSeven",
+            "label": "Group of Seven"
+          },
+          {
+            "id": "IMFConcessionalTrustFunds",
+            "label": "IMF Concessional Trust Funds"
+          },
+          {
+            "id": "WorldBankGroup",
+            "label": "World Bank Group"
+          }
+        ],
+        "rows": 111,
+        "step": "step1"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "official_donors_read",
+      "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "inputs": [
+        "in0"
+      ],
+      "severity": "info"
+    },
+    {
+      "code": "not_kept",
+      "detail": "This component does not keep its version.",
+      "params": {
+        "expires_at": "2027-01-24T05:24:42Z",
+        "version": "cv_07b74286b1222d1b49a46452b0fc4a2b"
+      },
+      "severity": "warn"
+    }
+  ]
+}

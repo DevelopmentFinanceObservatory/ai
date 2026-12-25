@@ -52,6 +52,7 @@ from harness.plan.shapes.rules import (
     first_year,
     join_key_pairs,
     last_year,
+    named_rule,
     one_figure_remedy,
     paired_years,
     role_named,
@@ -181,6 +182,7 @@ def windowed(
     return years.held()
 
 
+@named_rule
 def years_run_out(shape: FrameShape) -> str | None:
     """Why newer data leaves `shape` no year, or `None` when it keeps some.
 
@@ -288,6 +290,7 @@ def window_outside(shape: FrameShape, window: Period) -> str | None:
     )
 
 
+@named_rule
 def anchor_misses(sides: Sequence[FrameShape], anchored: Collection[str]) -> str | None:
     """Why a two-sided step's open side can lack the years its other side follows, or `None`.
 

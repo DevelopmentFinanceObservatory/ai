@@ -448,12 +448,12 @@ _STUDIO = {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "studio"}
     ("shared", "inbound", "principal", "caller_required", "sent"),
     [
         ("studio", [], "p", False, _STUDIO),
-        ("website", [], "p", False, {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "website"}),
+        ("mcp", [], "p", False, {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "mcp"}),
         ("studio", [(CALLER_HEADER, _CONVERSATION), (TURN_HEADER, _TURN)], "p", False, _STUDIO),
         ("studio", [], "p", True, {}),
         ("studio", [], None, False, {}),
         (None, [], "p", False, {}),
-        (None, [(SURFACE_HEADER, "website")], "p", False, {}),
+        (None, [(SURFACE_HEADER, "mcp")], "p", False, {}),
         (False, [(SURFACE_HEADER, "studio")], "p", False, {}),
         (
             False,
@@ -466,7 +466,7 @@ _STUDIO = {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "studio"}
     ],
     ids=[
         "shared-studio",
-        "shared-website",
+        "shared-mcp",
         "shared-inside-a-turns-request",
         "shared-caller-required",
         "shared-unset",

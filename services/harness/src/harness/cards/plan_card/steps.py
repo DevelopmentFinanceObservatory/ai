@@ -11,7 +11,6 @@ from types import MappingProxyType
 from common.mcp.echoed_text import quoted_value
 
 from harness.cards.plan_card.sentence_tables import decline_reason
-from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
 from harness.plan.model.phrasing import (
@@ -52,6 +51,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
 )
 from harness.plan.model.text import authored_text
+from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.families import stat_var_count
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
 from harness.plan.terms.parties import across_party, flow_side, singular
@@ -67,6 +67,7 @@ from harness.plan.terms.records import (
     PlaceType,
     Predicate,
     Reduction,
+    RelativePeriod,
     RollingWindow,
     StatVarReading,
     ValueThreshold,
@@ -547,7 +548,7 @@ def _breakdown_clause(breakdown: Breakdown, source: SelectedSource | None) -> st
     """How a retrieval breaks its total down, in words, at the level it reads.
 
     With a selected source that is the level the codes it names set
-    (`harness.pipeline.compilation.shapes.breakdown_level`); before compile, or with a named
+    (`harness.plan.search.breakdowns.breakdown_level`); before compile, or with a named
     code's path unread, the plan's own.
     """
     read = None if source is None else breakdown_level(breakdown, source)
@@ -600,7 +601,33 @@ def _predicate_phrase(predicate: Predicate) -> str:
     raise AssertionError(f"unhandled predicate kind: {predicate!r}")
 
 
+def _latest_years(predicates: Sequence[Predicate]) -> tuple[int, int] | None:
+    """The first and last of the latest years two thresholds keep between them, both ends
+    moving with the newest year; `None` for any other predicates."""
+    match predicates:
+        case [
+            PeriodThreshold(op="gte", rolling=RelativePeriod(offset=back), year=start),
+            PeriodThreshold(op="lte", rolling=RelativePeriod(offset=0), year=end),
+        ]:
+            if end - start == -back:
+                return start, end
+    return None
+
+
+def latest_years_label(predicates: Sequence[Predicate]) -> str | None:
+    """The label of a filter keeping its latest years alone: "Keep the latest 5 years"."""
+    if (kept := _latest_years(predicates)) is None:
+        return None
+    count = kept[1] - kept[0] + 1
+    return "Keep the latest year" if count == 1 else f"Keep the latest {count} years"
+
+
 def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
+    if (kept := _latest_years(predicates)) is not None:
+        start, end = kept
+        if start == end:
+            return f"the year is the latest, {end}{FOLLOWING}"
+        return f"the year is one of the latest {end - start + 1}, {start} to {end}{FOLLOWING}"
     return " and ".join(_predicate_phrase(predicate) for predicate in predicates)
 
 
@@ -897,6 +924,8 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
         return f"Keep {listed_years(listed[0], 'and')}"
+    if (label := latest_years_label(requirement.predicates)) is not None:
+        return label
     upstream = plan.requirement(requirement.input_id)
     return f"Filter {measure_of(upstream, plan)}"
 

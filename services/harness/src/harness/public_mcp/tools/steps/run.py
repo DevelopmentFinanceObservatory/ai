@@ -220,13 +220,20 @@ class FrameNotHeld:
     manifest answers 404."""
 
 
-# The move facts over the frame a pair names, `None` when unknown, the verdict of a
-# `spec_` frame's record read that refuses before any facts are read, or `FrameNotHeld`.
-# The macros and `chart` both read them through
+@dataclass(frozen=True, slots=True)
+class VersionFrame:
+    """The frame holds a `/v2` dataset version, a derived dataset's included. dfo-apis states
+    no move facts over one and judges each calculation when it is asked for it."""
+
+
+# What a read of the move facts over the frame a pair names finds: the facts, the verdict of a
+# `spec_` frame's record read that refuses before any facts are read, `FrameNotHeld` or
+# `VersionFrame`.
+type StatedFacts = MoveFacts | RecordVerdict | FrameNotHeld | VersionFrame
+
+# Reads them, `None` when unknown. The macros and `chart` both read them through
 # `harness.public_mcp.tools.steps.macros.stated_facts`.
-type FactsOf = Callable[
-    [Mapping[str, str]], Awaitable[MoveFacts | RecordVerdict | FrameNotHeld | None]
-]
+type FactsOf = Callable[[Mapping[str, str]], Awaitable[StatedFacts | None]]
 
 # The move facts each step of the plan running now stated over the frame it produced,
 # by that frame's pair (`step_facts`), `None` outside a plan.
@@ -261,9 +268,7 @@ class _LineReads:
     per frame, at most `CONCURRENCY` at once, as the plan's admission allows."""
 
     gate: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(CONCURRENCY))
-    reads: dict[tuple[str, str], asyncio.Task[MoveFacts | RecordVerdict | FrameNotHeld | None]] = (
-        field(default_factory=dict)
-    )
+    reads: dict[tuple[str, str], asyncio.Task[StatedFacts | None]] = field(default_factory=dict)
 
 
 # The reads of the plan whose `Next:` lines are being rendered (`next_lines`).
@@ -275,14 +280,14 @@ def plan_reads(facts_of: FactsOf) -> FactsOf:
     `next_lines` renders one plan's lines, and as it is otherwise. A line that stops
     waiting leaves the read to the others that wait on it."""
 
-    async def read(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | FrameNotHeld | None:
+    async def read(frame: Mapping[str, str]) -> StatedFacts | None:
         shared = _LINE_READS.get()
         if shared is None:
             return await facts_of(frame)
         pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
         if pair not in shared.reads:
 
-            async def bounded() -> MoveFacts | RecordVerdict | FrameNotHeld | None:
+            async def bounded() -> StatedFacts | None:
                 async with shared.gate:
                     return await facts_of(frame)
 

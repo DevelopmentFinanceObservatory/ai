@@ -14,24 +14,30 @@ test needs a result no real verb returns.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
 import pytest
 from analysis_mcp import server
+from analysis_mcp.derive.lines import base_lines, column_word, step_lines
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
+from common.mcp.meta_keys import CARRIED_COLUMNS_META_KEY
 from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Ask, Draft, Party, Reading, Readings
 from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
+from harness.pipeline.execution.artifacts import holds_the_keys
+from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.entry import execute_approved_plan, read_anchors
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -44,6 +50,7 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
+from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -95,12 +102,12 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from testkit import identity_v2
 
 from ...support.pipeline.version_results import version_facts, version_result
-from ...support.runner_frames import hold_root, result_table
-from .conftest import ScriptedSurface, ok, refusal
+from ...support.studio.computed_derives import ComputedDerives, computed_derives
+from .conftest import ScriptedSurface, counted_from, ok, refusal
 
 SPEC_CRS = "spec_" + "e" * 32
 SPEC_CRS_HEALTH = "spec_" + "f" * 32
@@ -288,12 +295,21 @@ def frame_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryMaterialisationStore
 
 
 @pytest.fixture
+def derives(monkeypatch: pytest.MonkeyPatch) -> Iterator[ComputedDerives]:
+    """dfo-apis, which holds each frame of `retrieved` and computes a verb's result."""
+    with computed_derives(monkeypatch) as served:
+        yield served
+
+
+@pytest.fixture
 async def surface_for(
-    frame_store: InMemoryMaterialisationStore, real_schemas: list[ToolSchema]
+    frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
+    real_schemas: list[ToolSchema],
 ) -> AsyncIterator[Callable[..., FrameSurface]]:
     """Return a factory for a `FrameSurface` answering `get_data` (and any other
     tool named) from `responses`."""
-    del frame_store
+    del frame_store, derives
     engines = ParentSurface(servers=(server.mcp,), executor=child_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
@@ -307,6 +323,7 @@ async def surface_for(
 @pytest.fixture
 def retrieved(
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
     _stats_by_manifest: dict[tuple[str, str], list[dict[str, Any]]],
 ) -> Retrieved:
     """Return a factory holding a frame for `source` and giving `get_data`'s result over it.
@@ -343,13 +360,19 @@ def retrieved(
             "family_member_count": 1,
             "facets": [{"axis": "unit", "ref": "usd", "basis": "declared_default"}],
         }
-        await hold_root(
-            frame_store,
+        derives.hold(ref, held)
+        await frame_store.put(
             ref,
             frame=held,
             trace=MaterialisationTrace(
-                upstream_trace=trace, spec_id=ref.spec_id, content_version=ref.content_version
+                upstream_trace=trace,
+                options={},
+                spec_id=ref.spec_id,
+                content_version=ref.content_version,
+                dataset_content_version=ref.content_version,
+                v2_version=True,
             ),
+            writer="tests",
         )
         statistics = statistics or [
             {
@@ -395,8 +418,8 @@ def retrieved(
 def _scripted_result(*role_keys: str, stat_var_count: int = 1) -> dict[str, Any]:
     """A scripted verb result, for a shape no real verb returns over the frame it reads."""
     return {
-        "spec_id": "ops_" + "5" * 32,
-        "content_version": "ocv_" + "6" * 32,
+        "spec_id": "spec_" + "5" * 32,
+        "content_version": "cv_" + "6" * 32,
         "rows": 3,
         "role_keys": list(role_keys),
         "stat_var_count": stat_var_count,
@@ -773,6 +796,11 @@ async def test_a_period_filter_on_a_family_frame_declares_every_frame_column(
     }
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="/v2 has no step that keeps the places of one level, so the filter is refused",
+)
 async def test_a_strict_country_filter_binds_destination_type_to_the_frames_enrichment(
     plan_for: PlanFactory,
     retrieved: Retrieved,
@@ -866,42 +894,52 @@ async def test_a_rolling_country_filter_rebinds_destination_type_in_its_populati
                     dimensions=destination_coverage,
                 )
             )
-        ]
+        ],
+        filter=[
+            counted_from(
+                ok(
+                    _scripted_result(
+                        PROVIDER,
+                        f"{PROVIDER}_type",
+                        RECIPIENT,
+                        f"{RECIPIENT}_type",
+                        *_SLOT_COLUMNS,
+                    )
+                ),
+                "2023",
+            )
+        ],
     )
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
-    assert [name for name, _ in surface.calls] == ["get_data", "resolve_anchor", "filter"]
-    population = [
+    assert _analysis_call(surface, "filter") == {
+        "predicates": [
+            {
+                "kind": "place_level",
+                "column": f"{RECIPIENT}_type",
+                "level": "Country",
+                "strict": True,
+            },
+            {
+                "kind": "ordered_threshold",
+                "column": "time_period",
+                "op": "eq",
+                "value": {"anchor": "latest", "offset": 0},
+            },
+        ]
+    }
+    (anchor,) = outcome.anchors
+    assert anchor.period == "2023"
+    assert anchor.populations == (
         {
             "spec_id": SPEC_CRS,
             "bindings": {PROVIDER: [GERMANY.ref]},
             "levels": {f"{RECIPIENT}_type": "Country"},
             "strict_levels": [f"{RECIPIENT}_type"],
-        }
-    ]
-    assert _analysis_call(surface, "resolve_anchor") == {
-        "populations": population,
-        "roots": [{"spec_id": SPEC_CRS, "content_version": CONTENT_VERSION}],
-    }
-    sent = _analysis_call(surface, "filter")
-    assert sent["predicates"][0] == {
-        "kind": "place_level",
-        "column": f"{RECIPIENT}_type",
-        "level": "Country",
-        "strict": True,
-    }
-    period_predicate = dict(sent["predicates"][1])
-    assert period_predicate.pop("rolling") == {"anchor": "latest", "offset": 0, "rule": "half1"}
-    assert period_predicate == {
-        "kind": "ordered_threshold",
-        "column": "time_period",
-        "op": "eq",
-        "value": "2023",
-    }
-    assert sent["rolling"]["population"] == population
-    assert sent["anchor_key"] == outcome.anchors[0].anchor_key
+        },
+    )
 
 
 async def test_a_strict_country_filter_without_the_destination_enrichment_refuses_before_call(
@@ -1122,6 +1160,7 @@ async def test_which_sectors_received_the_most_aid_in_kenya_ranks_the_frames_sec
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
 ) -> None:
     # "Which sectors received the most aid in Kenya in 2024?": the retrieval
     # sums the family within each top-level purpose code, the aggregate totals
@@ -1199,12 +1238,222 @@ async def test_which_sectors_received_the_most_aid_in_kenya_ranks_the_frames_sec
         "group_by": ["time_period", "stat_var_crsPurpose"],
     }
     assert _analysis_call(surface, "rank")["rank_by"] == ["stat_var_crsPurpose"]
-    ranked = (await result_table(outcome.results["top_op"])).to_pylist()
+    ranked = derives.rows(outcome.results["top_op"])
     assert {row["stat_var_crsPurpose"]: row["value"] for row in ranked} == {
         "Social infrastructure": 500.0,
         "Economic infrastructure": 400.0,
         "Humanitarian aid": 50.0,
     }
+
+
+@pytest.mark.parametrize("providers", [(GERMANY, FRANCE), _GERMANY_ONLY], ids=["two", "one"])
+async def test_a_ranking_keeps_the_one_recipient_that_the_plan_does_not_rank_by(
+    providers: Sequence[ResolvedEntity],
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+) -> None:
+    """dfo-apis keeps the recipient of a dataset about Kenya on each row of a ranking of its
+    donors, where one donor is left too, and the run takes the result as the plan's."""
+    frame = _family_frame(providers=providers, kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(_source(), frame=frame))])
+
+    outcome = await _run(_rank_plan(plan_for, decision), surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    ranked = outcome.steps[-1]
+    assert {PROVIDER, RECIPIENT} <= set(ranked.role_keys or ())
+    assert ranked.frame_ref is not None
+    rows = derives.rows(ranked.frame_ref)
+    assert [row[RECIPIENT] for row in rows] == [KENYA.ref] * len(providers)
+
+
+async def test_a_filter_of_a_ranking_keeps_the_recipient_the_ranking_kept(
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+) -> None:
+    fields: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.POPULATION,
+        "axis": "donor",
+        "reduction": Reduction.SUM,
+        "window_start": 2022,
+        "window_end": 2022,
+    }
+    germany = (EntityIn(names=("Germany",)),)
+    plan = plan_for(
+        [
+            _requirement(),
+            RankRequirement(
+                id="ranked", decision_ids=["measure", "population"], input_id="oda", **fields
+            ),
+            FilterRequirement(
+                id="kept", decision_ids=["measure"], input_id="ranked", predicates=germany
+            ),
+        ],
+        [
+            _RETRIEVE,
+            RankOperation(id="ranked_op", requirement_id="ranked", input="crs", **fields),
+            FilterOperation(
+                id="kept_op", requirement_id="kept", input="ranked_op", predicates=germany
+            ),
+        ],
+        terminal="kept_op",
+        decisions=[decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))],
+    )
+    frame = _family_frame(kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(_source(), frame=frame))])
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    ranked, kept = outcome.steps[1:]
+    assert kept.role_keys == ranked.role_keys
+    assert RECIPIENT in (kept.role_keys or ())
+
+
+@pytest.mark.parametrize(
+    ("kept", "axis", "ranked_column", "cut_column", "member"),
+    [
+        pytest.param("Kenya", "donor", PROVIDER, RECIPIENT, KENYA, id="donors-of-one-recipient"),
+        pytest.param(
+            "Germany", "recipient", RECIPIENT, PROVIDER, GERMANY, id="recipients-of-one-donor"
+        ),
+    ],
+)
+async def test_a_ranking_keeps_the_one_party_that_a_filter_left(
+    kept: str,
+    axis: str,
+    ranked_column: str,
+    cut_column: str,
+    member: ResolvedEntity,
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+) -> None:
+    """dfo-apis ranks by every key of its input, so the party that a filter cut to one member
+    stays on each row, and the run takes the result as the plan's."""
+    only: dict[str, Any] = {"predicates": (EntityIn(names=(kept,)),)}
+    ranking: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.NAMED,
+        "axis": axis,
+        "reduction": Reduction.SUM,
+        "window_start": 2022,
+        "window_end": 2022,
+    }
+    source = _source(entities=(GERMANY, FRANCE, KENYA, UGANDA))
+    plan = plan_for(
+        [
+            _requirement(recipients=("Kenya", "Uganda")),
+            FilterRequirement(id="cut", decision_ids=["measure"], input_id="oda", **only),
+            RankRequirement(
+                id="ranked", decision_ids=["measure", "population"], input_id="cut", **ranking
+            ),
+        ],
+        [
+            _RETRIEVE,
+            FilterOperation(id="cut_op", requirement_id="cut", input="crs", **only),
+            RankOperation(id="ranked_op", requirement_id="ranked", input="cut_op", **ranking),
+        ],
+        terminal="ranked_op",
+        discovered={"oda": source},
+        decisions=[decision(slot="population", fixes=DecisionFixes(among=RankAmong.NAMED))],
+    )
+    frame = _family_frame(recipients=(KENYA, UGANDA), kinds=True)
+    surface = surface_for(get_data=[ok(await retrieved(source, frame=frame))])
+
+    outcome = await _run(plan, surface)
+
+    assert isinstance(outcome, Accepted), outcome
+    assert _analysis_call(surface, "rank")["rank_by"] == [ranked_column]
+    rows = derives.rows(outcome.results["ranked_op"])
+    assert len({row[ranked_column] for row in rows}) == len(rows) == 2
+    assert {row[cut_column] for row in rows} == {member.ref}
+
+
+_KENYA_AID = {"open_roles": ["provider"], "roles": {"recipient": ["country/KEN"]}}
+_UK_KENYA = {"roles": {"provider": ["country/GBR"], "recipient": ["country/KEN"]}}
+_RANKED = {"op": "rank", "input": "in0", "period": 2022}
+_CHANGED = {"op": "growth", "input": "in0", "operation": "relative"}
+_ADDED = {"op": "aggregate", "input": "in0"}
+_DIVIDED = {"op": "share", "input": "in0", "of": "in1", "operation": "share"}
+_SUBTRACTED = {"op": "compare", "input": "in0", "of": "in1", "operation": "difference"}
+
+
+@pytest.mark.parametrize(
+    ("definition", "step", "columns", "expected"),
+    [
+        pytest.param(_KENYA_AID, _RANKED, (PROVIDER, RECIPIENT), (PROVIDER,), id="ranking"),
+        pytest.param(
+            {"roles": {"provider": ["country/USA"], "recipient": ["country/KEN"]}},
+            _RANKED,
+            (PROVIDER, RECIPIENT),
+            (PROVIDER,),
+            id="ranking-of-one-donor",
+        ),
+        pytest.param(
+            _KENYA_AID, _RANKED, (PROVIDER, RECIPIENT), (PROVIDER, RECIPIENT), id="ranking-by-both"
+        ),
+        pytest.param(
+            _UK_KENYA, _CHANGED, (PROVIDER, RECIPIENT), (PROVIDER, RECIPIENT), id="change"
+        ),
+        pytest.param(_UK_KENYA, _CHANGED, (PROVIDER, RECIPIENT), (), id="change-by-nobody"),
+        pytest.param(
+            _UK_KENYA,
+            {**_ADDED, "by": ["provider", "recipient"], "period": "all"},
+            (PROVIDER, RECIPIENT),
+            (PROVIDER, RECIPIENT),
+            id="rolling-total",
+        ),
+        pytest.param(_KENYA_AID, {**_ADDED, "by": ["period"]}, (), (), id="total"),
+        pytest.param(_UK_KENYA, _DIVIDED, (), (), id="share"),
+        pytest.param(_UK_KENYA, _SUBTRACTED, (), (), id="difference"),
+    ],
+)
+def test_each_calculations_columns_are_the_plans_beside_those_its_definition_carries(
+    definition: dict[str, Any],
+    step: dict[str, Any],
+    columns: tuple[str, ...],
+    expected: tuple[str, ...],
+) -> None:
+    """The role columns dfo-apis' `/v2` served for each kind of calculation, held to the keys
+    of the plan it was computed for: `expected` are the roles the plan's step names."""
+    base = base_lines(definition, columns=(PROVIDER, RECIPIENT))
+    lines = step_lines(step, {"in0": base, "in1": base})
+    carried = [name for name in columns if column_word(name) in lines.columns | lines.single]
+    result = ok(_scripted_result(*columns)).model_copy(
+        update={"meta": {CARRIED_COLUMNS_META_KEY: carried}}
+    )
+
+    assert holds_the_keys(columns, expected, result.meta)
+
+
+@pytest.mark.parametrize("carried", [None, [PROVIDER]], ids=["unsaid", "another"])
+async def test_a_column_the_result_does_not_account_for_is_a_shape_mismatch(
+    carried: list[str] | None,
+    plan_for: PlanFactory,
+    decision: Callable[..., Decision],
+    retrieved: Retrieved,
+    surface_for: Callable[..., FrameSurface],
+) -> None:
+    meta = None if carried is None else {CARRIED_COLUMNS_META_KEY: carried}
+    answered = ok(_scripted_result(PROVIDER, RECIPIENT)).model_copy(update={"meta": meta})
+    surface = surface_for(
+        get_data=[ok(await retrieved(_source(), frame=_family_frame(kinds=True)))],
+        rank=[answered],
+    )
+
+    outcome = await _run(_rank_plan(plan_for, decision), surface)
+
+    assert isinstance(outcome, Refused), outcome
+    assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
 
 
 async def test_a_growth_keys_each_series_by_the_frames_role_columns(
@@ -1225,24 +1474,12 @@ async def test_a_growth_keys_each_series_by_the_frames_role_columns(
     }
 
 
-async def test_a_rolling_growth_is_resolved_and_run_over_the_frames_own_columns(
+async def test_a_rolling_growth_counts_its_years_from_the_frames_newest(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # Planned against 2021, over a frame whose newest year is 2022. The plan's
-    # population names `origin` and `destination`; the frame's columns are the
-    # declared properties, and analysis-mcp checks each rolling call's
-    # population against the one the newest period was resolved over.
+    # Planned against 2021, over a frame whose newest year is 2022. The plan names
+    # `origin` and `destination`; the frame's columns are the declared properties.
     plan = _rolling_growth_plan(plan_for, newest=2021)
-    assert plan.workflow is not None
-    assert plan.workflow.steps[-1].args["rolling"]["population"] == [
-        {
-            "spec_id": SPEC_CRS,
-            "bindings": {
-                "destination": [KENYA.ref],
-                "origin": [GERMANY.ref, FRANCE.ref],
-            },
-        }
-    ]
     surface = surface_for(
         get_data=[ok(await retrieved(_source(), frame=_family_frame(last_year=2022)))]
     )
@@ -1250,33 +1487,126 @@ async def test_a_rolling_growth_is_resolved_and_run_over_the_frames_own_columns(
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
-    assert [name for name, _ in surface.calls] == ["get_data", "resolve_anchor", "growth"]
-    population = [
+    assert [name for name, _ in surface.calls] == ["get_data", "growth"]
+    (anchor,) = outcome.anchors
+    assert anchor.period == "2022"
+    assert anchor.populations == (
         {
             "spec_id": SPEC_CRS,
             "bindings": {PROVIDER: [GERMANY.ref, FRANCE.ref], RECIPIENT: [KENYA.ref]},
-        }
-    ]
-    assert _analysis_call(surface, "resolve_anchor") == {
-        "populations": population,
-        "roots": [{"spec_id": SPEC_CRS, "content_version": CONTENT_VERSION}],
-    }
-    (anchor,) = outcome.anchors
-    assert (anchor.period, anchor.left_out) == ("2022", ())
-    sent = _analysis_call(surface, "growth")
-    assert sent == {
-        "window_start": "2017",
-        "window_end": "2022",
+        },
+    )
+    assert _analysis_call(surface, "growth") == {
+        "window_start": {"anchor": "latest", "offset": -5},
+        "window_end": {"anchor": "latest", "offset": 0},
         "entity_by": [PROVIDER, RECIPIENT],
-        "rolling": {**sent["rolling"], "population": population},
-        "anchor_key": anchor.anchor_key,
     }
 
 
-async def test_a_newest_year_before_the_plans_stops_the_run_before_the_growth(
+def _latest_five_plan(plan_for: PlanFactory, donors: Sequence[ResolvedEntity]) -> Plan:
+    """The plan the planner's draft of "the total of the latest five years" lowers to,
+    over a reading of one year, 2023."""
+    source = _source(entities=(*donors, KENYA))
+    parties = [*((donor, "donor") for donor in donors), (KENYA, "recipient")]
+    reading = Reading(
+        spec_id=SPEC_CRS,
+        window=(2023, 2023),
+        parties=tuple(Party(name=party.label, role=role) for party, role in parties),
+    )
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "oda", "spec": SPEC_CRS, "last": 5}],
+            "steps": [{"id": "total", "op": "aggregate", "of": "oda", "ask": 0}],
+        }
+    )
+    asks = (Ask(text="total ODA over the latest five years", across_years=True),)
+    lowered = lower(draft, Readings(question="q", asks=asks, readings={SPEC_CRS: reading}))
+    requirements = TypeAdapter(list[EvidenceRequirement]).validate_python(
+        [dict(requirement) for requirement in lowered.evidence_requirements]
+    )
+    stated = Plan(
+        question="q",
+        evidence_requirements=requirements,
+        first_years=[FirstYear(requirement_id="oda", year=2000)],
+        status=PlanStatus.DRAFT,
+    )
+    translation = build_translation(stated, {"oda": SPEC_CRS})
+    read, *steps = requirements
+    return plan_for(
+        [read.model_copy(update={"decision_ids": ["measure"]}), *steps],
+        translation.operations,
+        terminal=translation.terminal,
+        discovered={"oda": source},
+    )
+
+
+@pytest.mark.parametrize(
+    ("last_years", "added"),
+    [
+        ({GERMANY: 2023}, {GERMANY: range(2019, 2024)}),
+        ({GERMANY: 2024}, {GERMANY: range(2020, 2025)}),
+        (
+            {GERMANY: 2024, FRANCE: 2023, UNITED_STATES: 2023},
+            dict.fromkeys((GERMANY, FRANCE, UNITED_STATES), range(2019, 2024)),
+        ),
+        (
+            {GERMANY: 2023, FRANCE: 2021, UNITED_STATES: 2023},
+            {
+                GERMANY: range(2019, 2024),
+                FRANCE: range(2019, 2022),
+                UNITED_STATES: range(2019, 2024),
+            },
+        ),
+    ],
+    ids=["as-planned", "a-year-is-added", "one-donor-runs-ahead", "one-donor-ends-early"],
+)
+async def test_a_total_of_the_latest_five_years_adds_five_years_whatever_the_newest(
+    plan_for: PlanFactory,
+    surface_for: Callable[..., FrameSurface],
+    derives: ComputedDerives,
+    retrieved: Retrieved,
+    last_years: dict[ResolvedEntity, int],
+    added: dict[ResolvedEntity, range],
+) -> None:
+    """The five years are counted back from the newest year at least half of the series
+    hold: a year a donor holds after it stays out, and a donor that ends before it adds
+    fewer years, with no earlier year in their place."""
+    donors = tuple(last_years)
+    plan = _latest_five_plan(plan_for, donors)
+    frame = _family_frame(providers=donors, last_years=last_years, kinds=True)
+    statistics = [
+        {
+            "stat_var": f"dcid:{_pinned(_source())}",
+            "entities": [
+                {"role": PROVIDER, "ref": donor.ref},
+                {"role": RECIPIENT, "ref": KENYA.ref},
+            ],
+            "facet": {"unit": "usd"},
+            "observations": year - 1999,
+            "first": {"value": 2100.0, "period": "2000"},
+            "latest": {"value": 100.0 + year, "period": str(year)},
+            "minimum": {"value": 2100.0, "period": "2000"},
+            "maximum": {"value": 100.0 + year, "period": str(year)},
+        }
+        for donor, year in last_years.items()
+    ]
+    oda = await retrieved(
+        _source(entities=(*donors, KENYA)), frame=frame, providers=donors, statistics=statistics
+    )
+
+    outcome = await _run(plan, surface_for(get_data=_get_data_answers(plan, {SPEC_CRS: oda})))
+
+    assert isinstance(outcome, Accepted), outcome
+    (total,) = outcome.results.values()
+    assert [row["value"] for row in derives.rows(total)] == [
+        sum(100.0 + year for years in added.values() for year in years)
+    ]
+
+
+async def test_a_newest_year_before_the_plans_leaves_no_growth(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
-    # Planned against 2023; analysis-mcp resolves 2022 over a frame ending there.
+    # Planned against 2023, over a frame ending in 2022.
     surface = surface_for(
         get_data=[ok(await retrieved(_source(), frame=_family_frame(last_year=2022)))]
     )
@@ -1286,11 +1616,11 @@ async def test_a_newest_year_before_the_plans_stops_the_run_before_the_growth(
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN
     assert outcome.step_id == "growth_op"
-    assert [name for name, _ in surface.calls] == ["get_data", "resolve_anchor"]
+    assert outcome.answers == {}
     assert [anchor.period for anchor in outcome.anchors] == ["2022"]
 
 
-async def test_a_rolling_population_the_frame_cannot_spell_refuses_before_it_is_resolved(
+async def test_a_rolling_column_the_frame_cannot_spell_refuses_before_the_growth(
     plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
 ) -> None:
     # With no axis reported, nothing says which frame column carries `origin`.
@@ -1417,6 +1747,7 @@ async def test_a_share_of_two_one_figure_totals_is_one_row(
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
 ) -> None:
     # "What share of the ODA Kenya received came from Germany and France
     # together?": each side totals every row it reads, donors and years
@@ -1490,8 +1821,8 @@ async def test_a_share_of_two_one_figure_totals_is_one_row(
     assert _analysis_call(surface, "share_of") == {}
     assert outcome.steps[-1].role_keys == ()
     # Every donor gives alike each year, so two of the three hold two thirds.
-    held = await result_table(outcome.results["share_op"])
-    assert held.column("value").to_pylist() == [pytest.approx(200 / 3)]
+    held = derives.rows(outcome.results["share_op"])
+    assert [row["value"] for row in held] == [pytest.approx(200 / 3)]
 
 
 async def test_a_join_keys_both_frames_by_their_shared_role_columns(
@@ -1600,6 +1931,7 @@ async def test_a_place_series_joins_the_aid_its_place_receives_by_value(
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
 ) -> None:
     # A place series on `observationAbout` beside the aid Kenya receives,
     # summed over its donors on `financingRecipient`, matched by value: Kenya
@@ -1692,8 +2024,8 @@ async def test_a_place_series_joins_the_aid_its_place_receives_by_value(
     (join,) = [record for record in records if record.step_id == "joined_op"]
     dropped = [line for line in join.digest.splitlines() if "unmatched_key" in line]
     assert isinstance(outcome, Accepted), outcome
-    held = await result_table(outcome.results["joined_op"])
-    assert held.num_rows == 48
+    held = derives.rows(outcome.results["joined_op"])
+    assert len(held) == 48
     assert dropped == []
 
 
@@ -1927,11 +2259,11 @@ async def test_a_filter_declaring_more_stat_vars_than_its_input_holds_is_a_shape
 
 _SINGLE_STAT_VAR_PLANS: dict[str, tuple[Callable[..., Plan], str]] = {
     "aggregate": (_aggregate_plan, "stat_var_unresolved"),
-    "growth": (_growth_plan, "stat_var_unresolved"),
+    "growth": (_growth_plan, "op_spec_invalid"),
     "rank": (_rank_plan, "stat_var_unresolved"),
     "share_of": (_share_plan, "stat_var_unresolved"),
     "join": (_join_plan, "stat_var_unresolved"),
-    "compare": (_compare_plan, "role_ambiguous"),
+    "compare": (_compare_plan, "op_spec_invalid"),
 }
 
 
@@ -2032,6 +2364,7 @@ _MATCHED_DONORS = (
     ResolvedEntity(role="origin", ref="country/GBR", label="United Kingdom"),
 )
 _MATCHED_WINDOW = Period(start=2000, end=2024)
+_LAST_FIVE_YEARS = ({"anchor": "latest", "offset": -5}, {"anchor": "latest", "offset": 0})
 
 
 def _matched_source(spec_id: str) -> SelectedSource:
@@ -2069,10 +2402,9 @@ async def _restated_from_the_data(
     *,
     results: dict[str, dict[str, Any]],
     surface_for: Callable[..., FrameSurface],
-) -> tuple[AnchorRead, FrameSurface, Plan]:
+) -> tuple[AnchorRead, Plan]:
     """The one group's newest year as translation reads it over the workflow
-    `planned()` compiles (`read_anchors`), the surface it read on, and the plan
-    `planned` compiles restated from it."""
+    `planned()` compiles (`read_anchors`), and the plan `planned` compiles restated from it."""
     plan = planned()
     assert plan.workflow is not None
     reading = surface_for(get_data=_get_data_answers(plan, results))
@@ -2084,7 +2416,7 @@ async def _restated_from_the_data(
     )
     assert isinstance(read, tuple), read
     (group,) = read
-    return group, reading, planned(anchors_read=read)
+    return group, planned(anchors_read=read)
 
 
 def _rolling_share_plan(plan_for: PlanFactory, **restated: Any) -> Plan:
@@ -2136,6 +2468,7 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
 ) -> None:
     # Half the donors report 2024 on each side, and they are different halves,
     # so no donor's share holds 2024. Counted over the donors both sides hold,
@@ -2165,7 +2498,7 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
             providers=_MATCHED_DONORS,
         ),
     }
-    read, reading, plan = await _restated_from_the_data(
+    read, plan = await _restated_from_the_data(
         lambda **restated: _rolling_share_plan(plan_for, **restated),
         results=results,
         surface_for=surface_for,
@@ -2179,7 +2512,7 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
     # Translation's read and the run each name the group's retrievals.
     assert read.result.roots == outcome.anchors[0].roots == ("crs", "crs_health")
     bindings = {PROVIDER: sorted(donor.ref for donor in _MATCHED_DONORS), RECIPIENT: [KENYA.ref]}
-    assert _analysis_call(reading, "resolve_anchor")["populations"] == [
+    assert list(read.result.populations) == [
         {
             "pair": [
                 [{"spec_id": SPEC_CRS_HEALTH, "bindings": bindings}],
@@ -2191,9 +2524,9 @@ async def test_a_rolling_share_of_disjoint_halves_answers_from_the_year_its_keys
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
     sent = _analysis_call(surface, "growth")
-    assert (sent["window_start"], sent["window_end"]) == ("2018", "2023")
-    held = await result_table(outcome.results["growth_op"])
-    assert held.num_rows == len(_MATCHED_DONORS)
+    assert (sent["window_start"], sent["window_end"]) == _LAST_FIVE_YEARS
+    held = derives.rows(outcome.results["growth_op"])
+    assert len(held) == len(_MATCHED_DONORS)
 
 
 _RELATIVE_GROWTH = {**_MATCHED_GROWTH, "change": GrowthChange.RELATIVE}
@@ -2205,20 +2538,38 @@ _MATCHED_PLACES = (
 )
 
 
-async def test_a_rolling_join_through_right_keys_answers_from_the_year_its_places_share(
+@pytest.mark.parametrize(
+    ("late", "by_pair", "every"),
+    [(1, True, 1), (2, True, 1), (2, False, 1), (4, True, 5)],
+    ids=[
+        "one-place-late",
+        "opposed-halves",
+        "opposed-halves-not-counted-by-pair",
+        "sides-of-no-common-year",
+    ],
+)
+async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_share(
     plan_for: PlanFactory,
     retrieved: Retrieved,
     surface_for: Callable[..., FrameSurface],
     frame_store: InMemoryMaterialisationStore,
+    derives: ComputedDerives,
+    late: int,
+    by_pair: bool,
+    every: int,
 ) -> None:
     # The growth of a place series on `observationAbout` joined to the growth of
     # the aid each place receives, summed over donors on `financingRecipient`.
-    # Half the places report 2024 on each side, and they are different halves.
-    # Counted over the places both sides hold, the newest year is 2023, so
-    # translation restates 2019 to 2024 as 2018 to 2023 and the run answers.
-    # Counted per side, as at cd1f7289, it was 2024, and the join matched no
-    # place (`empty_answer`).
-    first, second = _MATCHED_PLACES[:2], _MATCHED_PLACES[2:]
+    # The first `late` places have spending to 2024 and aid to 2023, and the others the
+    # reverse, so no place has both for 2024. Each side's newest year is the last one half
+    # of its own places have. With one place of four late, spending ends in 2023 and aid in
+    # 2024. With two, both sides end in 2024. Every place has both for 2023, which is the
+    # year the join counts from. A dfo-apis that counts over the series of both sides apart
+    # gives 2024, for which the join has no row, and the stop names each side's year. So does
+    # it where each side has one year in `every` 5, spending to 2024 and aid to 2023: no year
+    # is on both, and dfo-apis finds none to count from.
+    derives.by_pair = by_pair
+    first, second = _MATCHED_PLACES[:late], _MATCHED_PLACES[late:]
     spending = DatasetRequirement(
         id="spending",
         decision_ids=["measure"],
@@ -2311,9 +2662,22 @@ async def test_a_rolling_join_through_right_keys_answers_from_the_year_its_place
                 "unit": "usd",
             }
             for place in _MATCHED_PLACES
-            for year in range(2000, last[place] + 1)
+            for year in range(last[place], 1999, -every)
         ],
     )
+    aid_frame = _family_frame(
+        recipients=_MATCHED_PLACES,
+        last_years={**dict.fromkeys(first, 2023), **dict.fromkeys(second, 2024)},
+        kinds=True,
+    )
+    if every > 1:
+        rows = aid_frame.table.to_pylist()
+        aid_frame = Frame.from_table(
+            columns=aid_frame.columns,
+            table=aid_frame.table.filter(
+                [(2023 - int(row["time_period"])) % every == 0 for row in rows]
+            ),
+        )
     results = {
         SPEC_CRS_HEALTH: await retrieved(
             spending_source,
@@ -2337,24 +2701,30 @@ async def test_a_rolling_join_through_right_keys_answers_from_the_year_its_place
             oda_source,
             providers=(GERMANY, FRANCE),
             recipients=_MATCHED_PLACES,
-            frame=_family_frame(
-                recipients=_MATCHED_PLACES,
-                last_years={**dict.fromkeys(first, 2023), **dict.fromkeys(second, 2024)},
-                kinds=True,
-            ),
+            frame=aid_frame,
         ),
     }
-    read, reading, plan = await _restated_from_the_data(
-        planned, results=results, surface_for=surface_for
-    )
+    read, plan = await _restated_from_the_data(planned, results=results, surface_for=surface_for)
     surface = surface_for(get_data=_get_data_answers(plan, results))
 
     outcome = await _run(plan, surface)
 
+    if not by_pair or every > 1:
+        for stop in (read.result, outcome):
+            assert isinstance(stop, Refused), stop
+            assert stop.step_id == "joined_op"
+            assert stop.payload is not None
+            assert stop.payload.code == ExecutorCode.ROLLING_PAIR_UNMATCHED
+            assert stop.payload.fix["years"] == [
+                {"side": "domestic health spending", "latest_year": "2024"},
+                {"side": "bilateral ODA", "latest_year": "2024" if every == 1 else "2023"},
+            ]
+        assert [name for name, _ in surface.calls].count("join") == 0
+        return
     assert isinstance(read.result, AnchorResult)
     assert (read.planned, read.result.period) == ("2024", "2023")
     refs = sorted(place.ref for place in _MATCHED_PLACES)
-    assert _analysis_call(reading, "resolve_anchor")["populations"] == [
+    assert list(read.result.populations) == [
         {
             "pair": [
                 [{"spec_id": SPEC_CRS_HEALTH, "bindings": {"observationAbout": refs}}],
@@ -2370,10 +2740,11 @@ async def test_a_rolling_join_through_right_keys_answers_from_the_year_its_place
         for name, sent in surface.calls
         if name == "growth"
     ]
-    assert windows == [("2018", "2023")] * 2
-    held = await result_table(outcome.results["joined_op"])
+    # Each side that counted from 2024 is called again with the years named.
+    assert windows == [_LAST_FIVE_YEARS] * 2 + [("2018", "2023")] * late
+    held = derives.rows(outcome.results["joined_op"])
     # Each place's growth on each side, every place matched.
-    assert held.num_rows == 2 * len(_MATCHED_PLACES)
+    assert len(held) == 2 * len(_MATCHED_PLACES)
 
 
 # --- A donor whose series stopped: left out, and the answer names it ---------

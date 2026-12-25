@@ -55,7 +55,7 @@
           "type": "array"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed.",
+          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
           "enum": [
             "Country",
             "Continent",
@@ -2794,6 +2794,86 @@
     },
     "title": "Join two results"
   },
+  "latest_year": {
+    "_meta": {
+      "fastmcp": {
+        "tags": [],
+        "version": "1"
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": null,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Find the year several verbs count their relative years from when run as one calculation.\n\nThe verbs are computed together, as one derived dataset, so both sides of a share,\na comparison or a join count from one year. The frame is not returned.",
+    "execution": null,
+    "icons": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "description": "The verbs of the calculation, each after the ones it reads, the last one giving the result. A frame argument holds a {spec_id, content_version} pair, or {\"call\": index} for the result of an earlier call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One verb of the calculation: the `tool` and its `arguments`, a frame argument\nnaming a frame by its pair, or the result of an earlier call as `{\"call\": index}`.",
+            "properties": {
+              "arguments": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments"
+            ],
+            "type": "object"
+          },
+          "maxItems": 24,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "name": "latest_year",
+    "outputSchema": {
+      "additionalProperties": false,
+      "description": "What `latest_year` returns as `structuredContent`: the `period` every relative year\nof the calls counts from, `None` where the calculation states none, and the number of\n`rows` the last call gives on it.",
+      "properties": {
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Period"
+        },
+        "rows": {
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "rows"
+      ],
+      "title": "LatestYear",
+      "type": "object"
+    },
+    "title": "Find the latest year of a calculation"
+  },
   "quotient_of": {
     "_meta": {
       "fastmcp": {
@@ -3379,7 +3459,7 @@
           "type": "boolean"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed.",
+          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
           "enum": [
             "Country",
             "Continent",
@@ -4230,7 +4310,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Divide a numerator by a denominator, per matched (key, period).\n\n`operation` picks the form. `share` (the default) gives the numerator's\nshare of its whole in per cent, unit `Percent` (5.3 means 5.3%), the unit\na published \"% of GDP\" series carries. `quotient` divides one measure by\nanother in different units, such as GDP by population; the result's unit\nis \"<numerator's unit> per <denominator's unit>\", and a side that is a\nshare, a growth rate or a quotient already refuses\n(`quotient_of_side_unit_unsupported`). Either way the result is one series\nunder its own stat_var.\n\nEach side is narrowed by its own `entity` binding, then every remaining\nrow sharing both `numerator_by`'s key values and a `time_period` is\nsummed. `numerator_by` left empty (the default) gives one row per period,\nno role columns. `denominator_by` pairs each `numerator_by` column with\nthe denominator's column carrying that role, by name; left empty, the\ndenominator is pooled (one total per period, shared by every numerator\nkey). A non-empty `denominator_by` must name every `numerator_by`\ncolumn, and a share refuses a key outside `numerator_by`\n(`op_spec_invalid`). A numerator key with no denominator match, a key\nsharing no period, and a period one side holds alone are left out and\nrecorded, never counted as zero; the digest names them. The call refuses\nonly when nothing is left to divide (`share_of_key_unmatched`,\n`share_of_grain_mismatch`, `quotient_of_no_key_matched`,\n`comparison_periods_disjoint`). A period whose denominator sums to zero\nrefuses a share (`share_of_zero_denominator`, retryable with another\ndenominator source); a quotient leaves that cell out and refuses only\nwhen every cell divides by zero (`quotient_of_zero_denominator`). A\ngenuine overflow (`non_finite_result`) is not retryable.",
+    "description": "Divide a numerator by a denominator, per matched (key, period).\n\n`operation` picks the form. `share` (the default) gives the numerator's\nshare of a total that contains it in per cent, unit `Percent` (5.3 means\n5.3%), the unit a published \"% of GDP\" series carries. `quotient` is any\nother division, in one unit or two, such as one donor's aid by another's\nor GDP by population; the result's unit\nis \"<numerator's unit> per <denominator's unit>\", and a side that is a\nshare, a growth rate or a quotient already refuses\n(`quotient_of_side_unit_unsupported`). Either way the result is one series\nunder its own stat_var.\n\nEach side is narrowed by its own `entity` binding, then every remaining\nrow sharing both `numerator_by`'s key values and a `time_period` is\nsummed. `numerator_by` left empty (the default) gives one row per period,\nno role columns. `denominator_by` pairs each `numerator_by` column with\nthe denominator's column carrying that role, by name; left empty, the\ndenominator is pooled (one total per period, shared by every numerator\nkey). A non-empty `denominator_by` must name every `numerator_by`\ncolumn, and a share refuses a key outside `numerator_by`\n(`op_spec_invalid`). A numerator key with no denominator match, a key\nsharing no period, and a period one side holds alone are left out and\nrecorded, never counted as zero; the digest names them. The call refuses\nonly when nothing is left to divide (`share_of_key_unmatched`,\n`share_of_grain_mismatch`, `quotient_of_no_key_matched`,\n`comparison_periods_disjoint`). A period whose denominator sums to zero\nrefuses a share (`share_of_zero_denominator`, retryable with another\ndenominator source); a quotient leaves that cell out and refuses only\nwhen every cell divides by zero (`quotient_of_zero_denominator`). A\ngenuine overflow (`non_finite_result`) is not retryable.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -4388,7 +4468,7 @@
         },
         "operation": {
           "default": "share",
-          "description": "share (the default): the numerator as a per cent of its whole, in one unit. quotient: one measure per unit of another in two different units, such as GDP per person.",
+          "description": "share (the default): a per cent of a total that contains the numerator. quotient: any other division, such as one donor's aid over another's, or GDP per person.",
           "enum": [
             "share",
             "quotient"
@@ -4396,7 +4476,7 @@
           "type": "string"
         },
         "place_level": {
-          "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
+          "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out.",
           "enum": [
             "Country",
             "Continent",

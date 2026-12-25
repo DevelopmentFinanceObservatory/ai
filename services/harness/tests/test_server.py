@@ -21,8 +21,9 @@ from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
 from harness.agents.models.surface import ModelNameRefusedError, SurfaceRefusedError
-from harness.cards.rolling.cards import WindowUnread
+from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
+from harness.public_mcp import combined as combined_module
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -184,11 +185,10 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
     calls through the refresh's apis client. The shutdown ends that work, on Studio's
     cards and on `/mcp`'s, before the refresh releases the client."""
     built: dict[str, Any] = {}
-    build_combined_mcp = server_module.build_combined_mcp
 
-    def capturing(**kwargs: Any) -> Any:
-        built["mcp"] = kwargs.get("rolling_cards")
-        return build_combined_mcp(**kwargs)
+    def capturing(*, surface: str) -> RollingCards:
+        built["mcp"] = RollingCards(surface=surface)
+        return built["mcp"]
 
     order: list[str] = []
     close_client = LiveApisClient.aclose
@@ -197,7 +197,7 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
         order.append("apis client closed")
         await close_client(client)
 
-    monkeypatch.setattr(server_module, "build_combined_mcp", capturing)
+    monkeypatch.setattr(combined_module, "RollingCards", capturing)
     monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
     app = create_app(settings=Settings(database_url=pg_database_url))
     built["studio"] = app.state.studio.recorder._executor._rolling_cards

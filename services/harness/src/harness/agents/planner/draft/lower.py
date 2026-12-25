@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,6 +16,7 @@ from harness.agents.planner.draft.lower_ops import (
     derived_breakdown,
     free_id,
     input_id,
+    keep_latest_years,
     lower_change_over,
     lower_filter,
     lower_top_n,
@@ -35,6 +35,7 @@ from harness.agents.planner.draft.lower_reads import (
     feeds,
     keeps_years,
     lower_read,
+    newest_years,
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
@@ -54,13 +55,15 @@ from harness.agents.planner.draft.model import (
     inputs,
     share_over,
 )
+from harness.agents.planner.draft.paired_years import (
+    with_own_newest_years,
+    with_paired_years,
+)
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import UNSTATED_REASON
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -93,7 +96,7 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     steps that answered only removed asks, with the steps only they read, are left out.
     """
     state = _lowering(draft, readings)
-    draft, consumers = state.draft, state.consumers
+    draft, consumers, copies = state.draft, state.consumers, state.copies
     if not state.problems:
         state.problems += _picks_not_used(state)
     if state.problems:
@@ -101,7 +104,7 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     answered: dict[int, list[str]] = {}
     for step in draft.steps:
         for ask in step.ask:
-            # A read over every country answers through the place-level filter after it.
+            # A read answers through the filters the server put after it.
             answered.setdefault(ask, []).append(
                 state.outputs.get(step.id) or input_id(state, step.id)
             )
@@ -128,7 +131,11 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     )
     return Lowered(
         proposal=proposal,
-        sites=dict(state.sites),
+        # A choice on a copied step is made on the step of the program it stands for.
+        sites={
+            slot: Site(site.edit, tuple(dict.fromkeys(copies.get(s, s) for s in site.steps)))
+            for slot, site in state.sites.items()
+        },
         reasons={ask: reason for ask, (_, reason) in codes.items() if reason is not None},
     )
 
@@ -138,9 +145,9 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
 
     What the entry's own answers say comes before the model's `why`: a code an
     `unsupported` answer earned, then why Search gave no series for a read the ask rests
-    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. A decline
-    nothing explains is logged, and its reason claims no cause (`UNSTATED_REASON`): a code
-    another ask earned is no reason for this one."""
+    on, over a `why` in words or `unsupported_ask`, then the code and reason the plan being changed declines the ask under. The reason
+    of a decline nothing explains claims no cause (`UNSTATED_REASON`): a code another ask
+    earned is no reason for this one."""
     code = UnsupportedOperation(decline.why) if decline.why in DECLINE_CODES else None
     if code in readings.earned:
         return code, None
@@ -151,7 +158,6 @@ def _declined_as(decline: Declined, readings: Readings) -> tuple[UnsupportedOper
         return held, readings.decline_reasons.get(decline.ask)
     if code is not None:
         return code, None
-    logger.warning("the planner declined ask %d under no known code", decline.ask)
     return UnsupportedOperation.UNSUPPORTED_ASK, UNSTATED_REASON
 
 
@@ -161,13 +167,13 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     check(draft)
     uncovered = _declines_cover(draft, readings)
     draft = without_removed(draft)
-    steps = check(draft)
-    consumers: dict[str, list[Step]] = {}
-    for step in draft.steps:
-        for ref in dict.fromkeys(inputs(step)):
-            consumers.setdefault(ref, []).append(step)
-    state = Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
-    state.problems += uncovered
+    check(draft)
+    draft, unpaired = with_paired_years(draft, readings)
+    draft, copies = with_own_newest_years(draft, readings)
+    state = Lowering.of(draft, readings)
+    state.copies = copies
+    state.problems += uncovered + unpaired
+    state.newest = newest_years(state)
     for step in draft.steps:
         _lower_step(state, step)
     for step in draft.steps:
@@ -217,7 +223,7 @@ def _picks_not_used(state: Lowering) -> list[Problem]:
     problems: list[Problem] = []
     for step in state.draft.steps:
         picked = step.picked
-        if picked is None:
+        if picked is None or step.id in state.copies:
             continue
         unused = [
             name
@@ -445,7 +451,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
         step,
         {
             "kind": "aggregate",
-            "input_id": step.id,
+            "input_id": input_id(state, step.id),
             "reduction": reduction,
             "group_by": group_by,
             "decision_ids": [slot],
@@ -473,7 +479,8 @@ def _lower_compare(state: Lowering, step: Step) -> None:
         one_span_when_collapsed(state, step)
         return
     slot = f"{step.id}_combine"
-    picked = state.readings.picks.get(slot) or state.readings.picks.get("combine")
+    program_slot = f"{state.copies.get(step.id, step.id)}_combine"
+    picked = state.readings.picks.get(program_slot) or state.readings.picks.get("combine")
     if picked is not None and picked != COMBINE_OPTION:
         shown_apart(state, step)
     state.decisions.append(
@@ -640,7 +647,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             )
         )
         return
-    # The read itself, which `of` may name through the place-level filter after it.
+    # The read itself, which `of` may name through the filters after it.
     lowered = next((r for r in state.requirements if r["id"] == step.of), None)
     if lowered is None:
         # The read did not lower; its own problem says why.
@@ -654,10 +661,14 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             "kind": "dataset",
             "measure": lowered["measure"],
             "period": dict(lowered["period"]),
+            **({"period_end_open": True} if lowered.get("period_end_open") else {}),
             "whole_of": {"part": step.of, "axis": step.over},
         },
         id_=whole_id,
     )
+    # The whole is read over the part's own years, so both sides move together.
+    if (last := state.counted.get(of)) is not None:
+        whole_id = keep_latest_years(state, step, whole_id, last, latest=state.latest[of])
     add(
         state,
         step,
@@ -839,6 +850,8 @@ def _period_total(state: Lowering, step: Step, requirement_id: str) -> str:
     if requirement_id in state.periods:
         state.periods[total] = state.periods[requirement_id]
         state.latest[total] = state.latest[requirement_id]
+    if requirement_id in state.counted:
+        state.counted[total] = state.counted[requirement_id]
     return total
 
 

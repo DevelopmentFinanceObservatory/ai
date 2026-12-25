@@ -428,6 +428,13 @@ def _compile_failure_action(
     id of the translation to the requirement it carries out.
     """
     resolution, issue = _deciding_issue(issues)
+    # The codes alone: the issue's reason can quote the question.
+    logger.warning(
+        "translation: compile refused code=%s finding=%s resolution=%s",
+        issue.code.value,
+        issue.finding.value if issue.finding is not None else None,
+        resolution.value,
+    )
     if resolution is IssueResolution.DISCOVER_AGAIN:
         return Action(call="discover_source", arguments={"requirement_id": issue.requirement_id})
     return _referral_action(issue, resolution, requirement_of)
@@ -546,7 +553,7 @@ def restated_to_the_data(
 
     A group whose newest year is the one its rolling years state, or later,
     keeps its years, since every plan rule holds of them moved later and the
-    run reads them so (`harness.pipeline.execution.run.Run._check_anchor_held`). So does a group
+    run reads them so (`harness.pipeline.execution.run.Run._behind_plan`). So does a group
     `read` holds a stop for. A group behind moves to its newest year
     (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`). A plan
     rule that refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND`

@@ -54,6 +54,7 @@ from fastmcp.tools import Tool, ToolResult
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
 import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
@@ -65,6 +66,7 @@ from analysis_mcp.runner.verbs import (
     filter_verb,
     growth,
     join,
+    latest_year,
     quotient_of,
     rank,
     resolve_anchor,
@@ -73,6 +75,7 @@ from analysis_mcp.runner.verbs import (
 )
 from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools.latest_year import LATEST_YEAR_OUTPUT_SCHEMA, LATEST_YEAR_VERSION
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
@@ -140,13 +143,14 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     installed store.
 
     The store serves `get_data`'s mint records, which name each root the
-    runner reads, and `resolve_anchor`'s anchor records. With a durable store
-    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store
-    holds no mint record for is installed too
+    runner reads, and `resolve_anchor`'s anchor records. The dfo-apis client that
+    resolves a frame the store holds no mint record for, and reads the definitions of
+    `/v2` datasets, is installed with a durable store and without one
     (`common.materialisation.records.record_lookup.install_record_lookup`) and
     released on shutdown, which closes it once no service of the process holds
-    it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
-    Jev client (`common.moves.jev`) close on shutdown too.
+    it. The runner client (`analysis_mcp.runner.derived.runner_holder`), the client of
+    the `/v2` datasets (`analysis_mcp.derive.sources.derived_apis_holder`) and the Jev
+    client (`common.moves.jev`) close on shutdown too.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
     and closes it first as it shuts down, so every kept task ends before a store or
@@ -156,16 +160,16 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     config = settings()
     if not store_is_set():
         set_store(await _build_store(config))
-    holds_lookup = config.frame_store_bucket is not None
-    if holds_lookup:
-        install_record_lookup(base_url=config.dfo_apis_url)
+    install_record_lookup(
+        base_url=config.dfo_apis_url, names_frames=config.frame_store_bucket is not None
+    )
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
-        if holds_lookup:
-            closers.push_async_callback(aclose_record_lookup)
+        closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
+        closers.push_async_callback(derived_apis_holder.aclose)
         # Pushed last, so it runs first: the process's gate shuts and its kept work
         # ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)
@@ -218,8 +222,8 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` computes no frame, so it declares its own result schema and
-# version in place of the verbs'.
+# `resolve_anchor` and `latest_year` return no frame, so each declares its own result
+# schema and version in place of the verbs'.
 mcp.add_tool(
     declared_tool(
         Tool.from_function(
@@ -233,10 +237,23 @@ mcp.add_tool(
     )
 )
 
+mcp.add_tool(
+    declared_tool(
+        Tool.from_function(
+            _with_internal_error_backstop(latest_year, "latest_year"),
+            name="latest_year",
+            version=LATEST_YEAR_VERSION,
+            title="Find the latest year of a calculation",
+            annotations=READ_ONLY_CATALOGUE,
+            output_schema=LATEST_YEAR_OUTPUT_SCHEMA,
+        )
+    )
+)
+
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
 # it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
-# `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
+# `anchor_key`, and only the harness calls `resolve_anchor` and `latest_year`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.
 _PUBLIC_FLAGS = {FOLLOWS_TREE: True, REBUILD_LOST_FRAMES: True}

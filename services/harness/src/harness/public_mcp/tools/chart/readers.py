@@ -51,8 +51,7 @@ class ReadOnce:
 # and the rest repeat as they are.
 _WITHHELD_RETRY = {
     HarnessCode.ROLLING_REPLAY_PENDING: RetryMode.RETRY_AFTER_DELAY,
-    HarnessCode.ROLLING_REPLAY_REFUSED: RetryMode.DO_NOT_RETRY,
-    HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED: RetryMode.DO_NOT_RETRY,
+    HarnessCode.ROLLING_REPLAY_REFUSED: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW: RetryMode.CORRECT_AND_RETRY,
 }

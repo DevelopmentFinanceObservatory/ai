@@ -34,9 +34,11 @@ import rfc8785
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import LATEST_YEAR_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.rolling import is_rolling
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
@@ -679,16 +681,15 @@ def join_plan(two_input_plan: Callable[..., Plan]) -> Callable[..., Plan]:
 
 # --- Rolling periods: an approved rolling plan and the answers its run reads.
 
-ANCHOR_KEY = "rak_" + "7" * 32
 LAST_FIVE = RollingWindow(
     window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
 )
-LEFT_OUT = {"root": 0, "coordinates": {"recipient": "country/UGA"}}
 
 
-def rolling_anchor(period: str = "2024") -> ToolCallResult:
-    """`resolve_anchor`'s answer naming `period` as the newest."""
-    return ok({"anchor_key": ANCHOR_KEY, "period": period, "left_out": [LEFT_OUT]})
+def counted_from(result: ToolCallResult, year: str) -> ToolCallResult:
+    """`result` naming `year` as the latest one its call's relative years count from."""
+    meta = {**(result.meta or {}), LATEST_YEAR_META_KEY: {"period": year, "rule": "half1"}}
+    return result.model_copy(update={"meta": meta})
 
 
 @pytest.fixture
@@ -792,25 +793,26 @@ def rolling_plan(
     return _plan
 
 
-def analysis_answers(plan: Plan) -> dict[str, list[ToolCallResult]]:
+def analysis_answers(plan: Plan, *, newest: str = "2024") -> dict[str, list[ToolCallResult]]:
     """A scripted answer for each analysis tool of `plan`, declaring the shape its step
-    expects, spelled as the frame's columns (`frame_role_keys`)."""
+    expects, spelled as the frame's columns (`frame_role_keys`), and `newest` as the year a
+    rolling step counts from."""
     assert plan.workflow is not None
-    return {
-        step.tool.name: [
-            ok(
-                {
-                    "spec_id": "ops_" + "2" * 32,
-                    "content_version": "ocv_" + "3" * 32,
-                    "rows": 1,
-                    "role_keys": frame_role_keys(step.expected_role_keys),
-                    "stat_var_count": 1,
-                }
-            )
-        ]
-        for step in plan.workflow.steps
-        if step.tool.server == "analysis-mcp"
-    }
+    answers: dict[str, list[ToolCallResult]] = {}
+    for step in plan.workflow.steps:
+        if step.tool.server != "analysis-mcp":
+            continue
+        answer = ok(
+            {
+                "spec_id": "spec_" + "2" * 32,
+                "content_version": "cv_" + "3" * 32,
+                "rows": 1,
+                "role_keys": frame_role_keys(step.expected_role_keys),
+                "stat_var_count": 1,
+            }
+        )
+        answers[step.tool.name] = [counted_from(answer, newest) if is_rolling(step) else answer]
+    return answers
 
 
 def served_refusal(served: ToolRefusal) -> ToolCallResult:

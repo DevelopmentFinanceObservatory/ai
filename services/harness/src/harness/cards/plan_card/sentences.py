@@ -42,7 +42,12 @@ import logging
 import re
 from collections.abc import Mapping
 
-from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED, RetryMode
+from common.mcp.refusal import (
+    MINTED_FRAME,
+    SERIES_COUNTED_TWICE,
+    SPEC_NOT_REGISTERED,
+    RetryMode,
+)
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.cards.plan_card.sentence_tables import (
@@ -90,12 +95,19 @@ _FILL_KEYS: Mapping[str, str] = {
     "binding_invalid": "value",
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: "period",
     ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN: "anchor",
+    ExecutorCode.ROLLING_PAIR_UNMATCHED: "sides",
     ProblemCode.NOTHING_TO_PLAN: "because",
+    "series_counted_twice": "amounts",
+    "stock_added_over_years": "amounts",
+    "share_part_outside": "amounts",
 }
 
 # A fill-in the Activity log would cut the sentence at, or an identifier (a
 # name joined by an underscore or a slash, or a run of hexadecimal digits).
 _UNSAYABLE_FILL = re.compile(r"[.\n\r_/\\{}<>=:]|[0-9a-f]{8,}", re.IGNORECASE)
+
+# What dfo-apis calls a side of a share that has no name of its own.
+_NAMELESS_SIDES = ("the numerator", "the denominator")
 
 # The advice a refusal's retry mode gives a text that carries none. A refusal
 # that is not to be retried gives none.
@@ -132,8 +144,9 @@ def failure_sentence(
         code: The failure's code.
         retry_mode: The refusal's `retry_mode`, when it states one.
         fix: The refusal's `fix`. Its `ceiling_kind` chooses the text of an
-            `over_ceiling`, and the one member a code's text names fills its
-            cause when the sentence still fits the Activity log with it.
+            `over_ceiling`, and the member a code's text names, of one value or
+            two, fills its cause when the sentence still fits the Activity log
+            with it.
     """
     known = isinstance(retry_mode, str) and retry_mode in set(RetryMode)
     mode = RetryMode(retry_mode) if known else None
@@ -143,12 +156,7 @@ def failure_sentence(
         return RETRY_MODE_SENTENCES[mode] if mode else f"{_NO_CAUSE}."
     advice = text.advice or (_RETRY_ADVICE[mode] if mode else None)
     tail = f", {advice}." if advice else "."
-    fill = _fill(str(code), fix)
-    if text.filled and fill:
-        filled = text.filled.format(fill=fill) + tail
-        if len(filled) <= MAX_SENTENCE_CHARS:
-            return filled
-    return text.cause + tail
+    return _with_tail(text, tail, str(code), fix)
 
 
 def advises_asking_again(code: object) -> bool:
@@ -167,12 +175,7 @@ def failure_cause(code: object, fix: Mapping[str, object] | None = None) -> str:
     text = _failure_text(code, fix)
     if text is None:
         return f"{_NO_CAUSE}."
-    fill = _fill(str(code), fix)
-    if text.filled and fill:
-        filled = text.filled.format(fill=fill) + "."
-        if len(filled) <= MAX_SENTENCE_CHARS:
-            return filled
-    return text.cause + "."
+    return _with_tail(text, ".", str(code), fix)
 
 
 def _failure_text(code: object, fix: Mapping[str, object] | None) -> FailureText | None:
@@ -200,6 +203,7 @@ KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
         "The stored copy of this data failed a check",
         "so ask about fewer places or a shorter period",
     ),
+    (ToolErrorCode.ROLLUP_NOT_SUMMABLE, SERIES_COUNTED_TWICE): CODE_SENTENCES[SERIES_COUNTED_TWICE],
 }
 
 
@@ -226,10 +230,35 @@ def _ceiling_text(code: str, fix: Mapping[str, object] | None) -> FailureText | 
     return CEILING_SENTENCES.get(kind)
 
 
-def _fill(code: str, fix: Mapping[str, object] | None) -> str | None:
-    """The value of `fix` that `code`'s text takes, when it is one a sentence can say."""
+def _with_tail(text: FailureText, tail: str, code: str, fix: Mapping[str, object] | None) -> str:
+    """The cause of `text` and `tail`, with what `fix` fills it with where the sentence then
+    fits the Activity log."""
+    match _fills(code, fix):
+        case [fill] if text.filled:
+            cause = text.filled.format(fill=fill)
+        case [one, other] if text.filled_pair:
+            cause = text.filled_pair.format(one=one, other=other)
+        case _:
+            cause = text.cause
+    sentence = cause + tail
+    return sentence if len(sentence) <= MAX_SENTENCE_CHARS else text.cause + tail
+
+
+def _fills(code: str, fix: Mapping[str, object] | None) -> list[str]:
+    """The values of `fix` that `code`'s text takes, one or a list of them. Empty unless a
+    sentence can say each, and tell them apart."""
     value = (fix or {}).get(_FILL_KEYS.get(code, ""))
+    said = [_said(each) for each in (value if isinstance(value, list) else [value])]
+    names = [each for each in said if each is not None]
+    return names if len(names) == len(said) == len(set(names)) else []
+
+
+def _said(value: object) -> str | None:
+    """`value` as a sentence says it, `None` where it cannot."""
     if isinstance(value, bool) or not isinstance(value, str | int):
         return None
-    said = str(value).strip()
-    return said if said and not _UNSAYABLE_FILL.search(said) else None
+    # A name dfo-apis words crosses fenced (`common.mcp.refusal.fenced_detail`).
+    said = str(value).strip().strip("«»").strip()
+    if not said or _UNSAYABLE_FILL.search(said) or said.startswith(_NAMELESS_SIDES):
+        return None
+    return said

@@ -586,8 +586,9 @@ def test_the_sweep_finds_a_method_patched_on_a_clients_class(
             ["Own._attempt"],
         ),
         (
-            "class Apis:\n    async def stream_render_data(self, **_):\n        yield reply\n",
-            ["Apis.stream_render_data"],
+            "class Own(client.LiveApisClient):\n"
+            "    async def _option_pages(self, dataset_id, query):\n        yield page, False\n",
+            ["Own._option_pages"],
         ),
     ],
     ids=[

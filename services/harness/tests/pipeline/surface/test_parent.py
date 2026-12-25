@@ -399,9 +399,9 @@ async def test_a_cancelled_caller_cancels_its_call(monkeypatch: pytest.MonkeyPat
 @pytest.mark.parametrize(
     ("caller", "named"),
     [
-        (CallerTurn(None, _TURN, "website"), (None, _TURN, "website")),
+        (CallerTurn(None, _TURN, "mcp"), (None, _TURN, "mcp")),
         (
-            CallerTurn(conversation_caller(_CONVERSATION), _TURN, "website"),
+            CallerTurn(conversation_caller(_CONVERSATION), _TURN, "mcp"),
             (conversation_caller(_CONVERSATION), _TURN, None),
         ),
     ],
@@ -445,13 +445,13 @@ async def test_a_call_naming_another_surface_inside_shared_work_is_refused() -> 
     surface = ParentSurface(
         servers=(analysis,),
         executor=child_executor,
-        caller=lambda: CallerTurn(None, None, "website"),
+        caller=lambda: CallerTurn(None, None, "mcp"),
     )
 
     async def call() -> Any:
         return await surface.call_tool(op="aggregate", arguments={})
 
-    with pytest.raises(ValueError, match="website"):
+    with pytest.raises(ValueError, match="mcp"):
         await asyncio.create_task(call(), context=shared_work_context(surface="studio"))
 
     assert called == []

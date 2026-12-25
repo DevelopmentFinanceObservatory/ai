@@ -59,6 +59,7 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    drawn_at_one,
     frame_reads_once,
     frame_work,
     kinds_known,
@@ -348,6 +349,10 @@ def _whole_clause(whole: str) -> str:
     return f", of the total {whole}"
 
 
+# The earliest year a title is read for.
+_FIRST_YEAR = 1900
+
+
 def _covered_years(view: Mapping[str, Any]) -> list[str]:
     """Every year from the first to the last the frame's coverage names, a
     span's included; none for a view that states no coverage."""
@@ -359,8 +364,13 @@ def _covered_years(view: Mapping[str, Any]) -> list[str]:
 def _title_refusal(subject: str, view: Mapping[str, Any]) -> dict[str, Any] | None:
     """The `title_names_period` refusal of a model's title naming a year the
     frame covers, `None` for any other title. `make_charts` writes the card's
-    period, so a title naming one would state it twice or contradict it."""
-    year = named_year(subject, _covered_years(view))
+    period, so a title naming one would state it twice or contradict it. On a frame
+    that follows the latest data, a title may name no earlier year either: it can be
+    the latest year the plan was approved with, which the run has moved past."""
+    covered = _covered_years(view)
+    if covered and view.get("rolling"):
+        covered = [str(year) for year in range(_FIRST_YEAR, int(covered[-1]) + 1)]
+    year = named_year(subject, covered)
     if year is None:
         return None
     return harness_refusal(
@@ -392,18 +402,43 @@ def _unchanged_intent(intent: Mapping[str, Any], decided: ChartIntent) -> dict[s
     return unchanged
 
 
-def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
+def _latest_periods(chart: Chart, select: Mapping[str, Any], held: int | None) -> int | None:
+    """How many latest periods `chart` draws: the number it states where that is within the
+    `held` latest years its plan counts, as a reader who asks for the last three of five
+    gets three, and the plan's where it states none or a larger one. A chart that draws one period (`drawn_at_one`), and a bar chart whose select is
+    yet to be written, take none from the plan, since the period they state is one year."""
+    if held is None or not isinstance(select, Mapping):
+        return chart.latest_periods
+    unwritten = chart.type == "bar_chart" and not select
+    if unwritten or drawn_at_one(chart.type, select):
+        return chart.latest_periods
+    if chart.latest_periods is None or chart.latest_periods > held:
+        logger.info(
+            "make_charts: drew the plan's %d latest years on a %s that asked for %s",
+            held,
+            chart.type,
+            chart.latest_periods,
+        )
+        return held
+    return chart.latest_periods
+
+
+def _chart_request(
+    chart: Chart, select: dict[str, Any], *, latest_years: int | None = None
+) -> ChartRequest:
     """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
-    states no window of fixed periods: its `latest_periods` is the window of that
-    many periods counted from the latest (`latest_window`). A stat card asks for
+    states no window of fixed periods: its window is the periods it draws counted from the
+    latest (`_latest_periods`, `latest_window`), `latest_years` being those the frame's plan
+    counts. A stat card asks for
     DFO's default change (`new_headline_change`), as `/mcp`'s headline does. One on
     a frame whose change a plan computed as a frame of its own is written without
     it (`make_charts`' `change_drawn`)."""
     headline = chart.type == "stat_card"
+    periods = _latest_periods(chart, select, latest_years)
     return ChartRequest(
         type=chart.type,
         select=select,
-        window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
+        window=None if periods is None else latest_window(periods),
         order=Order("descending") if chart.order_by_value else None,
         change=new_headline_change(None) if headline else None,
     )
@@ -1046,7 +1081,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     )
                     continue
                 own = select
-                request = _chart_request(chart, own)
+                request = _chart_request(chart, own, latest_years=frame.get("latest_years"))
                 try:
                     decided = await _decided(chart, request, frame, call.state, executor)
                 except Exception:

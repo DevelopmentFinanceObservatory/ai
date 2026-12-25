@@ -278,7 +278,8 @@ class SelectedSource(StrictModel):
 
     `concept_label` is `resolved.concept_label`, what the series count in a
     reader's words with no basis, codes, provider scope or dataset ("health"
-    for CRS 120 and 130, "official development assistance" for DAC1), and
+    for CRS 120, "official development assistance" for DAC1;
+    `harness.plan.search.answer.concept_label` for a `/v2` part), and
     `published_tables` is `resolved.published_tables`, the tables the figures
     are published in, a composite's joined ("OECD Creditor Reporting System
     (CRS) and ONE Imputed Multilateral Sectors"), or the sources a `/v2` part
@@ -404,7 +405,7 @@ class SelectedSource(StrictModel):
     length less one is the code's level.
     `harness.pipeline.translation.discovery.definitions.fetch_code_paths` reads them from the
     graph's `specializationOf` parents for a requirement stating a breakdown, and
-    `harness.pipeline.compilation.shapes.breakdown_level` sets the level the breakdown reads from
+    `harness.plan.search.breakdowns.breakdown_level` sets the level the breakdown reads from
     them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
     the codes the same read found nothing below (the node states no `children` link): a leaf
     keeps its own level when named alone. A named code missing from it has

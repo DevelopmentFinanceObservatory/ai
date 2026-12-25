@@ -12,13 +12,21 @@ A request is keyed by its method, its path and query with dfo-apis' origin left 
 `x-dfo-` headers dfo-apis branches on (a secret one by presence, never by value), and its
 body (`request_key`): a JSON body by its RFC 8785 form, less the members a client mints
 afresh for each send at the one route it mints them for (`_MINTED`), any other body by
-its SHA-256. A test answers a key's recorded replies in turn and refuses the next send
+its SHA-256. A caller and a turn are keyed by their kind (`_CALLER`), since a test has its
+own conversation and a recording its own visitors, so every test of a request shares its
+replies. A test answers a key's recorded replies in turn and refuses the next send
 of it with 599 `unrecorded`, as it refuses a key with none, unless the key's route is a
 poll (`_POLLED`), whose last reply repeats. Every client refuses a 599 as a transport
-failure, so a test that sends a request more often than it was recorded fails. The
-fixture keeps no credential, and a recording client is handed the same redacted reply:
-an object-store redirect loses its signed query (a recording sends the read that follows
-to the signed link dfo-apis gave), and a create's write token is replaced by a stand-in.
+failure, so a test that sends a request more often than it was recorded fails.
+
+The fixture keeps no credential, and a recording client is handed the same redacted reply.
+A link to a file, in a redirect or a JSON body, loses its signed query, and one on a local
+file host (`CHART_PARITY_LINK_ORIGIN`) is kept as a link to the object store, so a
+recording reads the same whichever host served it; the read that follows is sent to the
+link dfo-apis gave. A create's write token is replaced by a stand-in. `write` then looks
+for the secret of every request sent (`_SECRET_HEADERS`, `Authorization`), for the query
+of every signed link and for a signature's parameters in each key, header and body, and
+writes nothing when it finds one.
 
 The fixture is a folder. `replies.json` maps each key to its replies, each a status, the
 headers a client reads and the name of its body's file under `bodies/`. A body file is
@@ -41,8 +49,10 @@ To record, run `record_chart_parity.py --origin` with the dfo-apis to record fro
 it passes on as `CHART_PARITY_APIS_URL`; recording without that variable is refused, and a
 replay stands in `http://localhost:8083`. It runs the tests serially with
 `CHART_PARITY_RECORD=1`: a send past a key's recorded replies goes to dfo-apis and its reply
-joins them, and the fixture is written again at the end of each test. Recording under
-xdist is refused, since each worker would write its own fixture.
+joins them, and the fixture is written again at the end of each test, which then waits for as long as
+its requests take at fifteen a minute. Recording under
+xdist is refused, since each worker would write its own fixture. A recording signs its
+requests with the two principals the environment holds (`chart_parity.surfaces`).
 """
 
 from __future__ import annotations
@@ -51,7 +61,9 @@ import gzip
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+import re
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -70,7 +82,13 @@ from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 from testkit.stub_transport import hold_reply, off_contract
 
-FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
+# The folder replayed, or recorded into: the committed one unless `CHART_PARITY_FIXTURE`
+# names another.
+FIXTURE_ENV = "CHART_PARITY_FIXTURE"
+FIXTURE = Path(
+    os.environ.get(FIXTURE_ENV)
+    or Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
+)
 # The fixture's index, and the folder of reply bodies it names.
 _INDEX = "replies.json"
 _BODIES = "bodies"
@@ -98,17 +116,28 @@ _SECRET_HEADERS = frozenset(
         "x-dfo-visitor-token",
     }
 )
+# A caller or turn, which `request_key` keeps as its kind alone.
+_CALLER = re.compile(r"(conversation:|ip:)[0-9a-f]{32}|(tr_)[0-9a-f]{16}")
 # The object store dfo-apis' artifact links redirect to: its signed query is a
 # credential until it expires, so it is neither kept nor keyed.
 _SIGNED_HOST = "storage.googleapis.com"
+# The origin of a local dfo-apis' file links, which stand in for the object store's.
+LINK_ORIGIN_ENV = "CHART_PARITY_LINK_ORIGIN"
+_LINK_ORIGIN = os.environ.get(LINK_ORIGIN_ENV, "").rstrip("/")
+# The parameters and assignments that make a link a signed one.
+_SIGNATURE = re.compile(rb"(?i)x-goog-(?:signature|credential)|googleaccessid|[?&]signature=")
 # A create's write token, kept in the fixture as `_RECORDED_TOKEN`.
 _TOKEN_KEY = "write_token"
 _RECORDED_TOKEN = "cmw_recorded"
 # The paths the pinned `/v2` contract covers, whose replies are held to it as they are
 # replayed or recorded (`hold_reply`).
 _CONTRACT_PATHS = ("/v2/", "/v/", "/internal/")
-# The reply headers a client reads.
-_KEPT_HEADERS = ("content-type", "location", "retry-after")
+# The paths of dfo-apis' own routes, so a link to one on `_LINK_ORIGIN` is no file.
+_API_PATHS = (*_CONTRACT_PATHS, "/api/")
+# The wait after a recorded test for each request it sent, under fifteen a minute in all.
+_RECORDED_SEND_S = 4.5
+# The reply headers a client reads, or the contract requires of a reply it reads.
+_KEPT_HEADERS = ("content-type", "etag", "location", "retry-after")
 _REAL_SEND = httpx2.AsyncHTTPTransport.handle_async_request
 # What the suite's conftest replaces for every test, as production calls it: the runner
 # client the analysis verbs build, and the graph reads that resolve and name entities.
@@ -149,7 +178,7 @@ def request_key(request: httpx2.Request) -> str:
     url = request.url.copy_with(query=None) if request.url.host == _SIGNED_HOST else request.url
     where = str(url).removeprefix(_APIS_ORIGIN)
     headers = sorted(
-        f"{name}=<set>" if name in _SECRET_HEADERS else f"{name}={value}"
+        f"{name}=<set>" if name in _SECRET_HEADERS else f"{name}={_CALLER.sub(r'\1\2<set>', value)}"
         for name, value in request.headers.items()
         if name.startswith("x-dfo-")
     )
@@ -185,10 +214,14 @@ class Platform:
         self._served: dict[str, int] = {}
         self.exchanges: list[Exchange] = []
         self.unrecorded: list[str] = []
+        # The requests this test sent dfo-apis itself, not the file store.
+        self.sent = 0
         self.conversation = "conv-chart-parity"
-        # While recording, each object-store link the client was handed unsigned, with the
-        # signed link dfo-apis gave, which the read that follows is sent to.
+        # While recording, each file link the client was handed, with the link dfo-apis
+        # gave, which the read that follows is sent to.
         self._signatures: dict[str, str] = {}
+        # While recording, the secret of every request sent.
+        self._secrets: set[bytes] = set()
 
     def reset(self, *, conversation: str) -> None:
         """Start a test under `conversation`: no request sent yet."""
@@ -196,6 +229,7 @@ class Platform:
         self._served.clear()
         self.exchanges.clear()
         self.unrecorded.clear()
+        self.sent = 0
 
     async def handle(
         self, transport: httpx2.AsyncHTTPTransport, request: httpx2.Request
@@ -214,11 +248,10 @@ class Platform:
                 httpx2.Response(599, json={"code": "unrecorded", "detail": key}),
                 reason="no dfo-apis reply: the request is past its recorded ones",
             )
+        self.sent += request.url.host != _SIGNED_HOST
+        self._secrets |= _secrets_of(request)
         response = await _REAL_SEND(transport, self._signed_again(request))
-        raw = await _reply(response)
-        reply = _kept(raw)
-        if (location := raw["headers"].get("location")) is not None:
-            self._signatures[reply["headers"]["location"]] = location
+        reply = _kept(await _reply(response), self._unsigned)
         self.replies.setdefault(key, []).append(self._entry_of(reply))
         self._served[key] = served + 1
         return self._answered(request, reply)
@@ -256,11 +289,31 @@ class Platform:
         self._bodies[name] = body
         return {"status": reply["status"], "headers": reply["headers"], "body": name}
 
+    def _unsigned(self, text: str) -> str:
+        """`text`, or the object-store link with no query it is kept as when it is a link
+        to a file, whose own link the read that follows is sent to."""
+        if not text.startswith(("https://", "http://")):
+            return text
+        try:
+            url = httpx2.URL(text)
+        except httpx2.InvalidURL:
+            return text
+        local = bool(_LINK_ORIGIN) and text.startswith(f"{_LINK_ORIGIN}/")
+        if url.host != _SIGNED_HOST and (not local or url.path.startswith(_API_PATHS)):
+            return text
+        kept = url.copy_with(query=None)
+        if local:
+            kept = kept.copy_with(scheme="https", host=_SIGNED_HOST, port=None)
+        self._signatures[str(kept)] = text
+        return str(kept)
+
     def _signed_again(self, request: httpx2.Request) -> httpx2.Request:
         signed = self._signatures.get(str(request.url))
         if signed is None:
             return request
-        return httpx2.Request(request.method, signed, headers=request.headers)
+        # The link's own host, which the request built for it names.
+        headers = [(name, value) for name, value in request.headers.items() if name != "host"]
+        return httpx2.Request(request.method, signed, headers=headers)
 
     def _answered(self, request: httpx2.Request, reply: dict[str, Any]) -> httpx2.Response:
         body = json.loads(request.content) if request.content.startswith(b"{") else None
@@ -276,7 +329,13 @@ class Platform:
 
     def write(self) -> None:
         """Write the index, each body it names that the folder lacks, and delete any
-        body it no longer names."""
+        body it no longer names.
+
+        Raises:
+            ValueError: A key, header or body holds a secret or a signed link
+                (`_refuse_secrets`). Nothing is written.
+        """
+        self._refuse_secrets()
         bodies = self.path / _BODIES
         bodies.mkdir(parents=True, exist_ok=True)
         named = {entry["body"] for entries in self.replies.values() for entry in entries}
@@ -291,6 +350,27 @@ class Platform:
         index = json.dumps(self.replies, indent=2, sort_keys=True) + "\n"
         (self.path / _INDEX).write_text(index)
 
+    def _refuse_secrets(self) -> None:
+        """Refuse a recording that holds a secret one of its requests carried, or the query
+        of a signed link. The error names where it is, never what it is."""
+        signed = {httpx2.URL(link).query for link in self._signatures.values()}
+        # A query with no signature, such as an emulator's `alt=media`, is no secret.
+        secrets = self._secrets | {query for query in signed if _SIGNATURE.search(b"?" + query)}
+        texts = {"replies.json": json.dumps(self.replies, ensure_ascii=False).encode()}
+        for name, body in {**texts, **self._bodies}.items():
+            if _SIGNATURE.search(body) or any(secret in body for secret in secrets):
+                raise ValueError(f"the recording holds a secret or a signed link in {name}")
+
+
+def _secrets_of(request: httpx2.Request) -> set[bytes]:
+    """The value of each header of `request` that carries a secret, a bearer's token alone."""
+    values = [
+        value
+        for name, value in request.headers.items()
+        if name in _SECRET_HEADERS or name == "authorization"
+    ]
+    return {value.removeprefix("Bearer ").encode() for value in values if value}
+
 
 async def _reply(response: httpx2.Response) -> dict[str, Any]:
     content = await response.aread()
@@ -303,28 +383,26 @@ async def _reply(response: httpx2.Response) -> dict[str, Any]:
     return reply
 
 
-def _without_tokens(body: Any) -> Any:
+def _redacted(body: Any, unsigned: Callable[[str], str]) -> Any:
     if isinstance(body, dict):
         return {
-            key: _RECORDED_TOKEN if key == _TOKEN_KEY else _without_tokens(value)
+            key: _RECORDED_TOKEN if key == _TOKEN_KEY else _redacted(value, unsigned)
             for key, value in body.items()
         }
     if isinstance(body, list):
-        return [_without_tokens(value) for value in body]
-    return body
+        return [_redacted(value, unsigned) for value in body]
+    return unsigned(body) if isinstance(body, str) else body
 
 
-def _kept(reply: dict[str, Any]) -> dict[str, Any]:
-    """`reply` as the fixture keeps it: a redirect to the object store stripped of its
-    signed query, and a create's write token, which revises the card on dfo-apis, replaced
-    by a stand-in."""
+def _kept(reply: dict[str, Any], unsigned: Callable[[str], str]) -> dict[str, Any]:
+    """`reply` as the fixture keeps it: each link to a file as `unsigned` gives it, and a
+    create's write token, which revises the card on dfo-apis, replaced by a stand-in."""
     if "json" in reply:
-        reply = {**reply, "json": _without_tokens(reply["json"])}
-    location = reply["headers"].get("location")
-    if location is None or httpx2.URL(location).host != _SIGNED_HOST:
+        reply = {**reply, "json": _redacted(reply["json"], unsigned)}
+    headers = reply["headers"]
+    if "location" not in headers:
         return reply
-    unsigned = str(httpx2.URL(location).copy_with(query=None))
-    return {**reply, "headers": {**reply["headers"], "location": unsigned}}
+    return {**reply, "headers": {**headers, "location": unsigned(headers["location"])}}
 
 
 def _response(reply: dict[str, Any]) -> httpx2.Response:
@@ -389,9 +467,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     _fresh_state()
     if replayed.record:
         replayed.write()
-    # A row marked xfail for replies that predate its requests sends past them by design;
-    # its own call fails and reports it, so teardown leaves it to the mark.
-    if request.node.get_closest_marker("xfail") is None:
-        assert not replayed.unrecorded, (
-            f"requests past their recorded replies: {replayed.unrecorded}"
-        )
+        # The replies in between are recorded, so the wait falls here and no call's deadline
+        # runs through it.
+        time.sleep(replayed.sent * _RECORDED_SEND_S)
+    assert not replayed.unrecorded, f"requests past their recorded replies: {replayed.unrecorded}"

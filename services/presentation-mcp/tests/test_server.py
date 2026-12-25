@@ -476,24 +476,29 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
 
 
 @pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+@pytest.mark.parametrize("bucket", [None, "my-bucket"], ids=["no-bucket", "bucket"])
 async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
-    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool, bucket: str | None
 ) -> None:
+    """The client is held with a frame store bucket and without one, and looks frames up
+    only with one."""
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    server.settings.set(Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket=bucket))
     if installed_before:
         # Another service of the process holds the lookup already.
-        install_record_lookup(base_url="http://apis.test")
+        install_record_lookup(base_url="http://apis.test", names_frames=False)
     earlier = record_lookup._installed.client
     try:
         async with Client(mcp):
             during = record_lookup._installed.client
+            names_frames = record_lookup._installed.names_frames
         after = record_lookup._installed.client
     finally:
         await aclose_record_lookup()
 
     assert during is not None
+    assert names_frames is (bucket is not None)
     assert (during is earlier) is installed_before
     assert after is earlier
     assert (after is None) is not installed_before

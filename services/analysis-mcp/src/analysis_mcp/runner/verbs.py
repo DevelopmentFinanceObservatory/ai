@@ -1,5 +1,5 @@
-"""The tools `server` registers: the nine verbs and `resolve_anchor`, computed by
-dfo-apis' analysis runner.
+"""The tools `server` registers: the nine verbs, `resolve_anchor` and `latest_year`,
+computed by dfo-apis.
 
 Each verb tool takes the arguments, signature and docstring of its signature
 module (`analysis_mcp.tools.aggregate.aggregate` and the rest), builds the op-spec from
@@ -32,6 +32,9 @@ the record's, or when the runner read a root the record was not resolved over
 root frames over the populations, then stores the anchor record and returns its
 `anchor_key`. Its argument checks that read no frame run here first
 (`analysis_mcp.tools.resolve_anchor.too_many`, `analysis_mcp.tools.resolve_anchor.unmatched`).
+
+`latest_year` computes several verbs over `/v2` frames as one derived dataset
+(`analysis_mcp.runner.pipeline.run_latest_year`) and returns the year they count from.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ import functools
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Any
 
 from common.materialisation.frame_ref import FrameRef
@@ -57,6 +61,7 @@ from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHAN
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from analysis_mcp.derive.compile import VerbStep
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.opspec.identity import OpSpecVariant
@@ -75,13 +80,18 @@ from analysis_mcp.opspec.models import (
 )
 from analysis_mcp.opspec.types import Verb
 from analysis_mcp.runner.client import Pair, Pin, find_anchor, node_pin
-from analysis_mcp.runner.pipeline import build_op_spec_or_refusal, run_on_runner
+from analysis_mcp.runner.pipeline import (
+    build_op_spec_or_refusal,
+    run_latest_year,
+    run_on_runner,
+)
 from analysis_mcp.runner.tree import newest_ref, place_level_columns, root_node
 from analysis_mcp.tools import aggregate as tools_aggregate
 from analysis_mcp.tools import compare as tools_compare
 from analysis_mcp.tools import filter as tools_filter
 from analysis_mcp.tools import growth as tools_growth
 from analysis_mcp.tools import join as tools_join
+from analysis_mcp.tools import latest_year as tools_latest_year
 from analysis_mcp.tools import quotient_of as tools_quotient_of
 from analysis_mcp.tools import rank as tools_rank
 from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
@@ -95,8 +105,9 @@ type Refine = Callable[[Arguments, ToolRefusal], ToolRefusal]
 _FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
 _PLACE_LEVEL_DESCRIPTION = (
-    "Keep only the places at this level before the call, such as Country. Set it when the "
-    "frame holds places of several levels and the call refuses place_levels_mixed."
+    "Keep only the places at this level before the call, such as Country. A frame "
+    "get_data returns, or one made from it, refuses this: filter it with a category_match that "
+    "names the places to keep."
 )
 # `share_of` filters its denominator too.
 _SHARE_PLACE_LEVEL_DESCRIPTION = (
@@ -578,6 +589,33 @@ join = _on_runner(Verb.JOIN)
 filter_verb = _on_runner(Verb.FILTER)
 sum_of = _on_runner(Verb.SUM_OF)
 quotient_of = _on_runner(Verb.QUOTIENT_OF)
+
+
+@functools.wraps(tools_latest_year.latest_year)
+async def latest_year(calls: list[tools_latest_year.VerbCall]) -> ToolResult:
+    refs = [_result_ref(index) for index in range(len(calls))]
+    steps: list[VerbStep] = []
+    for index, call in enumerate(calls):
+        arguments = dict(call.arguments)
+        for name in _FRAME_ARGUMENTS:
+            match arguments.get(name):
+                case {"call": int(earlier)} if 0 <= earlier < index:
+                    arguments[name] = refs[earlier].model_dump()
+        try:
+            op_spec = build_op_spec_or_refusal(partial(op_spec_of, call.tool, arguments))
+        except (KeyError, ArgumentsUnboundError) as exc:
+            return to_tool_result(ToolRefusal.op_spec_invalid(detail=f"call {index}: {exc}"))
+        if isinstance(op_spec, ToolResult):
+            return op_spec
+        steps.append(
+            VerbStep(ref=refs[index], op_spec=op_spec, place_level=arguments.get("place_level"))
+        )
+    return await run_latest_year(steps, results=refs)
+
+
+def _result_ref(index: int) -> FrameRef:
+    """The pair the calls after the one at `index` name its result by. No frame has it."""
+    return FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
 
 
 @functools.wraps(tools_resolve_anchor.resolve_anchor)

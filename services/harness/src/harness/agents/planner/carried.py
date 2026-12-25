@@ -188,9 +188,11 @@ def lower_settling(
 
 def _settled_alone(problem: Problem, *, kind: EntryKind) -> bool:
     """Whether the server writes `problem`'s fix itself: the one legal value is the
-    step without the fields it may not state, or, on an amendment, without a pick the
-    user's change left nothing to apply to."""
-    codes = {"field_not_taken", "picked_not_used"} if kind == "amendment" else {"field_not_taken"}
+    step without the fields it may not state, or, on an amendment, the step without a pick
+    the user's change left nothing to apply to."""
+    codes = {"field_not_taken"}
+    if kind == "amendment":
+        codes.add("picked_not_used")
     return (
         problem.code in codes and len(problem.fix) == 1 and problem.fix[0].get("id") == problem.step
     )

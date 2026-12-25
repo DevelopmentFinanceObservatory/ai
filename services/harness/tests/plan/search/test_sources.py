@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 from harness.agents.planner.submit.alignment.bases import _Flows
 from harness.agents.planner.submit.alignment.pins import NARROWING_SLOTS
-from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
 from harness.plan.search.answer import (
@@ -21,6 +20,7 @@ from harness.plan.search.answer import (
     source_of_answer,
     spec_block_view,
 )
+from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     readable_source,

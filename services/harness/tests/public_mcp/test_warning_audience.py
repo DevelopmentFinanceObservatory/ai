@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from common.apis.derive import DATASET_MOVED
 from common.mcp.warning_audience import (
     WARNING_AUDIENCE,
     WITHHELD_CODES,
@@ -81,7 +82,7 @@ def test_every_registered_warning_has_an_audience(code: str) -> None:
 
 @pytest.mark.parametrize(
     "code",
-    sorted({NO_DATA_WARNING, UNSUPPORTED_WARNING}),
+    sorted({NO_DATA_WARNING, UNSUPPORTED_WARNING, DATASET_MOVED}),
 )
 def test_every_dfo_ai_warning_has_an_audience(code: str) -> None:
     assert code in WARNING_AUDIENCE

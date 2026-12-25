@@ -2927,6 +2927,14 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
             FilterRequirement(
                 id="apart", input_id="debt", predicates=(PeriodIn(years=(2015, 2020)),)
             ),
+            FilterRequirement(
+                id="recent",
+                input_id="debt",
+                predicates=(
+                    PeriodThreshold(op="gte", year=2020, rolling=RelativePeriod(offset=-4)),
+                    PeriodThreshold(op="lte", year=2024, rolling=latest),
+                ),
+            ),
         ],
         # The dataset starts where the plan does, so reading it whole splits nothing.
         first_years=[FirstYear(requirement_id="debt", year=2015)],
@@ -2948,12 +2956,19 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
         "fixed": f"The change in {measure} from 2015 to 2020, read as a percentage change.",
         "newest": "Keeps rows where the year is exactly 2024, following the newest year.",
         "apart": "Keeps rows where the year is 2015 or 2020.",
+        "recent": (
+            "Keeps rows where the year is one of the latest 5, 2020 to 2024, following the "
+            "newest year."
+        ),
     }
     assert (
         _label(plan.requirement("last_five"), plan)
         == f"Growth in {measure}, 2019-2024, following the newest year"
     )
     assert _label(plan.requirement("apart"), plan) == "Keep 2015 and 2020"
+    assert _label(plan.requirement("recent"), plan) == "Keep the latest 5 years"
+    card = _card_label(plan.requirement("recent"), plan, concepts={"debt": measure}, kept=())
+    assert card == "Keep the latest 5 years"
 
 
 # --- A plan whose dataset is read from its first year -------------------------------
@@ -3731,16 +3746,16 @@ _LONG_LABELS = [
             "long",
             "Health share of US ODA in 2023",
             f"Gross disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
         (
             "long_switched_to_net",
             "Health share of US ODA in 2023",
             f"Net disbursements, current USD, in 2023, from the OECD Creditor Reporting "
-            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of the "
-            "total from United States to 152 recipients.",
+            f"System (CRS): {_HEALTH} from United States to 129 recipients, as a share of "
+            "official development assistance from United States to 152 recipients.",
             _LONG_LABELS,
         ),
     ],
@@ -3798,6 +3813,46 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
         f"Total {named}",
     ]
     assert f"for {named}, from United States" in card_summary(plan)
+
+
+# A recorded `/v2` answer over education, health and population policy.
+_WIDENED_ANSWER = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
+)
+
+
+@pytest.mark.parametrize("scope_choice", [False, True])
+def test_the_summary_states_all_a_dataset_covers_whatever_the_plan_calls_it(
+    scope_choice: bool,
+) -> None:
+    """A dataset Search widened to three sectors: the summary names all three as the
+    answer's `slot` name does, where no sector decision governs the retrieval and the
+    ask names two, and where an active scope option states a narrower concept."""
+    part = json.loads(_WIDENED_ANSWER.read_text())["parts"][0]
+    covered = f"education, health, and {_POPULATION}"
+    if scope_choice:
+        option = {"relation": "scope", "axis": "sector", "active": True, "concept": "health"}
+        part = {**part, "alternatives": [*part.get("alternatives", []), option]}
+    payload = recorded_payload("short", search_labels=False)
+    payload["asks"] = ["Aid to health and education"]
+    if not scope_choice:
+        payload["decisions"] = [
+            d for d in payload["decisions"] if not d["slot"].startswith("scope_sector_")
+        ]
+        for requirement in payload["evidence_requirements"]:
+            requirement["decision_ids"] = [
+                cited
+                for cited in requirement["decision_ids"]
+                if not cited.startswith("scope_sector_")
+            ]
+    (source,) = payload["workflow"]["sources"]
+    source["concept_label"] = source_of_answer(part).concept_label
+    plan = Plan.model_validate(
+        {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
+    )
+
+    assert f"for {covered}, from United States" in card_summary(plan)
 
 
 def test_a_plan_card_reads_the_same_whatever_order_its_sources_come_in() -> None:
@@ -4405,6 +4460,43 @@ def test_an_option_id_two_decisions_label_apart_never_shows_raw(
         )
         == label
     )
+
+
+def test_net_and_gross_aid_of_the_same_parties_are_told_apart_by_their_measure(
+    decision: Callable[..., Decision],
+) -> None:
+    """Search names both by one concept, so only a pair of one measure is numbered."""
+    measures = {
+        "net": "net disbursements",
+        "gross": "gross disbursements",
+        "again": "gross disbursements",
+    }
+    plan = Plan(
+        question="Net and gross aid to Kenya",
+        decisions=[decision()],
+        evidence_requirements=[
+            DatasetRequirement(
+                id=rid,
+                decision_ids=["measure"],
+                measure="aid",
+                entities=[Entity(name="Kenya", role="recipient")],
+                period=Period(start=2023, end=2023),
+            )
+            for rid in measures
+        ],
+    )
+    sources = {
+        rid: SelectedSource(
+            spec_id=SPEC_A, sentence="", has_data=True, concept_label="ODA", measure_label=measure
+        )
+        for rid, measure in measures.items()
+    }
+
+    assert _concepts(plan, sources=sources).names == {
+        "net": "ODA to Kenya, net disbursements",
+        "gross": "ODA to Kenya, gross disbursements (1)",
+        "again": "ODA to Kenya, gross disbursements (2)",
+    }
 
 
 @pytest.mark.parametrize(

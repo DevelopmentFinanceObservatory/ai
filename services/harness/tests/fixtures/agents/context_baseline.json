@@ -4,13 +4,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 0,
-      "total_chars": 8538,
+      "total_chars": 8761,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -36,13 +36,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 1,
-      "total_chars": 8625,
+      "total_chars": 8848,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -68,13 +68,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 2,
-      "total_chars": 8798,
+      "total_chars": 9021,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -105,13 +105,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 0,
-      "total_chars": 8538,
+      "total_chars": 8761,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -137,13 +137,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 1,
-      "total_chars": 41419,
+      "total_chars": 41642,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -179,13 +179,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 2,
-      "total_chars": 42007,
+      "total_chars": 42230,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -231,13 +231,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 3,
-      "total_chars": 42180,
+      "total_chars": 42403,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6845,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4406
         },
         {
           "name": "ask_user",
@@ -286,6 +286,6 @@
     }
   ],
   "declaration_digests": {
-    "served": "36a3e21face8ac27d2dc1837e5fddd3573770d7740925685d161520669569734"
+    "served": "bbee4e43d6b1fe80cf8c91da0ebc10ddcfb8f60491a995d218c6568f55484dad"
   }
 }

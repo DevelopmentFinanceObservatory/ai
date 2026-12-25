@@ -122,11 +122,11 @@ _ENCODING = tiktoken.get_encoding("o200k_base")
 
 # The static prefix every planner request repeats, in o200k tokens: the system
 # instruction, and each tool declaration as compact JSON, as the request carries them.
-# Measured 1,698. It is the prefix the shared explicit cache holds and Gemini's
+# Measured 1,752. It is the prefix the shared explicit cache holds and Gemini's
 # implicit cache matches, so it is billed on every call that misses both, and every
 # token of it is read before the brief. The bound is deliberate: an instruction or
 # declaration edit that crosses it is a decision to raise it, not a re-measure.
-PREFIX_TOKEN_BOUND = 1_700
+PREFIX_TOKEN_BOUND = 1_755
 
 # The `get_skill` answer in the planner's `contents`, bucketed as
 # `functionResponse:get_skill`: one full page of a skill file

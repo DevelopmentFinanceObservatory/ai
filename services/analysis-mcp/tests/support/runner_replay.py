@@ -210,7 +210,7 @@ class ReplayedRunner:
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
     its value, and is kept in `node_reads`. A `/v2` dataset read (route 6) answers
     404 `dataset_unknown` for every id, as dfo-apis answers for the version 1
-    datasets these tests seed (`analysis_mcp.runner.tree.bare_spec_refusal`). An
+    datasets these tests seed (`analysis_mcp.runner.tree.v2_frames`). An
     unrecorded request answers 409 with the problem code
     `unrecorded`, which the tools refuse at once and no caller retries."""
 

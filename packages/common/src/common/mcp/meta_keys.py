@@ -115,6 +115,12 @@ EXPORT_META_KEY = "org.one.dfo/export"
 # carries for a step whose digest the answer leaves out.
 RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
 
+# The latest year an analysis verb over `/v2` frames counted its relative years from, as
+# `{"period", "rule"}` (`analysis_mcp.runner.pipeline`), beside a result whose call states
+# one. A Studio run reads the year its rolling steps stand on from it
+# (`harness.pipeline.execution.artifacts.declared_latest_year`).
+LATEST_YEAR_META_KEY = "org.one.dfo/latest_year"
+
 # How a Studio verb call asks its digest to print lists,
 # `{lines: "counts", whole_ranking_rows, whole_ranking_chars}`
 # (`analysis_mcp.digest.shared.DigestLists`), sent on the request. The public executor
@@ -130,6 +136,13 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 # empty list says the digest holds no list lines. A result without the key leaves the
 # reader its own cut.
 DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
+
+# The role columns of a `/v2` calculation's result that tell none of its rows apart, by its
+# definition: a role bound to one member, such as the recipient of a dataset about Kenya, and
+# a role that an earlier step cut to one, such as by a filter. dfo-apis keeps them on the rows
+# of a rank or a growth, whose call need not name them. A Studio run allows them beside the
+# role keys the plan expects (`harness.pipeline.execution.artifacts.holds_the_keys`).
+CARRIED_COLUMNS_META_KEY = "org.one.dfo/carried_columns"
 
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
@@ -153,8 +166,10 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         FRAME_REF_META_KEY: Audience.HOST,
         EXPORT_META_KEY: Audience.HOST,
         RESULT_CAVEATS_META_KEY: Audience.HARNESS,
+        LATEST_YEAR_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
         DIGEST_LIST_LINES_META_KEY: Audience.HARNESS,
+        CARRIED_COLUMNS_META_KEY: Audience.HARNESS,
     }
 )
 

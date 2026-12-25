@@ -117,9 +117,10 @@ async def get_data(
                 'level, e.g. {"code_system": "crsPurpose", "level": 0} for aid by sector '
                 "group. Every StatVar is added into its code's ancestor at that level, for "
                 "each year, provider, recipient or place, and the frame's "
-                "stat_var_<code_system> column names that ancestor. The spec must list "
-                "codes of that system, as one does whose search named several sectors; one "
-                "that lists a single code answers with its own rows, at that code's own level. "
+                "stat_var_<code_system> column names that ancestor. The spec lists codes of "
+                "that system, as one does whose search named several sectors, or names none and "
+                "holds them all. One that lists a single code answers with its own rows, at that "
+                "code's own level. "
                 'Use it with stat_vars "separate"; "sum" refuses beside it.'
             ),
         ),

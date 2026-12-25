@@ -72,7 +72,9 @@ _REVISION_CHARS = 12
 class PlanSource(StrictModel):
     """One source the compiled plan retrieves.
 
-    `name` is the provenance label. `members` counts the StatVars a family
+    `name` is the provenance label. `measure` is the planner's wording, and `concept`
+    what the source counts in Search's words (`SelectedSource.concept_label`), which may
+    cover more than that wording; left out when the source states none. `members` counts the StatVars a family
     reads (`harness.plan.search.families.stat_var_count`). `None` for a source that binds
     one StatVar.
 
@@ -114,6 +116,7 @@ class PlanSource(StrictModel):
     spec_id: str
     name: str | None
     measure: str | None
+    concept: str | None = Field(default=None, exclude_if=lambda concept: concept is None)
     coverage_kind: str | None
     coverage: YearSpan | None
     coverage_source: Literal["requested", "coverage"] | None
@@ -551,6 +554,7 @@ def _sources(
             provenance_account=source.provenance_account,
             resolved_sources=source.resolved_sources,
             measure=measures.get(binding.requirement_id),
+            concept=source.concept_label,
             coverage_kind=source.coverage_kind,
             coverage=YearSpan(start=window.start, end=window.end) if window else None,
             coverage_source=(
@@ -579,6 +583,8 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
     if measure and source.measure:
         text += f" for {source.measure}"
     facts = []
+    if measure and source.concept:
+        facts.append(f"covers {source.concept}")
     if source.coverage is not None:
         kind = f" ({source.coverage_kind})" if source.coverage_kind else ""
         if source.coverage_source == "requested":

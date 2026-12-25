@@ -15,6 +15,7 @@ from harness.plan.search.answer import (
     UNRESOLVED_REFUSALS,
     block_source,
     bound_rows,
+    concept_label,
     joined_sources,
     measure_label,
     offered_block_view,
@@ -354,6 +355,21 @@ def test_a_part_read_back_from_storage_keeps_what_it_states_of_its_dataset() -> 
     assert source_of_answer(stored) == source_of_answer(part)
     assert source_of_answer(stored).measure_label == "OECD headline ODA"
     assert spec_block_view(stored) == spec_block_view(part)
+
+
+def test_what_a_dataset_covers_leaves_out_how_its_flow_is_counted() -> None:
+    slots = {
+        "how:financialFlowType": "disbursement",
+        "how:nettingBasis": "net",
+        "how:crsPurpose": "health",
+    }
+    names = [
+        {"kind": "slot", "origin": "asked", "about": about, "label": label}
+        for about, label in slots.items()
+    ]
+
+    assert concept_label({"names": names}) == "health"
+    assert concept_label({"names": names[:2]}) is None
 
 
 def test_a_part_read_with_its_definition_states_the_codes_each_slot_admits() -> None:

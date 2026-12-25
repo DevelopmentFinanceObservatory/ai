@@ -47,6 +47,7 @@ from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     MINTED_FRAME,
     RETRY_MODE_BY_ACTION,
+    SERIES_COUNTED_TWICE,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
     RefusalEnvelope,
@@ -770,6 +771,7 @@ class ToolRefusal:
         *,
         axes: Sequence[str],
         detail: str | None,
+        counted_twice: bool = False,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
@@ -785,7 +787,8 @@ class ToolRefusal:
         # `over_ceiling`'s: it offers a breakdown by each axis other than `stat_var`
         # the sum failed on, and apis names `provenance` when the rows span
         # several sources. The message's last sentence is for a caller that sets
-        # `stat_vars` itself.
+        # `stat_vars` itself. `counted_twice` says that two of the series share amounts,
+        # which `fix.kind` states for the caller that words the refusal for the user.
         axis_list = list(axes)
         remedy = "Ask about one of the series it combines instead of the total"
         breakdown_axes = [
@@ -794,15 +797,24 @@ class ToolRefusal:
         if breakdown_axes:
             remedy = f"{remedy}, or for the figures broken down by {' or '.join(breakdown_axes)}"
         remedy = f"{remedy}."
+        reason = (
+            "some of them cover the same amounts, which a total would count twice"
+            if counted_twice
+            else "a total could count the same amount twice or merge different measures"
+        )
         return cls(
             code=ToolErrorCode.ROLLUP_NOT_SUMMABLE,
             message=(
-                "The series in this dataset can't be added into one total: a total could "
-                f"count the same amount twice or merge different measures. {remedy} "
+                f"The series in this dataset can't be added into one total: {reason}. {remedy} "
                 "Repeating the call refuses the same way. A get_data call with stat_vars "
                 '"separate" returns the series one by one.'
             ),
-            fix={"axes": axis_list, "detail": detail, "remedy": remedy},
+            fix={
+                "axes": axis_list,
+                "detail": detail,
+                "remedy": remedy,
+                **({"kind": SERIES_COUNTED_TWICE} if counted_twice else {}),
+            },
             trace_id=trace_id,
             capability_version=capability_version,
         )
@@ -967,22 +979,6 @@ class ToolRefusal:
                 "returns."
             ),
             fix={"kind": "no_version", "next_step": "get_data"},
-        )
-
-    @classmethod
-    def derived_dataset_unavailable(cls, *, asks: Sequence[str]) -> Self:
-        """A recorded root whose record asks for more than its dataset's stored version, a
-        `scope`, a sum, a cut of party totals or other columns, each named in `asks`
-        (`version_path.read_recorded_root`)."""
-        named = list(asks)
-        return cls(
-            code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
-            message=(
-                f"This retrieval was recorded with {', '.join(named)}, which its dataset as "
-                "stored does not hold, so it cannot be read again from the record. Call "
-                "get_data for the dataset to read it anew."
-            ),
-            fix={"asks": named},
         )
 
     @classmethod

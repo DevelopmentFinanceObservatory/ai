@@ -1,0 +1,26 @@
+{
+  "definition": {
+    "identity_version": 2,
+    "inputs": {
+      "in0": "spec_8c851d498d3e806d71b21abb3f785f47"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "input": "in0",
+        "op": "growth",
+        "operation": "relative",
+        "period": {
+          "from": 2019,
+          "to": 2022
+        }
+      }
+    ]
+  },
+  "id": "spec_91fbbc91bc406359560d87f4f17d3094",
+  "kind": "derived",
+  "latest_version": null,
+  "links": {
+    "versions": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094/versions"
+  }
+}

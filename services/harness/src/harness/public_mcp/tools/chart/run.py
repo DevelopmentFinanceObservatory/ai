@@ -100,8 +100,7 @@ change, which a stat card Studio's `make_charts` draws does not, and `/mcp` read
 to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`).
 `run_chart` starts the call's deadline before any read. Every read before the write, the
 frame's view and record, the frame's recipe and its rows, ends no later than it
-less `WRITE_RESERVE_S`,
-and the rules wait on a replay no later than that. A read before the write still running
+less `WRITE_RESERVE_S`. A read before the write still running
 then refuses `service_unavailable`, to repeat after `READS_RETRY_S` (`in_time`), except
 the recipe read, whose lateness leaves whether the frame rolls unknown and refuses
 `rolling_replay_pending` (`harness.cards.rolling.cards.recipe_pending`); a read of the rows
@@ -166,7 +165,7 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ImageContent, TextContent
 from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
-from presentation_mcp.projection.card_facts import card_facts, model_caveats
+from presentation_mcp.projection.card_facts import Caveat, card_facts, model_caveats
 from presentation_mcp.server import app_meta
 from presentation_mcp.settings import settings as presentation_settings
 from presentation_mcp.tools import ViewSupport, current_view_support
@@ -240,7 +239,6 @@ from harness.public_mcp.ops.refusals import (
 )
 from harness.public_mcp.tools.chart.readers import (
     WRITE,
-    WRITE_RESERVE_S,
     ReadOnce,
     in_time,
     reads_out_of_time,
@@ -298,7 +296,6 @@ _COMPONENT_DETAIL_CHARS = 500
 # (`_sent`). `order` and `change` are DFO's alone.
 _SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
     "type": ("recipe", lambda sent, given: MEMBER.get(given) == sent),
-    # A card on a rolling frame may be written on its replay, a frame DFO picked.
     "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
     "select": ("show", lambda sent, given: True),
     "window": ("window", lambda sent, given: True),
@@ -435,12 +432,7 @@ class _Run:
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
         """Send the `write_component` call `arguments` after the rules for a card whose
-        period follows the latest data (`RollingCards.admit`), when `rolling` is set. The
-        card is written on the frame of the series it draws, which may be a replay of the
-        frame the intent named.
-
-        The rules wait on a replay no later than the call's deadline less
-        `WRITE_RESERVE_S`, so what the call already spent reading counts against it.
+        period follows the latest data (`RollingCards.admit`), when `rolling` is set.
 
         Raises:
             ChildRefusedError: A rule withheld the card (`withheld`), `describe_frame`
@@ -459,8 +451,6 @@ class _Run:
         rolling = self.rolling
         if rolling is None:
             return await self.call(WRITE, arguments)
-        current = current_call_deadline()
-        deadline = None if current is None else current.reserving(WRITE_RESERVE_S)
         sent: list[OpResult] = []
 
         async def send(admitted: AdmittedWrite) -> OpResult:
@@ -474,7 +464,6 @@ class _Run:
                 read_stored=_no_stored,
                 send=send,
                 drawn=_drawn_periods,
-                deadline=deadline,
             )
         except WindowUnread as unread:
             raise _window_unread(unread) from unread
@@ -498,7 +487,7 @@ class _Run:
         view = read.structured_content
         return dict(view) if isinstance(view, Mapping) else None
 
-    def answer(
+    async def answer(
         self,
         result: OpResult,
         *,
@@ -517,8 +506,8 @@ class _Run:
         values and its pin there; so does `structuredContent`, which presentation-mcp
         leaves empty (`presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT`). The caveats
         of the card it wrote are its warnings (`card_warnings`), then the component's
-        own (`component_warnings`), and `component` is the
-        handle of the component it wrote."""
+        own (`component_warnings`), and `component` is the handle of the component it
+        wrote."""
         if not result.ok:
             return self.child_refused(result)
         images = [] if self.step else [b for b in result.content if isinstance(b, ImageContent)]
@@ -723,37 +712,43 @@ def card_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     sentence, capped, as the detail: the caveats the reply's summary lists. None for a
     reply that carries no revision, or one in a shape presentation-mcp's projection cannot
     read, which presentation-mcp logs as it answers."""
+    return tuple(
+        OpWarning(code=caveat.code or caveat.kind, detail=truncate_value(caveat.detail))
+        for caveat in _card_caveats(meta)
+    )
+
+
+def _card_caveats(meta: Mapping[str, Any] | None) -> tuple[Caveat, ...]:
+    """The caveats `card_warnings` states, their sentences whole."""
     envelope = (meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     if not isinstance(envelope, Mapping):
         return ()
     try:
-        caveats = model_caveats(card_facts(envelope))
+        return model_caveats(card_facts(envelope))
     except (KeyError, TypeError, ValueError, AttributeError):
         return ()
-    return tuple(
-        OpWarning(code=caveat.code or caveat.kind, detail=truncate_value(caveat.detail))
-        for caveat in caveats
-    )
 
 
 def component_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     """The warnings of the component itself, as a write or describe reply's `_meta`
     carries it (`COMPONENT_REPLY_META_KEY`), that a model reads (`for_model`), each
-    detail capped at `_COMPONENT_DETAIL_CHARS`. Left out: a code `card_warnings` gives, and `not_kept`, which
+    detail capped at `_COMPONENT_DETAIL_CHARS`. Left out: a warning the card gives in the
+    same words, one with no words under a code the card gives, and `not_kept`, which
     `_native_notes` words."""
     body = (meta or {}).get(COMPONENT_REPLY_META_KEY)
     if not isinstance(body, Mapping):
         return ()
-    stated = {warning.code for warning in card_warnings(meta)} | {"not_kept"}
+    card = _card_caveats(meta)
+    stated: set[tuple[str, str | None]] = {
+        (caveat.code or caveat.kind, said) for caveat in card for said in (caveat.detail, None)
+    }
     warnings = []
     for warning in for_model(stated_warnings(body.get("warnings"))):
         code, detail = warning_code(warning), warning.get("detail")
-        if code and code not in stated:
-            text = (
-                truncate_value(detail, limit=_COMPONENT_DETAIL_CHARS)
-                if isinstance(detail, str) and detail
-                else None
-            )
+        said = detail if isinstance(detail, str) and detail else None
+        if code and code != "not_kept" and (code, said) not in stated:
+            stated |= {(code, said), (code, None)}
+            text = None if said is None else truncate_value(said, limit=_COMPONENT_DETAIL_CHARS)
             warnings.append(OpWarning(code=code, detail=text))
     return tuple(warnings)
 
@@ -825,7 +820,7 @@ async def _write_new(
             refusal.diagnostics.get("pointer"),
         )
         written = await run.write({"intent": drawn.unchanged_intent})
-    return run.answer(
+    return await run.answer(
         written,
         component=component_of(written),
         notes=(*notes, drawn.note),

@@ -73,6 +73,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES
+from harness.plan.terms.records import MIN_ROLLING_OFFSET
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 from harness.turn.slots.units import definitions_on_record
@@ -189,6 +190,9 @@ class Step(_Model):
         default=None, validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
     )
     to: str | None = None
+    # How many of the latest years a read or a ranking takes, in place of `from_` and `to`:
+    # the server counts them back from the newest year, here and at each later run.
+    last: int | None = Field(default=None, ge=1, le=1 - MIN_ROLLING_OFFSET)
     how: str | None = None
     change: str | None = None
     keep: tuple[str, ...] = ()
@@ -768,9 +772,9 @@ class InexpressibleError(ValueError):
 
 # The fields each op takes beside `id`, `op` and `ask`.
 _OP_FIELDS: dict[Op, frozenset[str]] = {
-    Op.READ: frozenset({"spec", "from_", "to", *READING_FIELDS}),
+    Op.READ: frozenset({"spec", "from_", "to", "last", *READING_FIELDS}),
     Op.AGGREGATE: frozenset({"of", "by", "over", "how"}),
-    Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "how", "per_period"}),
+    Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "last", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
     Op.SHARE_OF: frozenset({"of", "per", "how", "over"}),
     Op.CHANGE_OVER: frozenset({"of", "from_", "to", "change"}),
@@ -825,7 +829,28 @@ _PLACE_LEVELS = frozenset(
 PLACE_LEVEL_WORDS = {level.lower(): level for level in _PLACE_LEVELS}
 VALUE_OPS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 THRESHOLD = re.compile(r"^(year\s*)?(>=|<=|!=|>|<|=)\s*(-?[\d.eE+]+)$")
-LATEST = re.compile(r"^latest(?:-(\d+))?$")
+# The newest year, or a year counted back from it (`before_latest`).
+LATEST = re.compile(r"^(?:(\d+) years? before )?latest$")
+# A first year counted back from the newest, `latest-4` among them, which no field takes.
+_COUNTED_BACK = re.compile(r"^(?:latest-[1-9]\d*|[1-9]\d* years? before latest)$")
+
+
+def year_of(text: str, *, latest: int | None) -> int | None:
+    """The year a draft states as `2019`, `latest` or `5 years before latest`, `latest`
+    being the newest year there is; `None` where `text` states none, or names the newest with
+    `latest` unknown."""
+    if text.isdigit():
+        return int(text)
+    if (match := LATEST.match(text)) is not None and latest is not None:
+        return latest - int(match.group(1) or 0)
+    return None
+
+
+def before_latest(years: int) -> str:
+    """The year `years` before the newest, as a draft states it."""
+    if years == 0:
+        return "latest"
+    return f"{years} year{'' if years == 1 else 's'} before latest"
 
 
 def inputs(step: Step) -> list[str]:
@@ -877,6 +902,8 @@ def _field_problems(step: Step) -> list[Problem]:
     ]
     if step.op is Op.READ and step.spec is None and step.measure is None:
         problems.append(Problem(step.id, "spec", "field_missing", "read a spec or a measure"))
+    if "last" in allowed:
+        problems += _counted_years(step)
     picked = step.picked or Picked()
     problems += [
         Problem(step.id, "picked", "field_not_taken", f"{step.op} takes no picked {name}")
@@ -895,6 +922,24 @@ def _field_problems(step: Step) -> list[Problem]:
         if (match := THRESHOLD.match(item)) is not None and threshold_value(match) is None
     ]
     return problems
+
+
+def _counted_years(step: Step) -> list[Problem]:
+    """The problem of a read or a ranking that states its latest years other than by
+    `last` alone: a first year counted back to run to the newest, which can hold one year
+    more or fewer than the question names, or `last` beside `from` or `to`."""
+    if step.last is not None:
+        if step.from_ is None and step.to is None:
+            return []
+        say = "last states the years alone; leave out from and to"
+        return [Problem(step.id, "last", "bad_value", say)]
+    if _COUNTED_BACK.match(step.from_ or "") is None or step.to not in (None, "latest"):
+        return []
+    say = (
+        "state last, the number of years the question names, and leave out from and to: "
+        "last 5 is the latest five years"
+    )
+    return [Problem(step.id, "from", "bad_year", say)]
 
 
 def share_over(step: Step) -> dict[str, list[str]]:

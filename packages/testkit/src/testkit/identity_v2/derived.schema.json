@@ -42,7 +42,7 @@
                   }
                 ]
               },
-              "minItems": 1,
+              "maxItems": 8,
               "type": "array"
             }
           ],
@@ -57,6 +57,15 @@
           ],
           "title": "Operation",
           "type": "string"
+        },
+        "period": {
+          "const": "all",
+          "title": "Period",
+          "type": "string"
+        },
+        "allow_sparse": {
+          "title": "Allow Sparse",
+          "type": "boolean"
         }
       },
       "required": [
@@ -118,6 +127,40 @@
           "title": "Of",
           "type": "string"
         },
+        "by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
+        },
         "operation": {
           "enum": [
             "difference",
@@ -168,6 +211,9 @@
             },
             {
               "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Latest"
             }
           ],
           "title": "Value"
@@ -206,6 +252,9 @@
             },
             {
               "$ref": "#/$defs/CodeSelection"
+            },
+            {
+              "$ref": "#/$defs/PlaceLevelSelection"
             }
           ],
           "title": "Where"
@@ -344,10 +393,38 @@
           "type": "string"
         },
         "by": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "By",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
         }
       },
       "required": [
@@ -414,8 +491,78 @@
       "title": "Level",
       "type": "object"
     },
+    "PlaceLevelSelection": {
+      "additionalProperties": false,
+      "description": "The rows whose place or party in `column` sits at one level of place, by the types that the\ngraph gives it when the version is built. An aggregate such as the euro area sits at none. With\n`strict`, a place whose level is not known refuses the build. Without it, that place is left\nout, and a `members_left_out` warning names it.",
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "place_level": {
+          "enum": [
+            "Country",
+            "Continent",
+            "AdministrativeArea1",
+            "AdministrativeArea2",
+            "City",
+            "EurostatNUTS1",
+            "EurostatNUTS2",
+            "EurostatNUTS3"
+          ],
+          "title": "Place Level",
+          "type": "string"
+        },
+        "strict": {
+          "title": "Strict",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "column",
+        "place_level"
+      ],
+      "title": "PlaceLevelSelection",
+      "type": "object"
+    },
     "Rank": {
       "additionalProperties": false,
+      "dependentSchemas": {
+        "operation": {
+          "properties": {
+            "period": {
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "properties": {
+                    "last": {
+                      "minimum": 2
+                    }
+                  },
+                  "required": [
+                    "last"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "period"
+          ]
+        }
+      },
       "properties": {
         "as": {
           "minLength": 1,
@@ -446,10 +593,18 @@
           "type": "string"
         },
         "limit": {
-          "maximum": 1000,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "all",
+              "type": "string"
+            }
+          ],
+          "title": "Limit"
         },
         "period": {
           "anyOf": [
@@ -467,9 +622,62 @@
             },
             {
               "$ref": "#/$defs/Last"
+            },
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "const": "all",
+              "type": "string"
             }
           ],
           "title": "Period"
+        },
+        "operation": {
+          "enum": [
+            "sum",
+            "mean",
+            "max",
+            "min"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "per_period": {
+          "title": "Per Period",
+          "type": "boolean"
+        },
+        "output": {
+          "enum": [
+            "amount",
+            "position"
+          ],
+          "title": "Output",
+          "type": "string"
+        },
+        "partition_by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "title": "Partition By"
+        },
+        "allow_sparse": {
+          "title": "Allow Sparse",
+          "type": "boolean"
         }
       },
       "required": [
@@ -505,10 +713,38 @@
           "type": "string"
         },
         "by": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "By",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxProperties": 8,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object"
+            }
+          ],
+          "title": "By"
         },
         "operation": {
           "enum": [
@@ -534,6 +770,51 @@
         "of"
       ],
       "title": "Share",
+      "type": "object"
+    },
+    "Span": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "From"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "const": "latest",
+              "type": "string"
+            },
+            {
+              "maximum": 9999,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Latest"
+            }
+          ],
+          "title": "To"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "Span",
       "type": "object"
     }
   },

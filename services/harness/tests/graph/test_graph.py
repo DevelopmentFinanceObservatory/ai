@@ -44,6 +44,7 @@ from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes.execute import (
     _failed_step,
+    _log_stop,
     _planner_refusal,
     _replan_refusal,
 )
@@ -700,9 +701,11 @@ _CHANGE_REFUSAL = ToolCallResult(
 )
 
 
-def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurface:
+def _stopping_at_growth_surface(
+    real_schemas: list[ToolSchema], *, computed: dict[str, Any]
+) -> FixtureSurface:
     """get_data and totals (aggregate) succeed; change (growth) always
-    refuses. A run against this surface completes a retrieval and a derived
+    refuses. `computed` is the pair of totals' frame. A run against this surface completes a retrieval and a derived
     step before exhausting the replan budget."""
     named = {schema.name: schema for schema in real_schemas}
     return FixtureSurface(
@@ -712,7 +715,9 @@ def _stopping_at_growth_surface(real_schemas: list[ToolSchema]) -> FixtureSurfac
                 is_error=False, structured_content=_get_data_manifest(), text="fetched"
             ),
             "aggregate": ToolCallResult(
-                is_error=False, structured_content=_analysis_result(), text="computed"
+                is_error=False,
+                structured_content={**_analysis_result(), **computed},
+                text="computed",
             ),
             "growth": _CHANGE_REFUSAL,
         },
@@ -839,12 +844,23 @@ def _planner_plan_with_two_terminal_steps(*, schemas: list[ToolSchema]) -> Plann
     ],
     ids=["intermediate", "sibling_terminal"],
 )
+@pytest.mark.parametrize(
+    "computed",
+    [
+        {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32},
+        {"spec_id": "spec_" + "3" * 32, "content_version": "cv_" + "3" * 32},
+    ],
+    ids=["version-1", "version-2"],
+)
 async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], build_plan: Callable[..., PlannerPlan]
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    build_plan: Callable[..., PlannerPlan],
+    computed: dict[str, Any],
 ) -> None:
     """change fails past the replan budget, leaving get_data's and totals'
-    frames in `completed`. totals' derived frame is never published on a
-    stopped run, so neither its frame nor its digest reaches the agent,
+    frames in `completed`. A stopped run hands back no computed figure,
+    whichever version of dfo-apis computed it, so neither its frame nor its digest reaches the agent,
     whether totals fed change or was a terminal step of its own; the
     retrieval's digest still does, and `plan_done` lists no frame to chart."""
     plan = build_plan(schemas=real_schemas)
@@ -853,7 +869,7 @@ async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
     runner, model = plan_runner(
         pg_engine,
         planner,
-        tool_surface=_stopping_at_growth_surface(real_schemas),
+        tool_surface=_stopping_at_growth_surface(real_schemas, computed=computed),
         executor=executor,
     )
     await start_graph(runner)
@@ -2587,6 +2603,33 @@ def test_a_rediscovery_stop_names_the_spec_it_read_whatever_the_origins() -> Non
     payload = _replan_refusal(rediscovery, origins={SPEC_A: SPEC_B})
 
     assert payload["spec_id"] == SPEC_A
+
+
+def test_a_stop_is_logged_by_its_step_and_codes_alone(caplog: pytest.LogCaptureFixture) -> None:
+    issues = tuple(
+        EvidenceIssue(
+            code=code, severity=severity, requirement_id="aid", detail="words of the user"
+        )
+        for code, severity in (
+            (EvidenceIssueCode.SOURCE_DRIFT, Severity.ERROR),
+            (EvidenceIssueCode.COVERAGE_GAPS, Severity.WARNING),
+        )
+    )
+    with caplog.at_level("WARNING", logger="harness.graph.nodes.execute"):
+        _log_stop(
+            Refused(
+                revision="rev1",
+                run_id="run_1",
+                refusal=RefusalKind.REQUIREMENT_UNMET,
+                detail="words of the user",
+                step_id="r1",
+                issues=issues,
+            )
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "execute: run run_1 stopped at step r1 with requirement_unmet, source_drift"
+    ]
 
 
 def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> None:

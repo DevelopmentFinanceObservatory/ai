@@ -34,7 +34,6 @@ class ToolErrorCode(StrEnum):
     MEMBER_NOT_RESOLVABLE = "member_not_resolvable"
     FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
     FRAME_UNAVAILABLE = "frame_unavailable"
-    DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
     FRAME_NOT_HELD = "frame_not_held"
 
 
@@ -67,9 +66,6 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     # Every server gives this code this mode. The receiver fetches the frame again,
     # then retries with the frame_ref that fetch returns.
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
-    # The same call refuses the same way; a different call (the stored dataset, or a
-    # dataset that holds what was asked) is the caller's to choose.
-    ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.DO_NOT_RETRY,
     # The caller corrects the frame: a pair `get_data` returns now, or the datasets a
     # computed result was made from.
     ToolErrorCode.FRAME_NOT_HELD: RetryMode.CORRECT_AND_RETRY,

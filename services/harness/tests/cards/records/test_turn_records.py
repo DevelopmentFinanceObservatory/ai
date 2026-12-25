@@ -266,6 +266,18 @@ def test_plan_record_digest_line_states_period_assumptions_sources_and_declines(
     )
 
 
+def test_plan_record_states_what_a_source_covers_beside_the_planners_measure() -> None:
+    """The planner's measure may name less than the source counts, so the record the
+    reply is written from states the source's own concept too."""
+    raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
+    (source,) = raw["workflow"]["sources"]
+    source["concept_label"] = "health and population policy"
+
+    record = PlanRecord.from_plan(Plan.model_validate(raw))
+
+    assert "; covers health and population policy; " in record.render(budget=10_000)
+
+
 def test_plan_record_reads_each_source_no_search_returned() -> None:
     _, top_donors = top_donors_plan()
     _, joined = _join()

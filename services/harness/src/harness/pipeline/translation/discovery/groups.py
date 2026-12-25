@@ -15,6 +15,7 @@ from harness.pipeline.translation.discovery.log import (
     divides_its_member_by_itself,
     group_named,
     holds_closed,
+    party_readers,
     ranked_sides,
     summed_by_every_reader,
 )
@@ -30,7 +31,6 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     RankRequirement,
-    inputs_of,
 )
 from harness.plan.search.answer import role_column
 from harness.plan.search.groups import mapping, strings
@@ -266,9 +266,7 @@ def _sums_side_away(plan: Plan, requirement_id: str, word: str) -> bool:
     ranks. False when nothing reads `requirement_id`, whose own rows keep every member
     apart, or `word` names no side."""
     side = flow_side(word)
-    readers = [
-        reader for reader in plan.evidence_requirements if requirement_id in inputs_of(reader)
-    ]
+    readers = [reader for reader, _ in party_readers(plan, requirement_id)]
     return (
         side is not None
         and bool(readers)

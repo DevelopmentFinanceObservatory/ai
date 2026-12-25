@@ -101,7 +101,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
-from testkit.v2_contract import route_codes
+from testkit.v2_contract import contract, route_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
@@ -216,7 +216,6 @@ _NOT_CARRIED = {
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
     "role_ambiguous": {"parameter"},
     "snapshot_not_found": {"spec_id", "content_version", "latest"},
-    "stat_var_unresolved": {"groupby", "reason"},
     "unit_heterogeneous": {"parameter", "disambiguation"},
     "coverage_insufficient": set(),
 }
@@ -302,6 +301,8 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # caller's own ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
+    "calculation_too_long": {"detail", "reason"},
+    "derived_dataset_unavailable": {"content_version"},
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
@@ -1040,12 +1041,18 @@ _REPLACED = {
     ("write_component", "write_refused"): ("forbidden", _FOR_GOOD),
     ("write_component", "subject_inactive"): ("forbidden", _FOR_GOOD),
     ("rank", "verify_not_permitted"): ("forbidden", _FOR_GOOD),
+    ("rank", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "version_replaced"): ("snapshot_revoked", _CALLERS),
     ("write_component", "unsupported_schema_version"): ("release_mismatch", _CALLERS),
     ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),
     ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
     ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
     ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
+    ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
+    ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
+    ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
+    ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
+    ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
     ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
     ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),
@@ -1053,6 +1060,13 @@ _REPLACED = {
     ("chart_window", "snapshot_not_found"): ("frame_not_held", _CALLERS),
     ("chart_window", "spec_not_found"): ("frame_not_held", _CALLERS),
 }
+
+
+@pytest.mark.parametrize("verb", VERBS)
+def test_each_cause_of_a_refused_calculation_has_a_row_of_every_verb(verb: str) -> None:
+    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
+
+    assert [cause for cause in causes if (verb, cause) not in PUBLIC_REFUSALS] == []
 
 
 @pytest.mark.parametrize(("tool", "code"), sorted(_REPLACED))

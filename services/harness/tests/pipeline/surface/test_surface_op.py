@@ -1,11 +1,9 @@
 """Every `ToolSurface.call_tool` names its op by its catalogue name, `op: str`.
 
 The guard reads the harness's `src`, the repo's `evals` and the scripted
-harness doubles in `testkit.harness`. Two other call
-shapes share the method name and are told apart by their arguments: the
-analysis `CallTool` (`harness.cards.rolling.recipe_replay`), which passes `name=`, and an
-MCP client or FastMCP server, which takes the tool name positionally. Each is
-allowed only in the files listed for it.
+harness doubles in `testkit.harness`. An MCP client or FastMCP server shares the
+method name and takes the tool name positionally, which only the files listed for it
+may call.
 """
 
 import ast
@@ -22,9 +20,6 @@ _EVALS = Path(evals.__file__).parent
 _TESTKIT = Path(testkit.harness.__file__).parents[2]
 
 _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
-# The analysis `CallTool`, keyword `name`: its implementations and its callers.
-_NAMED_DEFINITIONS = {"harness/studio/refresh.py"}
-_NAMED_CALLS = {"harness/cards/rolling/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
 _POSITIONAL_CALLS = {
     "harness/pipeline/surface/vouched.py",
@@ -78,8 +73,6 @@ def _faults(source: str, path: str) -> tuple[list[str], int, int]:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == "call_tool":
             parameters = node.args
             keywords = tuple(argument.arg for argument in parameters.kwonlyargs)
-            if keywords == ("name", "arguments") and path in _NAMED_DEFINITIONS:
-                continue
             definitions += 1
             op = parameters.kwonlyargs[0] if parameters.kwonlyargs else None
             if (
@@ -99,8 +92,6 @@ def _faults(source: str, path: str) -> tuple[list[str], int, int]:
         ):
             passed = {keyword.arg for keyword in node.keywords}
             if node.args and path in _POSITIONAL_CALLS:
-                continue
-            if "name" in passed and path in _NAMED_CALLS:
                 continue
             calls += 1
             if (

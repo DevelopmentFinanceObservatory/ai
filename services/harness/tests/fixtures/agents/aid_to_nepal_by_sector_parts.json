@@ -1,0 +1,1090 @@
+{
+  "germany_health": {
+    "part": {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+        "id": "spec_90e328732a9a5d2ba4d9942b3ea7dcb6",
+        "href": "/v2/datasets/spec_90e328732a9a5d2ba4d9942b3ea7dcb6"
+      },
+      "sentence": "Germany's gross ODA disbursements to Nepal for health and population policy, programme, and reproductive health in 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: official development assistance.",
+      "names": [
+        {
+          "kind": "provider",
+          "node": "country/DEU",
+          "label": "Germany",
+          "origin": "asked",
+          "about": "origin:"
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "label": "gross ODA disbursements",
+          "origin": "asked"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NPL",
+          "label": "Nepal",
+          "origin": "asked",
+          "about": "where:"
+        },
+        {
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "origin": "asked",
+          "about": "how:crsPurpose"
+        },
+        {
+          "kind": "period",
+          "label": "in 2022",
+          "origin": "asked",
+          "about": "when:"
+        },
+        {
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "label": "Current US dollars",
+          "origin": "asked",
+          "about": "unit:"
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "origin": "provider_reported"
+        }
+      ],
+      "assumptions": [
+        {
+          "code": "declared_default",
+          "about": "how:crsTypeOfFlow",
+          "value": "CRSTypeOfFlow10",
+          "detail": "official development assistance"
+        },
+        {
+          "code": "expanded_to_children",
+          "about": "how:crsPurpose",
+          "value": [
+            {
+              "id": "CRSPurposeCode121",
+              "label": "general health"
+            },
+            {
+              "id": "CRSPurposeCode122",
+              "label": "basic health"
+            },
+            {
+              "id": "CRSPurposeCode123",
+              "label": "noncommunicable disease"
+            },
+            {
+              "id": "CRSPurposeCode12110",
+              "label": "health policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode12181",
+              "label": "medical education and training"
+            },
+            {
+              "id": "CRSPurposeCode12182",
+              "label": "medical research"
+            },
+            {
+              "id": "CRSPurposeCode12191",
+              "label": "medical service"
+            },
+            {
+              "id": "CRSPurposeCode12220",
+              "label": "basic health care"
+            },
+            {
+              "id": "CRSPurposeCode12230",
+              "label": "basic health infrastructure"
+            },
+            {
+              "id": "CRSPurposeCode12240",
+              "label": "basic nutrition"
+            },
+            {
+              "id": "CRSPurposeCode12250",
+              "label": "infectious disease control"
+            },
+            {
+              "id": "CRSPurposeCode12261",
+              "label": "health education"
+            },
+            {
+              "id": "CRSPurposeCode12262",
+              "label": "malaria control"
+            },
+            {
+              "id": "CRSPurposeCode12263",
+              "label": "tuberculosis control"
+            },
+            {
+              "id": "CRSPurposeCode12264",
+              "label": "COVID-19 control"
+            },
+            {
+              "id": "CRSPurposeCode12281",
+              "label": "health personnel development"
+            },
+            {
+              "id": "CRSPurposeCode12310",
+              "label": "general noncommunicable disease control"
+            },
+            {
+              "id": "CRSPurposeCode12320",
+              "label": "tobacco use control"
+            },
+            {
+              "id": "CRSPurposeCode12330",
+              "label": "control of harmful use of alcohol and drugs"
+            },
+            {
+              "id": "CRSPurposeCode12340",
+              "label": "mental health and well-being promotion"
+            },
+            {
+              "id": "CRSPurposeCode12350",
+              "label": "other noncommunicable disease prevention and treatment"
+            },
+            {
+              "id": "CRSPurposeCode12382",
+              "label": "research for noncommunicable disease prevention and control"
+            },
+            {
+              "id": "CRSPurposeCode12196",
+              "label": "health statistics and data"
+            },
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            },
+            {
+              "id": "CRSPurposeCode13096",
+              "label": "population statistics and data"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "kind": "exact",
+        "places": 1,
+        "from": 2022,
+        "to": 2022,
+        "series": 9,
+        "rows": 9,
+        "rows_exact": true,
+        "gaps_known": true
+      },
+      "members": {
+        "count": 9,
+        "exact": true,
+        "served": 390,
+        "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431"
+      },
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "alternatives": []
+    },
+    "definition": {
+      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+      "identity_version": 2,
+      "roles": {
+        "provider": [
+          "country/DEU"
+        ],
+        "recipient": [
+          "country/NPL"
+        ]
+      },
+      "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+          "crsPurpose": {
+            "set": [
+              "CRSPurposeCode120",
+              "CRSPurposeCode130"
+            ]
+          },
+          "crsTypeOfFlow": "CRSTypeOfFlow10",
+          "financialFlowType": "Disbursement",
+          "nettingBasis": "Gross"
+        },
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "from": 2022,
+        "kind": "range",
+        "to": 2022
+      }
+    }
+  },
+  "germany_education": {
+    "part": {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+        "id": "spec_9ff3ded192ce913900fde1d1c71915a9",
+        "href": "/v2/datasets/spec_9ff3ded192ce913900fde1d1c71915a9"
+      },
+      "sentence": "Germany's gross ODA disbursements to Nepal for education in 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: official development assistance.",
+      "names": [
+        {
+          "kind": "provider",
+          "node": "country/DEU",
+          "label": "Germany",
+          "origin": "asked",
+          "about": "origin:"
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "label": "gross ODA disbursements",
+          "origin": "asked"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NPL",
+          "label": "Nepal",
+          "origin": "asked",
+          "about": "where:"
+        },
+        {
+          "kind": "slot",
+          "node": "CRSPurposeCode110",
+          "label": "education",
+          "origin": "asked",
+          "about": "how:crsPurpose"
+        },
+        {
+          "kind": "period",
+          "label": "in 2022",
+          "origin": "asked",
+          "about": "when:"
+        },
+        {
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "label": "Current US dollars",
+          "origin": "asked",
+          "about": "unit:"
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "origin": "provider_reported"
+        }
+      ],
+      "assumptions": [
+        {
+          "code": "declared_default",
+          "about": "how:crsTypeOfFlow",
+          "value": "CRSTypeOfFlow10",
+          "detail": "official development assistance"
+        },
+        {
+          "code": "expanded_to_children",
+          "about": "how:crsPurpose",
+          "value": [
+            {
+              "id": "CRSPurposeCode111",
+              "label": "unspecified-level education"
+            },
+            {
+              "id": "CRSPurposeCode112",
+              "label": "basic education"
+            },
+            {
+              "id": "CRSPurposeCode113",
+              "label": "upper secondary education"
+            },
+            {
+              "id": "CRSPurposeCode114",
+              "label": "post-secondary education"
+            },
+            {
+              "id": "CRSPurposeCode11110",
+              "label": "education policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode11120",
+              "label": "education facility and training"
+            },
+            {
+              "id": "CRSPurposeCode11130",
+              "label": "teacher training"
+            },
+            {
+              "id": "CRSPurposeCode11182",
+              "label": "educational research"
+            },
+            {
+              "id": "CRSPurposeCode11220",
+              "label": "primary education"
+            },
+            {
+              "id": "CRSPurposeCode11230",
+              "label": "basic life skills for adults"
+            },
+            {
+              "id": "CRSPurposeCode11231",
+              "label": "basic life skills for youth"
+            },
+            {
+              "id": "CRSPurposeCode11232",
+              "label": "primary education equivalent for adults"
+            },
+            {
+              "id": "CRSPurposeCode11240",
+              "label": "early childhood education"
+            },
+            {
+              "id": "CRSPurposeCode11250",
+              "label": "school feeding"
+            },
+            {
+              "id": "CRSPurposeCode11260",
+              "label": "lower secondary education"
+            },
+            {
+              "id": "CRSPurposeCode11320",
+              "label": "upper secondary schooling"
+            },
+            {
+              "id": "CRSPurposeCode11330",
+              "label": "vocational training"
+            },
+            {
+              "id": "CRSPurposeCode11420",
+              "label": "higher education"
+            },
+            {
+              "id": "CRSPurposeCode11430",
+              "label": "advanced technical and managerial training"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "kind": "exact",
+        "places": 1,
+        "from": 2022,
+        "to": 2022,
+        "series": 9,
+        "rows": 9,
+        "rows_exact": true,
+        "gaps_known": true
+      },
+      "members": {
+        "count": 9,
+        "exact": true,
+        "served": 263,
+        "digest": "5ca4e166bffa8c8cf0720c8d1792f3b5dac5a9655247378ded9a00abf4933f11"
+      },
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "values": [
+            {
+              "value": "CRSCooperationModalityC01",
+              "count": 4
+            },
+            {
+              "value": "CRSCooperationModalityB01",
+              "count": 2
+            },
+            {
+              "value": "CRSCooperationModalityE02",
+              "count": 1
+            },
+            {
+              "value": "CRSCooperationModalityD02",
+              "count": 1
+            },
+            {
+              "value": "CRSCooperationModalityE01",
+              "count": 1
+            }
+          ],
+          "distinct": 5,
+          "unstated": 0,
+          "summable": true
+        }
+      ],
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "severity": "info",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        },
+        {
+          "code": "loose_match",
+          "severity": "info",
+          "params": {
+            "label": "gross disbursements"
+          }
+        }
+      ],
+      "alternatives": []
+    },
+    "definition": {
+      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+      "identity_version": 2,
+      "roles": {
+        "provider": [
+          "country/DEU"
+        ],
+        "recipient": [
+          "country/NPL"
+        ]
+      },
+      "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+          "crsPurpose": "CRSPurposeCode110",
+          "crsTypeOfFlow": "CRSTypeOfFlow10",
+          "financialFlowType": "Disbursement",
+          "nettingBasis": "Gross"
+        },
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "from": 2022,
+        "kind": "range",
+        "to": 2022
+      }
+    }
+  },
+  "donors_health": {
+    "part": {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+        "id": "spec_397604bedb5675e1c9f2445b94b7698e",
+        "href": "/v2/datasets/spec_397604bedb5675e1c9f2445b94b7698e"
+      },
+      "sentence": "Gross ODA disbursements to Nepal from 34 providers for health and population policy, programme, and reproductive health in 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: official development assistance.",
+      "names": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "label": "Gross ODA disbursements",
+          "origin": "asked"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NPL",
+          "label": "Nepal",
+          "origin": "asked",
+          "about": "where:"
+        },
+        {
+          "kind": "provider",
+          "label": "34 providers",
+          "origin": "asked",
+          "about": "origin:"
+        },
+        {
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "origin": "asked",
+          "about": "how:crsPurpose"
+        },
+        {
+          "kind": "period",
+          "label": "in 2022",
+          "origin": "asked",
+          "about": "when:"
+        },
+        {
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "label": "Current US dollars",
+          "origin": "asked",
+          "about": "unit:"
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "origin": "provider_reported"
+        }
+      ],
+      "assumptions": [
+        {
+          "code": "declared_default",
+          "about": "how:crsTypeOfFlow",
+          "value": "CRSTypeOfFlow10",
+          "detail": "official development assistance"
+        },
+        {
+          "code": "expanded_to_children",
+          "about": "how:crsPurpose",
+          "value": [
+            {
+              "id": "CRSPurposeCode121",
+              "label": "general health"
+            },
+            {
+              "id": "CRSPurposeCode122",
+              "label": "basic health"
+            },
+            {
+              "id": "CRSPurposeCode123",
+              "label": "noncommunicable disease"
+            },
+            {
+              "id": "CRSPurposeCode12110",
+              "label": "health policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode12181",
+              "label": "medical education and training"
+            },
+            {
+              "id": "CRSPurposeCode12182",
+              "label": "medical research"
+            },
+            {
+              "id": "CRSPurposeCode12191",
+              "label": "medical service"
+            },
+            {
+              "id": "CRSPurposeCode12220",
+              "label": "basic health care"
+            },
+            {
+              "id": "CRSPurposeCode12230",
+              "label": "basic health infrastructure"
+            },
+            {
+              "id": "CRSPurposeCode12240",
+              "label": "basic nutrition"
+            },
+            {
+              "id": "CRSPurposeCode12250",
+              "label": "infectious disease control"
+            },
+            {
+              "id": "CRSPurposeCode12261",
+              "label": "health education"
+            },
+            {
+              "id": "CRSPurposeCode12262",
+              "label": "malaria control"
+            },
+            {
+              "id": "CRSPurposeCode12263",
+              "label": "tuberculosis control"
+            },
+            {
+              "id": "CRSPurposeCode12264",
+              "label": "COVID-19 control"
+            },
+            {
+              "id": "CRSPurposeCode12281",
+              "label": "health personnel development"
+            },
+            {
+              "id": "CRSPurposeCode12310",
+              "label": "general noncommunicable disease control"
+            },
+            {
+              "id": "CRSPurposeCode12320",
+              "label": "tobacco use control"
+            },
+            {
+              "id": "CRSPurposeCode12330",
+              "label": "control of harmful use of alcohol and drugs"
+            },
+            {
+              "id": "CRSPurposeCode12340",
+              "label": "mental health and well-being promotion"
+            },
+            {
+              "id": "CRSPurposeCode12350",
+              "label": "other noncommunicable disease prevention and treatment"
+            },
+            {
+              "id": "CRSPurposeCode12382",
+              "label": "research for noncommunicable disease prevention and control"
+            },
+            {
+              "id": "CRSPurposeCode12196",
+              "label": "health statistics and data"
+            },
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            },
+            {
+              "id": "CRSPurposeCode13096",
+              "label": "population statistics and data"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "kind": "exact",
+        "places": 34,
+        "from": 2022,
+        "to": 2022,
+        "series": 182,
+        "rows": 182,
+        "rows_exact": true,
+        "gaps_known": true
+      },
+      "members": {
+        "count": 62,
+        "exact": true,
+        "served": 390,
+        "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431"
+      },
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "values": [
+            {
+              "value": "CRSCooperationModalityC01",
+              "count": 30
+            },
+            {
+              "value": "CRSCooperationModalityB01",
+              "count": 10
+            },
+            {
+              "value": "CRSCooperationModalityA02",
+              "count": 8
+            },
+            {
+              "value": "CRSCooperationModalityD02",
+              "count": 7
+            },
+            {
+              "value": "CRSCooperationModalityB03",
+              "count": 4
+            },
+            {
+              "value": "CRSCooperationModalityD01",
+              "count": 2
+            },
+            {
+              "value": "CRSCooperationModalityE01",
+              "count": 1
+            }
+          ],
+          "distinct": 7,
+          "unstated": 0,
+          "summable": true
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "values": [
+            {
+              "value": "CRSTypeOfFinance110",
+              "count": 53
+            },
+            {
+              "value": "CRSTypeOfFinance421",
+              "count": 9
+            }
+          ],
+          "distinct": 2,
+          "unstated": 0,
+          "summable": true
+        }
+      ],
+      "entity_axes": [
+        {
+          "role": "provider",
+          "members": 34
+        }
+      ],
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "severity": "warn",
+          "detail": "No provider was named, so the answer covers every provider with data.",
+          "params": {
+            "axis": "origin"
+          }
+        }
+      ],
+      "alternatives": []
+    },
+    "definition": {
+      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+      "identity_version": 2,
+      "open_roles": [
+        "provider"
+      ],
+      "party_totals": "left_out",
+      "roles": {
+        "recipient": [
+          "country/NPL"
+        ]
+      },
+      "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+          "crsPurpose": {
+            "set": [
+              "CRSPurposeCode120",
+              "CRSPurposeCode130"
+            ]
+          },
+          "crsTypeOfFlow": "CRSTypeOfFlow10",
+          "financialFlowType": "Disbursement",
+          "nettingBasis": "Gross"
+        },
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "from": 2022,
+        "kind": "range",
+        "to": 2022
+      }
+    }
+  },
+  "donors_education": {
+    "part": {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+        "id": "spec_8de3b6f154c8e1c95376005ec63d20c6",
+        "href": "/v2/datasets/spec_8de3b6f154c8e1c95376005ec63d20c6"
+      },
+      "sentence": "Gross ODA disbursements to Nepal from 34 providers for education in 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: official development assistance.",
+      "names": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "label": "Gross ODA disbursements",
+          "origin": "asked"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NPL",
+          "label": "Nepal",
+          "origin": "asked",
+          "about": "where:"
+        },
+        {
+          "kind": "provider",
+          "label": "34 providers",
+          "origin": "asked",
+          "about": "origin:"
+        },
+        {
+          "kind": "slot",
+          "node": "CRSPurposeCode110",
+          "label": "education",
+          "origin": "asked",
+          "about": "how:crsPurpose"
+        },
+        {
+          "kind": "period",
+          "label": "in 2022",
+          "origin": "asked",
+          "about": "when:"
+        },
+        {
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "label": "Current US dollars",
+          "origin": "asked",
+          "about": "unit:"
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "origin": "provider_reported"
+        }
+      ],
+      "assumptions": [
+        {
+          "code": "declared_default",
+          "about": "how:crsTypeOfFlow",
+          "value": "CRSTypeOfFlow10",
+          "detail": "official development assistance"
+        },
+        {
+          "code": "expanded_to_children",
+          "about": "how:crsPurpose",
+          "value": [
+            {
+              "id": "CRSPurposeCode111",
+              "label": "unspecified-level education"
+            },
+            {
+              "id": "CRSPurposeCode112",
+              "label": "basic education"
+            },
+            {
+              "id": "CRSPurposeCode113",
+              "label": "upper secondary education"
+            },
+            {
+              "id": "CRSPurposeCode114",
+              "label": "post-secondary education"
+            },
+            {
+              "id": "CRSPurposeCode11110",
+              "label": "education policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode11120",
+              "label": "education facility and training"
+            },
+            {
+              "id": "CRSPurposeCode11130",
+              "label": "teacher training"
+            },
+            {
+              "id": "CRSPurposeCode11182",
+              "label": "educational research"
+            },
+            {
+              "id": "CRSPurposeCode11220",
+              "label": "primary education"
+            },
+            {
+              "id": "CRSPurposeCode11230",
+              "label": "basic life skills for adults"
+            },
+            {
+              "id": "CRSPurposeCode11231",
+              "label": "basic life skills for youth"
+            },
+            {
+              "id": "CRSPurposeCode11232",
+              "label": "primary education equivalent for adults"
+            },
+            {
+              "id": "CRSPurposeCode11240",
+              "label": "early childhood education"
+            },
+            {
+              "id": "CRSPurposeCode11250",
+              "label": "school feeding"
+            },
+            {
+              "id": "CRSPurposeCode11260",
+              "label": "lower secondary education"
+            },
+            {
+              "id": "CRSPurposeCode11320",
+              "label": "upper secondary schooling"
+            },
+            {
+              "id": "CRSPurposeCode11330",
+              "label": "vocational training"
+            },
+            {
+              "id": "CRSPurposeCode11420",
+              "label": "higher education"
+            },
+            {
+              "id": "CRSPurposeCode11430",
+              "label": "advanced technical and managerial training"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "kind": "exact",
+        "places": 34,
+        "from": 2022,
+        "to": 2022,
+        "series": 167,
+        "rows": 167,
+        "rows_exact": true,
+        "gaps_known": true
+      },
+      "members": {
+        "count": 57,
+        "exact": true,
+        "served": 263,
+        "digest": "5ca4e166bffa8c8cf0720c8d1792f3b5dac5a9655247378ded9a00abf4933f11"
+      },
+      "open_axes": [
+        {
+          "axis": "crsCooperationModality",
+          "values": [
+            {
+              "value": "CRSCooperationModalityC01",
+              "count": 25
+            },
+            {
+              "value": "CRSCooperationModalityD02",
+              "count": 9
+            },
+            {
+              "value": "CRSCooperationModalityB01",
+              "count": 7
+            },
+            {
+              "value": "CRSCooperationModalityA02",
+              "count": 5
+            },
+            {
+              "value": "CRSCooperationModalityB03",
+              "count": 3
+            },
+            {
+              "value": "CRSCooperationModalityD01",
+              "count": 3
+            },
+            {
+              "value": "CRSCooperationModalityE01",
+              "count": 3
+            },
+            {
+              "value": "CRSCooperationModalityB04",
+              "count": 1
+            },
+            {
+              "value": "CRSCooperationModalityE02",
+              "count": 1
+            }
+          ],
+          "distinct": 9,
+          "unstated": 0,
+          "summable": true
+        },
+        {
+          "axis": "crsTypeOfFinance",
+          "values": [
+            {
+              "value": "CRSTypeOfFinance110",
+              "count": 45
+            },
+            {
+              "value": "CRSTypeOfFinance421",
+              "count": 12
+            }
+          ],
+          "distinct": 2,
+          "unstated": 0,
+          "summable": true
+        }
+      ],
+      "entity_axes": [
+        {
+          "role": "provider",
+          "members": 34
+        }
+      ],
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "severity": "info",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        },
+        {
+          "code": "role_scope_defaulted",
+          "severity": "warn",
+          "detail": "No provider was named, so the answer covers every provider with data.",
+          "params": {
+            "axis": "origin"
+          }
+        },
+        {
+          "code": "loose_match",
+          "severity": "info",
+          "params": {
+            "label": "gross disbursements"
+          }
+        }
+      ],
+      "alternatives": []
+    },
+    "definition": {
+      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+      "identity_version": 2,
+      "open_roles": [
+        "provider"
+      ],
+      "party_totals": "left_out",
+      "roles": {
+        "recipient": [
+          "country/NPL"
+        ]
+      },
+      "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+          "crsPurpose": "CRSPurposeCode110",
+          "crsTypeOfFlow": "CRSTypeOfFlow10",
+          "financialFlowType": "Disbursement",
+          "nettingBasis": "Gross"
+        },
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "from": 2022,
+        "kind": "range",
+        "to": 2022
+      }
+    }
+  }
+}

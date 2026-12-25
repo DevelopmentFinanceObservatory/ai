@@ -65,8 +65,8 @@
     "mcp_without_token_day": 50
    },
    "largest_build": {
-    "rows": 100000,
-    "source_requests": 40
+    "rows": 300000,
+    "source_requests": 150
    }
   },
   "signed-in": {
@@ -131,7 +131,7 @@
   ]
  },
  "x-warning-codes": {
-  "description": "Warning codes of answers, parts and candidates. An answer carries no other warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.",
+  "description": "Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.",
   "not_refreshed": {
    "severity": "warn"
   },
@@ -153,18 +153,69 @@
   },
   "members_left_out": {
    "severity": "warn",
-   "params": [
-    "members"
-   ],
    "optional-params": [
+    "members",
+    "combinations",
     "kind",
     "rows",
-    "step"
+    "step",
+    "input",
+    "count",
+    "periods_without_rows"
    ],
-   "x-members": "The members of the group the answer left out. On a derived dataset, the group totals or the unallocated amounts one of its steps left out.",
-   "x-kind": "total where a derived step left out group totals, because the rows beside them can include the same amounts, or residual where it left out amounts that name no single member.",
-   "x-rows": "The number of rows the step left out.",
-   "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation."
+   "x-members": "The members of the group the answer left out. On a derived dataset, the group totals that the read of an input or one of its steps left out, the unallocated amounts a step left out, or the first 20 members a step left out of its input, wholly or in some years, for the reason kind states. Absent where the step reads several columns and each member it left out of some rows is in others, which combinations then names, and where the step has one line, so that it left out rows alone.",
+   "x-combinations": "The first 20 combinations of members left out of a step that reads several columns, each one member of every column it reads, where kind is neither total nor residual.",
+   "x-kind": "total where a derived step, or the read of an input whose definition says nothing of the party, left out group totals, because they can include the amounts of other parties listed with them, residual where it left out amounts that name no single member, unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period, period_unmatched where it left out members both of its sides have values for, in no common period, or zero_denominator where a quotient left out members its of is zero for in every period both sides have. some_periods_unmatched where a share, compare or join kept the members and left out the periods the other side has no value for, and some_zero_denominators where a quotient kept them and left out the periods its of is zero for. first_year_missing or last_year_missing where a growth left out members with no value in the first or the last period it reads, and no_rate where it can state no change for them, as from or to zero, between a negative and a positive value, or past the largest number. no_figure_in_period where a rank left out members with no value in its period. unit_missing where a step left out rows that state no unit, beside others that do. level_unknown where a filter on place_level left out places the graph gives no type, so that their level is not known. A published group that the code lists have as a total or as unallocated amounts is not among them.",
+   "x-rows": "The number of rows left out, where kind is total, residual, some_periods_unmatched, some_zero_denominators or unit_missing. Where the read of an input left them out, it counts the rows of the whole input, of which one figure can read fewer. Any other kind leaves out every row of its members.",
+   "x-input": "The input or step name the members come from, where kind is neither total nor residual. Where kind is total, the input that was read without them, with no step. Where kind is unmatched, some_periods_unmatched or unit_missing it can be the step's of, and otherwise it is the step's input.",
+   "x-count": "How many members were left out, wholly or in some years, where kind is neither total nor residual. A step that reads several columns counts each combination of their members once.",
+   "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.",
+   "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period."
+  },
+  "places_or_donors_overlap": {
+   "severity": "warn",
+   "optional-params": [
+    "members",
+    "shared",
+    "in_some_years_of",
+    "period"
+   ],
+   "x-members": "The two places or donors a value adds up, averages or takes away although both include the same amounts, or may. One node where a value counts one place or donor more than once. Absent, with every other param, where the check could not be made.",
+   "x-shared": "The place or donor both members include, which is one of the two where the other includes it. Absent where it is not known whether they share one.",
+   "x-in_some_years_of": "The id of the member that included shared in some years only, so the value may count it twice. Absent where shared is in both in the period.",
+   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
+  },
+  "amounts_overlap": {
+   "severity": "warn",
+   "optional-params": [
+    "members",
+    "amounts",
+    "inputs",
+    "period",
+    "periods",
+    "check",
+    "cause"
+   ],
+   "x-check": "What the value may misstate: series, where it adds up, averages or takes away the same amounts twice; years, where it adds the years of an amount at one date; share, where it is a share of a total without all of its part.",
+   "x-cause": "The cause that a new build of the same steps is refused with. Present only where the value surely counts amounts twice, in a version stored before such a step was refused, and no new calculation reads such a version.",
+   "x-periods": "Of one series added over years, the first two of the years added. Of one amount that two sums added to each other both have, every period of it.",
+   "x-inputs": "The names of the inputs whose rows have the series. Absent where the warning comes from an input, whose own definition has other names.",
+   "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. A version built before amounts was stated names a share of one series once. Absent, with every other param, where the check could not be made.",
+   "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
+   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
+  },
+  "measures_mixed": {
+   "severity": "warn",
+   "params": [
+    "measures"
+   ],
+   "optional-params": [
+    "spans",
+    "count"
+   ],
+   "x-measures": "What a dataset that joins several measures end to end counts, in the order of its years. label names each, and from and to are the first and the last year it serves, absent where that end is open.",
+   "x-spans": "The first 20 spans of years of the values that rest on years of more than one of measures, each from the first to the last year a value reads. A growth reads two years, so its span is those two. A value whose years all have one measure is in none. Absent where it could not be read which years the values rest on.",
+   "x-count": "How many different spans there are. Present beside spans."
   },
   "group_total_differs": {
    "severity": "warn",
@@ -207,7 +258,36 @@
    "severity": "warn"
   },
   "date_coverage_partial": {
-   "severity": "warn"
+   "severity": "warn",
+   "optional-params": [
+    "step",
+    "input",
+    "years",
+    "years_present",
+    "members",
+    "combinations",
+    "count"
+   ],
+   "x-step": "On a derived dataset, the as of the step that makes one value of several years and lacks a value in some of them. A warning on an answer carries no param.",
+   "x-input": "The input or step name the step reads.",
+   "x-years": "How many years the step asks for. With period all, every year from the first to the last that any member has a value in. No years are stated for a step over values of several years each, such as a mean of every country's peak.",
+   "x-years_present": "How many of those years any member has a value in. A year counts where any period in it has a value.",
+   "x-members": "The first 20 members with a value in only some of the years_present. A year that no member has a value in counts against none of them. Each is counted over the years it has. Members that a sum, max or min adds together or picks from are not checked one by one, so a provider that stops reporting is not named in a total by recipient. Absent where the step reads several columns, which combinations then names, and where every member has a value in each of the years_present.",
+   "x-combinations": "The first 20 combinations of members with a value in only some of the years_present, where the step reads several columns.",
+   "x-count": "How many members, or combinations of members, have a value in only some of the years_present."
+  },
+  "combinations_missing": {
+   "severity": "warn",
+   "params": [
+    "step",
+    "input",
+    "present",
+    "expected"
+   ],
+   "x-step": "On a derived dataset, the as of a rank with per_period true, or of an aggregate with allow_sparse true, whose input has a value in under half of the combinations it reads.",
+   "x-input": "The input or step name the step reads.",
+   "x-present": "How many of the expected combinations have a value.",
+   "x-expected": "How many combinations there can be. For an aggregate, those of the members of its columns with one another, times the years where it keeps them apart. For a rank, those that have a value in any of its years, times the years. A year in which no member has a value is not counted, and neither is a code column such as crsPurpose, since a member with nothing under a code is no gap."
   },
   "bilateral_reading_unavailable": {
    "severity": "info",
@@ -381,6 +461,50 @@
   },
   "withheld_by_registry": {
    "severity": "warn"
+  },
+  "coverage_below_scope": {
+   "severity": "warn",
+   "optional-params": [
+    "reasons",
+    "places",
+    "combinations",
+    "count",
+    "codes",
+    "code_count"
+   ],
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
+   "x-combinations": "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.",
+   "x-count": "With places_without_data, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
+   "x-codes": "With codes_without_data, the first five of the codes that some parties have no figure of, those that lack the most first.",
+   "x-code_count": "With codes_without_data, how many such codes there are."
+  },
+  "empty_result": {
+   "severity": "warn"
+  },
+  "enrichment_unavailable": {
+   "severity": "warn"
+  },
+  "facet_default_selected": {
+   "severity": "warn"
+  },
+  "official_donors_read": {
+   "severity": "info"
+  },
+  "processing_level_undeclared": {
+   "severity": "warn"
+  },
+  "reporters_combined": {
+   "severity": "warn"
+  },
+  "reporters_summed": {
+   "severity": "warn"
+  },
+  "revision_unavailable": {
+   "severity": "info"
+  },
+  "stat_vars_summed": {
+   "severity": "info"
   }
  },
  "x-assumption-codes": {
@@ -419,6 +543,7 @@
     "filter_unit_conversion_unsupported",
     "mixed_time_grain",
     "operation_uncovered",
+    "period_ends_before_it_starts",
     "place_levels_mixed",
     "role_ambiguous",
     "rolling_grain_unsupported",
@@ -441,7 +566,10 @@
     "rolling_populations_differ",
     "share_of_key_unmatched",
     "share_of_zero_denominator",
-    "sum_of_no_key_matched"
+    "sum_of_no_key_matched",
+    "series_counted_twice",
+    "stock_added_over_years",
+    "share_part_outside"
    ]
   },
   "binding_invalid": {
@@ -471,7 +599,7 @@
    "causes": [
     "build_over_anonymous_cap"
    ],
-   "description": "build_over_anonymous_cap carries params rows_estimated and cap."
+   "description": "build_over_anonymous_cap carries params rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests."
   },
   "invalid_api_key": {
    "status": 401,
@@ -902,7 +1030,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -971,7 +1099,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1192,7 +1320,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -1207,7 +1335,7 @@
      "datasets"
     ],
     "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1370,7 +1498,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1471,7 +1599,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1577,6 +1705,15 @@
        },
        "Link": {
         "$ref": "#/components/headers/LinkNext"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -1588,7 +1725,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -1617,10 +1754,10 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1640,10 +1777,10 @@
     "summary": "Get the latest version, building if needed",
     "x-route": 8,
     "x-cache-class": "no-store",
-    "x-caller": "any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests",
-    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
-    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An inline build runs only while its request waits. A request still waiting at its deadline answers 202, and the job continues on the worker. A signed-in request that does not wait gets a worker job. An anonymous caller inserts no worker job. An anonymous request with Prefer wait=0 joins a live job for the same version or answers 401 unauthenticated with the builds scope challenge, and a body with priority background answers it 401 unauthenticated. An anonymous request that would wait and finds no room joins the live job for the same key or answers 503 capacity_exhausted. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. An anonymous build past the synchronous budget, which only the worker runs, joins the live job or answers 401 unauthenticated with next naming POST /v2/datasets.",
-    "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them. A caller may have 4 queued worker jobs besides those a new build waits on, and 9 in all. A request that would queue one more answers 429 rate_limited, and can be repeated once one of the caller's queued builds has started. A request that joins a live job meets neither limit.",
+    "x-caller": "any; a signed-in user's token with scope builds over 300,000 rows or 150 source requests",
+    "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 300,000 rows or 150 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
+    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An inline build runs only while its request waits. A request still waiting at its deadline answers 202, and the job continues on the worker. A signed-in request that does not wait gets a worker job. An anonymous build past the synchronous budget and within the anonymous limits also gets one when its request waits, on a queue apart from other callers' builds. That job goes on after the wait ends, and the same request sent again joins it. An anonymous request with Prefer wait=0 joins a live job for the same version or answers 401 unauthenticated with the builds scope challenge, and a body with priority background answers it 401 unauthenticated. An anonymous request that would wait and finds no room joins the live job for the same key or answers 503 capacity_exhausted. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. A request that waits and finds every slot or seat busy waits up to 5 seconds, inside its own Prefer wait, before that 503. It builds once a slot or seat is free, joins a job another request started for the same version, or answers a version stored meanwhile. A bounded number of requests wait for a slot or seat per instance, and one more answers the 503 at once, as does an anonymous request that finds no room to wait for its job. An anonymous build that reads a fixed version whose row count is not known joins the live job or answers 401 unauthenticated with next naming POST /v2/datasets.",
+    "x-job-limits": "Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them. A job started for an anonymous caller whose inputs have since grown past the anonymous limits fails with a retryable 503 service_unavailable, and each caller that asks again is admitted by its own limits. A caller may have 4 queued worker jobs besides those a new build waits on, and 9 in all. A request that would queue one more answers 429 rate_limited, and can be repeated once one of the caller's queued builds has started. An anonymous caller's queued jobs count by its address as well as by its subject. A build started for an anonymous caller is queued only while builds fill less than half of the queue, and otherwise answers 503 capacity_exhausted with Retry-After, so other callers' builds still find a place. A request that joins a live job meets none of these limits.",
     "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
@@ -1721,6 +1858,7 @@
      "excluded_by_registry",
      "recipe_not_declared",
      "rate_coverage_gap",
+     "version_expired",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -1861,6 +1999,15 @@
        },
        "Location": {
         "$ref": "#/components/headers/Location"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -1909,13 +2056,13 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "504": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -1998,7 +2145,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -2021,7 +2168,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2134,7 +2281,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2155,7 +2302,7 @@
      "versions"
     ],
     "summary": "Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add stat_var_label, the variable's name, and each role's code and its system in <role>_code_system. To join the two forms, put `dcid:` in front of the CSV's stat_var to get the Parquet's, so MalariaGrantDisbursements in the CSV is `dcid:MalariaGrantDisbursements` in the Parquet. Every other column the two files share holds the same values, row for row. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2189,7 +2336,8 @@
         "csv",
         "xlsx",
         "bundle",
-        "json"
+        "json",
+        "frame"
        ],
        "default": "csv"
       }
@@ -2221,7 +2369,7 @@
     ],
     "responses": {
      "200": {
-      "description": "format=json, a page of rows. The rows carry the CSV's columns. Ids, values and units are the version's and never change. The label, code, code-system and party columns are read from the graph when the page is served, so after a graph release they can differ from the stored CSV's, which holds the labels read when the file was built. A graph read that fails answers 503 service_unavailable, retryable, with Retry-After. A version kept from a pinned frame has empty label, code, code-system and party columns in its stored CSV, and its JSON rows carry the labels.",
+      "description": "format=json, a page of rows, read from the version's Parquet file with its columns, values and names, so a page never changes.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheShort"
@@ -2303,7 +2451,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -2389,7 +2537,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2611,7 +2759,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2726,7 +2874,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2882,7 +3030,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2984,8 +3132,20 @@
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
        },
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3016,6 +3176,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3054,7 +3223,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ComponentReadRetry"
@@ -3152,8 +3321,20 @@
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
        },
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       },
        "Link": {
         "$ref": "#/components/headers/LinkNext"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3165,7 +3346,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/PageNotModified"
      },
      "400": {
       "$ref": "#/components/responses/Problem"
@@ -3174,7 +3355,7 @@
       "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3240,7 +3421,7 @@
      {
       "name": "expand",
       "in": "query",
-      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.",
+      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, unit_label, measurementMethod_label and provenance_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.",
       "schema": {
        "type": "string",
        "enum": [
@@ -3300,6 +3481,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3324,7 +3514,7 @@
       }
      },
      "304": {
-      "$ref": "#/components/responses/NotModified"
+      "$ref": "#/components/responses/ComponentNotModified"
      },
      "308": {
       "description": "A current old alias redirects to its canonical component and maps any requested legacy revision.",
@@ -3350,7 +3540,7 @@
       "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "422": {
       "$ref": "#/components/responses/ComponentReadProblem"
@@ -3459,6 +3649,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -3486,6 +3685,15 @@
        },
        "ETag": {
         "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -3523,7 +3731,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3594,6 +3802,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -3619,7 +3836,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3806,7 +4023,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3900,7 +4117,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3938,7 +4155,8 @@
         "csv",
         "xlsx",
         "bundle",
-        "json"
+        "json",
+        "frame"
        ],
        "default": "csv"
       }
@@ -3986,7 +4204,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4057,7 +4275,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4129,6 +4347,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -4169,7 +4396,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4254,6 +4481,15 @@
        },
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       },
       "content": {
@@ -4286,7 +4522,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4400,7 +4636,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4489,7 +4725,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4589,7 +4825,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "500": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4905,6 +5141,48 @@
      }
     }
    },
+   "PageNotModified": {
+    "description": "If-None-Match matched a page.",
+    "headers": {
+     "ETag": {
+      "$ref": "#/components/headers/ETag"
+     },
+     "Cache-Control": {
+      "required": true,
+      "description": "The cache class of the response the request would have had.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     "Link": {
+      "$ref": "#/components/headers/LinkNext"
+     }
+    }
+   },
+   "ComponentNotModified": {
+    "description": "If-None-Match matched a component.",
+    "headers": {
+     "ETag": {
+      "$ref": "#/components/headers/ETag"
+     },
+     "Cache-Control": {
+      "required": true,
+      "description": "The cache class of the response the request would have had.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
+     }
+    }
+   },
    "Problem": {
     "description": "RFC 9457 problem. Always no-store.",
     "headers": {
@@ -5116,6 +5394,15 @@
      },
      "Accept-Post": {
       "$ref": "#/components/headers/AcceptPost"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
      }
     },
     "content": {
@@ -5143,6 +5430,15 @@
      },
      "Accept-Patch": {
       "$ref": "#/components/headers/AcceptPatch"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
      }
     },
     "content": {
@@ -5154,7 +5450,7 @@
     }
    },
    "ProblemRetry": {
-    "description": "RFC 9457 problem with Retry-After. Every 429 and 503.",
+    "description": "RFC 9457 problem with Retry-After. Every 429 and 5xx, whose codes all have the action retry.",
     "headers": {
      "Cache-Control": {
       "$ref": "#/components/headers/CacheNoStore"
@@ -5795,7 +6091,7 @@
      },
      "params": {
       "type": "object",
-      "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap.",
+      "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others.",
       "properties": {
        "rows_estimated": {
         "type": "integer",
@@ -5804,13 +6100,130 @@
        "cap": {
         "type": "integer",
         "minimum": 0
+       },
+       "requests_estimated": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "requests_cap": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "step": {
+        "type": "string",
+        "description": "The as of the step at fault. It is the last step where the build could not tell which."
+       },
+       "inputs": {
+        "type": "array",
+        "description": "The names of the inputs that have the series at fault.",
+        "items": {
+         "type": "string"
+        }
+       },
+       "members": {
+        "type": "array",
+        "description": "The series at fault. Of two that share amounts, the first includes the second where one does. Of a share, the first is the part and the second the total, which are one node twice where the two sides have the same series. Of an amount at one date there is one, or a second where one of the years is of a series inside it. Of one amount that two of the sums added to each other both have there is one. Each is a node of the graph under its own name, which can differ from what detail calls the amount and has no place or party, so a client uses members for ids and shows amounts or detail.",
+        "items": {
+         "$ref": "#/components/schemas/LabelledNode"
+        }
+       },
+       "amounts": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 2,
+        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series, and in a problem stored before amounts was stated.",
+        "items": {
+         "type": "string"
+        }
+       },
+       "period": {
+        "type": "string",
+        "description": "A period of the amounts at fault."
+       },
+       "periods": {
+        "type": "array",
+        "description": "Every period of one amount that two of the sums added to each other both have, or the first two of the years added of an amount at one date. Absent for a share and for two series.",
+        "items": {
+         "type": "string"
+        }
+       },
+       "dataset": {
+        "type": "string",
+        "description": "The id of the calculation with the fault, where that is an input or one under it. step, inputs and others are then those of its definition. pointer is the input of the posted definition that is, or reads, that calculation."
+       },
+       "others": {
+        "type": "array",
+        "description": "The first fault of each other kind in the same steps, since a build checks for two series that share amounts, for years added of an amount at one date, and for a share of a total without its part. A build after an edit can find another of a kind. Each has the cause, detail, pointer and params that a problem about it alone would have.",
+        "items": {
+         "type": "object",
+         "required": [
+          "cause",
+          "detail",
+          "params"
+         ],
+         "properties": {
+          "cause": {
+           "type": "string"
+          },
+          "detail": {
+           "type": "string"
+          },
+          "pointer": {
+           "type": "string"
+          },
+          "params": {
+           "type": "object",
+           "required": [
+            "step",
+            "inputs",
+            "members"
+           ],
+           "properties": {
+            "step": {
+             "type": "string"
+            },
+            "inputs": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "members": {
+             "type": "array",
+             "items": {
+              "$ref": "#/components/schemas/LabelledNode"
+             }
+            },
+            "amounts": {
+             "type": "array",
+             "minItems": 1,
+             "maxItems": 2,
+             "items": {
+              "type": "string"
+             }
+            },
+            "period": {
+             "type": "string"
+            },
+            "periods": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            }
+           },
+           "additionalProperties": false
+          }
+         },
+         "additionalProperties": false
+        }
        }
       },
       "additionalProperties": false
      },
      "pointer": {
       "type": "string",
-      "description": "The JSON pointer of the body member the problem is about."
+      "description": "The JSON pointer of the body member the problem is about. On a build that a step fails, it points into the body that stores the definition, such as /derive/steps/0, or /derive/inputs/aid where the step is one of that input's own."
      },
      "parameter": {
       "type": "string",
@@ -7166,7 +7579,8 @@
       "description": "How much the warning weighs. A severity the client does not know reads as warn."
      },
      "detail": {
-      "type": "string"
+      "type": "string",
+      "description": "The caution in words, for a reader of the figures, who can be shown it as it stands. Of a derived version it names no step and no input of the definition, which params do. It gives at most five places or donors by name, with the count of the others, and an input by what it measures."
      },
      "params": {
       "type": "object",
@@ -7175,6 +7589,14 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef",
       "description": "The dataset the warning is about, where it is about one, such as the dataset whose rows date_coverage_partial says do not cover the years asked."
+     },
+     "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string"
+      },
+      "description": "Of a derived version, the names of its inputs that carry this caution, which it passes on. The step and input in params are then names in the definition of that input. Absent where the caution is of the version's own build."
      }
     },
     "allOf": [
@@ -7183,7 +7605,6 @@
        "properties": {
         "code": {
          "enum": [
-          "members_left_out",
           "group_total_differs",
           "unit_per_series"
          ]
@@ -7231,15 +7652,65 @@
       },
       "then": {
        "description": "A derived dataset states what one step left out of its rows.",
+       "required": [
+        "params"
+       ],
        "properties": {
         "params": {
          "type": "object",
+         "anyOf": [
+          {
+           "required": [
+            "members"
+           ]
+          },
+          {
+           "required": [
+            "combinations"
+           ]
+          },
+          {
+           "required": [
+            "rows"
+           ]
+          }
+         ],
          "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "combinations": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+             "$ref": "#/components/schemas/LabelledNode"
+            }
+           }
+          },
           "kind": {
            "type": "string",
            "enum": [
             "total",
-            "residual"
+            "residual",
+            "unmatched",
+            "period_unmatched",
+            "zero_denominator",
+            "some_periods_unmatched",
+            "some_zero_denominators",
+            "first_year_missing",
+            "last_year_missing",
+            "no_rate",
+            "no_figure_in_period",
+            "unit_missing",
+            "level_unknown"
            ]
           },
           "rows": {
@@ -7247,6 +7718,405 @@
            "minimum": 1
           },
           "step": {
+           "type": "string"
+          },
+          "input": {
+           "type": "string"
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "periods_without_rows": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "coverage_below_scope"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "reasons"
+         ],
+         "properties": {
+          "reasons": {
+           "type": "array",
+           "minItems": 1,
+           "uniqueItems": true,
+           "items": {
+            "type": "string",
+            "enum": [
+             "countries_with_data",
+             "years_without_data",
+             "places_without_data",
+             "series_without_data",
+             "codes_without_data"
+            ]
+           }
+          },
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "combinations": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+             "$ref": "#/components/schemas/LabelledNode"
+            }
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "codes": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "code_count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "combinations_missing"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states how few of the combinations that a step reads have a value.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "input",
+          "present",
+          "expected"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "input": {
+           "type": "string"
+          },
+          "present": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "expected": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "date_coverage_partial"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states how many of the years a step asks for have a value, and which members have a value in only some of those.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "input",
+          "years",
+          "years_present"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "input": {
+           "type": "string"
+          },
+          "years": {
+           "type": "integer",
+           "minimum": 2
+          },
+          "years_present": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "combinations": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+             "$ref": "#/components/schemas/LabelledNode"
+            }
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "measures_mixed"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states that a value rests on years in which its dataset has different measures, such as a change from net disbursements to grant equivalents.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "measures"
+         ],
+         "dependentRequired": {
+          "spans": [
+           "count"
+          ],
+          "count": [
+           "spans"
+          ]
+         },
+         "properties": {
+          "measures": {
+           "type": "array",
+           "minItems": 2,
+           "items": {
+            "type": "object",
+            "required": [
+             "label"
+            ],
+            "properties": {
+             "label": {
+              "type": "string"
+             },
+             "from": {
+              "type": "integer"
+             },
+             "to": {
+              "type": "integer"
+             }
+            }
+           }
+          },
+          "spans": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "object",
+            "required": [
+             "from",
+             "to"
+            ],
+            "properties": {
+             "from": {
+              "type": "integer"
+             },
+             "to": {
+              "type": "integer"
+             }
+            }
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "places_or_donors_overlap"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states what a value of its rows counts twice. It carries no params where that could not be checked.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "members"
+         ],
+         "dependentRequired": {
+          "in_some_years_of": [
+           "shared"
+          ]
+         },
+         "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "shared": {
+           "$ref": "#/components/schemas/LabelledNode"
+          },
+          "in_some_years_of": {
+           "$ref": "#/components/schemas/NodeId"
+          },
+          "period": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "amounts_overlap"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states which series of its rows may count the same amounts twice. It carries no params where that could not be checked.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "members"
+         ],
+         "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "amounts": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "type": "string"
+           }
+          },
+          "inputs": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "period": {
+           "type": "string"
+          },
+          "periods": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "cause": {
            "type": "string"
           }
          }
@@ -8545,6 +9415,11 @@
     },
     "additionalProperties": false
    },
+   "DataBuiltAt": {
+    "type": "string",
+    "format": "date-time",
+    "description": "The time the data were built, which says how old they are. On a base version it equals built_at. On a derived version it is the oldest built_at of the base versions under it, through every derived version between, while built_at is when the calculation ran. Absent where that is not known, as when a version under it has no record left or was built again since."
+   },
    "VersionRef": {
     "type": "object",
     "required": [
@@ -8561,6 +9436,9 @@
      "built_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
      },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
@@ -9145,7 +10023,7 @@
           }
          ]
         },
-        "minItems": 1,
+        "maxItems": 8,
         "type": "array"
        }
       ],
@@ -9160,6 +10038,15 @@
       ],
       "title": "Operation",
       "type": "string"
+     },
+     "period": {
+      "const": "all",
+      "title": "Period",
+      "type": "string"
+     },
+     "allow_sparse": {
+      "title": "Allow Sparse",
+      "type": "boolean"
      }
     },
     "required": [
@@ -9221,6 +10108,40 @@
       "title": "Of",
       "type": "string"
      },
+     "by": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "items": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "type": "array"
+       },
+       {
+        "additionalProperties": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxProperties": 8,
+        "minProperties": 1,
+        "propertyNames": {
+         "maxLength": 200,
+         "minLength": 1
+        },
+        "type": "object"
+       }
+      ],
+      "title": "By"
+     },
      "operation": {
       "enum": [
        "difference",
@@ -9271,6 +10192,9 @@
        },
        {
         "type": "number"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
        }
       ],
       "title": "Value"
@@ -9309,6 +10233,9 @@
        },
        {
         "$ref": "#/components/schemas/StoredDerivedV2_CodeSelection"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_PlaceLevelSelection"
        }
       ],
       "title": "Where"
@@ -9447,10 +10374,38 @@
       "type": "string"
      },
      "by": {
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "By",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "items": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "type": "array"
+       },
+       {
+        "additionalProperties": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxProperties": 8,
+        "minProperties": 1,
+        "propertyNames": {
+         "maxLength": 200,
+         "minLength": 1
+        },
+        "type": "object"
+       }
+      ],
+      "title": "By"
      }
     },
     "required": [
@@ -9517,8 +10472,78 @@
     "title": "Level",
     "type": "object"
    },
+   "StoredDerivedV2_PlaceLevelSelection": {
+    "additionalProperties": false,
+    "description": "The rows whose place or party in `column` sits at one level of place, by the types that the\ngraph gives it when the version is built. An aggregate such as the euro area sits at none. With\n`strict`, a place whose level is not known refuses the build. Without it, that place is left\nout, and a `members_left_out` warning names it.",
+    "properties": {
+     "column": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "place_level": {
+      "enum": [
+       "Country",
+       "Continent",
+       "AdministrativeArea1",
+       "AdministrativeArea2",
+       "City",
+       "EurostatNUTS1",
+       "EurostatNUTS2",
+       "EurostatNUTS3"
+      ],
+      "title": "Place Level",
+      "type": "string"
+     },
+     "strict": {
+      "title": "Strict",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "column",
+     "place_level"
+    ],
+    "title": "PlaceLevelSelection",
+    "type": "object"
+   },
    "StoredDerivedV2_Rank": {
     "additionalProperties": false,
+    "dependentSchemas": {
+     "operation": {
+      "properties": {
+       "period": {
+        "anyOf": [
+         {
+          "const": "all"
+         },
+         {
+          "properties": {
+           "last": {
+            "minimum": 2
+           }
+          },
+          "required": [
+           "last"
+          ],
+          "type": "object"
+         },
+         {
+          "required": [
+           "from",
+           "to"
+          ],
+          "type": "object"
+         }
+        ]
+       }
+      },
+      "required": [
+       "period"
+      ]
+     }
+    },
     "properties": {
      "as": {
       "minLength": 1,
@@ -9549,10 +10574,18 @@
       "type": "string"
      },
      "limit": {
-      "maximum": 1000,
-      "minimum": 1,
-      "title": "Limit",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "const": "all",
+        "type": "string"
+       }
+      ],
+      "title": "Limit"
      },
      "period": {
       "anyOf": [
@@ -9570,9 +10603,62 @@
        },
        {
         "$ref": "#/components/schemas/StoredDerivedV2_Last"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Span"
+       },
+       {
+        "const": "all",
+        "type": "string"
        }
       ],
       "title": "Period"
+     },
+     "operation": {
+      "enum": [
+       "sum",
+       "mean",
+       "max",
+       "min"
+      ],
+      "title": "Operation",
+      "type": "string"
+     },
+     "per_period": {
+      "title": "Per Period",
+      "type": "boolean"
+     },
+     "output": {
+      "enum": [
+       "amount",
+       "position"
+      ],
+      "title": "Output",
+      "type": "string"
+     },
+     "partition_by": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "items": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "type": "array"
+       }
+      ],
+      "title": "Partition By"
+     },
+     "allow_sparse": {
+      "title": "Allow Sparse",
+      "type": "boolean"
      }
     },
     "required": [
@@ -9608,10 +10694,38 @@
       "type": "string"
      },
      "by": {
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "By",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "items": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "type": "array"
+       },
+       {
+        "additionalProperties": {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxProperties": 8,
+        "minProperties": 1,
+        "propertyNames": {
+         "maxLength": 200,
+         "minLength": 1
+        },
+        "type": "object"
+       }
+      ],
+      "title": "By"
      },
      "operation": {
       "enum": [
@@ -9637,6 +10751,51 @@
      "of"
     ],
     "title": "Share",
+    "type": "object"
+   },
+   "StoredDerivedV2_Span": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "maximum": 9999,
+        "minimum": 1000,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "From"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "maximum": 9999,
+        "minimum": 1000,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "To"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ],
+    "title": "Span",
     "type": "object"
    },
    "StoredDefinitionV2": {
@@ -10804,6 +11963,9 @@
      "facts_format": {
       "const": 1
      },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
+     },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
@@ -10839,6 +12001,45 @@
      },
      "party_totals_left_out": {
       "$ref": "#/components/schemas/VersionFactsBase/properties/party_totals_left_out"
+     },
+     "amounts_check": {
+      "type": "object",
+      "description": "Of a derived version, how the check that no value counts an amount twice ended. rules is the version of the rules it was made under. tries is how many builds left it open for a cause that a later one may not meet, absent where the last one settled it.",
+      "required": [
+       "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "rules": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "tries": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+       },
+       "tried_under": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The version of the rules that the tries were made under."
+       },
+       "tried_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "The time of the last try."
+       }
+      }
+     },
+     "written_by": {
+      "type": "object",
+      "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
+      "propertyNames": {
+       "pattern": "^ops_[0-9a-f]{32}$"
+      },
+      "additionalProperties": {
+       "type": "string"
+      }
      },
      "resolved_periods": {
       "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"
@@ -10877,6 +12078,9 @@
      "built_at": {
       "type": "string",
       "format": "date-time"
+     },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
      },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
@@ -11066,6 +12270,7 @@
      },
      "warnings": {
       "type": "array",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -11085,14 +12290,14 @@
      },
      "party_totals_left_out": {
       "type": "array",
-      "description": "Of a version of a definition with party_totals left_out, the entries it left out.",
+      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none. A derived version without this member was computed with every group total of the parties its inputs leave unstated.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
       }
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -11139,7 +12344,7 @@
          "properties": {
           "input": {
            "type": "string",
-           "description": "The input name, in a derived version."
+           "description": "The input name, in a derived version. Absent where the series is a pair that two inputs were counted in, and where two inputs read its dataset."
           },
           "label": {
            "type": "string"
@@ -11248,12 +12453,15 @@
    },
    "Files": {
     "type": "object",
-    "description": "The version's files by format. The Parquet file is the canonical frame, whose rows are the ones the version id is computed from, and its stat_var carries the `dcid:` prefix. The CSV, the xlsx and format=json are renderings of it that state stat_var without the prefix and add stat_var_label, the variable's name, and each role's code and its system in <role>_code_system.",
+    "description": "The version's files by format. parquet, csv and xlsx have the same rows, columns and names, read when the version is built, or when a repair or a later build writes its files again. frame is the canonical frame, for checking the version id, with `dcid:` before each stat_var and no names. An entry the version has not written yet is pending.",
     "properties": {
      "csv": {
       "$ref": "#/components/schemas/FileDigest"
      },
      "parquet": {
+      "$ref": "#/components/schemas/FileDigest"
+     },
+     "frame": {
       "$ref": "#/components/schemas/FileDigest"
      },
      "xlsx": {
@@ -12616,6 +13824,108 @@
     ],
     "description": "How a line or bar component is shown, as lines, as bars or as a table."
    },
+   "ComponentLayoutPlace": {
+    "type": "string",
+    "enum": [
+     "new_line",
+     "beside",
+     "below"
+    ],
+    "description": "Where a card of a page stands after the card before it. new_line starts a new line of cards, beside stands to the right of the card before it and of any stacked with it, and below stands under the card before it, in the same stack."
+   },
+   "ComponentLayoutCardRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "place",
+     "width"
+    ],
+    "description": "The place and size of one card of a page as a request gives them. Lengths are in cells, the squares of the Studio board, 20 CSS pixels a side where the root font size is 16 pixels. A member that does not apply to the card's kind or view is stored and has no effect. ComponentLayoutCard says how the members set the card's height.",
+    "properties": {
+     "place": {
+      "$ref": "#/components/schemas/ComponentLayoutPlace"
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "The card's width in cells."
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20000,
+      "description": "The height in cells the card had when its author laid the page out, spare_height included. Leave it out to let the content set the height."
+     },
+     "plot_ratio": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 6,
+      "description": "The width of a line chart's or vertical bar chart's plot over its height."
+     },
+     "bar_pitch": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 6,
+      "description": "The cells of height each category takes in a chart of horizontal bars."
+     },
+     "rows_shown": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000,
+      "description": "The body rows a table shows before the reader asks for more. A table with fewer rows shows them all."
+     },
+     "spare_height": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20000,
+      "description": "The empty cells the card is held over the height its content needs. 0 without it."
+     }
+    }
+   },
+   "ComponentLayoutCard": {
+    "type": "object",
+    "required": [
+     "place",
+     "width"
+    ],
+    "description": "The place and size of one card of a page as a response gives them, in the cells of ComponentLayoutCardRequest. The content sets a card's height: plot_ratio, or bar_pitch for horizontal bars, sets a chart's plot, rows_shown sets a table's rows, and the card takes the height these need with its title, text and source, plus spare_height. Where height disagrees, they win. A card grows when its content needs more room, and its text is never clipped.",
+    "properties": {
+     "place": {
+      "$ref": "#/components/schemas/ComponentLayoutPlace",
+      "description": "Where the card stands after the card before it. A place the client does not know starts a new line."
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The card's width in cells."
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The height in cells the card had when its author laid the page out, spare_height included. It holds the card's place until the card is drawn and its content is measured. After that it counts only on a chart or table with a spare_height above 0, which stands at least this tall. Absent when the author gave none."
+     },
+     "plot_ratio": {
+      "type": "number",
+      "description": "The width of a line chart's or vertical bar chart's plot over its height. The client's own default without it."
+     },
+     "bar_pitch": {
+      "type": "number",
+      "description": "The cells of height each category takes in a chart of horizontal bars. The client's own default without it. A category whose name needs more takes more."
+     },
+     "rows_shown": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The body rows a table shows before the reader asks for more. The client's own default without it."
+     },
+     "spare_height": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The empty cells the card is held over the height its content needs. 0 without it."
+     }
+    },
+    "additionalProperties": false
+   },
    "ComponentSourceRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -12714,7 +14024,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -12760,6 +14070,14 @@
        ]
       }
      },
+     "layout": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "How the author of a page laid out its cards, one entry per item, in item order. Absent when the revision has none, and on every other kind. The first card starts a line whatever its place. A line wider than the reader's screen wraps, and a narrow screen shows one column in item order. A withdrawn or unpublished item keeps its entry, so the cards around it keep their places and sizes. A client may ignore the layout and show the items in one column.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentLayoutCard"
+      }
+     },
      "live": {
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
@@ -12784,6 +14102,19 @@
         "type": "string",
         "format": "date-time",
         "description": "When the component started drawing that version."
+       },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+       },
+       "stale_reason": {
+        "type": "string",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (route 8) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "enum": [
+         "series_counted_twice",
+         "stock_added_over_years",
+         "share_part_outside"
+        ]
        },
        "fallback": {
         "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
@@ -12890,7 +14221,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "A component made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",
@@ -12995,6 +14326,14 @@
       "maxItems": 24,
       "items": {
        "$ref": "#/components/schemas/ComponentId"
+      }
+     },
+     "layout": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "For a page only. How its cards are laid out, one entry per item, in item order. Leave it out to state no layout. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentLayoutCardRequest"
       }
      },
      "snapshot": {
@@ -13157,6 +14496,17 @@
        "$ref": "#/components/schemas/ComponentId"
       }
      },
+     "layout": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "maxItems": 24,
+      "description": "The new layout of a page, one entry per item the page has after the patch, in item order, or null to remove it. A patch that changes items, their number or their order and sends no layout removes the stored one. Any other patch keeps it, fix included. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentLayoutCardRequest"
+      }
+     },
      "published": {
       "type": "boolean"
      },
@@ -13276,7 +14626,7 @@
    },
    "FrameRow": {
     "type": "object",
-    "description": "One row of a version, as route 11's format=json pages serve it, with the columns of the CSV. stat_var is the variable's id without the `dcid:` prefix the Parquet file gives it, and stat_var_label its name. Each role of the dataset, such as financingProvider or financingRecipient, is a column holding the entity's node id, the same value as in the Parquet, beside <role>_label, <role>_code, the entity's published code, <role>_code_system, the system that code is in, and the party columns <role>_party_kind, <role>_type, <role>_party_class and <role>_party_whole. The facet columns, such as unit, measurementMethod and provenance, follow. A column the client does not know is a further dimension of the row.",
+    "description": "One row of a version, with the columns of its Parquet and CSV files, as format=json pages of getData and a component's payload.rows serve it. A format=json page has the names read when the version was built, or when a repair or a later build wrote its files again. A component's names are read from the graph when the component is served, so after a graph release they can differ from the version's files. stat_var is the variable's id without the `dcid:` prefix the frame file gives it, and stat_var_label its name. Each role of the dataset, such as financingProvider or financingRecipient, is a column holding the entity's node id, beside <role>_label, <role>_code, the entity's published code, <role>_code_system, the system that code is in, and the party columns <role>_party_kind, <role>_type, <role>_party_class and <role>_party_whole. The facet columns, such as unit, measurementMethod and provenance, each have a <column>_label. A column the client does not know is a further dimension of the row.",
     "required": [
      "stat_var",
      "stat_var_label",
@@ -13293,7 +14643,7 @@
        "string",
        "null"
       ],
-      "description": "The variable's name in the graph, read when the rows are served, as each <role>_label is. Null where the graph has no name for it."
+      "description": "The variable's name in the graph. Null where the graph has no name for it."
      },
      "time_period": {
       "type": "string"
@@ -13327,6 +14677,27 @@
        "string",
        "null"
       ]
+     },
+     "unit_label": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The unit's name, such as Constant 2023 US dollars. Null where the graph has no name for it and for a composed unit, whose unit states both sides."
+     },
+     "measurementMethod_label": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The method's name in the graph. Null where the graph has no name for it."
+     },
+     "provenance_label": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "The source's name in the graph. Null where the graph has no name for it."
      }
     },
     "patternProperties": {
@@ -14306,7 +15677,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -14352,6 +15723,14 @@
        ]
       }
      },
+     "layout": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "How the author of a page laid out its cards, one entry per item, in item order. Absent when the revision has none, and on every other kind. The first card starts a line whatever its place. A line wider than the reader's screen wraps, and a narrow screen shows one column in item order. A withdrawn or unpublished item keeps its entry, so the cards around it keep their places and sizes. A client may ignore the layout and show the items in one column.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentLayoutCard"
+      }
+     },
      "live": {
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
@@ -14376,6 +15755,19 @@
         "type": "string",
         "format": "date-time",
         "description": "When the component started drawing that version."
+       },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+       },
+       "stale_reason": {
+        "type": "string",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (route 8) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "enum": [
+         "series_counted_twice",
+         "stock_added_over_years",
+         "share_part_outside"
+        ]
        },
        "fallback": {
         "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
@@ -14482,7 +15874,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "A component made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",
@@ -14703,6 +16095,9 @@
       "type": "string",
       "format": "date-time"
      },
+     "data_built_at": {
+      "$ref": "#/components/schemas/DataBuiltAt"
+     },
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
      },
@@ -14891,6 +16286,7 @@
      },
      "warnings": {
       "type": "array",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -14910,14 +16306,14 @@
      },
      "party_totals_left_out": {
       "type": "array",
-      "description": "Of a version of a definition with party_totals left_out, the entries it left out.",
+      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none. A derived version without this member was computed with every group total of the parties its inputs leave unstated.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
       }
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -14964,7 +16360,7 @@
          "properties": {
           "input": {
            "type": "string",
-           "description": "The input name, in a derived version."
+           "description": "The input name, in a derived version. Absent where the series is a pair that two inputs were counted in, and where two inputs read its dataset."
           },
           "label": {
            "type": "string"

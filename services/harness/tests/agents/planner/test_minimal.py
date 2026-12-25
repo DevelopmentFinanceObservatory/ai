@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -56,6 +57,8 @@ from harness.agents.planner.prompt.declaration import (
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
     KEPT_KINDS,
+    ROLLING_WORDS,
+    SAY_CHARS,
     UNMAPPED,
     UNMAPPED_REPAIR,
     WORDS,
@@ -69,6 +72,7 @@ from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTI
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentence_tables import StopCode, decline_reason, refusal_sentence
 from harness.cards.records.text import SearchReading
+from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -82,6 +86,7 @@ from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     current_earlier_blocks,
 )
+from harness.plan.terms.records import RollingIssue
 from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools
 from harness.tools.build import build_orchestrator_tools
@@ -161,7 +166,10 @@ def _answers(request: Any) -> list[dict[str, Any]]:
     ]
 
 
-async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -> None:
+async def test_a_program_with_three_faults_gets_three_problems_in_one_answer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness.agents.planner.run")
     faulty = {
         "steps": [
             {"id": "oda", "op": "read", "spec": MALAWI_SPEC},
@@ -181,6 +189,90 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -
     assert run.plan_calls == 1
     assert run.fields["problems"][0] == answer["problems"]
     assert all(problem["say"] for problem in run.fields["problems"][0])
+    [logged] = [r.getMessage() for r in caplog.records if "draft 1 rejected" in r.getMessage()]
+    assert all(problem["code"] in logged for problem in answer["problems"])
+    assert not any(problem["say"] in logged for problem in answer["problems"])
+
+
+async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bound that is no year, and a step's id, can hold the user's words and are left out."""
+    caplog.set_level(logging.INFO, logger="harness.agents.planner.run")
+    read = {"id": "oda", "op": "read", "spec": MALAWI_SPEC}
+    change = {"id": "change", "op": "change_over", "of": "oda", "ask": [0]}
+    top = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}
+    drafts = [
+        {"steps": [read, change | {"from": "5 years before latest", "to": "my last job"}]},
+        {"steps": [read | {"last": 5}, top]},
+    ]
+
+    await run_minimal([[("plan", draft)] for draft in drafts])
+
+    logged = [r.getMessage() for r in caplog.records if " years: " in r.getMessage()]
+    assert logged == [
+        "plan draft 1 states years: 2 change_over(from=5 years before latest, to=?)",
+        "plan draft 2 states years: 1 read(last=5)",
+        "plan draft 2 reads years: 1 dataset(2020..2024, open); "
+        "2 filter(gte 2020@-4, lte 2024@0); 3 rank(2024@0..2024@0)",
+    ]
+
+
+async def test_no_log_line_of_a_run_holds_the_users_words(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The model can write the user's words into a step's id, a key it makes up and a
+    source, and the evidence check quotes the source in its reason."""
+    caplog.set_level(logging.DEBUG, logger="harness")
+    words = "the loan my sister Amina took"
+
+    async def unmet(translate: Any, call: Any) -> dict[str, object]:
+        return {
+            "outcome": "invalid_input",
+            "kind": ReferralKind.REQUIREMENT_UNMEETABLE.value,
+            "requirement_id": "oda",
+            "reason": f"the requirement states source '{words}', the source found names 'OECD'",
+        }
+
+    _scripted_translation(monkeypatch, [unmet])
+    read = {"id": words, "op": "read", "spec": MALAWI_SPEC}
+    top = {"id": "top", "op": "top_n", "of": words, "by": "donor", "ask": [0]}
+    drafts = [
+        {"steps": [read | {words: 1, "last": "x", "source": words}, top]},
+        {"steps": [read | {"id": "oda"}, top | {"of": "oda"}]},
+        {"steps": [], "declined": [{"ask": 0, "why": words}]},
+    ]
+
+    run, _ = await run_minimal([[("plan", draft)] for draft in drafts])
+
+    assert words in run.fields["problems"][1][0]["say"]
+    logged = [r.getMessage() for r in caplog.records]
+    rejected = [line.partition("rejected: ")[2] for line in logged if "rejected: " in line]
+    assert rejected[0] == "bad_field at step 1.last, bad_field at step 1"
+    assert "requirement_unmeetable at step 1" in rejected
+    assert any(line.endswith("refused for: requirement_unmeetable") for line in logged)
+    assert words[:8] not in caplog.text
+
+
+async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    evidence_of = coverage.evidence_from_source
+    monkeypatch.setattr(
+        coverage,
+        "evidence_from_source",
+        lambda source: evidence_of(source).model_copy(update={"identity": None}),
+    )
+    caplog.set_level(logging.WARNING, logger="harness.agents.planner")
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "no reading can be used"}]}
+
+    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)]])
+
+    [logged] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
+    assert "[0]" in logged and "requirement_unmeetable" in logged
+    assert "carries no identity document" not in caplog.text
+    [cause] = [r.getMessage() for r in caplog.records if "compile refused" in r.getMessage()]
+    assert "code=source_unusable" in cause
 
 
 async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> None:
@@ -1053,13 +1145,13 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
     [
         (True, {}, {"start": 1960, "end": 2024}),
         (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
-        (True, {"from": "latest-4"}, {"start": 2020, "end": 2024}),
+        (True, {"last": 5}, {"start": 2020, "end": 2024}),
         (False, {}, None),
     ],
-    ids=["found", "to-latest", "from-latest-n", "not_found"],
+    ids=["found", "to-latest", "latest-years", "not_found"],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, str], period: dict[str, int] | None
+    window: bool, years: dict[str, Any], period: dict[str, int] | None
 ) -> None:
     program = {
         "steps": [
@@ -1377,6 +1469,32 @@ def test_every_admission_code_is_said_in_draft_words(code: ProblemCode) -> None:
     assert problem["step"] == "oda"
     if code is not ProblemCode.INVALID_PLAN:
         assert not any(word in problem["say"] for word in _SERVED_WORDS)
+
+
+def test_a_refusal_of_rolling_years_names_the_first_step_it_covers() -> None:
+    detail = {"issue": "rolling_years_run_out", "requirement_ids": ["oda_years", "share"]}
+
+    [problem] = admission_problems({"code": "invalid_plan", "detail": detail}, {}, ("oda", "share"))
+
+    assert problem["step"] == "oda"
+
+
+@pytest.mark.parametrize("issue", list(RollingIssue))
+def test_every_refusal_of_rolling_years_says_whole_what_the_draft_changes(
+    issue: RollingIssue,
+) -> None:
+    answer = {
+        "code": "invalid_plan",
+        "message": "Set `rolling` in `evidence_requirements`. " * 10,
+        "detail": {"issue": issue.value, "requirement_ids": ["oda_years"]},
+    }
+
+    [problem] = admission_problems(answer, {}, ("oda",))
+
+    assert (problem["step"], problem["say"]) == ("oda", ROLLING_WORDS[issue])
+    assert len(problem["say"]) <= SAY_CHARS
+    assert "from and to" in problem["say"]
+    assert not any(word in problem["say"] for word in _SERVED_WORDS)
 
 
 @pytest.mark.parametrize("code", ["invalid_plan", "share_of_itself"])

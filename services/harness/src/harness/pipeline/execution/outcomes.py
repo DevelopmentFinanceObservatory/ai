@@ -76,21 +76,21 @@ class LeftOutSeries(StrictModel):
 
 
 class AnchorResult(StrictModel):
-    """The newest period one group of a run's rolling steps stands on, as
-    `resolve_anchor` answered it (`harness.pipeline.compilation.rolling.anchor_groups`).
+    """The newest period one group of a run's rolling steps stands on
+    (`harness.pipeline.compilation.rolling.anchor_groups`).
 
-    `anchor_key` names the stored resolution every rolling call of the group
-    was sent, `period` is the newest period held by at least half of the
-    series of each population, and `left_out` the series that hold no value
-    at it. `steps` are the rolling steps of every group that stands on it
+    `period` is the year the group's calls counted from, as their answers state it
+    (`harness.pipeline.execution.artifacts.declared_latest_year`). `steps` are the
+    rolling steps of every group that stands on it
     (`AnchorGroup.steps`), `roots` the retrieval steps of those groups
-    (`AnchorGroup.roots`), and `populations` the populations the period was
-    taken over, spelled the way the retrieved frames spell their columns
-    (`harness.pipeline.surface.frame_columns.bound_populations`). The run writes all three;
-    `resolve_anchor` does not send them.
+    (`AnchorGroup.roots`), and `populations` the series of those retrievals the
+    group's steps read, spelled the way the retrieved frames spell their columns
+    (`harness.pipeline.surface.frame_columns.bound_populations`). `anchor_key` and
+    `left_out` are set only on a stored outcome whose run resolved the period by a
+    call of its own: the key of that resolution and the series with no value at it.
     """
 
-    anchor_key: str
+    anchor_key: str | None = None
     period: str
     left_out: tuple[LeftOutSeries, ...] = ()
     steps: tuple[str, ...] = ()
@@ -125,10 +125,11 @@ class AnalysisWarning(StrictModel):
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
-    """`warnings` with each code kept once, at its first place."""
-    kept: dict[str, AnalysisWarning] = {}
+    """`warnings` with each code and message kept once, at its first place. One code can
+    state several things, as `members_left_out` does for each reason a member is left out."""
+    kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
-        kept.setdefault(warning.code, warning)
+        kept.setdefault((warning.code, warning.message), warning)
     return tuple(kept.values())
 
 
@@ -164,8 +165,9 @@ class StepRecord(StrictModel):
     `extra="forbid"`, and the ledger keeps it beside the outcome
     (`summed_reads`, `harness.pipeline.execution.ledger.RunRecord.stat_vars_summed`).
     `warnings` are the warnings the call's answer raised
-    (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
-    outcome leaves out for the same reason and the ledger keeps beside it
+    (`harness.pipeline.execution.artifacts.declared_warnings`), after the `DATASET_MOVED` ones
+    of the steps it reads, each code and message once. A stored outcome leaves them out for
+    the same reason and the ledger keeps them beside it
     (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
     `list_lines` are the runs of list lines a `get_data` digest declares, one per series
     line with its estimates sentence
@@ -902,9 +904,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # ceiling a narrower request avoids is a method choice.
     "over_ceiling": Remedy.USER,
     "capability_unavailable": Remedy.USER,
-    # No step computes over a `/v2` dataset version, whatever plan asks for it
-    # (`analysis_mcp.runner.tree.root_node`, `data_mcp.get_data.version_path.derived_asks`).
-    "derived_dataset_unavailable": Remedy.USER,
+    # A frame of an earlier kind beside a stored dataset version, or a recorded
+    # retrieval its dataset no longer answers. A plan's retrievals read the data anew.
+    "derived_dataset_unavailable": Remedy.REPLAN,
     "entity_not_found": Remedy.USER,
     # A definition the platform refused to register, or a refusal of the
     # request under a code the server does not map, which another spec or
@@ -916,7 +918,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "skill_resource_not_found": Remedy.USER,
     # analysis-mcp: a frame, unit, join or method a different plan avoids.
     "stat_var_unresolved": Remedy.REPLAN,
+    "several_members": Remedy.REPLAN,
     "frame_too_large": Remedy.REPLAN,
+    "calculation_too_long": Remedy.REPLAN,
     # A narrower scope gets past a frame data-mcp minted that failed its
     # integrity check, since it mints another content version. Any other
     # stored frame that fails is the store's fault (`is_store_fault`).
@@ -924,6 +928,9 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "non_finite_result": Remedy.REPLAN,
     "frame_not_held": Remedy.REPLAN,
     "frame_expired": Remedy.REPLAN,
+    "version_expired": Remedy.REPLAN,
+    "version_replaced": Remedy.REPLAN,
+    "version_withdrawn": Remedy.REPLAN,
     "mixed_time_grain": Remedy.REPLAN,
     "filter_unit_conversion_unsupported": Remedy.REPLAN,
     "join_output_collision": Remedy.REPLAN,
@@ -936,11 +943,21 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "rolling_grain_unsupported": Remedy.REPLAN,
     # No year half of the series hold, or a pairing whose sides share no key.
     "rolling_anchor_unresolved": Remedy.USER,
+    # A period that starts after the latest year of the data, for the user to move.
+    "period_ends_before_it_starts": Remedy.USER,
+    # Amounts counted twice. The total or its parts, and one year or the change between
+    # years, are different figures, so the user says which.
+    "series_counted_twice": Remedy.USER,
+    "stock_added_over_years": Remedy.USER,
+    # The question stands, and a plan with a whole that includes the part answers it, as one
+    # does for the compiler's `share_part_outside_whole`. dfo-apis checks that plan too.
+    "share_part_outside": Remedy.REPLAN,
     # The executor's own stops on the data a plan read. Each holds for any plan
     # over the same data, and its refusal tells the user what to ask instead:
     # the latest year the series reach, a later start, or the family read apart.
     "rolling_anchor_behind_plan": Remedy.USER,
     "rolling_window_outside_dataset": Remedy.USER,
+    "rolling_pair_unmatched": Remedy.USER,
     "family_not_summed": Remedy.USER,
     # The run's own stops on what it retrieved.
     "requirement_unmet": Remedy.REPLAN,

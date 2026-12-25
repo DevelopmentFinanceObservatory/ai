@@ -94,6 +94,7 @@ from testkit.harness.scripted import (
 )
 from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import canned_digest
+from testkit.identity_v2 import made
 
 # What a model says once its script runs out. The run records the exhaustion
 # (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing
@@ -267,12 +268,11 @@ def stored_datasets(scenario: Mapping[str, Any]) -> tuple[StubDataset, ...]:
     return tuple(
         StubDataset(
             part=search_answer({"parts": [part]})["parts"][0],
-            definition={
-                "identity_version": 2,
-                "family": "provenance/ScriptedCase@LifeExpectancy_Person",
-                "shape": {"measure": "LifeExpectancy_Person"},
-                "window": {"kind": "range", "from": first, "to": last},
-            },
+            definition=made(
+                family="provenance/ScriptedCase@LifeExpectancy_Person",
+                shape={"measure": "LifeExpectancy_Person"},
+                window={"kind": "range", "from": first, "to": last},
+            ),
         )
         for part in parts.values()
         for first, last in [part.get("coverage", [2010, 2024])]

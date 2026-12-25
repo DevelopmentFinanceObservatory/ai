@@ -15,12 +15,14 @@ import math
 import pytest
 from analysis_mcp.opspec.types import AGGREGATIONS
 from analysis_mcp.server import mcp as analysis_mcp
+from analysis_mcp.settings import Settings as AnalysisMcpSettings
 from data_mcp.definitions.resolve_tool import RESOLVE_CALL_BUDGET_S, RESOLVE_READ_TIMEOUT_S
 from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.capabilities import (
+    _VERB_CALL_TIMEOUT_S,
     CAPABILITIES,
     EXCLUDED_TOOLS,
     Phase,
@@ -73,8 +75,8 @@ async def test_every_pinned_hash_matches_the_live_schema() -> None:
 async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     # Studio's in-process surface lists each child's own schema, so the hashes
     # `harness/pipeline/surface/capabilities.py` pins hold for it unchanged: every tool equals what
-    # the child lists, and the analysis verbs, `get_data`, `resolve_anchor` and
-    # `resolve_definition` hash to their rows.
+    # the child lists, and the analysis verbs, `get_data`, `latest_year`,
+    # `resolve_anchor` and `resolve_definition` hash to their rows.
     vouched = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
@@ -82,7 +84,7 @@ async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     rows = {c.tool.name: c for c in CAPABILITIES}
 
     assert by_name == await _live_schemas()
-    for name in (*VERBS, "get_data", "resolve_anchor", "resolve_definition"):
+    for name in (*VERBS, "get_data", "latest_year", "resolve_anchor", "resolve_definition"):
         assert by_name[name].server == rows[name].tool.server, name
         assert schema_hash(by_name[name].parameters) == rows[name].input_schema_hash, name
 
@@ -317,7 +319,30 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
         ToolId(server="data-mcp", name="resolve_definition"): 110.0,
         ToolId(server="data-mcp", name="read_version_types"): 180.0,
         ToolId(server="data-mcp", name="get_data"): 180.0,
+        **{
+            ToolId(server="analysis-mcp", name=verb): _VERB_CALL_TIMEOUT_S
+            for verb in (
+                "aggregate",
+                "compare",
+                "filter",
+                "growth",
+                "join",
+                "quotient_of",
+                "rank",
+                "share_of",
+                "sum_of",
+                "latest_year",
+            )
+        },
     }
+
+
+def test_a_verb_answers_in_words_before_its_call_is_cut() -> None:
+    """analysis-mcp ends a call whose dataset dfo-apis is still computing with a refusal the
+    executor waits on and repeats, which a timeout of the call would lose."""
+    budget = AnalysisMcpSettings.model_fields["analysis_runner_timeout_s"].default
+
+    assert budget < _VERB_CALL_TIMEOUT_S
 
 
 # The apis service's search request deadline: `request_timeout_s` (env `SEARCH_REQUEST_TIMEOUT_S`)

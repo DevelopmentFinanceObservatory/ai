@@ -90,6 +90,9 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.INTERNAL_FAILURE: "a fault inside the system stopped the plan",
 }
 
+# What the compiler's check and dfo-apis' (`share_part_outside`) both tell the user.
+PART_OUTSIDE_WHOLE = "a share divides by a total that does not include the part it is a share of"
+
 COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.DUPLICATE_ID: _PLAN_FAULT,
     CompileIssueCode.REQUIREMENT_UNKNOWN: _PLAN_FAULT,
@@ -165,9 +168,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.SUM_UNITS_DIFFER: "the parts of a sum are in different units",
     CompileIssueCode.SHARE_UNITS_DIFFER: "a share sets figures in different units against each other",
-    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
-        "a share divides by a total that does not include the part it is a share of"
-    ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: PART_OUTSIDE_WHOLE,
     CompileIssueCode.WHOLE_SUM_UNMATCHED: (
         "a total was planned for another dataset than the one it is read from"
     ),
@@ -769,6 +770,8 @@ class FailureText:
     advice: str | None = None
     # `cause` with a `{fill}` slot for the code's `_FILL_KEYS` value.
     filled: str | None = None
+    # `cause` with a slot for `{one}` and `{other}`, for a fill-in of two values.
+    filled_pair: str | None = None
 
 
 # The longest sentence Studio's Activity log shows whole. It cuts a step's
@@ -871,6 +874,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "scope_too_broad",
             "over_ceiling",
             "frame_too_large",
+            "calculation_too_long",
             "collection_probe_ceiling",
             "resource_exhausted",
             "payload_too_large",
@@ -907,6 +911,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "requirement_unmet",
             "comparison_periods_disjoint",
             "growth_gap_year",
+            "period_ends_before_it_starts",
             "facet_heterogeneous",
             "cross_frame_facet_mismatch",
             "quotient_of_no_key_matched",
@@ -920,6 +925,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "open_role_unavailable",
             ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET,
             ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN,
+            ExecutorCode.ROLLING_PAIR_UNMATCHED,
             HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW,
             ProblemCode.RUN_WOULD_STOP,
             ProblemCode.PRICES_UNSERVED,
@@ -955,6 +961,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "share_of_zero_denominator",
             "quotient_of_zero_denominator",
             "rollup_not_summable",
+            "series_counted_twice",
+            "stock_added_over_years",
+            "share_part_outside",
             "mixed_time_grain",
             "rolling_grain_unsupported",
             "operation_uncovered",
@@ -1087,7 +1096,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "idempotency_key_reused",
             "response_invalid",
             "internal_error",
-            "request_invalid",
             "op_spec_invalid",
             "frame_ref_incomplete",
             "role_ambiguous",
@@ -1125,7 +1133,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "facet_binding_unsupported",
             "verify_not_permitted",
             "not_configured",
-            HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
             HarnessCode.TOOL_NOT_CONFIGURED,
         }
     ),
@@ -1161,6 +1168,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
         {
             "step_refused",
             "unit_matches",
+            "request_invalid",
             HarnessCode.NO_SEARCH_PARTS,
             HarnessCode.TOOL_ARGUMENTS_INVALID,
             HarnessCode.UNSPECIFIED,
@@ -1186,6 +1194,12 @@ FAILURE_CLASS: Mapping[str, FailureClass] = {
 # has nothing to change.
 MODEL_MAY_CORRECT = FailureText(
     FAILURE_SENTENCES[FailureClass.CARD_REFUSED].cause, "and asking for it again may work"
+)
+
+# A call refused for its arguments, by its schema or by the tool that read them
+# (`request_invalid`). The model writes them, and a later try may write them well.
+ARGUMENTS_MAY_CORRECT = FailureText(
+    "This step was written in a form the system could not run", "and asking again may work"
 )
 
 # The text of a code the user can act on, read in place of its class's.
@@ -1237,14 +1251,43 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "member_not_resolvable": FailureText(
         "The data holds indicators the system cannot confirm", "so ask for it from another source"
     ),
-    # The data is held and fits the question. No analysis step reads a `/v2` dataset
-    # version, so its class's text would blame the data for a limit of the system's.
+    # The data is held and fits the question: only the copy read earlier does not
+    # take the calculation, so its class's text would blame the data.
     "derived_dataset_unavailable": FailureText(
-        "The data was found, but the system cannot do this calculation on it yet"
+        "The data was fetched in an earlier form that this calculation cannot read",
+        "so ask for it again",
+    ),
+    "calculation_too_long": FailureText(
+        "This figure takes more steps than one calculation can hold",
+        "so ask for its parts one at a time",
     ),
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",
         "so name years it holds",
+    ),
+    "period_ends_before_it_starts": FailureText(
+        "The period asked for starts after the latest year the data holds",
+        "so ask for an earlier start",
+    ),
+    "series_counted_twice": FailureText(
+        "Some of the figures added here cover the same amounts, and a sum counts them twice",
+        "so ask for the total alone or the parts alone",
+        filled="The sum has {fill} in it twice",
+        # Whether one includes the other or they overlap, they share amounts.
+        filled_pair="{one} and {other} share amounts, and a sum counts those twice",
+    ),
+    "stock_added_over_years": FailureText(
+        "Adding years of a debt or another amount at one date counts the same money again",
+        "so ask for one year or the change between years",
+        filled="Adding years of {fill} counts the same money again",
+        # The second is a series inside the first.
+        filled_pair="Adding years of {one} counts the same money again",
+    ),
+    # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
+    "share_part_outside": FailureText(
+        PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
+        "so ask for a share of a total that includes it",
+        filled_pair="{one} is no part of {other}",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"
@@ -1262,6 +1305,14 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         filled=(
             "The latest year at least half of these series report is {fill}, before the year "
             "the plan counted from"
+        ),
+    ),
+    ExecutorCode.ROLLING_PAIR_UNMATCHED: FailureText(
+        "The two sides of this calculation have no figures in common for the latest year",
+        "so ask for a year both report",
+        filled=(
+            "The two sides of this calculation have no figures in common for the latest year, "
+            "which is {fill}"
         ),
     ),
     HarnessCode.EMPTY_RESULT: FailureText(
@@ -1305,11 +1356,8 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The series now chosen have another latest period than this card was made for",
         "so ask for a new card",
     ),
-    # The model writes a tool call's arguments, and a later try may write
-    # them well.
-    HarnessCode.TOOL_ARGUMENTS_INVALID: FailureText(
-        "This step was written in a form the system could not run", "and asking again may work"
-    ),
+    HarnessCode.TOOL_ARGUMENTS_INVALID: ARGUMENTS_MAY_CORRECT,
+    "request_invalid": ARGUMENTS_MAY_CORRECT,
     HarnessCode.NO_SEARCH_PARTS: FailureText(
         "The question could not be turned into a search", "so try wording it another way"
     ),

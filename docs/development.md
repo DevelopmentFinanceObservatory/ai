@@ -23,6 +23,27 @@ The proxy signs each request as your gcloud account, which needs `roles/run.invo
 
 `just setup` is safe to re-run and skips what is already done. It checks prerequisites, builds `.env`, syncs the workspace members into the shared `.venv`, and installs pre-commit hooks. `just doctor` checks tooling, gcloud auth, which config keys resolved, and whether the workspace is synced, and prints the command that fixes anything it finds.
 
+### Running against a `/v2` API
+
+Calculations are computed by dfo-apis' `/v2` routes, so trying one in Studio needs a deployment that serves them. Its proxy takes the place of `just apis-proxy` on port 8083, and the harness needs no other address:
+
+```bash
+gcloud run services proxy <service> --region <region> --project <project> --port 8083
+V2_GRAPH_ENABLED=true V2_PRESENTATION_ENABLED=true just dev   # from a second terminal
+```
+
+Your gcloud account needs `roles/run.invoker` on that service. Every dataset, version and card a turn makes is stored in that deployment, and its limits count the calls. `just record-calculations http://localhost:8083` records through the same proxy (step 6 of [Moving the API pin](#moving-the-api-pin)).
+
+Three flags, all off by default, move reads and writes from `/api` to the newer routes:
+
+- `V2_GRAPH_ENABLED` reads names, labels and source documentation from `/internal/graph/`. With it off they come from `/api/graph/`.
+- `V2_PRESENTATION_ENABLED` reads the chart catalogue from `/internal/presentation/catalogue`. With it off it comes from `/api/presentation/release`, and a dataset's facts and drawing from `/api/presentation/frames/`, which holds no calculated dataset. A calculation is then computed and cannot be charted.
+- `V2_COMPONENTS_ENABLED` stores charts as `/v2/components` and reads their drawings from `/internal/presentation/`. With it off they are stored as `/api/presentation/components`. A component needs a visitor whom the website names, so a chart made in a local Studio with this flag on is refused `unauthenticated`. Leave it off locally.
+
+Each flag needs `LIVE_REFRESH_PRINCIPAL`, which must equal the deployment's own value, since dfo-apis admits an `/internal/` read only with it. The harness refuses to start with a flag on and the variable blank. With all three off, plans, calculations and charts of retrieved datasets work without it.
+
+Every plan needs `DATASETS_FIRST_PARTY_PRINCIPAL`, whatever the flags: the planner reads the scope words of the question through a route that admits only its holder. The harness refuses to start without a value, and with another deployment's value each plan ends on that read. `just env` fills in the dev deployment's. Leave `DFO_CALLER_PRINCIPAL` blank unless it equals the deployment's, since `/v2` answers a wrong one with `401 unauthenticated`. Without it your calls count against your own address.
+
 ## Configuration
 
 Local config lives in `.env` at the workspace root. It is generated and gitignored, and `just env` builds it from `.env.example`. Two kinds of value live there.
@@ -69,7 +90,7 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     cd $A && uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
     ```
 
-2. Copy both forms of the `/v2` contract. `testkit.v2_contract` reads `openapi.strict.json`, the closed form, and the root `conftest.py` holds every reply dfo-ai's dfo-apis clients receive in the suites to it (`testkit.apis_clients`), so a double that states a member or a value the new contract lacks fails its test. `openapi.json` is the published form, whose replies are open: the fixture projection of step 3 is stamped with its digest, dfo-apis' `scripts.check_consumer_fixtures` compares it with the pin, and four test modules read its routes and schemas. `STUB_TRANSPORT_REPORT=<file>` lists every refused reply in one local run; a run with `CI` set refuses the variable. Read the replies marked `off_contract` again too: they are served unchecked, and the new contract can list a code or a member the old one lacked. `test_every_refusal_code_a_server_writes_is_in_the_pinned_registry[presentation-mcp]` (`services/harness/tests/public_mcp/test_combined.py`) fails at a pin whose registry lacks a code presentation-mcp states for itself.
+2. Copy both forms of the `/v2` contract. `testkit.v2_contract` reads `openapi.strict.json`, the closed form, and the root `conftest.py` holds every reply dfo-ai's dfo-apis clients receive in the suites to it (`testkit.apis_clients`), so a double that states a member or a value the new contract lacks fails its test. `openapi.json` is the published form, whose replies are open: the fixture projection of step 3 is stamped with its digest, dfo-apis' `scripts.check_consumer_fixtures` compares it with the pin, and four test modules read its routes and schemas. `STUB_TRANSPORT_REPORT=<file>` lists every refused reply in one local run; a run with `CI` set refuses the variable. Read the replies marked `off_contract` again too: they are served unchecked, and the new contract can list a code or a member the old one lacked. `test_every_refusal_code_a_child_writes_is_one_mcp_can_send[presentation-mcp]` (`services/harness/tests/public_mcp/test_combined.py`) fails at a pin whose registry lacks a code presentation-mcp states for itself.
 
     ```sh
     cp $A/src/dfo_apis/v2/openapi.json $A/contract/v2/openapi.strict.json $W/services/data-mcp/tests/contract-v2/
@@ -147,9 +168,9 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
     rm $A/tests/apis/v2/test_ai_graph_capture.py
     ```
 
-6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --origin <proxy URL> --fresh`, naming the deployment's proxy, records the chart parity fixture. The recorder writes to that origin and has no default for it. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. It first stores the datasets its frames read, under the ids they have in `services/data-mcp/tests/fixtures-v2/imports.json`.
+6. Record the planner-entry cases and the chart parity fixture against a deployed dfo-apis that serves the pinned contract. `just eval-planner-entry-record` records the cases (`evals/src/evals/planner_entry/README.md`), and `services/harness/tests/support/cards/record_chart_parity.py --origin <proxy URL> --fresh`, naming the deployment's proxy, records the chart parity fixture. The recorder writes to that origin and has no default for it. The planner-entry cases are content-addressed, so an edit to one goes through `load_recording` and `save_recording`. The pytest shards replay both, and the chart parity replay holds every `/v2`, `/v` and `/internal` reply to the contract copy. `just record-calculations <proxy URL>` sends only what the fixture lacks, or every request with `--fresh`, with the `testkit.derives` recordings `forms` stands for (`testkit.derives.record`), and exits 1 naming what dfo-apis did not build. `record_chart_parity.py` is the one way to make the chart parity fixture, so a pin whose contract no deployment serves waits for one that does. It first stores the datasets its frames read, under the ids they have in `services/data-mcp/tests/fixtures-v2/imports.json`.
 
-7. Record the harness runner replies last, since they replay requests the earlier fixtures shape. Each round reruns the listed test files and answers the requests it found unanswered; a test whose requests depend on earlier answers adds one round per step, so a pin move takes about twelve rounds. The files below send every request in the fixture. In one process they take about 50 minutes in all; the whole harness suite takes two to three hours at two workers. If the new key set misses a request that the old one has, a test file outside the list sends it: add that file and record again. Until the recording at the new pin lands, `test_runner_replies_are_recorded_at_the_engine_pin[harness]` fails locally and in CI. Compare the new key set with the old one: a request that loses its reply passes the suite and fails only when that test next runs live. The pytest shards replay the fixture, and `test_fixtures.py` refuses one stamped with another commit.
+7. Record the harness runner replies last, since they replay requests the earlier fixtures shape. Each round reruns the listed test files and answers the requests it found unanswered; a test whose requests depend on earlier answers adds one round per step, so a pin move takes about six rounds. The files below send every request in the fixture. They take about 20 minutes in all; the whole harness suite takes two to three hours at two workers. If the new key set misses a request that the old one has, a test file outside the list sends it: add that file and record again. Until the recording at the new pin lands, `test_runner_replies_are_recorded_at_the_engine_pin[harness]` fails locally and in CI. Compare the new key set with the old one: a request that loses its reply passes the suite and fails only when that test next runs live. The pytest shards replay the fixture, and `test_fixtures.py` refuses one stamped with another commit.
 
     ```sh
     rsync -a --exclude .venv $W/ $C/
@@ -158,7 +179,6 @@ Four workspace dependencies come from the dfo-apis repository at one commit: `df
         --package harness --fixture services/harness/tests/fixtures/runner_replies.json \
         $H/pipeline/execution/test_wide_frame.py \
         $H/cards/rolling/test_cards.py \
-        $H/cards/rolling/test_recipe_replay.py \
         $H/test_converted_frame_pins.py \
         $H/tools/test_orchestrator_tools.py \
         $H/public_mcp/test_combined.py \

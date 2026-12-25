@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.apis import versions
+from common.apis.definition_roles import ROLE_WORDS, axis_of, stated_roles, word_of
 from common.apis.derive import DATASETS_ROUTE
 from common.apis.edit import DatasetEdit, EditFacets, EditSet, EditUnit, EditWindow
 from common.apis.parsers import segment
 from common.mcp.refusal import shape_mismatch_detail
 from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
-from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from pydantic import ValidationError
 
 from data_mcp.get_data.models import GetDataScope, entity_dcid
@@ -46,12 +46,6 @@ from data_mcp.upstream.resolution import (
 
 _TOOL = "get_data"
 _DATASET_ROUTE = f"{DATASETS_ROUTE}/{{id}}"
-
-# The word a calculation names a role by, by the side of a flow it is on or as a place.
-ROLE_WORDS = {"origin": "provider", "destination": "recipient", "place": "place"}
-
-# The names a caller may give a role beside the ones the frame columns and definitions use.
-_SAID = {"donor": "origin", "place": "place", "country": "place"}
 
 # `scope.facets`' axes, by the name each has in a definition.
 _FACET_AXES = {
@@ -198,22 +192,6 @@ def _definition(document: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(definition := document.get("definition"), dict):
         raise _unusable("the dataset states no definition")
     return definition
-
-
-def axis_of(role: str) -> str | None:
-    """The side of a flow `role` is on, or `place`, by any name a frame, a definition or a
-    caller gives it."""
-    return IDENTITY_KEY_AXES.get(role) or _SAID.get(role)
-
-
-def word_of(role: str) -> str:
-    """The word a calculation names `role` by."""
-    axis = axis_of(role)
-    return role if axis is None else ROLE_WORDS[axis]
-
-
-def stated_roles(definition: Mapping[str, Any]) -> list[str]:
-    return [*(definition.get("roles") or {}), *(definition.get("open_roles") or ())]
 
 
 def _roles_named(

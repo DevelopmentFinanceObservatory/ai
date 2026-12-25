@@ -103,12 +103,11 @@ class CallDeadlines:
     `list_timeout_s` for reading a server's tools.
 
     `harness.pipeline.surface.capabilities.call_timeouts()` pins `data-mcp.search`,
-    `data-mcp.describe` and `data-mcp.get_data` (180 s, against its mint's own
-    125 s budget). Every analysis-mcp verb and the three presentation-mcp tools
+    `data-mcp.describe`, `data-mcp.get_data` (180 s, against its mint's own
+    125 s budget) and every analysis-mcp verb (150 s, against the 130 s it gives
+    dfo-apis to build its result). The three presentation-mcp tools
     (`describe_frame`, `write_component`, `describe_component`) take the
-    default: none declares a budget of its own, and presentation-mcp's calls are
-    synchronous CRUD against the ONE platform, the same shape as an analysis
-    verb. `harness.agents.host.surface.studio_deadlines` builds the harness's from its
+    default: their calls are synchronous CRUD against the ONE platform. `harness.agents.host.surface.studio_deadlines` builds the harness's from its
     settings, for `ParentSurface` and `harness.studio.clients` alike.
     """
 
@@ -300,7 +299,7 @@ class ParentSurface:
 
     async def aclose(self) -> None:
         """Release nothing: a call holds no connection past its own end. Kept so a
-        holder of a `ToolSurface` can close it (`harness.studio.refresh.LiveRefresh`)."""
+        holder of a `ToolSurface` can close it."""
 
     async def _read(self) -> Listing:
         """Read the covered servers' listing and route later calls by it.

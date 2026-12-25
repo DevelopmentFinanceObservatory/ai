@@ -1,0 +1,1210 @@
+{
+  "created_at": "2026-12-25T05:47:18Z",
+  "drawn_on": {
+    "expires_at": "2027-01-24T05:21:07Z",
+    "retention": "temporary",
+    "since": "2026-12-25T05:47:18.060050+00:00",
+    "version": "cv_721afe5c80a76101a91cd0ce7ed99a25"
+  },
+  "history": [
+    {
+      "revision": 1,
+      "since": "2026-12-25T05:47:18.060050+00:00",
+      "version": "cv_721afe5c80a76101a91cd0ce7ed99a25"
+    }
+  ],
+  "id": "comp_01MANVTHN2HYDVX443JJ743JHC",
+  "kind": "bar",
+  "links": {
+    "image": "/v2/components/comp_01MANVTHN2HYDVX443JJ743JHC?format=png",
+    "rows": "/v2/components/comp_01MANVTHN2HYDVX443JJ743JHC?format=csv",
+    "version_data": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094/versions/cv_721afe5c80a76101a91cd0ce7ed99a25/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "rows": [
+      {
+        "financingProvider": "CentralEmergencyResponseFund",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "Central Emergency Response Fund",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.2486594080430398
+      },
+      {
+        "financingProvider": "EuropeanUnionInstitutions",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "European Union institutions",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.5600179676225261
+      },
+      {
+        "financingProvider": "GlobalEnvironmentFacility",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "Global Environment Facility",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.739823422197627
+      },
+      {
+        "financingProvider": "GlobalFund",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "Global Fund",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 1.0253000229400968
+      },
+      {
+        "financingProvider": "InternationalAtomicEnergyAgency",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "International Atomic Energy Agency",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 2.2702301357284282
+      },
+      {
+        "financingProvider": "InternationalFundForAgriculturalDevelopment",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "International Fund for Agricultural Development",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.3450310986258301
+      },
+      {
+        "financingProvider": "OPECFundForInternationalDevelopment",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "The OPEC Fund for International Development",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.8616926642670447
+      },
+      {
+        "financingProvider": "UnitedNationsDevelopmentCoordinationOffice",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "United Nations Development Coordination Office",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.29698201292950027
+      },
+      {
+        "financingProvider": "WorldFoodProgramme",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "World Food Programme",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 1.9143832801706424
+      },
+      {
+        "financingProvider": "WorldHealthOrganization",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "World Health Organization",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.6125001349877431
+      },
+      {
+        "financingProvider": "country/AUS",
+        "financingProvider_code": "AUS",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Australia",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 2.5042416663891736
+      },
+      {
+        "financingProvider": "country/CZE",
+        "financingProvider_code": "CZE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Czech Republic",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 5.454006175849179
+      },
+      {
+        "financingProvider": "country/DEU",
+        "financingProvider_code": "DEU",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Germany",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.2115791804736119
+      },
+      {
+        "financingProvider": "country/DNK",
+        "financingProvider_code": "DNK",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Denmark",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.27861755162023866
+      },
+      {
+        "financingProvider": "country/EST",
+        "financingProvider_code": "EST",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Estonia",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 80.04612636024038
+      },
+      {
+        "financingProvider": "country/HUN",
+        "financingProvider_code": "HUN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Hungary",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 1.122706170819048
+      },
+      {
+        "financingProvider": "country/IRL",
+        "financingProvider_code": "IRL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Ireland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.5064269020382883
+      },
+      {
+        "financingProvider": "country/ISL",
+        "financingProvider_code": "ISL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Iceland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 1.1959841163409768
+      },
+      {
+        "financingProvider": "country/ISR",
+        "financingProvider_code": "ISR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Israel",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 2.505888832401288
+      },
+      {
+        "financingProvider": "country/ITA",
+        "financingProvider_code": "ITA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Italy",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.32962702411086053
+      },
+      {
+        "financingProvider": "country/KOR",
+        "financingProvider_code": "KOR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "South Korea",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.5878597494034977
+      },
+      {
+        "financingProvider": "country/PRT",
+        "financingProvider_code": "PRT",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Portugal",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 0.7822113874639187
+      },
+      {
+        "financingProvider": "country/QAT",
+        "financingProvider_code": "QAT",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Qatar",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 85.01251564455569
+      },
+      {
+        "financingProvider": "country/ROU",
+        "financingProvider_code": "ROU",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Romania",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Change in official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2019/2022",
+        "unit": "RelativeChange",
+        "unit_label": "Relative change",
+        "value": 15.935149654643132
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-25T05:47:18Z",
+      "revision": 1,
+      "version": "cv_721afe5c80a76101a91cd0ce7ed99a25"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "country/QAT",
+          "country/EST",
+          "country/ROU",
+          "country/CZE",
+          "country/ISR",
+          "country/AUS",
+          "InternationalAtomicEnergyAgency",
+          "WorldFoodProgramme",
+          "country/ISL",
+          "country/HUN",
+          "GlobalFund",
+          "OPECFundForInternationalDevelopment",
+          "country/PRT",
+          "GlobalEnvironmentFacility",
+          "WorldHealthOrganization",
+          "country/KOR",
+          "EuropeanUnionInstitutions",
+          "country/IRL",
+          "InternationalFundForAgriculturalDevelopment",
+          "country/ITA",
+          "UnitedNationsDevelopmentCoordinationOffice",
+          "country/DNK",
+          "CentralEmergencyResponseFund",
+          "country/DEU"
+        ],
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      },
+      "window": {
+        "end": "2019/2022",
+        "start": "2019/2022"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094",
+      "id": "spec_91fbbc91bc406359560d87f4f17d3094"
+    },
+    "version": "cv_721afe5c80a76101a91cd0ce7ed99a25"
+  },
+  "title": "Aid by donor (24 largest of 57 in 2019/2022)",
+  "warnings": [
+    {
+      "code": "members_left_out",
+      "detail": "Adaptation Fund with Kenya, Arab Bank for Economic Development in Africa with Kenya, Climate Investment Funds with Kenya, other multilaterals (DAC) with Kenya, Global Green Growth Institute with Kenya, and 20 more are left out, because they have no figure for the first year.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "AdaptationFund",
+              "label": "Adaptation Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "ArabBankForEconomicDevelopmentInAfrica",
+              "label": "Arab Bank for Economic Development in Africa"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "ClimateInvestmentFunds",
+              "label": "Climate Investment Funds"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "DACOtherMultilaterals",
+              "label": "other multilaterals (DAC)"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "GlobalGreenGrowthInstitute",
+              "label": "Global Green Growth Institute"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalBankForReconstructionAndDevelopment",
+              "label": "International Bank for Reconstruction and Development"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalCentreForGeneticEngineeringAndBiotechnology",
+              "label": "International Centre for Genetic Engineering and Biotechnology"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalTradeCentre",
+              "label": "International Trade Centre"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "IslamicDevelopmentBank",
+              "label": "Islamic Development Bank"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "JointSDGFund",
+              "label": "Joint SDG Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "PrivateInfrastructureDevelopmentGroup",
+              "label": "Private Infrastructure Development Group"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UNWomen",
+              "label": "United Nations Entity for Gender Equality and the Empowerment of Women"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsEnvironmentProgramme",
+              "label": "United Nations Environment Programme"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsIndustrialDevelopmentOrganization",
+              "label": "United Nations Industrial Development Organization"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsPeacebuildingFund",
+              "label": "United Nations Peacebuilding Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+              "label": "United Nations Regular Programme of Technical Assistance"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "WHOStrategicPreparednessAndResponsePlan",
+              "label": "WHO Strategic Preparedness and Response Plan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/AZE",
+              "label": "Azerbaijan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/CYP",
+              "label": "Republic of Cyprus"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/HRV",
+              "label": "Croatia"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 25,
+        "input": "in0",
+        "kind": "first_year_missing",
+        "members": [
+          {
+            "id": "AdaptationFund",
+            "label": "Adaptation Fund"
+          },
+          {
+            "id": "ArabBankForEconomicDevelopmentInAfrica",
+            "label": "Arab Bank for Economic Development in Africa"
+          },
+          {
+            "id": "ClimateInvestmentFunds",
+            "label": "Climate Investment Funds"
+          },
+          {
+            "id": "DACOtherMultilaterals",
+            "label": "other multilaterals (DAC)"
+          },
+          {
+            "id": "GlobalGreenGrowthInstitute",
+            "label": "Global Green Growth Institute"
+          },
+          {
+            "id": "InternationalBankForReconstructionAndDevelopment",
+            "label": "International Bank for Reconstruction and Development"
+          },
+          {
+            "id": "InternationalCentreForGeneticEngineeringAndBiotechnology",
+            "label": "International Centre for Genetic Engineering and Biotechnology"
+          },
+          {
+            "id": "InternationalTradeCentre",
+            "label": "International Trade Centre"
+          },
+          {
+            "id": "IslamicDevelopmentBank",
+            "label": "Islamic Development Bank"
+          },
+          {
+            "id": "JointSDGFund",
+            "label": "Joint SDG Fund"
+          },
+          {
+            "id": "PrivateInfrastructureDevelopmentGroup",
+            "label": "Private Infrastructure Development Group"
+          },
+          {
+            "id": "UNWomen",
+            "label": "United Nations Entity for Gender Equality and the Empowerment of Women"
+          },
+          {
+            "id": "UnitedNationsEnvironmentProgramme",
+            "label": "United Nations Environment Programme"
+          },
+          {
+            "id": "UnitedNationsIndustrialDevelopmentOrganization",
+            "label": "United Nations Industrial Development Organization"
+          },
+          {
+            "id": "UnitedNationsPeacebuildingFund",
+            "label": "United Nations Peacebuilding Fund"
+          },
+          {
+            "id": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+            "label": "United Nations Regular Programme of Technical Assistance"
+          },
+          {
+            "id": "WHOStrategicPreparednessAndResponsePlan",
+            "label": "WHO Strategic Preparedness and Response Plan"
+          },
+          {
+            "id": "country/AZE",
+            "label": "Azerbaijan"
+          },
+          {
+            "id": "country/CYP",
+            "label": "Republic of Cyprus"
+          },
+          {
+            "id": "country/HRV",
+            "label": "Croatia"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "members_left_out",
+      "detail": "Green Climate Fund with Kenya, IMF Concessional Trust Funds with Kenya, International Monetary Fund with Kenya, and Russia with Kenya are left out, because they have no figure for the last year.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "GreenClimateFund",
+              "label": "Green Climate Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "IMFConcessionalTrustFunds",
+              "label": "IMF Concessional Trust Funds"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalMonetaryFund",
+              "label": "International Monetary Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/RUS",
+              "label": "Russia"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 4,
+        "input": "in0",
+        "kind": "last_year_missing",
+        "members": [
+          {
+            "id": "GreenClimateFund",
+            "label": "Green Climate Fund"
+          },
+          {
+            "id": "IMFConcessionalTrustFunds",
+            "label": "IMF Concessional Trust Funds"
+          },
+          {
+            "id": "InternationalMonetaryFund",
+            "label": "International Monetary Fund"
+          },
+          {
+            "id": "country/RUS",
+            "label": "Russia"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "members_left_out",
+      "detail": "Nordic Development Fund with Kenya and Kuwait with Kenya are left out, because no change can be stated for them, as where a figure is zero or the figures change sign.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "NordicDevelopmentFund",
+              "label": "Nordic Development Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/KWT",
+              "label": "Kuwait"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 2,
+        "input": "in0",
+        "kind": "no_rate",
+        "members": [
+          {
+            "id": "NordicDevelopmentFund",
+            "label": "Nordic Development Fund"
+          },
+          {
+            "id": "country/KWT",
+            "label": "Kuwait"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "official_donors_read",
+      "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "inputs": [
+        "in0"
+      ],
+      "severity": "info"
+    },
+    {
+      "code": "not_kept",
+      "detail": "This component does not keep its version.",
+      "params": {
+        "expires_at": "2027-01-24T05:21:07Z",
+        "version": "cv_721afe5c80a76101a91cd0ce7ed99a25"
+      },
+      "severity": "warn"
+    }
+  ]
+}

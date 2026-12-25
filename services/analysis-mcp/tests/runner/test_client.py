@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
 from analysis_mcp.digest import header
 from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.digest.shared import DigestLists
@@ -117,7 +118,7 @@ class _Runner:
     from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
     response, and kept in `node_reads` alone. A `/v2` dataset read is kept in
     `v2_reads` and answers 404 `dataset_unknown`, as a dfo-apis that serves no `/v2`
-    dataset under the id (`analysis_mcp.runner.tree.bare_spec_refusal`), 200 when
+    dataset under the id (`analysis_mcp.runner.tree.v2_frames`), 200 when
     `v2_datasets` names the id, or `v2_answer` when it is set."""
 
     def __init__(
@@ -188,6 +189,24 @@ def _install(
         )
     )
     return runner
+
+
+def _refusing_derives() -> list[str]:
+    """Install a client of the `/v2` datasets that dfo-apis refuses, and return the path of
+    each request it sends."""
+    paths: list[str] = []
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        return problem_response("rate_limited")
+
+    client = LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(refuse, apis="http://apis.test"),
+        max_attempts=1,
+    )
+    derived_apis_holder.set(DerivedApis(client=client, max_rows=10, timeout_s=5.0))
+    return paths
 
 
 # The runner's `fix` for a pairing that matched no member, and the fix the tools
@@ -773,17 +792,6 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
                 upstream_trace={},
                 spec_id=_SPEC,
                 content_version=_CV,
-                dataset_content_version=_DATASET_CV,
-                v2_version=True,
-            ),
-            "derived_dataset_unavailable",
-            0,
-        ),
-        (
-            MaterialisationTrace(
-                upstream_trace={},
-                spec_id=_SPEC,
-                content_version=_CV,
                 dataset_content_version=_CV,
             ),
             "op_spec_invalid",
@@ -791,20 +799,18 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
         ),
         (OSError("storage unreachable"), "service_unavailable", 0),
     ],
-    ids=["v2-version", "v1-mint-unrecorded", "store-unread"],
+    ids=["v1-mint-unrecorded", "store-unread"],
 )
-async def test_a_frame_read_from_a_v2_version_refuses_before_any_call(
+async def test_a_frame_with_no_record_is_sent_unless_the_store_is_unread(
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     trace: MaterialisationTrace | Exception,
     code: str,
     calls: int,
 ) -> None:
-    """A frame the store holds with no mint record under a trace marking a `/v2`
-    version is one `get_data` read from that version, which the runner's route does
-    not read, so the verb refuses without a runner call; a failed read of the frame
-    refuses retryably. A v1 mint's frame whose record write failed names its dataset
-    pair without the mark, and goes to the runner as a v1 frame."""
+    """A v1 mint's frame whose record write failed names its dataset pair without the mark
+    of a `/v2` version, and goes to the runner as a v1 frame. A failed read of the frame
+    refuses retryably."""
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         if isinstance(trace, Exception):
@@ -906,21 +912,22 @@ def _lookup_cleared() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("_lookup_cleared")
-async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_refuses(
+async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_derived(
     store: InMemoryMaterialisationStore,
 ) -> None:
     """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
-    reaches no version 1 route. The verb refuses before the renderings lookup and any
-    runner call."""
+    reaches no version 1 route: neither the renderings lookup nor the runner."""
     facts = version_facts(_SPEC, _CV)
     paths = _naming_apis(
         _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
     )
     runner = _install(_problem(422, "op_spec_invalid"))
 
+    derived = _refusing_derives()
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    assert _structured(result)["code"] == "derived_dataset_unavailable"
+    assert _structured(result)["upstream_code"] == "rate_limited"
+    assert derived == [_V2_DATASETS + _SPEC]
     assert paths == []
     assert runner.requests == []
 
@@ -2871,24 +2878,25 @@ async def test_a_bare_spec_id_is_sent_as_its_spec_and_the_frame_it_read_is_recor
 
 
 @pytest.mark.parametrize("served", [True, False], ids=["v2-dataset", "v1-spec"])
-async def test_a_bare_spec_id_naming_a_v2_dataset_refuses_before_any_runner_call(
+async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call(
     store: InMemoryMaterialisationStore, served: bool
 ) -> None:
     """A bare `spec_id` dfo-apis serves as a `/v2` dataset is read by no runner Spec root,
-    so the verb refuses `derived_dataset_unavailable` and sends nothing; one it serves no
+    so the verb asks for its latest version and sends the runner nothing; one it serves no
     `/v2` dataset under goes to the runner as its Spec."""
     runner = _install(_reading_spec)
     if served:
         runner.v2_datasets.add(_SPEC)
+    derived = _refusing_derives()
     result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
 
     assert runner.v2_reads == [_V2_DATASETS + _SPEC]
     if served:
-        assert result.structured_content is not None
-        assert result.structured_content["code"] == "derived_dataset_unavailable"
-        assert result.structured_content["fix"] == {"spec_id": _SPEC}
+        assert _structured(result)["upstream_code"] == "rate_limited"
+        assert derived == [f"{_V2_DATASETS}{_SPEC}/versions"]
         assert runner.requests == []
     else:
+        assert derived == []
         assert result.is_error is False, _text(result)
         assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
@@ -2993,7 +3001,7 @@ async def test_a_bare_spec_id_route_6_places_outside_v2_goes_to_the_runner(
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_tree.bare_spec_refusal("spec_a/../b") is None
+    assert await runner_tree._is_v2_dataset("spec_a/../b") is False
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 

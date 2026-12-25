@@ -98,13 +98,17 @@ class FrameView:
             raw=dict(data),
         )
 
+    def series_dims(self) -> dict[str, Dimension]:
+        """The dimensions that name a series, by name."""
+        return {
+            name: d
+            for name, d in self.dimensions.items()
+            if not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
+        }
+
     def plural_dims(self) -> list[Dimension]:
         """The dimensions that name a series and hold more than one value."""
-        return [
-            d
-            for name, d in self.dimensions.items()
-            if d.total_count > 1 and not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
-        ]
+        return [d for d in self.series_dims().values() if d.total_count > 1]
 
     def determining(self) -> list[str]:
         """The plural dimensions holding one value per series, so each value names one

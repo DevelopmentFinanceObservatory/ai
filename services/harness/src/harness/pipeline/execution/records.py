@@ -30,7 +30,6 @@ from harness.pipeline.execution.outcomes import (
     StepEnding,
 )
 from harness.pipeline.surface.capabilities import ToolCapability
-from harness.pipeline.surface.frame_columns import FrameColumns
 from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import ProgressReport, ToolCallResult, ToolSurface
 from harness.plan.model.requirements import DatasetRequirement
@@ -62,9 +61,7 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
 
 
 # The id of the plan step whose tool call is in flight: set around the step's
-# own `_call` in `_run_step` (retries included), and around the
-# `resolve_anchor` call a group of rolling steps makes under its first step
-# (`_resolve_anchor`). This module has no notion of "recording" or
+# own `_call` in `_run_step` (retries included). This module has no notion of "recording" or
 # "conversation" -- a caller-side recorder for a served turn
 # (`evals.planner_entry.record._RecordingSurface`) reads it to leave a plan
 # step's calls out of its own records, since the step's ending reports them
@@ -168,19 +165,6 @@ def ms_since(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
 
 
-@dataclass(frozen=True, slots=True)
-class Anchored:
-    """The newest period of one group of rolling steps, as the run resolved it.
-
-    `columns` holds the columns of each retrieved frame of the group, by the
-    `spec_id` its retrieval was approved for, which the population of each of
-    the group's steps is spelled against.
-    """
-
-    result: AnchorResult
-    columns: dict[str, list[FrameColumns | None]]
-
-
 def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
     """Group `workflow`'s steps into the dependency levels their bindings state.
 
@@ -190,13 +174,24 @@ def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
     concurrently; within a level, steps keep the order `workflow.steps`
     gives them.
 
-    A rolling step also runs after every retrieval of its group
-    (`harness.pipeline.compilation.rolling.anchor_groups`), the ones it binds no frame from
-    included, since the newest period its years are written from is taken over
-    all of them.
+    The leads of a group of rolling steps
+    (`harness.pipeline.compilation.rolling.anchor_groups`) share one level, after every
+    retrieval of the group and every step any of them reads, since the group
+    stands on the earliest year their calls count from.
     """
     steps_by_id = {step.id: step for step in workflow.steps}
-    roots = {step_id: group.roots for group in anchor_groups(workflow) for step_id in group.steps}
+    together = {
+        step_id: (
+            *group.roots,
+            *(
+                binding.from_step
+                for lead in group.leads
+                for binding in steps_by_id[lead].bindings.values()
+            ),
+        )
+        for group in anchor_groups(workflow)
+        for step_id in group.leads
+    }
     level_of: dict[str, int] = {}
 
     def level(step_id: str) -> int:
@@ -207,7 +202,7 @@ def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
             f"a binding names step {step_id!r}, which the workflow does not hold"
         )
         after = [binding.from_step for binding in step.bindings.values()]
-        after.extend(roots.get(step_id, ()))
+        after.extend(together.get(step_id, ()))
         computed = 1 + max(level(earlier) for earlier in after) if after else 0
         level_of[step_id] = computed
         return computed
@@ -268,10 +263,10 @@ class HeldAnchor(StrictModel):
     """What a read of one group of rolling steps found, kept so a later read of the
     same group can stand on it without running its retrievals again.
 
-    `key` is `Run._group_key`: the group's population, and each retrieval's
-    tool, arguments, approved source and requirement, so it names the same
-    calls and checks whatever the steps are called. `result` is what
-    `resolve_anchor` answered, and `left_out` the entities each retrieval left
+    `key` is `Run._group_key`: the group's population, and the tool and arguments of
+    each step the read ran, with each retrieval's approved source and requirement,
+    so it names the same calls and checks whatever the steps are called. `result` is
+    the period the read found, and `left_out` the entities each retrieval left
     out, in the order of the group's `roots`, which the check of the steps
     narrowing to them reads (`Run._check_left_out_narrowings`).
     """
@@ -287,8 +282,8 @@ class AnchorRead:
 
     `steps` are the group's rolling steps (`harness.pipeline.compilation.rolling.AnchorGroup`),
     `planned` the newest period their literals state (`planned_anchor`) and
-    `result` what `resolve_anchor` answered over the group's retrievals, or
-    the stop its run would meet on one of them or on `resolve_anchor`.
+    `result` the period the group's leads count from, or the stop its run would
+    meet on a step the read ran for it.
     `held` is the read as a later `read_anchors` may be handed it, `None`
     when the group stopped.
     """

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx2
@@ -37,6 +37,7 @@ _PATCH_MEMBERS = frozenset(
         "text",
         "source",
         "items",
+        "layout",
         "published",
         "listed",
         "fix",
@@ -44,7 +45,7 @@ _PATCH_MEMBERS = frozenset(
     }
 )
 # The members of `ComponentPatch` null clears. The contract takes null for no other.
-_CLEARABLE_MEMBERS = frozenset({"view", "title", "text"})
+_CLEARABLE_MEMBERS = frozenset({"view", "title", "text", "layout"})
 _SELECT_MEMBERS = frozenset({"series", "limit", "intent"})
 
 
@@ -73,6 +74,56 @@ def _patch_refused(detail: str, pointer: str) -> PlatformError:
         detail=detail,
         pointer=pointer,
         retry_mode="correct_and_retry",
+    )
+
+
+# The members of the contract's `ComponentLayoutCardRequest`. A read may state more.
+_LAYOUT_MEMBERS = frozenset(
+    {"place", "width", "height", "plot_ratio", "bar_pitch", "rows_shown", "spare_height"}
+)
+_LAYOUT_PLACES = frozenset({"new_line", "beside", "below"})
+
+
+def carried_layout(
+    component: Mapping[str, Any], items: Sequence[object]
+) -> list[dict[str, Any]] | None:
+    """The layout of the page `component` for its new `items`, `None` when it has none.
+
+    The platform removes a page's layout when a patch changes its items and states no
+    layout, so the patch carries the stored one. A card the page keeps keeps its size, and
+    its place while it follows the card it followed before. Any other card starts a line,
+    and a new card is as wide as the page's widest.
+    """
+    layout, stored = component.get("layout"), component.get("items")
+    if not layout or not stored or len(layout) != len(stored):
+        return None
+    ids = [item["id"] if isinstance(item, Mapping) else item for item in stored]
+    cards = {
+        item: ({k: v for k, v in card.items() if k in _LAYOUT_MEMBERS}, before)
+        for item, card, before in zip(ids, layout, [None, *ids], strict=False)
+    }
+    new_card = {"width": max(card["width"] for card in layout)}
+    carried = []
+    for item, before in zip(items, [None, *items], strict=False):
+        card, followed = cards.get(item, (new_card, None))
+        stands = before == followed and card.get("place") in _LAYOUT_PLACES
+        carried.append({**card, "place": card["place"] if stands else "new_line"})
+    return carried
+
+
+def page_unread(exc: PlatformError) -> PlatformError:
+    """The refusal of a change to a page's items when its read failed with `exc`, which
+    another attempt may pass."""
+    return PlatformError(
+        status=exc.status,
+        code=None,
+        retryable=True,
+        detail=(
+            "Nothing was changed. The page could not be read, and changing its items "
+            "without that read would remove the layout its author gave it. Asking again "
+            "may work."
+        ),
+        retry_after_s=exc.retry_after_s,
     )
 
 

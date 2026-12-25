@@ -60,12 +60,11 @@ import httpx2
 import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis import versions
-from common.apis.derive import BuildTimedOut, DerivedVersion, build_derived
+from common.apis.derive import BuildTimedOut, derivation_of
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import dataset_ref_id
-from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail
@@ -514,22 +513,11 @@ def _trace(
         artifact_digest=artifact_digest,
         dataset_content_version=dataset.content_version,
         v2_version=True,
-        derivation=_derivation(facts),
+        derivation=derivation_of(facts),
         # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
         # frame-grammar cv_ is recorded for the store's content-version check.
         rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
     )
-
-
-def _derivation(facts: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What the version of a derived dataset states of how it was made, for its frame's trace
-    (`MaterialisationTrace.derivation`). `None` for a version of a base dataset, which names
-    no inputs."""
-    if not facts.get("inputs"):
-        return None
-    return {
-        name: facts[name] for name in ("inputs", "resolved_periods", "warnings") if facts.get(name)
-    }
 
 
 def _registered_or_refused(outcome: MaterialisationOutcome, *, ref: FrameRef) -> None:
@@ -862,53 +850,6 @@ async def _read_facts(
             await asyncio.gather(csv_fetch, return_exceptions=True)
 
 
-@dataclass(frozen=True, kw_only=True)
-class DerivedDatasetRead:
-    """The registered frame of a derived dataset's version, and the version as the derive
-    client read it."""
-
-    ref: FrameRef
-    version: DerivedVersion
-    role_keys: tuple[str, ...]
-    stat_var_count: int
-
-
-async def read_derived_dataset(
-    *, derive: Mapping[str, Any], read: Mapping[str, str], deadline: CallDeadline
-) -> DerivedDatasetRead | ToolResult:
-    """Build the dataset `derive` states (`common.apis.derive.build_derived`), whose inputs
-    are dataset ids and `read` the versions of them the caller read, and register the frame
-    of the version it built."""
-    client = get_client()
-    try:
-        with refusing():
-            version = await build_derived(
-                client,
-                derive,
-                read=read,
-                deadline=deadline.reserving(current_call_budget().post_mint_reserve_s),
-                sleep=sleep,
-            )
-        registered = await _read_facts(
-            client,
-            version.facts,
-            settings=current_settings(),
-            writer=current_writer(),
-            deadline=deadline,
-            place_types=False,
-        )
-    except Refused as refused:
-        return to_tool_result(refused.refusal)
-    except UpstreamError as exc:
-        return to_tool_result(refusal_for_v2_error(exc, tool="run_steps"))
-    return DerivedDatasetRead(
-        ref=registered.ref,
-        version=version,
-        role_keys=registered.role_keys,
-        stat_var_count=registered.stat_var_count,
-    )
-
-
 async def read_registered(
     *,
     client: UpstreamClient,
@@ -1140,82 +1081,4 @@ async def request_in_background(
         return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
     return background_result(
         spec_id=dataset_id, outcome="queued" if response.status_code == 202 else "minted"
-    )
-
-
-@dataclass(frozen=True, kw_only=True)
-class RootRead:
-    """A recorded root's current frame, which `read_recorded_root` registered in the
-    materialisation store: `frame` is the pair the store holds it under, and `dataset`
-    the version pair dfo-apis names it by."""
-
-    frame: FrameRef
-    dataset: FrameRef
-
-
-def recorded_asks(record: MintRecord) -> list[str]:
-    """What `record` asks of its dataset beyond its stored version: a `scope`, a sum
-    (`stat_vars`, from an `options.groupby`), a cut of party totals
-    (`without_party_totals`, the recorded option), and `columns` for recorded columns
-    other than the places' types. Empty for a root the latest
-    stored version, read with the places' types where it records them, stands for."""
-    asks: list[str] = []
-    if record.scope:
-        asks.append("scope")
-    if record.options.get("groupby") is not None:
-        asks.append("stat_vars")
-    if record.options.get("without_party_totals"):
-        asks.append("without_party_totals")
-    columns = record.options.get("columns") or ()
-    if not all(_is_type_column(str(name)) for name in columns):
-        asks.append("columns")
-    return asks
-
-
-# The column tokens and suffixes of the places' types and party cells a version's CSV
-# file holds (`with_place_types`).
-_TYPE_TOKENS = frozenset({"type", *KIND_COLUMNS})
-_TYPE_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
-
-
-def _is_type_column(name: str) -> bool:
-    return name in _TYPE_TOKENS or name.endswith(_TYPE_SUFFIXES)
-
-
-async def read_recorded_root(
-    record: MintRecord, *, deadline: CallDeadline
-) -> RootRead | VersionPending | ToolResult:
-    """Read the latest stored version of the dataset `record` names and register its
-    frame, with the places' types when `record` lists type columns, for a refresh or a
-    rolling replay of a card drawn from it.
-
-    A record that asks for more than the stored version (`recorded_asks`) refuses
-    `derived_dataset_unavailable` before any request. The version request waits as a
-    `get_data` call's does, and a job that has not ended by then answers
-    `VersionPending` without waiting further: the same read sent again later answers
-    from that job. A dataset dfo-apis has moved on answers under the dataset it names,
-    and the caller decides what a `RootRead.dataset` other than the record's means.
-    """
-    if asks := recorded_asks(record):
-        return to_tool_result(ToolRefusal.derived_dataset_unavailable(asks=asks))
-    dataset_id = record.dataset.spec_id
-    try:
-        facts, frame = await _read_frame(
-            get_client(),
-            dataset_id,
-            settings=current_settings(),
-            writer=current_writer(),
-            deadline=deadline,
-            place_types=bool(record.options.get("columns") or record.options.get("enrichment")),
-            follow_job=False,
-        )
-    except _Pending as pending:
-        return pending.pending
-    except Refused as refused:
-        return to_tool_result(refused.refusal)
-    except UpstreamError as exc:
-        return to_tool_result(refusal_for_v2_error(exc, tool="get_data"))
-    return RootRead(
-        frame=frame.ref,
-        dataset=FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"])),
     )

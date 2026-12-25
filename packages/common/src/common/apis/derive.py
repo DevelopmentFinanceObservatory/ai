@@ -64,6 +64,18 @@ DATASETS_ROUTE = "/v2/datasets"
 
 # The warning of a step that left members out of its rows.
 MEMBERS_LEFT_OUT = "members_left_out"
+# The warning of a value that adds up the rows of several reporting organisations.
+REPORTERS_SUMMED = "reporters_summed"
+# The warning of a result calculated from a later version of its data than the caller read. It
+# holds for one call, so a version's own warnings never state it.
+DATASET_MOVED = "dataset_moved"
+
+# The member of a derived version's facts that names the group totals its inputs were read
+# without, empty where they held none.
+PARTY_TOTALS_LEFT_OUT = "party_totals_left_out"
+
+_IATI = "dataset/InternationalAidTransparencyInitiative"
+_IATI_PUBLISHER = "provenance/IATI"
 
 # How close to its deadline a call ends for want of time. A timer may fire a clock tick early.
 _CLOCK_SLACK_S = 0.05
@@ -107,12 +119,16 @@ class InputVersion:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedWarning:
-    """A warning of the version. `params` holds the values it names."""
+    """A warning of the version. `params` holds the values it names. `inputs` names the inputs
+    of the calculation that carry the warning, which it passes on: the step and the input in
+    `params` are then names in the definition of that input. Empty for a warning of the
+    calculation's own build."""
 
     code: str
     severity: str | None
     detail: str | None
     params: Mapping[str, Any] = field(default_factory=dict)
+    inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -135,8 +151,8 @@ class MembersLeftOut:
 @dataclass(frozen=True, kw_only=True)
 class ResolvedPeriods:
     """What the relative periods of the steps resolved to: the latest `period`, the `rule`
-    that chose it, the series `left_out` for holding no value there, each by its input and
-    label, and the start of each growth that states none (`starts`, by step)."""
+    that chose it, the series `left_out` for holding no value there, each by its label and by
+    its input, `None` for a pair of two inputs, and the start of each growth that states none (`starts`, by step)."""
 
     period: str | None
     rule: str | None
@@ -146,7 +162,8 @@ class ResolvedPeriods:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedVersion:
-    """A built version of a derived dataset. `facts` is dfo-apis' whole answer, which holds
+    """A built version of a derived dataset. `members_left_out` is of its own steps, and none
+    that an input passed on. `facts` is dfo-apis' whole answer, which holds
     the sentence, series, coverage and citation where it states them."""
 
     dataset_id: str
@@ -182,11 +199,40 @@ class DerivedRows:
 
 @dataclass(frozen=True, kw_only=True)
 class PostedDerive:
-    """A stored calculation: its dataset, and the dataset each of its inputs names in the
-    stored definition, where dfo-apis has mapped a version 1 id to its own."""
+    """A stored calculation: its dataset, the dataset each of its inputs names in the
+    stored definition, where dfo-apis has mapped a version 1 id to its own, and the steps
+    that definition states, empty where it states none."""
 
     dataset_id: str
     inputs: Mapping[str, str]
+    steps: tuple[Mapping[str, Any], ...] = ()
+
+
+def reporters_summed(definition: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The warning, as version facts state one, that a total over the base dataset of
+    `definition` can count money twice: the International Aid Transparency Initiative's holds
+    the accounts of every reporting organisation. Empty for any other dataset, and for the
+    accounts of one organisation.
+
+    TODO: delete with its callers when a derived version states `reporters_summed`.
+    """
+    family = str(definition.get("family") or "").partition("@")[0]
+    source = (definition.get("facets") or {}).get("provenance")
+    one_publisher = isinstance(source, str) and source.startswith(_IATI_PUBLISHER)
+    if one_publisher or _IATI not in (family, source):
+        return []
+    detail = (
+        "This figure can add up transactions that several reporting organisations each report "
+        "in their own accounts. Money one of them passes to another can then be counted twice."
+    )
+    return [{"code": REPORTERS_SUMMED, "severity": "warn", "detail": detail}]
+
+
+def reads_parties_alone(facts: Mapping[str, Any]) -> bool:
+    """Whether the derived version with `facts` was computed without the group totals of each
+    provider or recipient its inputs leave unstated. One computed over them does not state so,
+    and its figures can count money twice."""
+    return PARTY_TOTALS_LEFT_OUT in facts
 
 
 async def build_derived(
@@ -297,9 +343,11 @@ async def post_derived(
     datasets = {name: text(bound) for name, bound in stated.items()}
     if datasets.keys() != derive["inputs"].keys() or None in datasets.values():
         raise AnswerUnusable("the stored calculation has other inputs than the one posted")
+    steps = definition.get("steps")
     return PostedDerive(
         dataset_id=dataset_id,
         inputs={name: bound for name, bound in datasets.items() if bound is not None},
+        steps=tuple(steps) if isinstance(steps, list) else (),
     )
 
 
@@ -318,6 +366,16 @@ def derived_version(
         raise AnswerUnusable("the version facts are outside the contract") from exc
 
 
+def derivation_of(facts: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the version `facts` states of a calculation says of how it was made, for its
+    frame's trace (`common.materialisation.trace.MaterialisationTrace.derivation`). `None`
+    for a version of a base dataset, which names no inputs."""
+    if not facts.get("inputs"):
+        return None
+    stated = ("inputs", "data_built_at", "resolved_periods", "warnings")
+    return {name: facts[name] for name in stated if facts.get(name)}
+
+
 def _version(
     facts: Mapping[str, Any], *, datasets: Mapping[str, str], read: Mapping[str, str]
 ) -> DerivedVersion:
@@ -330,6 +388,7 @@ def _version(
             severity=text(entry.get("severity")),
             detail=text(entry.get("detail")),
             params=entry.get("params") or {},
+            inputs=tuple(map(str, entry.get("inputs") or ())),
         )
         for entry in facts.get("warnings") or ()
     )
@@ -342,7 +401,9 @@ def _version(
         ),
         warnings=warnings,
         members_left_out=tuple(
-            _left_out(warning.params) for warning in warnings if warning.code == MEMBERS_LEFT_OUT
+            _left_out(warning.params)
+            for warning in warnings
+            if warning.code == MEMBERS_LEFT_OUT and not warning.inputs
         ),
         resolved_periods=_resolved_periods(facts.get("resolved_periods")),
         facts=facts,

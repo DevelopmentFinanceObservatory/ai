@@ -115,8 +115,8 @@ def card_summary(plan: Plan) -> str | None:
     retrievals it reads would name each ratio's numerator alone and lose the
     "share of", so the card shows its title only. A fact
     every retrieval shares, the basis, the years or the source, is stated
-    once at the head; a retrieval then reads by its sector and its parties,
-    or "the total" for its parties when it names no sector. `None` before
+    once at the head; a retrieval then reads by its concept and its parties,
+    or "the total" for its parties when it names no concept. `None` before
     compile.
     """
     shown = shown_plan(plan)
@@ -143,9 +143,9 @@ def card_summary(plan: Plan) -> str | None:
     if len(facts) == 1:
         (only,) = facts
         # A basis whose label holds a comma ("gross disbursements, current USD")
-        # closes it before the sector.
+        # closes it before the concept.
         comma = "," if "," in only.basis else ""
-        what = f"{only.basis}{comma} for {only.sector}" if only.sector else only.basis
+        what = f"{only.basis}{comma} for {only.concept}" if only.concept else only.basis
         return _sentence_case(", ".join(filter(None, [what, only.who, only.years, only.source])))
     shared_basis = len({fact.basis for fact in facts}) == 1
     shared_years = len({fact.years for fact in facts}) == 1
@@ -157,7 +157,7 @@ def card_summary(plan: Plan) -> str | None:
     ]
 
     def clause(fact: _Counted) -> str:
-        noun = fact.sector or (None if shared_basis else fact.basis) or "the total"
+        noun = fact.concept or (None if shared_basis else fact.basis) or "the total"
         return ", ".join(
             filter(
                 None,
@@ -199,10 +199,10 @@ def _reads_ratio(requirement: EvidenceRequirement, plan: Plan) -> bool:
 
 class _Counted(typing.NamedTuple):
     """What one retrieval counts, in words: the `basis` it is measured on, the
-    `sector` it covers, `who` it reads, the `years` it covers and its `source`."""
+    `concept` it covers within it, `who` it reads, the `years` it covers and its `source`."""
 
     basis: str
-    sector: str | None
+    concept: str | None
     who: str
     years: str
     source: str | None
@@ -212,8 +212,8 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     """What `requirement` counts, as `card_summary` states it.
 
     The basis is the one its basis decision chose, else its source's
-    `measure_label`, else the planner's `measure`; the sector the one its
-    sector decision governs (`_sector_concept`). The parties are those its
+    `measure_label`, else the planner's `measure`; the concept is what its source
+    covers (`_covered_concept`). The parties are those its
     source reads (`who`). The source is named by the tables Search says its
     figures are published in (`SelectedSource.published_tables`), else by its
     provenance label.
@@ -235,22 +235,20 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     provenance = (source.published_tables or source.provenance_label) if source else None
     return _Counted(
         basis=measure,
-        sector=_sector_concept(sector, source),
+        concept=_covered_concept(sector, source),
         who=who(requirement, plan),
         years=years,
         source=f"from the {provenance}" if provenance else None,
     )
 
 
-def _sector_concept(sector: Decision | None, source: SelectedSource | None) -> str | None:
-    """The sector a retrieval its `sector` decision governs counts, as `card_summary`
-    names it: Search's `concept_label` for its `source`, else the option the
-    decision holds, as Search labelled it; `None` where no sector decision governs."""
-    if sector is None:
-        return None
+def _covered_concept(sector: Decision | None, source: SelectedSource | None) -> str | None:
+    """What a retrieval covers within its measure, as `card_summary` names it: Search's
+    `concept_label` for its `source`, whether or not a decision settled it, else the
+    option its `sector` decision holds, as Search labelled it; `None` with neither."""
     if source is not None and source.concept_label is not None:
         return source.concept_label
-    return sector.chosen
+    return sector.chosen if sector is not None else None
 
 
 def who(

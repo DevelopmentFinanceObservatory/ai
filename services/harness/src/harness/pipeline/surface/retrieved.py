@@ -9,8 +9,11 @@ retrieval reads it through `parse_retrieved`:
 - the columns the frame names, each with its flow axis, come from `version.dimensions`;
 - the dataset the version belongs to is `version.dataset.id`, which the evidence check
   compares with the approved dataset id;
-- the date the data was retrieved is `version.built_at`;
-- the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
+- the date the data was retrieved is `version.data_built_at` (`Retrieved.data_date`);
+- the citation is `version.citation`, and the sources behind it are `version.trace.sources`;
+- the calculation the version was built by, where it is one, is `derived`. A derived version's
+  facts state no citation or dimensions, so the result's `derived` states them, from the
+  version of the dataset it was made from, and `Retrieved` reads them as the version's own.
 
 A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
 stored lineage holds version results once its conversation loads: the load converts each
@@ -23,12 +26,13 @@ shape.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
+from common.apis.definition_roles import word_of
 from common.apis.held_back import held_back_runs_of
 from common.materialisation.frame_ref import FrameRef
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 class RetrievedError(ValueError):
@@ -44,13 +48,15 @@ class _Read(BaseModel):
 
 class RetrievedDimension(_Read):
     """One dimension a version names (`dimensions[]`): the frame column `name`, the flow
-    `axis` it sits on (`origin` or `destination`, `None` off a flow), and the `noun` a
-    role's places are called by, `{singular, plural}`. `noun` is kept as served:
+    `axis` it sits on (`origin` or `destination`, `None` off a flow), the `count` of its
+    distinct values, `None` where unstated, and the `noun` a role's places are called by,
+    `{singular, plural}`. `noun` is kept as served:
     `harness.cards.units.card.role_nouns` reads the forms it states and passes over
     anything else."""
 
     name: str
     axis: str | None = None
+    count: int | None = None
     noun: object = None
 
 
@@ -99,11 +105,15 @@ class RetrievedDataset(_Read):
 
 class RetrievedVersion(_Read):
     """The facts of the version `get_data` read (`VersionFacts` in dfo-apis' `/v2`
-    contract), as far as the harness reads them."""
+    contract), as far as the harness reads them. `inputs` names the version of each input
+    of a calculation, and is empty for a stored dataset. `data_built_at` is the oldest build
+    time of the stored data the version rests on, `None` where dfo-apis states none."""
 
     id: str
     dataset: RetrievedDataset
     built_at: datetime
+    data_built_at: datetime | None = None
+    inputs: Mapping[str, str] = Field(default_factory=dict)
     sentence: str | None = None
     coverage: RetrievedCoverage = RetrievedCoverage()
     series_total: int | None = None
@@ -113,16 +123,113 @@ class RetrievedVersion(_Read):
     warnings: tuple[Mapping[str, Any], ...] = ()
 
 
+# The members of the `aggregate` step that `get_data` posts for a sum or a breakdown. Any other member changes what
+# the step computes.
+_SUM_MEMBERS = frozenset({"as", "op", "operation", "input", "by", "allow_sparse"})
+
+
+class RetrievedInput(_Read):
+    """One dataset a calculation reads (`derived.inputs[]`)."""
+
+    dataset_id: str
+
+
+class SummedDataset(_Read):
+    """A dataset added up by one step: its id, the roles the sum keeps apart (`by`), and
+    each code system it is broken down by with the level its codes roll up to
+    (`breakdowns`). A sum that keeps nothing apart names `period` in `by`. `added_up` counts
+    the members the sum adds up on each role outside `by`, by the role's word, for the roles
+    whose count the result states."""
+
+    spec_id: str
+    by: frozenset[str]
+    breakdowns: frozenset[tuple[str, int]] = frozenset()
+    added_up: Mapping[str, int] = Field(default_factory=dict)
+
+
+class RetrievedCalculation(_Read):
+    """The calculation a version was built by (`derived`): the datasets it reads, the steps
+    its stored definition states, and the roles of the dataset a sum does not keep apart
+    (`added_up`). A result that states no steps shows no operation."""
+
+    inputs: tuple[RetrievedInput, ...] = ()
+    steps: tuple[Mapping[str, Any], ...] = ()
+    added_up: tuple[RetrievedDimension, ...] = ()
+
+    @property
+    def summed(self) -> SummedDataset | None:
+        """The one dataset this calculation adds up, whole or within each code of a
+        breakdown, as `get_data` asks for a sum and for a `breakdown`. `None` for any other
+        calculation: one with several inputs or steps, another operation, or a step with a
+        member neither states, such as a filter or a period."""
+        if len(self.inputs) != 1 or len(self.steps) != 1:
+            return None
+        (source,), (step,) = self.inputs, self.steps
+        by = step.get("by")
+        if (
+            (step.get("op"), step.get("operation")) != ("aggregate", "sum")
+            or not step.keys() <= _SUM_MEMBERS
+            or not isinstance(by, list | tuple)
+        ):
+            return None
+        roles: set[str] = set()
+        breakdowns: set[tuple[str, int]] = set()
+        for column in by:
+            match column:
+                case str():
+                    roles.add(column)
+                case {"role": str(system), "level": int(level), **rest} if not rest:
+                    breakdowns.add((system, level))
+                case _:
+                    return None
+        return SummedDataset(
+            spec_id=source.dataset_id,
+            by=frozenset(roles),
+            breakdowns=frozenset(breakdowns),
+            added_up={
+                word_of(role.name): role.count for role in self.added_up if role.count is not None
+            },
+        )
+
+
 class Retrieved(_Read):
     """A successful `get_data` result: the version it read, the pair its frame is held
-    under, the frame's role keys and distinct StatVar count, and the label of each place
-    the retrieval named (`entity_labels`, by ref)."""
+    under, the frame's role keys and distinct StatVar count, the label of each place the
+    retrieval named (`entity_labels`, by ref), and the calculation the version was built by
+    (`derived`), `None` for a stored dataset read as it stands."""
 
     version: RetrievedVersion
     frame_ref: FrameRef
     role_keys: tuple[str, ...]
     stat_var_count: int
     entity_labels: Mapping[str, str] = Field(default_factory=dict)
+    derived: RetrievedCalculation | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _described_by_its_source(cls, body: Any) -> Any:
+        """`body` with the citation and dimensions its `derived` states on its version,
+        where the version's facts state none."""
+        if not isinstance(body, Mapping):
+            return body
+        version, derived = body.get("version"), body.get("derived")
+        if not isinstance(version, Mapping) or not isinstance(derived, Mapping):
+            return body
+        stated = {
+            key: derived[key]
+            for key in ("citation", "dimensions")
+            if derived.get(key) and not version.get(key)
+        }
+        return {**body, "version": {**version, **stated}}
+
+    @property
+    def data_date(self) -> date | None:
+        """The day the data was retrieved: that of the oldest stored data the version rests
+        on. A stored dataset that states none is as old as its version. `None` for a
+        calculation that states none, whose own `built_at` is the day it was run."""
+        version = self.version
+        built = version.data_built_at or (None if version.inputs else version.built_at)
+        return None if built is None else built.date()
 
     @property
     def version_ref(self) -> FrameRef:

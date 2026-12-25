@@ -3,8 +3,7 @@ name: Deploy v2
 # Runs ci.yml on every push to v2, then calls build-deploy.yml with the `v2`
 # GitHub Environment once it passes. build-deploy.yml deploys when the commit
 # the service serves lacks a change to a file the image or the deploy steps
-# use, and skips otherwise, as deploy-dev.yml explains. The recipe gate runs
-# against the v2 environment's JOB_DATASETS_REFERENCE_GATE job.
+# use, and skips otherwise, as deploy-dev.yml explains.
 #
 # The repository variable DEPLOY_V2 switches the deploy on. A repository
 # admin sets it to `true` once the `v2` GitHub Environment holds its vars and

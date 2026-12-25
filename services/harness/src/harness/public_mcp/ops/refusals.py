@@ -171,6 +171,34 @@ _UNHELD_DEFINITION = Row(
 )
 _LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
 _UNHELD_FRAME = Row(template=_LOST, sends="frame_not_held", retry_mode=RetryMode.CORRECT_AND_RETRY)
+# dfo-apis no longer serves the dataset version a frame was read from.
+_GONE_VERSIONS: dict[str, str | Row] = {
+    "version_expired": (
+        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
+    ),
+    # `version_withdrawn` states the action `stop`, where a corrected version stands.
+    "version_replaced": Row(
+        template=(
+            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
+            f"stands in its place. {_FETCH_AGAIN}"
+        ),
+        sends="snapshot_revoked",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    "version_withdrawn": (
+        "The data behind a frame passed to {name} was withdrawn, so it cannot be used. "
+        "Search again for another source of the data."
+    ),
+}
+# Each way past a figure that counts amounts twice answers another question.
+_ASK_WHICH = "When the question does not say which it wants, ask the user."
+
+
+def _wrong_figure(template: str) -> Row:
+    """The row of a calculation that is well formed and whose figure would be wrong."""
+    return Row(template=template, sends="op_spec_invalid", retry_mode=RetryMode.CORRECT_AND_RETRY)
+
+
 _BUSY = "The service behind {name} is busy or out of reach. {retry}"
 _UNVOUCHED = Row(
     template=(
@@ -298,23 +326,19 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     "skill_resource_not_found": "The skill publishes no file at this path.",
     "rollup_not_summable": "The data does not add up across the groups asked for.",
     "open_role_unavailable": _DEFINITION,
-    "derived_dataset_unavailable": (
-        "{name} asked for a sum, a breakdown, a cut of totals or a changed scope, which "
-        "needs a derived dataset this deployment cannot build yet. Call get_data with the "
-        "spec_id alone to read the dataset as stored."
-    ),
 }
 
 _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     "derived_dataset_unavailable": Row(
         template=(
-            "A dataset or frame passed to {name} is a stored dataset version, and this "
-            "deployment cannot compute steps over one yet. Read its values with get_data "
-            "or describe."
+            "One frame passed to {name} was fetched the earlier way, and no calculation "
+            "reads it beside a newer one. Search for its data again, call get_data on what "
+            "the search finds, repeat the steps made on it, and pass the new frame."
         ),
-        data=("spec_id", "content_version"),
+        data=("spec_id",),
     ),
+    **_GONE_VERSIONS,
     **_common(
         "service_unavailable",
         "timeout",
@@ -360,6 +384,15 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "frame_too_large": (
         "The result of {name} is too large to store. Filter the frame first, or group by "
         "fewer columns."
+    ),
+    "calculation_too_long": Row(
+        template=(
+            "The calculation of {name}, with the steps behind the frames it reads, is longer "
+            "than one result can hold. Start from data get_data returns already summed, for "
+            "the places and years needed, so that fewer steps stand behind each frame."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
     ),
     "unit_heterogeneous": Row(
         template=(
@@ -493,6 +526,30 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "rolling_anchor_unresolved": (
         "The latest period the window counts from is not established. Name the window's years."
     ),
+    "period_ends_before_it_starts": Row(
+        template=(
+            "The window of {name} ends before it starts, counted from the latest year the data "
+            "holds. Change its first or last year, then repeat the call."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
+    # The code registry defines none of these three for a caller of a tool.
+    "series_counted_twice": _wrong_figure(
+        "Some of the series {name} would add cover the same amounts, so the figure would count "
+        "them twice. Use the series that includes the others alone, or the ones inside it "
+        f"without it. {_ASK_WHICH}"
+    ),
+    "stock_added_over_years": _wrong_figure(
+        "The values are amounts at one date, such as a debt owed at the end of a year, so "
+        "adding years counts the same money again. Read one year, or call growth for the "
+        f"change between two. {_ASK_WHICH}"
+    ),
+    "share_part_outside": _wrong_figure(
+        "The whole {name} divides by does not include the part, so the result would be no "
+        "share. Pass a whole that includes the part, or ask share_of for the ratio of the two "
+        'with operation "quotient".'
+    ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."
     ),
@@ -616,22 +673,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     ),
     # The `/v2` component and version routes, which `V2_COMPONENTS_ENABLED` sends to: each
     # code their contract lists, and the codes presentation-mcp states for them itself.
-    "version_expired": (
-        f"The data behind a frame passed to {{name}} is no longer stored. {_FETCH_AGAIN}"
-    ),
-    # `version_withdrawn` states the action `stop`, where a corrected version stands.
-    "version_replaced": Row(
-        template=(
-            f"The data behind a frame passed to {{name}} was withdrawn and a corrected version "
-            f"stands in its place. {_FETCH_AGAIN}"
-        ),
-        sends="snapshot_revoked",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-    ),
-    "version_withdrawn": (
-        "The data behind a frame passed to {name} was withdrawn, so it cannot be drawn. "
-        "Search again for another source of the data."
-    ),
+    **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,
     "dataset_not_carried_over": _UNHELD_DEFINITION,
@@ -840,20 +882,14 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out yet, "
-            "in time or because the data service is not ready. {retry}"
+            "The latest period of the data this chart shows could not be worked out yet. {retry}"
         )
     ),
     ("write_component", "rolling_replay_refused"): Row(
         template=(
-            "The latest period of the series this chart shows could not be worked out, so "
-            "{name} did not draw it."
-        )
-    ),
-    ("write_component", "rolling_replay_not_configured"): Row(
-        template=(
-            "This deployment cannot work out the latest period of the series a chart shows, "
-            "so {name} did not draw it."
+            "This data was computed the earlier way, and its latest period does not hold for "
+            "the series this chart shows. Search for the data again, call get_data on what the "
+            "search finds, run the steps again on it, then pass that frame to {name}."
         )
     ),
     ("write_component", "title_quotes_rolling_period"): Row(

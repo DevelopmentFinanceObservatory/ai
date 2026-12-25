@@ -32,9 +32,11 @@ frame names no file and its root pins none. A `spec_` pair neither the store nor
 sent as a version read with no columns, and an INFO line names the pair, unless it is
 a frame of a dfo-apis `/v2` dataset version, held in the store or served by dfo-apis
 (`RecordVerdict.version`, `common.materialisation.stores.holder.frame_mint_record`),
-which refuses `derived_dataset_unavailable`, since the runner reads version 1 frames alone: a canonical
-frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
-hold, which the runner client reads as the frame not held. Every other verdict of the
+since the runner reads version 1 frames alone. `v2_frames` finds the calls that read
+those, which are computed as derived datasets (`analysis_mcp.derive.run`), and refuses a
+call that reads a frame of each kind. An anchor over one refuses
+`derived_dataset_unavailable`. A canonical frame's pair is its own dataset version, and
+dfo-apis refuses any other pair it does not hold, which the runner client reads as the frame not held. Every other verdict of the
 record read (`common.materialisation.records.record_verdict.Verdict`) refuses as `_refused` says: a record that
 does not decode `frame_integrity_failed`, a frame whose file dfo-apis does not serve
 `frame_expired` saying `get_data` returns a new frame_ref (`ToolRefusal.frame_file_gone`),
@@ -48,9 +50,8 @@ at its newest version. With no `rendering` it takes the enrichment columns the
 dataset's roles need (dfo-apis `analysis_roots.enrichment_columns`), the columns
 the public `get_data` adds, so its root record, and the `ops_` id of a call over
 it, are those of the same call over the frame `get_data` returns. A bare
-`spec_id` argument that names a dfo-apis `/v2` dataset refuses
-`derived_dataset_unavailable` before any runner call (`bare_spec_refusal`); any other is
-held in the op-spec as `newest_ref`, a pair naming no
+`spec_id` argument that names a dfo-apis `/v2` dataset is read by the derive
+(`v2_frames`); any other is held in the op-spec as `newest_ref`, a pair naming no
 version, and `verb_tree` sends its Spec root in its place (`replaced`). A frame
 fetched again after the runner lost it is the Spec root of the rendering its mint
 record states, pinning no file, since the newest version may link another. A frame
@@ -94,7 +95,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any
@@ -220,11 +221,60 @@ _NOT_A_V2_DATASET = frozenset(
 )
 
 
-async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
-    """The refusal of a bare `spec_id` argument that names a dfo-apis `/v2` dataset,
-    which the runner's Spec root does not read (`_V2_DATASET_PATH`); `None` only when
-    route 6 says the id is no `/v2` dataset (`_NOT_A_V2_DATASET`, or a 308 to the
-    dataset an identity version 1 id maps to), so it goes to the runner as a Spec root.
+@dataclass(frozen=True, kw_only=True)
+class V2Frames:
+    """The frames of a call that reads `/v2` datasets alone, by the pair its op-spec holds:
+    the dataset version each was read from, `None` for a bare dataset id."""
+
+    versions: Mapping[Pair, FrameRef | None]
+
+
+async def v2_frames(
+    op_spec: OpSpecVariant,
+    *,
+    newest: Collection[str],
+    results: Collection[FrameRef] = (),
+) -> V2Frames | ToolRefusal | None:
+    """The `/v2` frames `op_spec` reads, those of `results` aside, which other verbs of the
+    same calculation give, `None` for a call over version 1 frames alone, which
+    the runner computes, or a refusal: one frame of each kind, which no service computes
+    over, or a bare id of `newest` that could not be placed."""
+    versions: dict[Pair, FrameRef | None] = {}
+    older: list[FrameRef] = []
+    unread: ToolRefusal | None = None
+    for _, ref in op_spec:
+        if not isinstance(ref, FrameRef) or ref in results:
+            continue
+        pair = (ref.spec_id, ref.content_version)
+        if ref.spec_id in newest and ref == newest_ref(ref.spec_id):
+            placed = await _is_v2_dataset(ref.spec_id)
+            if isinstance(placed, ToolRefusal):
+                return placed
+            version = None
+        elif ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
+            read = await frame_verdict(*pair, logger=logger)
+            unread = unread or _refused(ref, read, rebuilding=False)
+            version = read.version
+            placed = version is not None
+        else:
+            version, placed = None, False
+        if placed:
+            versions[pair] = version
+        else:
+            older.append(ref)
+    if versions and older:
+        # A frame whose record could not be read is not known to be of the earlier kind.
+        return unread or ToolRefusal.frames_of_two_kinds(
+            spec_id=older[0].spec_id, bare=older[0].spec_id in newest
+        )
+    return V2Frames(versions=versions) if versions else None
+
+
+async def _is_v2_dataset(spec_id: str) -> bool | ToolRefusal:
+    """Whether a bare `spec_id` argument names a dfo-apis `/v2` dataset
+    (`_V2_DATASET_PATH`). It does not only when route 6 says so (`_NOT_A_V2_DATASET`, or
+    a 308 to the dataset an identity version 1 id maps to), and then goes to the runner as
+    a Spec root.
 
     Any other answer refuses: a read that got no answer, a 429 or 5xx retryably, an
     answer with no problem code, such as the 404 of a dfo-apis that mounts no `/v2`
@@ -236,9 +286,9 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         return answer
     status = answer.status_code
     if status == HTTPStatus.OK:
-        return ToolRefusal.derived_dataset_unavailable(spec_id=spec_id)
+        return True
     if status == HTTPStatus.PERMANENT_REDIRECT:
-        return None
+        return False
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )
@@ -250,7 +300,7 @@ async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
         stated = problem_json(answer) or {}
         code, detail = text(stated.get("code")), text(stated.get("detail"))
     if (status, code) in _NOT_A_V2_DATASET:
-        return None
+        return False
     transient = (
         problem.retryable
         if problem is not None
@@ -320,10 +370,6 @@ async def spec_root(
     read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
     if (refusal := _refused(ref, read, rebuilding=True)) is not None:
         return refusal
-    if read.version is not None:
-        return ToolRefusal.derived_dataset_unavailable(
-            spec_id=ref.spec_id, content_version=ref.content_version
-        )
     if read.record is None:
         # Neither the store nor dfo-apis names the pair (`Verdict.SEND_AS_GIVEN`): it is
         # held nowhere, and a Spec root of another rendering holds other rows.

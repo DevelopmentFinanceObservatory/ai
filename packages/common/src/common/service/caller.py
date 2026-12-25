@@ -101,12 +101,10 @@ CONVERSATION_CALLER = re.compile(r"conversation:[0-9a-f]{32}")
 SURFACE_HEADER = "x-dfo-surface"
 MCP_SURFACE = "mcp"
 STUDIO_SURFACE = "studio"
-# A share the website shows, refreshed through the harness's live refresh route.
-WEBSITE_SURFACE = "website"
 
 # The surfaces shared work may name, each one dfo-apis accepts in
 # `SURFACE_HEADER` (`dfo_platform.caller.DeliverySurface`).
-SHARED_SURFACES = frozenset({STUDIO_SURFACE, WEBSITE_SURFACE, MCP_SURFACE})
+SHARED_SURFACES = frozenset({STUDIO_SURFACE, MCP_SURFACE})
 
 # Sent beside `CALLER_PRINCIPAL_HEADER` for a `WEBSITE_CALLER`: the MCP client's
 # `User-Agent` (`current_user_agent`). Distinct from x-dfo-client, which carries a

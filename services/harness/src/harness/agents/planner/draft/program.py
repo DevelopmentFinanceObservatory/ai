@@ -86,8 +86,11 @@ def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
         return None
     try:
         return Draft.model_validate(held["draft"])
-    except (KeyError, TypeError, ValueError):
-        logger.exception("the program stored for plan %s cannot be read", plan.version)
+    except (KeyError, TypeError, ValueError) as exc:
+        # The type alone: the error's words quote the stored program.
+        logger.error(
+            "the program stored for plan %s cannot be read: %s", plan.version, type(exc).__name__
+        )
         return None
 
 
@@ -144,10 +147,9 @@ def repinned_program(
         pin = requirement.get("source_spec_id")
         if step is None or step.op is not Op.READ or not pin:
             logger.error(
-                "plan %s revised in code: requirement %s names no read of its program, "
+                "plan %s revised in code: a requirement names no read of its program, "
                 "which is dropped",
                 revised.version,
-                requirement.get("id"),
             )
             drop_program(state)
             return
@@ -228,6 +230,7 @@ OPTIONAL_ORDER = (
     "across",
     "from_",
     "to",
+    "last",
     "by",
     "over",
     "n",

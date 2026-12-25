@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -16,13 +16,6 @@ class FramePair:
         return {"spec_id": self.spec_id, "content_version": self.content_version}
 
 
-# How a stored version was rendered: `plain` for a raw version, `groupby` for a
-# collapse whose `groupby` apis recorded, `without_party_totals` for a frame cut of
-# the group totals of its open party roles and not summed, `not_recorded` for a derived
-# version whose options apis recorded none of.
-VersionRendering = Literal["plain", "groupby", "without_party_totals", "not_recorded"]
-
-
 @dataclass(frozen=True)
 class PlaceListing:
     """The places route 7 lists for a role: its `items`, whether `more` were listed than
@@ -32,28 +25,6 @@ class PlaceListing:
     items: list[dict[str, Any]]
     more: bool
     partial: bool
-
-
-@dataclass(frozen=True)
-class DatasetVersion:
-    """One stored version of a dataset. `base_content_version` names the raw
-    version a derived version (a groupby collapse, a party-totals cut, or both) was
-    built from, else `None`. `groupby` is the mint request's `options.groupby` that
-    made the collapse, set exactly when `rendering` is `groupby`.
-    `without_party_totals` is true when the version's frame leaves out the group totals
-    of its open party roles: on every `without_party_totals` rendering, and on a
-    `groupby` one that summed such a frame.
-
-    `enrichment_stamp` is the stamp a file of this version holding party-kind cells
-    carries: the answering code index's digest when the version's frame holds a party
-    role, and `None` when it holds none, or when apis lists no stamp on its versions."""
-
-    content_version: str
-    base_content_version: str | None
-    rendering: VersionRendering
-    groupby: Mapping[str, Any] | None
-    without_party_totals: bool = False
-    enrichment_stamp: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,16 +76,6 @@ type RefreshResult = Current | Moved | Pending
 
 
 @dataclass(frozen=True)
-class ComponentRead:
-    """A component revision as apis stores it. `frame_ref` is the stored
-    intent's frame, `None` for a revision with no frame. `body` is the answer
-    untouched."""
-
-    frame_ref: FramePair | None
-    body: dict[str, Any]
-
-
-@dataclass(frozen=True)
 class StatedScopeEntry:
     """One scope option a text states (`StatedScopeReading.entries`): its axis, its
     option and the words of the text it was read from."""
@@ -145,14 +106,3 @@ class StatedScopeReading:
     mentions: tuple[str, ...]
     named_years: tuple[int, ...] = ()
     projection: bool = False
-
-
-@dataclass
-class RenderDataStream:
-    """An open render data response. `chunks` is single use and ends with the
-    `stream_render_data` block."""
-
-    content_type: str | None
-    content_disposition: str | None
-    content_length: int | None
-    chunks: AsyncIterator[bytes]

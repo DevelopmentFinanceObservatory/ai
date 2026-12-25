@@ -52,6 +52,7 @@ from harness.pipeline.execution.ledger import (
     RunStatus,
     idempotency_key,
 )
+from harness.pipeline.execution.outcomes import StepRecord
 from harness.pipeline.surface.context import current_conversation_key, ledger_conversation_id
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.model.asks import AskBreakdown
@@ -488,7 +489,7 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     [
         ("capability_unavailable", False),
         ("member_not_resolvable", True),
-        ("derived_dataset_unavailable", False),
+        ("derived_dataset_unavailable", True),
         ("place_levels_mixed", False),
         ("internal_error", False),
     ],
@@ -963,6 +964,43 @@ def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bo
     shown = [line for line in kept if line]
     assert shown == lines[: len(shown)]
     assert last == f"{100 - len(shown)} more lines are left out."
+
+
+@pytest.mark.parametrize("rows", [3, 100], ids=["within-the-bound", "past-the-bound"])
+@pytest.mark.parametrize("listed", [True, False], ids=["digest-lists-it", "digest-lacks-it"])
+def test_a_steps_cautions_are_handed_back_whatever_its_digest_loses(
+    rows: int, listed: bool
+) -> None:
+    """A digest gives its cautions after its list, where the bound cuts it. The hand-back
+    takes them from the step's record and gives each once, before the digest."""
+    cautions = [f"Caution {i}: {'some countries have no figures ' * 8}" for i in range(3)]
+    first = "Growth of aid by country."
+    block = ["", "warnings:", *(f"  - {each}" for each in cautions)] if listed else []
+    lines = [first, "", *(f"  Country {i}: {i}.5%" for i in range(rows)), *block, "", "Cite as X"]
+    record = StepRecord.model_validate(
+        {
+            "step_id": "s1",
+            "tool": {"server": "analysis-mcp", "name": "growth"},
+            "attempts": 1,
+            "frame_ref": {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32},
+            "digest": "\n".join(lines),
+            "warnings": [
+                *({"code": "members_left_out", "severity": "warn", "message": m} for m in cautions),
+                {"code": "retrieval_score_weak", "severity": "info", "message": "internal"},
+            ],
+        }
+    )
+    stored = StepSummary.of(json.loads(json.dumps(StepSummary.of_record(record)._asdict())))
+
+    [handed] = HandBack(refuses_to_describe, summaries=[stored]).listing({}, None)["step_summaries"]
+
+    assert [handed.count(caution) for caution in cautions] == [1, 1, 1]
+    assert handed.count("warnings:") == 1
+    assert "internal" not in handed
+    rest = handed.replace("\n".join(["warnings:", *(f"  - {each}" for each in cautions)]), "")
+    assert first in rest
+    assert len(rest.strip()) <= _CAP
+    assert ("left out." in rest) is (rows == 100)
 
 
 def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> None:

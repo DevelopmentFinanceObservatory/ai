@@ -375,8 +375,8 @@ def source_of_answer(
     measure it serves with the other measures it offers (`elected_measure`), and the
     label of the provider option its scope alternatives hold active (`provider_counted`).
     Its `measure_label` is the label of its measure name (`measure_label`), and its
-    `concept_label` the concept an active scope option states it was settled for, the
-    one place a part states a concept (health), `None` elsewhere. Its warnings say
+    `concept_label` what the dataset counts within that measure (`concept_label`).
+    Its warnings say
     where the mint sums or splices the series' components (`sums_components`,
     `splices_components`). The answer states no definition: `definition`, the one
     dfo-apis stores for the dataset
@@ -484,16 +484,7 @@ def _own_source_fields(
             for mention in source_mentions(part, sent=sent_sources)
         ),
         "measure_label": measure_label(part),
-        "concept_label": next(
-            (
-                concept
-                for alternative in sequence(part.get("alternatives"))
-                if alternative.get("relation") == "scope"
-                and alternative.get("active") is True
-                and (concept := text(alternative.get("concept")))
-            ),
-            None,
-        ),
+        "concept_label": concept_label(part),
         "elected_measure": elected_measure_of(part),
         "provider_counted": next(
             (
@@ -632,6 +623,40 @@ def measure_label(part: Mapping[str, object]) -> str | None:
     held = [name for name in names if text(name.get("node"))] or names
     labels = {text(name.get("label")) for name in held}
     return labels.pop() if len(labels) == 1 else None
+
+
+# What a `slot` name is `about` where it says how a flow is counted: at which stage, and
+# net or gross.
+_COUNTED_HOW = frozenset({"how:financialFlowType", "how:nettingBasis"})
+
+
+def concept_label(part: Mapping[str, object]) -> str | None:
+    """What the dataset `part` serves counts within its measure, in words: the labels of
+    its `slot` names, which name every code the dataset binds ("health and population
+    policy, programme, and reproductive health"), else the concept an active scope option
+    states. The names come first, since an option's concept may name a grouping by one of
+    its members ("health" for both). The stage of a flow and its netting are left out: they
+    are how it is counted, which the measure says. `None` when the part states neither."""
+    labels = {
+        label
+        for name in sequence(part.get("names"))
+        if name.get("kind") == "slot"
+        and name.get("origin") != "excluded"
+        and name.get("about") not in _COUNTED_HOW
+        and (label := text(name.get("label")))
+    }
+    if labels:
+        return ", ".join(sorted(labels))
+    return next(
+        (
+            concept
+            for alternative in sequence(part.get("alternatives"))
+            if alternative.get("relation") == "scope"
+            and alternative.get("active") is True
+            and (concept := text(alternative.get("concept")))
+        ),
+        None,
+    )
 
 
 def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative, ...]:

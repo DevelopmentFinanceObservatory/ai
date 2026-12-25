@@ -437,9 +437,9 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it. The dfo-apis client
     that resolves a frame the store holds no mint record for
-    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with the same bucket, under
-    its own startup failure, and released on shutdown after the platform client closes,
-    even when building or closing that client raises; the services of one process share
+    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with
+    a bucket and without one, under its own startup failure, and released on shutdown
+    after the platform client closes, even when building or closing that client raises; the services of one process share
     it, and the last to exit closes it.
 
     That install raises `ContentVersionDeriverUnregistered` in a standalone
@@ -471,17 +471,19 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
                     _set_health("degraded", f"could not install the frame store: {exc}")
                     yield
                     return
-                try:
-                    install_record_lookup(base_url=config.dfo_apis_url)
-                except Exception as exc:
-                    logger.exception("could not install the dfo-apis record lookup at startup")
-                    if config.presentation_release_required:
-                        raise
-                    _set_health("degraded", f"could not install the record lookup: {exc}")
-                    yield
-                    return
-                # Released last, after the assembler, even when building or closing it raises.
-                releases.push_async_callback(aclose_record_lookup)
+            try:
+                install_record_lookup(
+                    base_url=config.dfo_apis_url, names_frames=config.frame_store_bucket is not None
+                )
+            except Exception as exc:
+                logger.exception("could not install the dfo-apis record lookup at startup")
+                if config.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the record lookup: {exc}")
+                yield
+                return
+            # Released last, after the assembler, even when building or closing it raises.
+            releases.push_async_callback(aclose_record_lookup)
 
             running = PlatformAssembler(
                 settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)

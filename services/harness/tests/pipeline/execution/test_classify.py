@@ -17,7 +17,6 @@ from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
-from harness.cards.rolling.recipe_replay import _stop_fields, _tolerant_stop_fields
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,
@@ -35,7 +34,6 @@ from harness.pipeline.execution.classify import (
     candidates_of,
     classify_refusal,
     delay_before_retry,
-    is_anchor_fault,
     jittered_retry_delay,
     parse_tool_failure,
     retry_delay,
@@ -521,37 +519,6 @@ def _failure(**overrides: object) -> ToolFailure:
     return ToolFailure.model_validate(fields)
 
 
-@pytest.mark.parametrize(
-    ("payload", "fault"),
-    [
-        # No year is held by half of the series: a fact of the data.
-        (
-            {"code": "rolling_anchor_unresolved", "fix": {"detail": "no_qualifying_period"}},
-            False,
-        ),
-        # The two sides of a pairing name no entity in common: a fact of the data.
-        (
-            {"code": "rolling_anchor_unresolved", "fix": {"detail": "pairing_shares_no_key"}},
-            False,
-        ),
-        # Every other detail, and a refusal stating none, says what the run
-        # itself sent does not fit.
-        ({"code": "rolling_anchor_unresolved", "fix": {"detail": "literal_differs"}}, True),
-        ({"code": "rolling_anchor_unresolved", "fix": {"detail": "populations_differ"}}, True),
-        ({"code": "rolling_anchor_unresolved"}, True),
-        ({"code": "rolling_grain_unsupported", "fix": {"detail": "literal_differs"}}, False),
-    ],
-)
-def test_an_unresolved_anchor_is_the_runs_fault_unless_no_period_qualified(
-    payload: dict[str, object], fault: bool
-) -> None:
-    failure = parse_tool_failure({"retry_mode": "correct_and_retry", **payload})
-
-    assert is_anchor_fault(failure) is fault
-    # Either way no replan changes it.
-    assert classify_refusal(failure) is Disposition.STOP
-
-
 # One refusal per retry mode, an int wait, a float wait, no wait, an upstream code, an
 # empty message and an in-process `StrEnum` code, each as `refusal_result` renders it.
 _ENVELOPES = [
@@ -604,7 +571,6 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
     "parse_tool_failure": (parse_tool_failure, _tolerant_failure),
     "refusal_outcome": (_outcome_fields, _tolerant_outcome_fields),
     "narrowed": (_child_fields, _tolerant_child_fields),
-    "replay_stop": (_stop_fields, _tolerant_stop_fields),
     "refusal_code": (refusal_code, _tolerant_code),
 }
 
@@ -613,7 +579,7 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
 def test_a_refusal_parse_point_reads_an_envelope_as_its_tolerant_body_does(site: str) -> None:
     """Each harness reader of a tool's refusal reads a well-formed envelope through
     `RefusalEnvelope.read` and anything else through its tolerant reading: the whole
-    body for `parse_tool_failure` and `refusal_code`, and for the other three the
+    body for `parse_tool_failure` and `refusal_code`, and for the other two the
     fields their rules then apply to. Over the envelopes the producers render, both
     readings give the same answer."""
     read_path, tolerant = _SITES[site]

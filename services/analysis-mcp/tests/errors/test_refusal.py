@@ -15,6 +15,7 @@ from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
+from testkit.v2_contract import contract, problem_codes
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -53,7 +54,6 @@ def test_every_other_code_is_correct_and_retry() -> None:
         ToolErrorCode.MIXED_TIME_GRAIN,
         ToolErrorCode.FRAME_INTEGRITY_FAILED,
         ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED,
-        ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
         ToolErrorCode.SERVICE_UNAVAILABLE,
         ToolErrorCode.UPSTREAM_ERROR,
     }
@@ -248,12 +248,17 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "retry_after_s": 5.0},
     ),
+    "calculation_too_long": ("filter", {"detail": "too long", "reason": "too_many_steps"}),
     "analysis_pending": ("aggregate", {"retry_after_s": 2.0, "operations": ["op_1"]}),
     "rendering_not_recorded": (
         "aggregate",
         {"spec_id": _SPEC, "content_version": _CV, "options": ["currency"]},
     ),
-    "derived_dataset_unavailable": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
+    "derived_dataset_unavailable": (
+        "resolve_anchor",
+        {"spec_id": _SPEC, "content_version": _CV},
+    ),
+    "frames_of_two_kinds": ("compare", {"spec_id": _SPEC, "bare": False}),
     "upstream_error": (
         "aggregate",
         {
@@ -271,7 +276,8 @@ _NAMING_KEYS = ("parameter", "argument")
 
 
 def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
-    """Every code is built by a factory or arrives from the analysis runner."""
+    """Every code is built by a factory, or arrives from the analysis runner or from `/v2`, as
+    a problem's code or as the cause of a step it refuses."""
     factories = {
         name for name, member in vars(ToolRefusal).items() if isinstance(member, classmethod)
     }
@@ -279,7 +285,9 @@ def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
     built = {
         getattr(ToolRefusal, name)(**kwargs).code for name, (_, kwargs) in _FIX_SAMPLES.items()
     }
-    assert {code for code in ToolErrorCode if code not in built} <= RUNNER_CODES
+    causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
+    arriving = RUNNER_CODES | set(problem_codes()) | set(causes)
+    assert {code for code in ToolErrorCode if code not in built} <= arriving
 
 
 @pytest.mark.parametrize("factory", _FIX_SAMPLES)
@@ -309,7 +317,10 @@ _UNSENT_FIX_KEYS = frozenset(
 # The refusals whose fix carries the engine's own account, kept for diagnosis, which
 # the message words for its reader instead: a rolling anchor's failed record names
 # the key a fresh `resolve_anchor` call replaces.
-_DIAGNOSTIC_KEYS = {"rolling_anchor_unresolved": frozenset({"detail", "anchor_key"})}
+_DIAGNOSTIC_KEYS = {
+    "calculation_too_long": frozenset({"reason"}),
+    "rolling_anchor_unresolved": frozenset({"detail", "anchor_key"}),
+}
 
 
 def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:

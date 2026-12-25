@@ -102,8 +102,7 @@ from harness.public_mcp.skill.serve import (
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
-from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
-from harness.public_mcp.tools.steps.native_rank import rank_handler
+from harness.public_mcp.tools.steps.macros import macro_handlers, rank_handler, stated_facts
 from harness.public_mcp.tools.steps.next_projection import fetched_offer, step_line
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
@@ -144,9 +143,11 @@ CHILDREN = (data_mcp, analysis_mcp, presentation_mcp)
 
 # The op each `run_steps` step can name, with the handler that runs it, but for `chart`,
 # whose handler holds the server's card rules and deadline and is built with them
-# (`build_combined_mcp`). A macro reads each frame's move facts through `stated_facts`.
+# (`build_combined_mcp`). A macro reads each frame's move facts through `stated_facts`,
+# and `rank` takes the role words `top_n` takes (`rank_handler`).
 HANDLERS: dict[str, OpHandler] = {
     **{verb: verb_handler(verb) for verb in VERBS},
+    "rank": rank_handler(verb_handler("rank")),
     **macro_handlers(facts_of=stated_facts),
 }
 
@@ -240,7 +241,6 @@ def build_combined_mcp(
     settings: Settings,
     limits: PublicLimits | None = None,
     call_limit_s: float = EXTERNAL_CALL_LIMIT_S,
-    rolling_cards: RollingCards | None = None,
 ) -> FastMCP:
     """Build the `/mcp/` parent.
 
@@ -248,22 +248,12 @@ def build_combined_mcp(
     without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
     Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
     tool call or resource read runs; tests shorten it. Every `chart` write, and a
-    `run_steps` chart step's, passes `rolling_cards`, the rules for a card whose period
-    follows the latest data, built for `MCP_SURFACE` and closed by their owner
-    (`harness.studio.refresh.LiveRefresh.rolling_cards`). Without them the parent builds
-    its own with no replay, so such a card refuses `rolling_replay_not_configured`. Call
+    `run_steps` chart step's, passes the rules for a card whose period
+    follows the latest data, built for `MCP_SURFACE`. Call
     `common.service.auth.apply_gate` on the result before building its app.
     """
     executor = ChildExecutor(servers=CHILDREN)
-    # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
-    # for a card whose period follows the latest data, as Studio does, instead of drawing it.
-    rolling = (
-        rolling_cards
-        if rolling_cards is not None
-        else RollingCards(
-            replay=None, surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
-        )
-    )
+    rolling = RollingCards(surface=MCP_SURFACE)
     deadline_s = external_deadline_s(call_limit_s)
     chart = _ChartAtStartup(
         executor=executor,
@@ -292,8 +282,6 @@ def build_combined_mcp(
             catalogue=catalogue,
             handlers={
                 **HANDLERS,
-                "rank": rank_handler("rank", HANDLERS["rank"]),
-                "top_n": rank_handler("top_n", HANDLERS["top_n"]),
                 CHART: chart_handler(rolling=rolling, deadline_s=deadline_s),
             },
             executor=executor,

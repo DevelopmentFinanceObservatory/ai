@@ -92,14 +92,14 @@ async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
     `"identity_version": 2` (`stored_definition`).
 
     `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
-    answered outside the contract, each but the first logged as a warning: the dataset
-    then has no definition on record, as a resolve block with no identity has none.
+    answered outside the contract, each logged as a warning: the dataset then has no
+    definition on record, as a resolve block with no identity has none, and no plan can
+    read it.
     """
     try:
         return await stored_definition(dataset_id)
     except DefinitionNotReadError as exc:
-        if exc.code != APIS_UNAVAILABLE:
-            logger.warning("%s (%s)", exc, exc.code)
+        logger.warning("%s (%s): %s", exc, exc.code, dataset_id)
         return None
 
 

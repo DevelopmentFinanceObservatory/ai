@@ -1,0 +1,95 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+      "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "join",
+        "input": "in0",
+        "of": "in1",
+        "by": "recipient"
+      }
+    ]
+  },
+  "read": {},
+  "dataset_id": null,
+  "version_id": null,
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+            "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "join",
+              "input": "in0",
+              "of": "in1",
+              "by": "recipient"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_36f05c67d73473f34e7a5cd43493d275"
+        },
+        "body": {
+          "id": "spec_36f05c67d73473f34e7a5cd43493d275",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+              "in1": "spec_dba335e395694bba7bb120151c1ee1ba"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "by": "recipient",
+                "input": "in0",
+                "of": "in1",
+                "op": "join"
+              }
+            ]
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_36f05c67d73473f34e7a5cd43493d275/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_36f05c67d73473f34e7a5cd43493d275/versions",
+      "body": {},
+      "reply": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "body": {
+          "type": "https://docs.developmentfinance.org/codes/derive_step_invalid",
+          "title": "Derive step invalid",
+          "status": 422,
+          "detail": "The step step0 finds more than one row for one member in one period. Add an aggregate step before it, or bind more slots in the input's definition.",
+          "code": "derive_step_invalid",
+          "action": "fix",
+          "cause": "role_ambiguous"
+        }
+      }
+    }
+  ],
+  "files": {}
+}

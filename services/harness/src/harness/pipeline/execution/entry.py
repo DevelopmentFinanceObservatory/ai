@@ -814,9 +814,10 @@ async def read_anchors(
 
     Takes a run's own path (`Run.read_anchors`): the surface check, the
     retrievals the groups rest on, checked against `requirements` as
-    evidence, and `resolve_anchor` for each group, over the same
-    populations and frames. Nothing is admitted to a ledger and nothing is
-    recorded, and no derived step runs. `revision` names the work in a stop's
+    evidence, and the steps from them to each group's leads
+    (`harness.pipeline.compilation.rolling.AnchorGroup`), whose answers state the year.
+    dfo-apis keeps what they compute, so the run is answered from it. Nothing is
+    admitted to a ledger and nothing is recorded. `revision` names the work in a stop's
     outcome. The other arguments but the last are
     `execute_approved_plan`'s. No answer is written from the read, so it asks
     no names for its series (`no_label_refs`).
@@ -826,9 +827,9 @@ async def read_anchors(
 
     Returns:
         Each group's `AnchorRead`, in the order its run resolves them, empty
-        for a workflow with no rolling step, each holding the stop a run
-        would meet on the group's retrievals or its resolution, with no
-        `run_id`; or the outcome a run of `workflow` stops on before any
+        for a workflow with no rolling step and without a group whose leads found
+        no rows, each holding the stop a run would meet on a step the group's year
+        rests on, with no `run_id`; or the outcome a run of `workflow` stops on before any
         retrieval, on a retrieval whose stop names no step, or on a step
         reading only entities the retrievals left out.
     """

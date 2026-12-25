@@ -91,12 +91,16 @@ from harness.pipeline.surface.context import current_conversation_id, current_us
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
+from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
+    WINDOWED_PINS_SLOT,
+    WindowedPin,
     current_earlier_blocks,
     current_recorded_identity,
     requested_window,
@@ -173,8 +177,8 @@ from ..support import drawn_cards
 from ..support.agents.route5_wholes import described, minted_id, stored_definition
 from ..support.cards import row_binding
 from ..support.cards.rolling_cards import (
+    REPORTERS,
     Platform,
-    Replays,
     one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
@@ -182,7 +186,6 @@ from ..support.cards.turn_records import (
 )
 from ..support.pipeline.converted_blocks import open_axis
 from ..support.pipeline.unreachable_surface import unreachable_surface
-from ..support.replay_support import REPORTERS
 from ..support.resolved_revision import resolved_revision
 from ..support.runner_frames import hold_root
 from ..support.tools.orchestrator_tools import (
@@ -481,6 +484,100 @@ async def test_make_charts_writes_latest_periods_as_a_relative_window():
         "end": {"anchor": "latest", "offset": 0},
     }
     assert "window" not in whole
+
+
+# The copy of the read dataset over every year, which admission pins the plan to.
+_WHOLE_COPY = "spec_" + "c" * 32
+_YEARLY = {"id": "yearly", "kind": "aggregate", "reduction": "sum", "group_by": ["period"]}
+
+
+def _five_year_plan() -> Plan:
+    """A plan reading aid over its latest five years, 2021 to 2025, its yearly totals and
+    their sum."""
+    kept = [
+        {
+            "kind": "period_threshold",
+            "op": op,
+            "year": 2025 + offset,
+            "rolling": {"anchor": "latest", "offset": offset},
+        }
+        for op, offset in (("gte", -4), ("lte", 0))
+    ]
+    read = {
+        "id": "aid",
+        "kind": "dataset",
+        "measure": "aid",
+        "entities": [{"name": "Kenya", "role": "recipient"}],
+        "period": {"start": 2021, "end": 2025},
+        "period_end_open": True,
+        "source_spec_id": _WHOLE_COPY,
+    }
+    requirements = [
+        read,
+        {"id": "aid_years", "kind": "filter", "input_id": "aid", "predicates": kept},
+        {**_YEARLY, "input_id": "aid_years"},
+        {**_YEARLY, "id": "total", "input_id": "aid_years", "group_by": []},
+    ]
+    return Plan.model_validate(
+        {
+            "question": "q",
+            "status": "pending_approval",
+            "evidence_requirements": requirements,
+            "first_years": [{"requirement_id": "aid", "year": 1960}],
+        }
+    )
+
+
+def _fetched(first: int, last: int | None = None) -> dict[str, Any]:
+    window = {"kind": "range", "from": first} | ({} if last is None else {"to": last})
+    return {"spec_id": SPEC_LIFE, "edit": {"set": {"window": window}}}
+
+
+@pytest.mark.parametrize("asked", [None, 3, 5, 9])
+@pytest.mark.parametrize(
+    ("step", "fetched", "years"),
+    [
+        ("aid_years", None, 5),
+        ("yearly", None, 5),
+        ("total", None, None),
+        (None, _fetched(2021), 5),
+        (None, _fetched(2015), None),
+        (None, _fetched(2021, 2025), None),
+        (None, {**_fetched(2021), "spec_id": "spec_other"}, None),
+    ],
+    ids=["read", "yearly", "one-total", "same-years", "earlier", "closed", "other-dataset"],
+)
+async def test_a_chart_of_years_the_plan_counts_draws_that_many(
+    caplog: pytest.LogCaptureFixture,
+    step: str | None,
+    fetched: dict[str, Any] | None,
+    years: int | None,
+    asked: int | None,
+) -> None:
+    """The plan's own count sets the window and the title of a chart over its result, or
+    over a fetch of the dataset it reads from the first of those years on, where the chart
+    states no count or a larger one; a smaller one is drawn as stated. Any other frame takes
+    the count the model states."""
+    caplog.set_level(logging.INFO, logger="harness.tools.charts")
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    plan = _five_year_plan()
+    save_plan(ctx.state, plan)
+    copy = WindowedPin(spec_id=_WHOLE_COPY, identity={}, windowed_from=SPEC_LIFE)
+    WINDOWED_PINS_SLOT.write(ctx.state, [copy])
+    frame = frame_id_for(REF)
+    steps = {frame: PlanStepRef(plan_revision(plan), step)} if step is not None else None
+    register_frames(ctx.state, [(REF, VIEW, None)], fetch_args=fetched, plan_steps=steps)
+    chart = {**_one_chart(frame)[0], "type": "line_chart", "title": "Aid", "latest_periods": asked}
+
+    await tools["make_charts"]([chart], ctx)
+
+    [intent] = [args["intent"] for tool, args in executor.calls if tool == "write_component"]
+    drawn = min((count for count in (years, asked) if count is not None), default=None)
+    assert intent.get("window") == (None if drawn is None else latest_window(drawn))
+    assert (f"last {drawn} " in intent["title"]) is (drawn is not None)
+    logged = [r for r in caplog.records if "latest years on a" in r.getMessage()]
+    assert bool(logged) is (years is not None and asked in (None, 9))
 
 
 def test_validating_arguments_leaves_every_declaration_as_the_model_sees_it():
@@ -6298,7 +6395,7 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is
     under a title that leaves it out."""
     async with one_reporter_ahead(runner) as scene:
         ref, recipe = await scene.rolling()
-        cards = RollingCards(replay=Replays(scene))
+        cards = RollingCards()
         platform = RollingPlatform(cards, ref.model_dump())
         tools, ctx = _tools(executor=platform)
         await tools["fetch"](SPEC_LIFE, ctx)

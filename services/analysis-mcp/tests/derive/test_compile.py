@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,8 @@ from analysis_mcp.derive.compile import (
     API_GAPS,
     MAX_DEPTH,
     MAX_INPUTS,
+    MAX_STEPS,
+    Definition,
     Derive,
     DeriveRefusal,
     Reason,
@@ -28,6 +30,7 @@ from analysis_mcp.derive.compile import (
     compile_derive,
 )
 from analysis_mcp.derive.lines import Lines, base_lines, column_word, derived_lines
+from analysis_mcp.derive.sources import definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
@@ -37,7 +40,16 @@ from pydantic import TypeAdapter
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CALLS: list[dict[str, Any]] = json.loads((_FIXTURES / "verb_call_arguments.json").read_text())
-_RECIPES: list[dict[str, Any]] = json.loads((_FIXTURES / "ops_recipe_definitions.json").read_text())
+# A version 1 recipe could sum a root at a breakdown level itself. `get_data` stores that sum
+# as a dataset of its own, so no unit of verbs compiles to such a recipe's definition.
+_RECIPES: list[dict[str, Any]] = [
+    case
+    for case in json.loads((_FIXTURES / "ops_recipe_definitions.json").read_text())
+    if not any(
+        ((root.get("options") or {}).get("groupby") or {}).get("levels")
+        for root in case["recipe"]["roots"]
+    )
+]
 
 type Call = tuple[str, dict[str, Any]]
 
@@ -102,6 +114,10 @@ def _latest(offset: int) -> dict[str, Any]:
     return {"anchor": "latest", "offset": offset}
 
 
+def _where_step(name: str, source: str, **where: Any) -> dict[str, Any]:
+    return {"as": name, "op": "filter", "input": source, "where": where}
+
+
 def _filter(name: str, source: str, column: str, *codes: str) -> dict[str, Any]:
     where = {"column": column, "in": list(codes)}
     return {"as": name, "op": "filter", "input": source, "where": where}
@@ -110,6 +126,11 @@ def _filter(name: str, source: str, column: str, *codes: str) -> dict[str, Any]:
 def _aggregate(name: str, source: str, *by: Any, operation: str = "sum") -> dict[str, Any]:
     by = by or ("period",)
     return {"as": name, "op": "aggregate", "input": source, "by": [*by], "operation": operation}
+
+
+def _added(name: str, source: str, *by: Any, operation: str = "sum") -> dict[str, Any]:
+    """An `aggregate` that no call asks for, which no coverage floor refuses."""
+    return {**_aggregate(name, source, *by, operation=operation), "allow_sparse": True}
 
 
 def _rank(
@@ -199,7 +220,12 @@ _BY_RECIPIENT: Call = (
                     },
                 )
             ],
-            [_aggregate("step0", "in0", "provider"), _rank("step1", "step0", {"last": 3})],
+            [
+                _where_step("step0", "in0", column="period", comparison=">=", value={"latest": -2}),
+                _where_step("step1", "step0", column="period", comparison="<=", value="latest"),
+                _added("step2", "step1", "provider"),
+                _rank("step3", "step2", {"last": 3}),
+            ],
             id="rank-over-fewer-columns",
         ),
         pytest.param(
@@ -498,10 +524,6 @@ def _where(**predicate: Any) -> Call:
     return "filter", {"frame_ref": _AID, "predicates": [predicate]}
 
 
-def _where_step(name: str, source: str, **where: Any) -> dict[str, Any]:
-    return {"as": name, "op": "filter", "input": source, "where": where}
-
-
 _WINDOW = {"window_start": "2020", "window_end": "2022"}
 _YEAR = {"window_start": "2022", "window_end": "2022"}
 _LAST_THREE = {"window_start": _latest(-2), "window_end": _latest(0)}
@@ -546,15 +568,17 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
             [
                 _where_step("step0", "in0", column="period", comparison=">=", value=2020),
                 _where_step("step1", "step0", column="period", comparison="<=", value=2022),
-                {**_aggregate("step2", "step1", "provider", operation="mean"), "period": "all"},
+                {**_added("step2", "step1", "provider", operation="mean"), "period": "all"},
                 _rank("step3", "step2", "latest"),
             ],
         ),
         (
             _ranked(rank_by=["origin"], aggregation="max", limit=3, **_WINDOW),
             [
-                _aggregate("step0", "in0", "provider", operation="max"),
-                _rank("step1", "step0", _SPAN, operation="max"),
+                _where_step("step0", "in0", column="period", comparison=">=", value=2020),
+                _where_step("step1", "step0", column="period", comparison="<=", value=2022),
+                _added("step2", "step1", "provider", operation="max"),
+                _rank("step3", "step2", _SPAN, operation="max"),
             ],
         ),
         (
@@ -566,16 +590,17 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
                 **_YEAR,
             ),
             [
-                {**_aggregate("step0", "in0", "provider"), "allow_sparse": True},
-                _rank("step1", "step0", 2022, allow_sparse=True),
+                _LINES_2022,
+                _added("step1", "step0", "provider"),
+                _rank("step2", "step1", 2022, allow_sparse=True),
             ],
         ),
-        # The verb's own level is a filter on the ranked party.
         (
-            _ranked(place_level="Country", limit=3, **_YEAR),
+            _ranked(rank_by=["origin"], aggregation="sum", per_period=True, **_YEAR),
             [
-                _where_step("step0", "in0", column="provider", place_level="Country"),
-                _rank("step1", "step0", 2022),
+                _LINES_2022,
+                _added("step1", "step0", "provider"),
+                _rank("step2", "step1", "all", "all", per_period=True, output="position"),
             ],
         ),
         (
@@ -585,15 +610,6 @@ _LINES_2022 = _where_step("step0", "in0", column="period", comparison="=", value
         (
             ("aggregate", {"frame_ref": _AID, "aggregation": "max"}),
             [{**_aggregate("step0", "in0", operation="max"), "by": [], "period": "all"}],
-        ),
-        (
-            _where(
-                column="financingRecipient_type",
-                kind="place_level",
-                level="Country",
-                strict=True,
-            ),
-            [_where_step("step0", "in0", column="recipient", place_level="Country", strict=True)],
         ),
         (
             _where(column="time_period", kind="ordered_threshold", op="gte", value=_latest(-4)),
@@ -631,70 +647,79 @@ def test_a_rank_of_one_year_of_rates_reads_each_line_s_own_value() -> None:
     assert derive.steps[1] == _rank("step1", "step0", "all", "all", operation="mean")
 
 
-_LEVELS = {"crsPurpose": 1}
-_BY_SECTOR = {"role": "crsPurpose", "level": 1}
+def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
+    derive = _compiled(
+        (
+            "compare",
+            {
+                "frame_ref": _SECTOR,
+                "left_entity": {"destination": "country/GHA"},
+                "right_entity": {"destination": "country/KEN"},
+                "on": ["stat_var_crsPurpose"],
+            },
+        ),
+        frames=_frames(f=_frame("f", _lines("crsPurpose", "recipient", slots={"crsPurpose"}))),
+    )
+
+    assert isinstance(derive, Derive), derive
+    # A step that adds no rows has no coverage floor to waive.
+    assert derive.steps == [
+        _filter("step0", "in0", "recipient", "country/KEN"),
+        _aggregate("step1", "step0", "crsPurpose"),
+        _filter("step2", "in0", "recipient", "country/GHA"),
+        _aggregate("step3", "step2", "crsPurpose"),
+        _pair("step4", "compare", "step1", "step3", operation="difference"),
+    ]
+
+
+def _level(name: str, source: str, column: str, **members: Any) -> dict[str, Any]:
+    return _where_step(name, source, column=column, place_level="Country", **members)
 
 
 @pytest.mark.parametrize(
-    ("frame", "call", "steps"),
+    ("call", "steps"),
     [
         pytest.param(
-            _frame("f", levels=_LEVELS),
-            (
-                "aggregate",
-                {
-                    "frame_ref": _SECTOR,
-                    "aggregation": "sum",
-                    "group_by": ["stat_var_crsPurpose", "time_period"],
-                },
-            ),
-            [_aggregate("step0", "in0", _BY_SECTOR)],
-            id="summed-with-its-breakdown",
-        ),
-        # The mean is over the level's totals, which are written first.
-        pytest.param(
-            _frame("f", _lines("crsPurpose", columns={"recipient"}), levels=_LEVELS),
-            (
-                "aggregate",
-                {"frame_ref": _SECTOR, "aggregation": "mean", "group_by": ["time_period"]},
-            ),
+            _ranked(place_level="Country", rank_by=["destination"], aggregation="sum", **_YEAR),
             [
-                _aggregate("step0", "in0", _BY_SECTOR, "recipient"),
-                _aggregate("step1", "step0", operation="mean"),
+                _level("step0", "in0", "recipient"),
+                _where_step("step1", "step0", column="period", comparison="=", value=2022),
+                _added("step2", "step1", "recipient"),
+                _rank("step3", "step2", 2022, "all"),
             ],
-            id="mean-of-its-breakdown",
+            id="rank",
         ),
-        # A frame of two sectors' total has one series for each recipient.
+        # A keyed total has the level of its own column, and a pooled one that of its places.
         pytest.param(
-            _frame("f", _lines("crsPurpose", "recipient"), summed=frozenset({"crsPurpose"})),
             (
-                "growth",
+                "share_of",
                 {
-                    "frame_ref": _SECTOR,
-                    "entity_by": ["destination"],
-                    "window_start": "2020",
-                    "window_end": "2022",
-                    "change": "absolute",
+                    "frame_ref": _AID,
+                    "denominator_frame_ref": _PEOPLE,
+                    "numerator_by": ["destination"],
+                    "place_level": "Country",
                 },
             ),
             [
-                _aggregate("step0", "in0", "recipient"),
-                {
-                    "as": "step1",
-                    "op": "growth",
-                    "input": "step0",
-                    "operation": "difference",
-                    "period": {"from": 2020, "to": 2022},
-                },
+                _level("step0", "in0", "recipient"),
+                _level("step1", "in1", "place"),
+                _share("step2", "step0", "step1", by="recipient", match="pooled"),
             ],
-            id="growth-of-a-summed-frame",
+            id="share",
+        ),
+        pytest.param(
+            _where(
+                column="financingRecipient_type", kind="place_level", level="Country", strict=True
+            ),
+            [_level("step0", "in0", "recipient", strict=True)],
+            id="filter",
         ),
     ],
 )
-def test_a_frame_read_summed_is_summed_first(
-    frame: SourceFrame, call: Call, steps: list[dict[str, Any]]
+def test_the_places_of_one_level_are_kept_by_a_filter(
+    call: Call, steps: list[dict[str, Any]]
 ) -> None:
-    derive = _compiled(call, frames=_frames(f=frame))
+    derive = _compiled(call)
 
     assert isinstance(derive, Derive), derive
     assert derive.steps == steps
@@ -751,14 +776,12 @@ def _recipe_unit(
         if "root" in node:
             root = recipe["roots"][node["root"]]
             dataset = root["dataset"]
-            groupby = (root.get("options") or {}).get("groupby") or {}
             # Two readings of one dataset version are two frames.
             ref = {"spec_id": dataset["spec_id"], "content_version": f"cv_{node['root']:032x}"}
             frames[ref["spec_id"], ref["content_version"]] = SourceFrame(
                 dataset_id=dataset["spec_id"],
                 version_id=dataset["content_version"],
                 lines=_SECTORS,
-                levels=groupby.get("levels") or {},
             )
             return ref
         slots = {slot: ref_of(child) for slot, child in node["inputs"].items()}
@@ -793,6 +816,15 @@ _RATE: Call = (
     {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
 )
 _POSITIONS = _ranked(per_period=True)
+_MOVED: Call = (
+    "growth",
+    {
+        "frame_ref": _result(0),
+        "entity_by": ["origin", "destination"],
+        "change": "absolute",
+        **_WINDOW,
+    },
+)
 _MANY = {f"key{index}": f"key{index}" for index in range(9)}
 
 
@@ -830,6 +862,20 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.PARTY_ATTRIBUTE,
         ),
+        (
+            [
+                (
+                    "aggregate",
+                    {"frame_ref": _AID, "aggregation": "sum", "group_by": ["stat_var"]},
+                )
+            ],
+            Reason.STAT_VAR,
+        ),
+        # A level of a place, over a frame of donors and recipients.
+        (
+            [("aggregate", {"frame_ref": _AID, "aggregation": "sum", "place_level": "Country"})],
+            Reason.COLUMN_UNKNOWN,
+        ),
         ([_ranked(rank_by=["financingProvider_party_class"], **_YEAR)], Reason.PARTY_ATTRIBUTE),
         (
             [
@@ -857,6 +903,27 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
                 ),
             ],
             Reason.POSITIONS,
+        ),
+        # A change in positions is no amount either.
+        (
+            [_POSITIONS, _MOVED, _ranked(frame_ref=_result(1), limit=3)],
+            Reason.POSITIONS,
+        ),
+        ([_POSITIONS, _MOVED, ("share_of", {"frame_ref": _result(1)})], Reason.POSITIONS),
+        # A join has the columns it matches on and no other.
+        (
+            [
+                ("join", {"frame_ref": _AID, "right_frame_ref": _DEBT}),
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _result(0),
+                        "aggregation": "sum",
+                        "group_by": ["origin", "time_period"],
+                    },
+                ),
+            ],
+            Reason.COLUMN_UNKNOWN,
         ),
         (
             [
@@ -958,6 +1025,8 @@ def test_each_form_with_no_step_is_refused_by_name(calls: list[Call], reason: st
 
     assert isinstance(refusal, DeriveRefusal), refusal
     assert refusal.reason == reason
+    if reason in API_GAPS:
+        assert API_GAPS[Reason(reason)][1] in refusal.detail
 
 
 @pytest.mark.parametrize(
@@ -977,6 +1046,197 @@ def test_a_frame_too_deep_or_at_two_versions_is_refused(
 
     assert isinstance(refusal, DeriveRefusal)
     assert refusal.reason == (reason or Reason.SEVERAL_VERSIONS)
+    assert ("Call get_data on" in refusal.detail) is (reason is None)
+
+
+# --- Frames that nest too deep ---------------------------------------------------------------
+
+_YEARLY = {"group_by": ["origin", "destination", "time_period"], "aggregation": "sum"}
+_ALL_DONORS = {"group_by": ["destination", "time_period"], "aggregation": "sum"}
+_HEALTH, _EDUCATION = _AID, _SECTOR
+_SECTORS_BY_DONOR = {
+    digit: _frame(digit, _lines("provider", "recipient", "crsPurpose", unit="CurrencyUSD"))
+    for digit in "af"
+}
+
+
+type _Made = dict[str, tuple[SourceFrame, Derive]]
+
+
+def _apart(*calls: Call, frames: Mapping[tuple[str, str], SourceFrame]) -> _Made:
+    """The frame and the definition of each of `calls` made on its own, as the tools make them: every result is a
+    dataset of its own, `spec_` and the call's index, that the later calls read."""
+    held, made = dict(frames), {}
+    for index, (op, arguments) in enumerate(calls):
+        ref = FrameRef(**_result(index))
+        step = VerbStep(
+            ref=ref, op_spec=op_spec_of(op, arguments), place_level=arguments.get("place_level")
+        )
+        derive = compile_derive([step], frames=held, result=ref)
+        assert isinstance(derive, Derive), derive
+        assert derive.depth <= MAX_DEPTH
+        assert len(derive.steps) <= MAX_STEPS
+        frame = SourceFrame(
+            dataset_id=f"spec_{index}",
+            version_id=f"cv_{index}",
+            lines=derive.lines,
+            depth=derive.depth,
+            definition=definition_at(derive.depth, inputs=derive.sources, steps=derive.steps),
+        )
+        held[ref.spec_id, ref.content_version] = frame
+        made[frame.dataset_id] = frame, derive
+    return made
+
+
+def _tree(derive: Derive, made: _Made, name: str | None = None) -> Any:
+    """What `derive` computes, every dataset of `made` in it replaced by its
+    own steps, down to the versions of base datasets."""
+    name = name or derive.steps[-1]["as"]
+    step = next((step for step in derive.steps if step["as"] == name), None)
+    if step is None:
+        frame = derive.sources[name]
+        if frame.dataset_id in made:
+            return _tree(made[frame.dataset_id][1], made)
+        return frame.dataset_id, frame.version_id
+    reads = {side: _tree(derive, made, step[side]) for side in ("input", "of") if side in step}
+    return {key: value for key, value in step.items() if key != "as"} | reads
+
+
+# Variables summed, donors summed, and health plus education, each a dataset of its own.
+_BOTH_SECTORS: list[Call] = [
+    ("aggregate", {"frame_ref": _HEALTH, **_YEARLY}),
+    ("aggregate", {"frame_ref": _EDUCATION, **_YEARLY}),
+    ("aggregate", {"frame_ref": _result(0), **_ALL_DONORS}),
+    ("aggregate", {"frame_ref": _result(1), **_ALL_DONORS}),
+    (
+        "sum_of",
+        {"frame_ref": _result(2), "right_frame_ref": _result(3), "on": ["destination"]},
+    ),
+    (
+        "sum_of",
+        {
+            "frame_ref": _result(0),
+            "right_frame_ref": _result(1),
+            "on": ["origin", "destination"],
+        },
+    ),
+]
+_NARROWED = {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 0}
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # A donor's share of health and education aid: one side at depth 2, the whole at 3.
+        [("share_of", {"frame_ref": _result(5), "denominator_frame_ref": _result(4)})],
+        # Both sides at depth 3, which share what they read.
+        [
+            ("filter", {"frame_ref": _result(5), "predicates": [_NARROWED]}),
+            ("share_of", {"frame_ref": _result(6), "denominator_frame_ref": _result(4)}),
+        ],
+        # One frame on both sides, and as the input of a longer chain.
+        [
+            (
+                "share_of",
+                {
+                    "frame_ref": _result(4),
+                    "denominator_frame_ref": _result(4),
+                    "numerator_entity": {"destination": "country/NPL"},
+                },
+            ),
+            ("filter", {"frame_ref": _result(6), "predicates": [_NARROWED]}),
+            ("aggregate", {"frame_ref": _result(7), "group_by": [], "aggregation": "mean"}),
+        ],
+    ],
+    ids=["one-deep-side", "two-deep-sides", "five-steps-over-one-deep-frame"],
+)
+def test_steps_made_one_at_a_time_compute_what_one_unit_of_them_does(calls: list[Call]) -> None:
+    calls = [*_BOTH_SECTORS, *calls]
+    frames = _frames(**_SECTORS_BY_DONOR)
+
+    made = _apart(*calls, frames=frames)
+
+    unit = _compiled(*calls, frames=frames)
+    assert isinstance(unit, Derive)
+    last, apart = made[f"spec_{len(calls) - 1}"]
+    assert _tree(apart, made) == _tree(unit, {})
+    assert last.lines == unit.lines
+    contents = [canonicalize({k: v for k, v in s.items() if k != "as"}) for s in apart.steps]
+    assert len(contents) == len(set(contents))
+
+
+def test_only_a_frame_too_deep_to_be_an_input_is_written_out() -> None:
+    """A shallower one keeps the definition that names it, and its build."""
+    frames = _frames(**_SECTORS_BY_DONOR)
+
+    made = _apart(*_BOTH_SECTORS, frames=frames)
+
+    assert [frame.depth for frame, _ in made.values()] == [1, 1, 2, 2, 3, 2]
+    assert made["spec_3"][0].definition is None
+    assert made["spec_4"][1].inputs == {"in0": "spec_2", "in1": "spec_3"}
+
+
+def _deep(digit: str, *steps: dict[str, Any], **versions: str) -> SourceFrame:
+    """The frame `digit` at `MAX_DEPTH`: `steps` over the dataset `spec_read` at each of
+    `versions`, by input name."""
+    inputs = {
+        name: SourceFrame(
+            dataset_id="spec_read",
+            version_id=version,
+            lines=_lines("provider", unbound={"recipient"}),
+            depth=MAX_DEPTH - 1,
+        )
+        for name, version in versions.items()
+    }
+    lines = derived_lines({"steps": steps}, {name: read.lines for name, read in inputs.items()})
+    definition = Definition(inputs=inputs, steps=steps)
+    return _frame(digit, lines, depth=MAX_DEPTH, definition=definition)
+
+
+_CUT = _filter("cut", "read", "provider", "country/DEU")
+
+
+def test_a_written_out_frame_states_every_version_it_was_built_from() -> None:
+    calls = "share_of", {"frame_ref": _AID, "denominator_frame_ref": _DEBT}
+    older, newer = _deep("a", _CUT, read="cv_1"), _deep("d", _CUT, read="cv_2")
+
+    alone = _compiled(calls, frames=_frames(a=older))
+    both = _compiled(calls, frames=_frames(a=older, d=newer))
+
+    assert isinstance(alone, Derive)
+    assert isinstance(both, Derive)
+    # Bare ids, which follow later data.
+    assert set(alone.inputs.values()) == {"spec_read", _DEBT["spec_id"]}
+    assert set(alone.versions["in0"]) == {"cv_1"}
+    assert (both.inputs, {*both.versions["in0"]}) == ({"in0": "spec_read"}, {"cv_1", "cv_2"})
+
+
+def test_a_role_a_written_out_frame_lacks_is_said_of_the_frame_the_call_names() -> None:
+    call = "aggregate", {"frame_ref": _AID, **_ALL_DONORS}
+
+    refusal = _compiled(call, frames=_frames(a=_deep("a", _CUT, read="cv_1")))
+
+    assert isinstance(refusal, DeriveRefusal)
+    assert (refusal.reason, refusal.dataset_id) == (Reason.ROLE_NOT_OPEN, _AID["spec_id"])
+
+
+def test_a_calculation_too_long_to_write_out_says_how_to_shorten_it() -> None:
+    floors = [
+        {"as": f"s{i}", "op": "filter", "input": f"s{i - 1}" if i else "read", "where": where}
+        for i in range(MAX_STEPS)
+        for where in [{"column": "value", "comparison": ">", "value": i}]
+    ]
+    call = "filter", {"frame_ref": _AID, "predicates": [{**_NARROWED, "value": 99}]}
+
+    within = _compiled(call, frames=_frames(a=_deep("a", *floors[1:], s0="cv_1")))
+    refusal = _compiled(call, frames=_frames(a=_deep("a", *floors, read="cv_1")))
+
+    assert isinstance(within, Derive)
+    assert isinstance(refusal, DeriveRefusal)
+    assert refusal.reason is Reason.TOO_MANY_STEPS
+    # A second call would bring the same steps again.
+    assert "two calls" not in refusal.detail
+    assert "get_data" in refusal.detail
 
 
 def _sums(count: int) -> tuple[list[Call], dict[tuple[str, str], SourceFrame]]:
@@ -1111,7 +1371,7 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     assert outcomes == {
         "compiled": 150,
         "no op-spec": 42,
-        # The one form here that `/v2` has no step for: a rank by the class of a provider.
+        # The form here that `/v2` has no step for: a rank by the class of a provider.
         Reason.PARTY_ATTRIBUTE: 1,
         # Version 1 refuses these too: a rate summed.
         Reason.RATE_SUM: 3,
@@ -1123,87 +1383,6 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
         # A filter with no predicate.
         Reason.NO_STEP: 1,
     }
-
-
-# --- Reference plans -----------------------------------------------------------------------
-
-# Each reference plan's calculations, as the harness compiles the plan: the datasets it reads
-# with their definitions, the `get_data` reading of each, and the verbs over them. The plans
-# themselves are drafts that the harness turns into verbs over a replayed session.
-_PLANS: list[dict[str, Any]] = json.loads(
-    (_FIXTURES / "reference_plan_calculations.json").read_text()
-)
-# The calculations that name a role their dataset's definition leaves unbound.
-_ROLES_TO_OPEN = {
-    ("rank-dac-humanitarian-2019-and-2023", "rank_donors"): {"recipient"},
-    ("rank-france-oda-by-sector-2024", "sector_ranking"): {"crsPurpose"},
-    ("rank-france-oda-by-sector-2024", "sector_shares"): {"crsPurpose", "recipient"},
-    ("rank-sectors-kenya", "top_sectors"): {"crsPurpose"},
-    ("series-oda-by-sector-kenya", "by_sector"): {"crsPurpose"},
-}
-
-
-def _planned(
-    plan: Mapping[str, Any], result: str, *, opened: Collection[str] = ()
-) -> Derive | DeriveRefusal:
-    """The calculation `result` of `plan`, over datasets with the roles `opened` open wherever
-    their frame has one unbound."""
-    refs: dict[str, dict[str, str]] = {}
-    frames: dict[tuple[str, str], SourceFrame] = {}
-    for index, (name, frame) in enumerate(plan["frames"].items()):
-        dataset = plan["datasets"][frame["dataset"]]
-        definition = dataset["definition"]
-        lines = base_lines(definition, columns=frame["columns"], unit=dataset["unit"])
-        if roles := lines.unbound & set(opened):
-            definition = {
-                **definition,
-                "open_roles": [*definition.get("open_roles", ()), *sorted(roles)],
-            }
-            lines = base_lines(definition, columns=frame["columns"], unit=dataset["unit"])
-        breakdown = frame["breakdown"]
-        levels = {breakdown["code_system"]: breakdown["level"]} if breakdown else {}
-        refs[name] = {"spec_id": frame["dataset"], "content_version": f"cv_{index:032x}"}
-        frames[frame["dataset"], f"cv_{index:032x}"] = SourceFrame(
-            dataset_id=frame["dataset"],
-            version_id="cv_0",
-            lines=lines,
-            levels=levels,
-            summed=lines.slots - levels.keys() if frame["stat_vars"] == "sum" else frozenset(),
-        )
-    refs |= {step["id"]: _result(index) for index, step in enumerate(plan["steps"])}
-    steps = [
-        VerbStep(
-            ref=FrameRef(**refs[step["id"]]),
-            op_spec=op_spec_of(
-                step["verb"],
-                step["arguments"] | {slot: refs[name] for slot, name in step["reads"].items()},
-            ),
-        )
-        for step in plan["steps"]
-    ]
-    return compile_derive(steps, frames=frames, result=FrameRef(**refs[result]))
-
-
-@pytest.mark.parametrize(
-    ("plan", "result"),
-    [
-        pytest.param(plan, result, id=f"{plan['plan']}-{result}")
-        for plan in _PLANS
-        for result in plan["results"]
-    ],
-)
-def test_each_reference_plan_compiles_once_its_roles_are_open(
-    plan: dict[str, Any], result: str
-) -> None:
-    opened: set[str] = set()
-    outcome = _planned(plan, result)
-    # A refusal names the roles its verb needs, and a later verb may need another.
-    while isinstance(outcome, DeriveRefusal) and not opened.issuperset(outcome.columns):
-        opened.update(outcome.columns)
-        outcome = _planned(plan, result, opened=opened)
-
-    assert opened == _ROLES_TO_OPEN.get((plan["plan"], result), set())
-    assert isinstance(outcome, Derive), outcome
 
 
 # --- Lines ---------------------------------------------------------------------------------
@@ -1223,7 +1402,7 @@ def test_each_reference_plan_compiles_once_its_roles_are_open(
     ],
 )
 def test_the_unit_a_definition_binds_answers_a_pin_of_it(bound: dict[str, Any], unit: Any) -> None:
-    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound})
+    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound}, columns=[])
     pin = {"currency": "USD", "prices": "constant", "base_year": 2020}
     pinned = pin if isinstance(unit, UnitRequest) else "USDollar"
 
@@ -1284,7 +1463,12 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
             ("observationAbout", "origin"),
             _lines("place", unbound={"provider"}),
         ),
-        # A definition that binds no place holds every place.
+        # A definition that names no role holds every place, and any other leaves it unbound.
+        (
+            {"roles": {"provider": ["country/FRA"]}, "window": {"kind": "all"}},
+            ("origin", "observationAbout"),
+            _lines(columns={"provider"}, unbound={"place"}),
+        ),
         ({"window": {"kind": "all"}}, ("observationAbout",), _lines("place")),
         ({"window": {"kind": "latest"}}, (), _lines(one_period=True)),
     ],
@@ -1295,6 +1479,13 @@ def test_base_lines_reads_a_definition_as_dfo_apis_does(
     assert base_lines(definition, columns=columns) == lines
 
 
+def test_the_role_columns_of_a_dataset_are_never_assumed() -> None:
+    definition: Any = {"window": {"kind": "latest"}}
+
+    with pytest.raises(TypeError, match="columns"):
+        base_lines(definition)  # ty: ignore[missing-argument]
+
+
 def test_every_gap_has_a_reason_no_other_table_names() -> None:
-    assert all(API_GAPS.values())
+    assert all(gap and edit for gap, edit in API_GAPS.values())
     assert set(API_GAPS) < set(Reason)

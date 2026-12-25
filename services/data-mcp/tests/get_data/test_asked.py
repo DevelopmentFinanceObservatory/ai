@@ -20,6 +20,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
+from common.mcp.refusal import SERIES_COUNTED_TWICE
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import background_outcome
 from dfo_frame_grammar import Frame, frame_sha256
@@ -124,7 +125,8 @@ class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone. The graph holds `_HIERARCHY`."""
+    `places` alone. Its versions count `count` members on each of `sides`, and a calculation
+    states the group totals `left_out` of it. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -135,6 +137,8 @@ class _Apis:
         count: int | None = 1,
         places: bool = False,
         dimensions: bool = True,
+        sides: tuple[str, ...] = _FLOW,
+        left_out: list[dict[str, Any]] | None = None,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -147,6 +151,8 @@ class _Apis:
         self.count = count
         self.places = places
         self.dimensions = dimensions
+        self.sides = sides
+        self.left_out = left_out
         self.replies: dict[str, httpx2.Response] = {}
         # No file is served until this is set.
         self.rows_served = asyncio.Event()
@@ -167,16 +173,19 @@ class _Apis:
         data = self.files[dataset_id]
         cv = cv or (_SUMMED if derived else _BUILT)
         frame = frame_from_verified_parquet_bytes(data)
-        made = {"inputs": {"data": _BUILT}}
+        made: dict[str, Any] = {"inputs": {"data": _BUILT}}
+        if self.left_out is not None:
+            made["party_totals_left_out"] = self.left_out
         base: dict[str, Any] = {
             "sentence": "Aid from France to Kenya for two sectors",
             "citation": [{"source": "OECD CRS", "level": "official", "licence": "CC-BY-4.0"}],
         }
         if self.dimensions:
             counted = {} if self.count is None else {"count": self.count}
+            axes = dict(zip(_FLOW, ("origin", "destination"), strict=True))
             base["dimensions"] = [
-                {"name": name, "axis": axis, **counted}
-                for name, axis in zip(_FLOW, ("origin", "destination"), strict=True)
+                {"name": name, **({"axis": axes[name]} if name in axes else {}), **counted}
+                for name in self.sides
             ]
         return contract_facts(
             dataset_id,
@@ -482,8 +491,13 @@ _BY_PARTIES = ["provider", "recipient"]
             [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
         ),
         (_aid(roles={"provider": [_FRANCE]}, open_roles=["recipient"]), {"stat_vars": "sum"}, None),
+        (
+            _aid(shape=_slots(nettingBasis="Gross")),
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
+            [*_BY_PARTIES, {"role": "crsPurpose", "level": 0}],
+        ),
     ],
-    ids=["sum", "breakdown", "an-open-party"],
+    ids=["sum", "breakdown", "an-open-party", "codes-the-definition-leaves-out"],
 )
 async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     ask: Any,
@@ -498,6 +512,8 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
     [posted] = apis.posted("derive")
     step = {"as": "total", "op": "aggregate", "input": "data", "by": by or _BY_PARTIES}
+    # Years and parties with no figure refuse no read of the dataset's own rows.
+    step["allow_sparse"] = True
     assert posted == {"derive": {"inputs": {"data": _BASE}, "steps": [step]}}
     assert apis.posted("base") == []
     content = _content(result)
@@ -510,6 +526,8 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     derived = content["derived"]
     assert (derived["dataset_id"], derived["version_id"]) == (_DERIVED, _SUMMED)
     assert derived["keys"] == list(_FLOW)
+    # The harness reads which calculation this is from the steps dfo-apis stored.
+    assert derived["steps"] == [step]
     assert derived["unit"] == "CurrencyUSD"
     assert set(derived["columns"]) == set(held[0].columns)
     assert "Aid from France to Kenya for two sectors" in text_of(result)
@@ -575,6 +593,26 @@ async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     assert stated.startswith(f"{field}: ")
     assert told in stated
     assert apis.posted("derive") == []
+
+
+@pytest.mark.parametrize("roles", [{"recipient": [_KENYA]}, None], ids=["a-party", "no-role"])
+async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
+    ask: Any, roles: dict[str, Any] | None
+) -> None:
+    apis = _Apis(_aid(roles=roles))
+    apis.replies["derive"] = problem_response(
+        "derive_step_invalid",
+        detail="data has no column idsCreditorType. Its columns: recipient.",
+        cause="role_ambiguous",
+        pointer="/derive/steps/0/by/1",
+    )
+
+    content = _content(await ask(apis, breakdown={"code_system": "idsCreditorType", "level": 0}))
+
+    assert content["code"] == "request_invalid"
+    [stated] = content["fix"]["problems"]
+    assert stated.startswith("breakdown.code_system: ")
+    assert "crsPurpose" not in stated
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
@@ -681,11 +719,6 @@ async def test_an_early_load_of_a_calculation_waits_for_no_build(ask: Any) -> No
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
             "breakdown.code_system",
         ),
-        (
-            _aid(),
-            {"breakdown": {"code_system": "idsCreditorType", "level": 0}},
-            "breakdown.code_system",
-        ),
     ],
 )
 async def test_an_argument_the_dataset_cannot_take_is_refused_before_it_is_posted(
@@ -751,6 +784,7 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
         ("mixed_time_grain", "stat_vars"),
         ("composed_unit_sum_unsupported", "stat_vars"),
         ("non_finite_result", None),
+        ("series_counted_twice", None),
     ],
 )
 async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
@@ -774,16 +808,19 @@ async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
 
     assert content["code"] == ("rollup_not_summable" if field is None else "request_invalid")
     assert " step" not in json.dumps(content)
+    twice = cause == "series_counted_twice"
+    assert (content["fix"].get("kind") == SERIES_COUNTED_TWICE) is twice
     if field is not None:
         assert content["fix"]["problems"][0].startswith(f"{field}: ")
 
 
 @pytest.mark.parametrize("count", [9, None], ids=["several", "not-counted"])
 @pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
-async def test_a_total_over_parties_the_call_did_not_name_is_refused(
+async def test_a_total_over_places_it_cannot_keep_apart_is_refused(
     ask: Any, count: int | None, latest: str | None
 ) -> None:
-    apis = _Apis(_aid(roles=None), count=count, latest=latest)
+    definition = _aid(roles={"provider": [_FRANCE]})
+    apis = _Apis(definition, count=count, latest=latest, sides=("observationAbout",))
 
     content = _content(await ask(apis, stat_vars="sum"))
 
@@ -791,6 +828,44 @@ async def test_a_total_over_parties_the_call_did_not_name_is_refused(
     assert content["fix"]["problems"][0].startswith("stat_vars: ")
     # A dataset with a stored version is refused before the total is posted.
     assert bool(apis.posted("derive")) is (latest is None)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"stat_vars": "sum"}, {"breakdown": {"code_system": "crsPurpose", "level": 0}}],
+    ids=["sum", "breakdown"],
+)
+@pytest.mark.parametrize("latest", [_BUILT, None], ids=["stored", "not-built"])
+@pytest.mark.parametrize(
+    "left_out",
+    [[{"id": "DACCountriesTotal", "label": "DAC countries, total"}], [], None],
+    ids=["group-totals", "none-held", "read-with-them"],
+)
+async def test_a_provider_the_dataset_leaves_unstated_is_added_up_and_said(
+    ask: Any, asked: dict[str, Any], latest: str | None, left_out: list[dict[str, Any]] | None
+) -> None:
+    apis = _Apis(
+        _aid(roles={"recipient": [_KENYA]}),
+        count=40,
+        latest=latest,
+        left_out=left_out,
+        files={_DERIVED: _parquet(_BASE, roles=("financingRecipient",))},
+    )
+
+    result = await ask(apis, **asked)
+
+    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
+    [posted] = apis.posted("derive")
+    assert posted["derive"]["steps"][0]["by"][0] == "recipient"
+    told = text_of(result)
+    assert ("adds up every provider" in told) is (left_out is not None)
+    # No row names the providers, so the result states how many the total adds up.
+    added_up = {"name": "financingProvider", "axis": "origin", "count": 40}
+    assert _content(result)["derived"]["added_up"] == [added_up]
+    assert "every recipient" not in told
+    # Said of the group totals the version states, and of none beside them.
+    assert ("DAC countries, total" in told) is bool(left_out)
+    assert ("group total" in told.lower()) is bool(left_out)
 
 
 async def test_a_total_of_data_that_does_not_state_its_dimensions_is_refused(ask: Any) -> None:

@@ -269,13 +269,13 @@ def build_translator_core(
 
         A workflow with a rolling step has its newest years read as its run
         reads them (`harness.pipeline.execution.entry.read_anchors`), over its own
-        retrievals, before the user approves anything, within the time the planner
+        steps up to the ones that count them, before the user approves anything, within the time the planner
         entry has left (`harness.plan.state.plan_slots.discovery_time_left`). Every group on
         or after the year its rolling years state keeps them, and so does
         every group when the read runs out of time, and a group whose read
         meets a method choice or a source to discover again, since the run
         meets those as it does any plan and refuses a newest year before the
-        stated one (`harness.pipeline.execution.run.Run._check_anchor_held`). Otherwise the
+        stated one (`harness.pipeline.execution.run.Run._behind_plan`). Otherwise the
         restated plan and translation (`restated_to_the_data`) are compiled
         again. A read that stops otherwise answers `run_would_stop`, and a
         restatement a plan rule refuses, or one that does not compile,
