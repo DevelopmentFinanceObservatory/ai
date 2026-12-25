@@ -13,8 +13,8 @@ Search
   replacing the plan the user changed (`on_record`). A compiled program ends the run
   with no further model call. Otherwise the call answers every problem found at that
   stage at once, each as `{step, field, code, say, fix}`, at most `MAX_PROBLEMS`. A
-  problem whose one fix is the step without the fields it may not state is applied by
-  the server, which records it under `server_set`. A second `plan` call in one
+  problem whose one fix is the step without the fields it may not state, or a read with
+  the `last` of the read it is paired with, is applied by the server, which records it under `server_set`. A second `plan` call in one
   generation is refused unread. After `MAX_PLAN_CALLS` first calls that did not
   compile, the run ends on a typed refusal. A program of declines with no steps, which
   lowering takes only where they cover every ask, goes to admission as a plan stating
@@ -117,7 +117,6 @@ from harness.agents.planner.carried import (
     warned_steps,
 )
 from harness.agents.planner.draft.lower import Lowered
-from harness.agents.planner.draft.lower_ops import year_of
 from harness.agents.planner.draft.model import (
     LATEST,
     Draft,
@@ -128,6 +127,7 @@ from harness.agents.planner.draft.model import (
     picked_candidates,
     raw_steps,
     session_steps,
+    year_of,
 )
 from harness.agents.planner.draft.model import Step as DraftStep
 from harness.agents.planner.draft.program import store_program
@@ -1210,6 +1210,15 @@ class _Run:
             kind=self.kind,
         )
         self.record.server_set += server_set
+        if server_set:
+            logger.info(
+                "plan draft %d: the server set %s",
+                len(self.record.drafts),
+                ", ".join(
+                    f"{one['code']} at {problem_place(one, self.record.drafts)}"
+                    for one in server_set
+                ),
+            )
         if not isinstance(found, Lowered):
             return found
         logger.info(

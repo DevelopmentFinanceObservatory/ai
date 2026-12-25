@@ -391,7 +391,9 @@ def admission_problems(
     errors = detail.get("errors")
     if isinstance(errors, list) and errors:
         return [_validation_problem(error, code, arguments, ids) for error in errors]
-    step = draft_step(str(detail.get("requirement_id") or ""), ids)
+    # A refusal of rolling years names each requirement it covers, the first the one to change.
+    named = detail.get("requirement_id") or next(iter(detail.get("requirement_ids") or ()), "")
+    step = draft_step(str(named), ids)
     message = str(answer.get("message") or "") if code == ProblemCode.INVALID_PLAN else ""
     return [problem(step, "", code, _said(code, message, _listed(detail)))]
 

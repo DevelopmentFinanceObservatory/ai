@@ -27,6 +27,7 @@ from harness.agents.planner.draft.model import (
     before_latest,
     inputs,
     threshold_value,
+    year_of,
 )
 from harness.pipeline.results import ProblemCode
 
@@ -55,6 +56,8 @@ class Lowering:
     across: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # The reads lowered with a period that runs to the newest data.
     open_reads: set[str] = field(default_factory=set)
+    # The filters that keep years up to a fixed one.
+    capped: set[str] = field(default_factory=set)
     # The pinned reads whose unit is the reading's own: no user's pick or row put it there.
     read_units: set[str] = field(default_factory=set)
     # The place-level filter the server put after each read over every country, by read.
@@ -107,17 +110,6 @@ class Lowering:
             )
         )
         return None
-
-
-def year_of(text: str, *, latest: int | None) -> int | None:
-    """The year a draft states as `2019`, `latest` or `5 years before latest`, `latest`
-    being the newest year there is; `None` where `text` states none, or names the newest with
-    `latest` unknown."""
-    if text.isdigit():
-        return int(text)
-    if (match := LATEST.match(text)) is not None and latest is not None:
-        return latest - int(match.group(1) or 0)
-    return None
 
 
 # How a card switch of a decision slot edits the program it was lowered from: set the
@@ -308,6 +300,12 @@ def lower_top_n(state: Lowering, step: Step) -> None:
         if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
             body["rolling"] = rolling
     add(state, step, body)
+    if step.last is not None and latest is not None:
+        # The ranking keeps the fewer of its own latest years and its input's.
+        held = state.counted.get(input_id(state, step.of), step.last)
+        _hold_latest(state, step.id, min(step.last, held), latest=latest)
+        if not step.per_period and step.last > 1:
+            one_span(state, step.id)
 
 
 def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
@@ -326,9 +324,14 @@ def _rank_axis(state: Lowering, step_id: str, by: str) -> str:
 
 
 def _rests_on_open_reads(state: Lowering, step_id: str) -> bool:
-    """Whether every read under `step_id` runs to the newest data."""
-    reads = state.reads_of(step_id)
-    return bool(reads) and all(read.id in state.open_reads for read in reads)
+    """Whether every read under `step_id` runs to the newest data, with no filter to a fixed
+    last year after it."""
+    if step_id in state.capped:
+        return False
+    step = state.steps[step_id]
+    if step.op is Op.READ:
+        return step_id in state.open_reads
+    return all(_rests_on_open_reads(state, ref) for ref in inputs(step))
 
 
 def _rolling(start: str | None, end: str | None) -> dict[str, Any] | None:
@@ -635,12 +638,27 @@ def lower_filter(state: Lowering, step: Step) -> None:
         predicates.append(predicate)
     source_id = state.years.get(step.of, step.of)
     add(state, step, {"kind": "filter", "input_id": source_id, "predicates": predicates})
-    if any(p["kind"] == "period_threshold" for p in predicates):
-        state.counted.pop(step.id, None)
-    kept = [p["year"] for p in predicates if p["kind"] == "period_threshold" and p["op"] == "eq"]
-    if len(kept) == 1:
-        state.periods[step.id] = (kept[0], kept[0])
-        state.latest[step.id] = kept[0]
+    _narrow_years(state, step.id, predicates)
+
+
+def _narrow_years(state: Lowering, step_id: str, predicates: Sequence[Mapping[str, Any]]) -> None:
+    """Record the years filter `step_id` keeps of its input's under the year thresholds among
+    `predicates`: fixed ones, so it holds no count of latest years."""
+    years = [(p["op"], p["year"]) for p in predicates if p["kind"] == "period_threshold"]
+    if not years:
+        return
+    state.counted.pop(step_id, None)
+    firsts = [year + (op == "gt") for op, year in years if op in ("eq", "gte", "gt")]
+    lasts = [year - (op == "lt") for op, year in years if op in ("eq", "lte", "lt")]
+    if lasts:
+        state.capped.add(step_id)
+    if (span := state.periods.get(step_id)) is None:
+        return
+    start, end = max([span[0], *firsts]), min([span[1], *lasts])
+    if start <= end:
+        state.periods[step_id] = (start, end)
+        if lasts:
+            state.latest[step_id] = end
 
 
 def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:

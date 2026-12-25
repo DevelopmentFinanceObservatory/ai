@@ -720,9 +720,9 @@
       "status": 201
     }
   ],
-  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"change\":{\"basis\":[{\"anchor\":\"latest\",\"offset\":-3},{\"anchor\":\"latest\",\"offset\":0}],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"cv_720ea0ce60a70a68a4dd14a3e661e6d9\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, last 4 years\",\"type\":\"stat_card\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"change\":{\"basis\":[{\"anchor\":\"latest\",\"offset\":-3},{\"anchor\":\"latest\",\"offset\":0}],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"cv_720ea0ce60a70a68a4dd14a3e661e6d9\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, latest year\",\"type\":\"stat_card\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
     {
-      "body": "b1de203b0fb1799f5b0eb924c2da99243ecd16c9c0458d8c7ee0fc1786fc3fcc.json",
+      "body": "958d68c8e302088f0aae03178d6c2e46feed8a420efbdd491cc0bd30de916b15.json",
       "headers": {
         "content-type": "application/json"
       },

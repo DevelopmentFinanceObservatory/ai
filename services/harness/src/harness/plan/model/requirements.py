@@ -1199,11 +1199,15 @@ def side_dataset(
     years alone, which leave its parties as they are; `None` through any other kind."""
     item = requirements_by_id[input_id]
     while isinstance(item, AggregateRequirement) or (
-        isinstance(item, FilterRequirement)
-        and all(isinstance(p, PeriodThreshold | PeriodIn) for p in item.predicates)
+        isinstance(item, FilterRequirement) and keeps_years_alone(item)
     ):
         item = requirements_by_id[item.input_id]
     return item if isinstance(item, DatasetRequirement) else None
+
+
+def keeps_years_alone(requirement: FilterRequirement) -> bool:
+    """Whether every predicate of `requirement` is on the year, so it keeps its input's parties."""
+    return all(isinstance(p, PeriodThreshold | PeriodIn) for p in requirement.predicates)
 
 
 def no_refs(_dataset: DatasetRequirement | None, _entity: Entity) -> frozenset[str]:

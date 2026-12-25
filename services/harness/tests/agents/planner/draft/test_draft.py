@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import warnings
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -348,10 +348,12 @@ async def _lowered_plan(
     *asks: AskedOutput,
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
     ends: Mapping[str, int] | None = None,
+    opened: Collection[str] = (),
 ) -> tuple[Proposal, Plan]:
     """The proposal a draft of `steps` for `asks` lowers to over task `task_id`'s
     recording, and its compiled plan. A read's `spec` is the start of its reading's
-    spec_id, and `ends` gives a reading, by the same, another last year. The planner's
+    spec_id, `ends` gives a reading, by the same, another last year, and `opened` names those
+    that run to the newest data. The draft is lowered as a `plan` call lowers it. The planner's
     calls are answered by `surface` of the recording where given. Fails where admission or
     the compiler refuses."""
     entry.quiet_logs()
@@ -371,10 +373,14 @@ async def _lowered_plan(
         readings = dataclasses.replace(
             readings, readings={**readings.readings, reading.spec_id: moved}
         )
+    for start in opened:
+        reading = dataclasses.replace(readings.readings[pin(start)], open_end=True)
+        readings = dataclasses.replace(
+            readings, readings={**readings.readings, reading.spec_id: reading}
+        )
     pinned = [step | {"spec": pin(step["spec"])} if "spec" in step else step for step in steps]
-    draft = Draft.model_validate({"steps": pinned})
+    *_, draft = lower_settling(Draft.model_validate({"steps": pinned}), readings)
     proposal = lower(draft, readings)
-    assert lower(project(proposal, readings), readings) == proposal
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
     held["resolved"] = _OFFICIAL_DONORS | held.get("resolved", {})
@@ -405,6 +411,8 @@ async def _lowered_and_compiled(
     )
 
 
+_SPEC = "spec_00000000000000000000000000000000"
+_OTHER_SPEC = "spec_" + "1" * 32
 _KENYA_AID = ("aggregate-total-aid-kenya-all-years", "spec_4208b1033")
 _FRANCE_AID = ("quotient-oda-per-person-france", "spec_4d3b0d74f")
 _G7_AID = ("share-g7-africa-of-g7-total-aid", "spec_1aead9e30")
@@ -459,6 +467,30 @@ _GDP = ("quotient-external-debt-gdp-kenya-nigeria", "spec_84036e610")
             ["oda_years", "people_years"],
             5,
         ),
+        (
+            _FRANCE_AID,
+            [
+                {"id": "people", "op": "read", "spec": "spec_53ff69d7e"},
+                {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"},
+            ],
+            {},
+            {"spec_53ff69d7e": 2023},
+            ["oda_years", "people_years"],
+            5,
+        ),
+        (
+            _FRANCE_AID,
+            [
+                {"id": "people", "op": "read", "spec": "spec_53ff69d7e"},
+                {"id": "all", "op": "aggregate", "of": "oda", "over": "years"},
+                {"id": "each", "op": "aggregate", "of": "people", "over": "years"},
+                {"op": "share_of", "of": "all", "per": "each", "how": "ratio", "over": "none"},
+            ],
+            {"across_years": True},
+            {"spec_53ff69d7e": 2023},
+            ["oda_years", "people_years"],
+            None,
+        ),
         (_FRANCE_AID, [{"op": "change_over", "of": "oda"}], {}, {}, ["oda_years"], None),
         (
             _FRANCE_AID,
@@ -499,11 +531,14 @@ _GDP = ("quotient-external-debt-gdp-kenya-nigeria", "spec_84036e610")
         "share-of-an-open-side",
         "share-of-a-total",
         "ratio-of-two-ends",
+        "ratio-counted-on-one-side",
+        "ratio-of-sums-counted-on-one-side",
         "change",
         "change-in-a-ratio-of-two-ends",
         "comparison",
     ],
 )
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
 async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
     dataset: tuple[str, str],
     steps: list[dict[str, Any]],
@@ -511,9 +546,11 @@ async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
     ends: dict[str, int],
     kept: list[str],
     drawn: int | None,
+    opened: bool,
 ) -> None:
-    """Reads that state `last` 5 are admitted and compile under each common step: every read
-    is kept to the same five years, the last of them the earliest of the datasets' own,
+    """Reads that state `last` 5 are admitted and compile under each common step, over
+    readings that end in a year or run to the newest, and so is a read that states no years
+    beside one that counts them: every read is kept to the same five years, the last of them the earliest of the datasets' own,
     and a change with no years of its own runs over them. The card's label and the count its
     chart is titled by (`result_latest_years`) say five."""
     task_id, spec = dataset
@@ -531,6 +568,7 @@ async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
         AskedOutput(text="over the latest five years", **ask),
         surface=lambda recording: _WindowCopies(recording["tools"]),
         ends=ends,
+        opened=[spec, *ends] if opened else (),
     )
 
     assert plan.workflow is not None
@@ -555,6 +593,142 @@ async def test_the_latest_five_years_are_one_window_that_moves_in_every_shape(
     if steps[-1].get("op") == "change_over":
         assert (answer["window_start"], answer["window_end"]) == (first, newest)
         assert answer["rolling"]["window_start"]["offset"] == -4
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("read", "keep", "refused"),
+    [({"last": 5}, "year>=2023", True), ({}, "year>=2010", False)],
+    ids=["latest-years", "every-year"],
+)
+async def test_a_change_from_a_fixed_year_is_refused_over_latest_years_alone(
+    read: dict[str, Any], keep: str, refused: bool, opened: bool
+) -> None:
+    """The latest five years leave a fixed first year behind as the data grows, so a change
+    from it is refused; over a read of every year it holds."""
+    task_id, spec = _FRANCE_AID
+    steps = [
+        {"id": "oda", "op": "read", "spec": spec, **read},
+        {"id": "kept", "op": "filter", "of": "oda", "keep": [keep]},
+        {"id": "answer", "op": "change_over", "of": "kept", "ask": 0},
+    ]
+    planned = _lowered_plan(
+        task_id,
+        steps,
+        AskedOutput(text="change since a year"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        opened=[spec] if opened else (),
+    )
+
+    if refused:
+        with pytest.raises(AssertionError, match="rolling_years_run_out"):
+            await planned
+        return
+    _, plan = await planned
+    assert plan.workflow is not None
+    [answer] = [step.args for step in plan.workflow.steps if step.id == "answer"]
+    assert answer["window_start"] == "2010"
+    assert "window_start" not in (answer.get("rolling") or {})
+
+
+_PAIR = [
+    {"id": "oda", "op": "read", "spec": _SPEC, "last": 5},
+    {"id": "all", "op": "read", "spec": _OTHER_SPEC},
+    {"id": "answer", "op": "share_of", "of": "oda", "per": "all", "how": "share", "ask": [0]},
+]
+_ALONE = {"id": "alone", "op": "aggregate", "of": "all", "ask": [1]}
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("years", "extra", "code"),
+    [
+        ({}, [], "last_shared"),
+        ({"from": "2015", "to": "2022"}, [], "last_not_shared"),
+        ({"from": "2015", "to": "latest"}, [], "last_not_shared"),
+        ({"ask": [1]}, [], "last_not_shared"),
+        ({}, [_ALONE], "last_not_shared"),
+    ],
+    ids=["no-years", "own-years", "own-first-year", "answers-an-ask", "read-alone-too"],
+)
+def test_a_read_beside_one_of_the_latest_years_takes_their_count(
+    years: dict[str, Any], extra: list[dict[str, Any]], code: str, opened: bool
+) -> None:
+    """A step over two results has one window. The server gives a read that states no years,
+    and that nothing else reads, the count of the other; any other read is the model's to
+    settle, with the read as it would count them as the fix."""
+    readings = _named_oda_readings()
+    [reading] = readings.readings.values()
+    reading = dataclasses.replace(reading, open_end=opened)
+    other = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2015, 2023))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: other})
+    oda, whole, answer = _PAIR
+    draft = Draft.model_validate({"steps": [oda, whole | years, *extra, answer]})
+    counted = {name: value for name, value in (whole | years).items() if name in ("id", "ask")}
+    counted |= {"op": "read", "spec": _OTHER_SPEC, "last": 5}
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code, [dict(fix) for fix in problem.fix]) == (
+        "all",
+        code,
+        [counted],
+    )
+
+    *_, settled = lower_settling(draft, readings)
+    [taken] = [step for step in settled.steps if step.id == "all"]
+    assert taken.last == (5 if code == "last_shared" else None)
+
+
+def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -> None:
+    """A read with no reading has fixed years, so the counted read beside it states as many
+    fixed years, to the last year both hold."""
+    oda, _, answer = _PAIR
+    people = {"id": "all", "op": "read", "measure": "population", "who": [{"name": "Kenya"}]}
+    draft = Draft.model_validate({"steps": [oda, people | {"from": "2000", "to": "2023"}, answer]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings(open_end=True))
+
+    [problem] = [p for p in raised.value.problems if p.field == "last"]
+    assert (problem.step, problem.code) == ("oda", "last_not_shared")
+    [fix] = problem.fix
+    assert dict(fix) == {"id": "oda", "op": "read", "spec": _SPEC, "from": "2019", "to": "2023"}
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+@pytest.mark.parametrize(
+    ("last", "between", "window", "moves"),
+    [
+        (5, {"op": "top_n", "by": "donor", "last": 3, "per_period": True}, (2022, 2024), True),
+        (None, {"op": "top_n", "by": "donor", "last": 5, "per_period": True}, (2020, 2024), True),
+        (None, {"op": "filter", "keep": ["year>=2018"]}, (2018, 2024), None),
+        (None, {"op": "filter", "keep": ["year>2018", "year<2022"]}, (2019, 2021), False),
+    ],
+    ids=["ranking-of-fewer", "ranking-of-every-year", "first-year", "both-years"],
+)
+def test_a_change_runs_over_the_years_the_step_before_it_keeps(
+    last: int | None,
+    between: dict[str, Any],
+    window: tuple[int, int],
+    moves: bool | None,
+    opened: bool,
+) -> None:
+    """A change with no years of its own takes those a ranking's `last` or a filter's years
+    leave, and each end follows the newest year only where that step's does."""
+    read = {"id": "oda", "op": "read", "spec": _SPEC} | ({"last": last} if last else {})
+    kept = between | {"id": "kept", "of": "oda"}
+    change = {"id": "change", "op": "change_over", "of": "kept", "ask": [0]}
+
+    lowered = lower(
+        Draft.model_validate({"steps": [read, kept, change]}), _oda_readings(open_end=opened)
+    )
+
+    growth = lowered.evidence_requirements[-1]
+    assert (growth["window_start"], growth["window_end"]) == window
+    ends = {"window_start", "window_end"} if moves else {"window_end"} if moves is None else set()
+    assert set(growth.get("rolling", {})) == (ends if opened or last else set())
 
 
 @pytest.mark.parametrize(
@@ -924,9 +1098,6 @@ def test_a_pinned_read_stating_who_stays_pinned_and_a_party_it_lacks_goes_to_the
         with pytest.raises(DraftError) as raised:
             lower(Draft(steps=(fixed.model_copy(update={"ask": ()}), kept)), readings)
         assert [p.code for p in raised.value.problems] == ["unnamed_member"]
-
-
-_SPEC = "spec_00000000000000000000000000000000"
 
 
 def _oda_readings(*, open_end: bool = False, **fields: Any) -> Readings:

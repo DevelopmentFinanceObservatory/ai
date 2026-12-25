@@ -15,7 +15,6 @@ from harness.agents.planner.draft.lower_ops import (
     keep_latest_years,
     latest_years,
     place_level,
-    year_of,
 )
 from harness.agents.planner.draft.model import (
     COUNTRY_LEVEL,
@@ -29,6 +28,7 @@ from harness.agents.planner.draft.model import (
     Reading,
     Step,
     inputs,
+    year_of,
 )
 
 _SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
@@ -121,8 +121,7 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         end = state.year(step.to, step, "to", latest=latest)
     if start is None or end is None:
         return
-    # A read from the newest year on is its one latest year, as `last` counts them.
-    last = step.last or (1 if open_end and step.from_ == "latest" else None)
+    last = counted_last(step, reading)
     if open_end:
         latest = state.newest.get(step.id, latest)
     if last is not None:
@@ -166,6 +165,13 @@ def _runs_to_newest(step: Step, reading: Reading) -> bool:
     if step.last is not None:
         return True
     return step.to == "latest" if step.to is not None else reading.open_end
+
+
+def counted_last(step: Step, reading: Reading) -> int | None:
+    """How many latest years a read of `reading` counts, or `None`: its `last`, or the one
+    latest year where it runs from the newest on."""
+    from_newest = step.from_ == "latest" and _runs_to_newest(step, reading)
+    return step.last or (1 if from_newest else None)
 
 
 def newest_years(state: Lowering) -> dict[str, int]:
