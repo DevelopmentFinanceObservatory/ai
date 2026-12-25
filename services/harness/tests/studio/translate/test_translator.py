@@ -5411,11 +5411,13 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
     ("ask", "by_step"),
     [
         ("Health share of US ODA in 2023, in constant 2020 euros and in current ones", True),
-        ("Health share of ODA from euro area countries", True),
+        ("Health share of US ODA in 2023, in Saudi riyals", True),
+        ("Health share of US ODA in 2023, in current US dollars", False),
+        ("Health share of ODA from euro area countries", False),
         ("Health share of US ODA in 2023", False),
     ],
 )
-def test_an_ask_that_names_money_goes_by_its_step_on_the_card_and_to_the_model(
+def test_an_ask_naming_other_money_than_served_goes_by_its_step_on_the_card_and_to_the_model(
     ask: str, by_step: bool
 ) -> None:
     """The plan reads current US dollars, whatever prices the brief's words name. Any other ask

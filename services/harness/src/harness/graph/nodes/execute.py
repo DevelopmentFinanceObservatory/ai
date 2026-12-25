@@ -307,8 +307,8 @@ def _kept_asks(
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
-    executed (`plan_revision`), whose steps the step ids name, per answering
-    step its id, tool, frame ref, store ref, digest and list lines, the sentences on prices
+    executed (`plan_revision`), whose steps the step ids name, the ask as that plan's card
+    shows it (`shown_asks`), per answering step its id, tool, frame ref, store ref, digest and list lines, the sentences on prices
     the plan `moved` (`PRICES_MOVED_SLOT`), the money they are in (`plan_money`) and the
     notes on how those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
@@ -318,6 +318,7 @@ def _kept_asks(
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
     rows = steps_.ask_rows(plan, reasons)
+    asks = plan_display.shown_asks(plan)
     kept = dict(kept or {})
     terminal = plan.translation.terminal if plan.translation is not None else ()
     for number in _computed_asks(plan, answers):
@@ -325,6 +326,7 @@ def _kept_asks(
         steps = cast("list[str]", row["answered_by"])
         kept[str(number)] = {
             "plan_revision": revision,
+            "ask": asks[number],
             "steps": [
                 {
                     "step_id": step,

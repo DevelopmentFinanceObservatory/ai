@@ -1405,12 +1405,17 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     pg_engine: AsyncEngine,
     declined: tuple[Decline, ...],
 ):
+    """The first ask names euros, which the plan does not serve, so it comes back as the card
+    of the plan that computed it showed it, by its step."""
+    shown = "Fetch life expectancy at birth for Kenya"
     moved = "The change to the plan moved the figures to current US dollars."
 
     class _Repricing(_RefusingReplanner):
         async def __call__(self, **kwargs: Any) -> dict[str, Any]:
             found = await super().__call__(**kwargs)
             PRICES_MOVED_SLOT.write(kwargs["ctx"].state, [moved] if "plan" in found else [])
+            if "plan" in found:
+                found["plan"]["asks"][0] = f"{_TWO_ASKS[0]}, in euros"
             return found
 
     model, planner = await _approved_two_asks(
@@ -1424,13 +1429,14 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     assert planner.refusals[-1] is not None
     assert body["asks"] == [
         {
-            "ask": _TWO_ASKS[0],
+            "ask": shown,
             "answered_by": [{"step": "retrieve", "status": "data", "frame": series}],
             **not_computed,
             "earlier_plan": True,
         }
     ]
     assert "The planner could not make a plan: no plan avoids the empty mean" in text
+    charted = charted.replace(_TWO_ASKS[0], shown)
     assert f"can be charted: {charted}." in text
 
 

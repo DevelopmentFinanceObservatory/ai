@@ -110,6 +110,7 @@ from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
+    base_program,
 )
 from ...support.agents.planner_host import node_ctx
 from ...support.turn.turn_store import (
@@ -281,6 +282,30 @@ async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
     assert stored is not None
     readings = Readings.from_state(turn.state, plan=after)
     _same_plan(readings, _stated_proposal(after, turn.state), lower(stored, readings))
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "series-gdp-ghana",
+        "growth-absolute-debt-zambia",
+        "comparison-debt-stock-gdp-ghana",
+        "filter-donors-above-10b-2021",
+        "filter-donors-above-200m-kenya",
+        "filter-gdp-above-trillion-2022",
+    ],
+)
+async def test_an_ask_that_names_the_money_served_stands_word_for_word(task: str) -> None:
+    turn = await _Turn.open(task)
+    await turn.script([[("plan", await base_program(task))]])
+    drafted = await turn.run()
+    assert isinstance(drafted, Next) and drafted.label == "ok", drafted
+
+    plan = _plan(turn)
+    (ask,) = plan.asks
+    assert "US dollars" in ask
+    assert plan_display.shown_asks(plan) == [ask]
+    assert plan_display.card_title(plan) == ask
 
 
 async def test_a_switch_and_its_reverse_end_at_the_first_plans_data() -> None:

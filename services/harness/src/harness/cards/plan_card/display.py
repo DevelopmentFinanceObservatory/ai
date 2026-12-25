@@ -78,9 +78,11 @@ from harness.cards.plan_card.titles import (
     concept,
     full_stop,
     joined_once,
-    names_money,
     who,
 )
+from harness.pipeline.compilation.unit_pairs import money_read, money_taken
+from harness.pipeline.evidence.spoken import money_agrees
+from harness.pipeline.prices import source_unit
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
 from harness.plan.model.plan import Plan, answering_results, frame_shapes
@@ -109,23 +111,45 @@ _PLAN_TITLE = "Research plan"
 
 def shown_asks(plan: Plan) -> list[str]:
     """Each ask of `plan` as the card shows it and the model reads it back: its own words, or,
-    for an answered one that names money (`names_money`), the label of the step answering it.
-    The plan settles its prices after the ask was written, and its steps state the ones
-    served. The label leaves out the number that tells the card's steps apart
+    for an answered one that names other money than its answer is served in (`_served_as_asked`),
+    the label of the step answering it. The plan settles its prices after the ask was written.
+    The label leaves out the number that tells the card's steps apart
     (`_CardNames.unnumbered`). An ask not answered keeps its words, which can be why.
 
     Requires a compiled plan, as `card_rows` does.
     """
-    if not any(names_money(ask) for ask in plan.asks):
-        return list(plan.asks)
+    rows = ask_rows(plan)
+    asks = [(str(row["ask"]), typing.cast("list[str]", row["answered_by"])) for row in rows]
+    moved = [bool(steps) and not _served_as_asked(plan, ask, steps) for ask, steps in asks]
+    if not any(moved):
+        return [ask for ask, _ in asks]
     shown_as = shown_plan(plan)
     labels = _step_labels(plan, shown_as, _concepts(shown_as).unnumbered)
     answer = labels.get(_answer_step(plan, shown_as) or "", _PLAN_TITLE)
-    shown = []
-    for row in ask_rows(plan):
-        ask, steps = str(row["ask"]), typing.cast("list[str]", row["answered_by"])
-        shown.append(labels.get(steps[-1], answer) if steps and names_money(ask) else ask)
-    return shown
+    return [
+        labels.get(steps[-1], answer) if by_step else ask
+        for (ask, steps), by_step in zip(asks, moved, strict=True)
+    ]
+
+
+def _served_as_asked(plan: Plan, ask: str, steps: Sequence[str]) -> bool:
+    """Whether the money `ask` names is the one the figures of each of `steps`, the steps
+    answering it, are in, or are worked out from where they are in none
+    (`harness.pipeline.evidence.spoken.money_agrees`)."""
+    assert plan.translation is not None, "an answered ask needs a plan carrying a translation"
+    units = {
+        requirement.id: unit
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+        and (source := selected_source(requirement.id, plan)) is not None
+        and (unit := source_unit(source)).currency is not None
+    }
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    read = [
+        money_read(operations, step, money=units) or money_taken(operations, step, money=units)
+        for step in steps
+    ]
+    return all(money_agrees(ask, [units[each] for each in of]) for of in read)
 
 
 def card_title(plan: Plan) -> str:

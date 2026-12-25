@@ -60,7 +60,6 @@ from harness.cards.plan_card.titles import (
     card_choice_text,
     card_decision_text,
     card_summary,
-    names_money,
     with_source_names,
 )
 from harness.graph.nodes.plan_done import _stop_causes
@@ -4318,29 +4317,6 @@ def test_a_card_answering_an_ask_of_only_whitespace_takes_the_plans_title() -> N
     plan = Plan.model_validate({**plan.model_dump(), "asks": [" \n "]})
 
     assert card_title(plan) == "Research plan"
-
-
-@pytest.mark.parametrize(
-    ("ask", "named"),
-    [
-        ("US aid to Kenya in current US dollars and in constant 2020 US dollars", True),
-        ("Countries whose aid rose in current US dollars but fell in constant 2020 ones", True),
-        ("Inflation in euro area countries", True),
-        ("GDP growth in CFA franc zone countries", True),
-        ("Share of Kenya's external debt in US dollars", True),
-        ("External debt denominated in USD", True),
-        ("Countries whose aid fell in real terms", True),
-        ("Aid to the UAE at 2015 prices", True),
-        ("Aid in constant 2021 JPY", True),
-        ("Aid in USD2020 and in Korean won", True),
-        ("Donors of more than $200 million", True),
-        ("Kenya's nominal GDP", True),
-        ("Health aid to the DRC as a share of GDP, 2015 to 2022", False),
-        ("Current account balance of Ghana", False),
-    ],
-)
-def test_an_ask_that_names_money_in_any_way_is_found(ask: str, named: bool) -> None:
-    assert names_money(ask) is named
 
 
 @pytest.mark.parametrize("name", ["short", "long", "long_switched_to_net"])

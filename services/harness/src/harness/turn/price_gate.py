@@ -990,17 +990,18 @@ def _why_moved(
     last: Sequence[ShownMoney],
 ) -> str | None:
     """Why `moved`, some of the `money` of one answer, are in other prices than `last`, the money
-    the reader last saw, where only one rule can have decided it: the user chose exactly these
-    for one of the answer's parts, or a trend's default did, since all the money shown before
+    the reader last saw, where only one rule can have decided it: the user chose each of these
+    units for a part of the answer, or a trend's default did, since all the money shown before
     was a single year's default and nothing the conversation holds is in these prices.
     `None` wherever another rule of `_plan_basis` and `_solved` could have."""
     units = [each.shown.unit for each in moved]
 
-    def chosen(each: PartMoney) -> bool:
-        held = price_decision(state, each.part.key, each.part.spec_id) or {}
-        return held.get("source") == "user" and _unit(held) == each.shown.unit
+    def chosen(unit: UnitChoice) -> bool:
+        of = [each.part for each in money if each.shown.unit == unit]
+        held = [price_decision(state, part.key, part.spec_id) or {} for part in of]
+        return any(each.get("source") == "user" and _unit(each) == unit for each in held)
 
-    if any(chosen(each) for each in money if each.shown.unit in units):
+    if all(chosen(unit) for unit in units):
         return _CHOSEN_PRICES
     shown = [*last, *last_money(state)]
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}

@@ -1111,7 +1111,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
 
         async def earlier(number: int, ask: str) -> dict[str, Any]:
             """Ask `number` as an earlier run of this plan call computed it,
-            from its kept frames, adding their summaries and notes."""
+            from its kept frames, adding their summaries and notes, in the words that run's
+            plan showed it in; `ask` where the entry keeps none."""
             entry = kept[str(number)]
             show_money(ctx.state, items_money(entry.get("money") or ()))
             hand_back.summaries.extend(
@@ -1121,7 +1122,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 total for total in entry["totals"] if total not in hand_back.totals
             )
             status: dict[str, Any] = {
-                "ask": ask,
+                "ask": entry.get("ask", ask),
                 "answered_by": [
                     {
                         "step": step["step_id"],

@@ -1486,6 +1486,10 @@ def _constant(year: int) -> UnitChoice:
         ("not adjusted for inflation", _CURRENT_CHOICE, True),
         ("unadjusted", _CURRENT_CHOICE, True),
         ("Switch to current", _CURRENT_CHOICE, True),
+        ("Thanks. Can you change it to current?", _CURRENT_CHOICE, True),
+        ("switch from constant to current", _CURRENT_CHOICE, True),
+        ("in constant 2020 usd", _constant(2020), True),
+        ("in 2020 terms", _constant(2020), True),
         ("please change the chart to current, thanks", _CURRENT_CHOICE, True),
         ("non-inflation-adjusted", _CURRENT_CHOICE, True),
         # The words name other prices than the search fixed.
@@ -1497,6 +1501,11 @@ def _constant(year: int) -> UnitChoice:
         ("unadjusted for inflation", _constant(2015), False),
         ("without inflation adjustment", _constant(2015), False),
         ("switch to current health spending", _CURRENT_CHOICE, False),
+        ("How did US aid change from 2010 to current?", _CURRENT_CHOICE, False),
+        ("How did US aid change to current?", _CURRENT_CHOICE, False),
+        ("Change the period to current", _CURRENT_CHOICE, False),
+        ("change it from 2010 to current", _CURRENT_CHOICE, False),
+        ("in constant 2020 usd", _constant(2015), False),
         ("And in 2015 dollars?", _CURRENT_CHOICE, False),
         ("in constant 2015 dollars", _constant(2024), False),
         ("constant prices, base year 2015", _constant(2024), False),
@@ -2163,6 +2172,14 @@ def test_new_prices_are_compared_with_those_of_an_earlier_answer(
             id="chosen",
         ),
         pytest.param(
+            [ShownMoney(unit=_IN_2024)],
+            _US,
+            "beside-other-prices",
+            False,
+            None,
+            id="chosen-for-one-of-two",
+        ),
+        pytest.param(
             [ShownMoney(unit=_IN_2024)], _without_price_bases(_US), None, False, None, id="lacks-it"
         ),
         pytest.param([ShownMoney(unit=_IN_2024)], _US, "refused", False, None, id="refused"),
@@ -2211,7 +2228,8 @@ async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
     with_ratio: bool,
     reason: str | None,
 ) -> None:
-    conversation = await _conversation(us, _asked_in(_FR) if setup == "added" else _FR)
+    french = {"added": _asked_in(_FR), "beside-other-prices": _without_price_bases(_FR)}
+    conversation = await _conversation(us, french.get(setup or "", _FR))
     if setup == "edited":
         await conversation.propose([_dataset(period=_YEAR), _totals()])
         conversation.state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {}
@@ -2222,12 +2240,14 @@ async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
         "money_shown": with_money((), last),
         "price_decisions": decisions,
     }
-    if setup == "user":
+    if setup in ("user", "beside-other-prices"):
         _decide(conversation.state, _US, _BY_USER)
     plan = [_dataset(), _totals(), *([_fr(), _ratio()] if with_ratio else [])]
     if setup == "added":
         _decide(conversation.state, _US, _BY_DEFAULT)
         plan = [_dataset(), _fr(), _sum("both", "us_oda", "fr_oda")]
+    if setup == "beside-other-prices":
+        plan = [_dataset(), _fr()]
 
     if setup == "edited":
         await _edit(conversation, plan)
@@ -2239,18 +2259,39 @@ async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
     assert said.partition(". ")[2] == (reason or "")
 
 
-async def test_an_ask_shown_by_its_step_leaves_out_the_steps_number() -> None:
-    """The number tells two steps of one label apart on the card alone."""
+@pytest.mark.parametrize(
+    ("asks", "outputs", "by_step"),
+    [
+        (
+            ("US aid in current US dollars", "US aid in constant 2024 US dollars"),
+            [("a",), ("b",)],
+            False,
+        ),
+        (
+            ("US aid in constant 2024 US dollars", "US aid in current US dollars"),
+            [("a",), ("b",)],
+            True,
+        ),
+        (("US aid in current US dollars",), [("a", "b")], True),
+        (("US aid in US dollars",), [("a", "b")], False),
+    ],
+    ids=["as-served", "the-other-way-round", "one-step-of-two", "both-steps"],
+)
+async def test_an_ask_keeps_its_words_where_its_own_step_serves_the_prices_they_name(
+    asks: tuple[str, ...], outputs: list[tuple[str, ...]], by_step: bool
+) -> None:
+    """The number that tells two steps of one label apart stays on the steps."""
     conversation = await _conversation(_US)
     reads = [("a", _SERVED_CURRENT), ("b", _CONSTANT_2024)]
     await conversation.propose([_dataset(requirement_id=name, unit=unit) for name, unit in reads])
-    asks = ("US aid in current US dollars", "US aid in constant 2024 US dollars")
-    answered = tuple(AskAnswer(ask=n, outputs=(name,)) for n, (name, _) in enumerate(reads))
+    answered = tuple(AskAnswer(ask=n, outputs=of) for n, of in enumerate(outputs))
     plan = conversation.plan.model_copy(update={"asks": asks, "answered": answered})
 
     label = "Fetch US total ODA from USA"
     assert [row["label"] for row in card_rows(plan)] == [f"{label} (1)", f"{label} (2)"]
-    assert [card_title(plan), *shown_asks(plan)] == [label] * 3
+    shown = [label] * len(asks) if by_step else list(asks)
+    assert shown_asks(plan) == shown
+    assert card_title(plan) in shown
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:

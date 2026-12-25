@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import logging
 import operator
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Final, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from common.apis.identity_view import is_version_2
 from pydantic import BaseModel, Field, ValidationError
@@ -27,6 +26,7 @@ from harness.cards.units.price_decisions import (
     user_priced_parts,
 )
 from harness.cards.units.prices import open_prices
+from harness.pipeline.evidence.spoken import prices_said
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.plan import Plan as PlannerPlan
@@ -344,68 +344,20 @@ def user_prices(
     )
 
 
-# What a message prices with a basis or a base year, less a currency's own name.
-_CURRENCY_WORDS: Final = ("dollar", "euro", "pound", "yen")
-_SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
-
-# The words that name current prices and those that name constant ones, alone; and the words
-# that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
-# "Current GDP" and "today's value" may ask for the newest figure, so they name no prices.
-_NOT_ADJUSTED: Final = (
-    r"\b(?:unadjusted|(?:not|non|no|without)[ -]"
-    r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+))\b"
-)
-# "Switch to current" names prices where nothing they could belong to follows.
-_TO_CURRENT: Final = (
-    r"\b(?:switch|change|convert|move|go|put|turn)\w*\b[^.;?!]{0,40}? (?:in)?to current"
-    r"(?=\s*(?:$|[.,;?!]|(?:ones?|instead|please|and|again)\b))"
-)
-_CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}|{_TO_CURRENT}"
-_CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
-_CONSTANT_ALONE: Final = (
-    r"\b(?:constant|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
-    r"|(?:without|net of|excluding) inflation)\b"
-)
-_CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")
-# A base year, or several, as in "2015 dollars", "at 2015 or 2020 prices", "prices of 2015" and
-# "base year 2015".
-_YEARS: Final = r"(\d{4}(?:(?:, \d{4})*,? (?:or|and) \d{4})?)"
-_YEAR_ALONE: Final = rf"\b(?:prices? (?:of|from|in)|base years?(?: of)?) {_YEARS}\b"
-_YEAR_BEFORE: Final = (_YEARS, r"prices?|money")
-
-
 def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
-    """Whether `message`, the user's own, names the prices of `unit`: current ones, as "in
-    current U.S. dollars" does, or constant ones, as "real GDP" does, at the base year of
-    `unit` where the message names any, as "in 2015 dollars" does. A currency is one of
-    `_CURRENCY_WORDS`, a noun or code dfo-apis lists for a dataset of the conversation
-    (`held_currency_offers`), or "USD", "EUR" or "GBP"."""
+    """Whether `message`, the user's own, names the prices of `unit`
+    (`harness.pipeline.evidence.spoken.prices_said`): current ones, or constant ones, at the base
+    year of `unit` where the message names any. A currency is a noun or code dfo-apis lists for
+    a dataset of the conversation (`held_currency_offers`), or one the reader knows."""
     held = [each for of in held_currency_offers(state).values() for each in of.values()]
-    nouns = {*_CURRENCY_WORDS, *(option.label.split()[-1].rstrip("s") for option in held)}
-    codes = {"USD", "EUR", "GBP", *(option.id for option in held)}
-    named = "|".join(map(re.escape, sorted(noun for noun in nouns if noun)))
-    coded = "|".join(map(re.escape, sorted(codes)))
-
-    def said(alone: str | None, before: tuple[str, str]) -> list[re.Match[str]]:
-        basis, priced = before
-        # One or two words may stand between, as in "current Canadian dollars", though
-        # "2020 in dollars" gives a year and a currency, and another year is its own base year.
-        between = r"(?:(?!in\b|\d{4}\b)[\w.]+[ -]){0,2}"
-        patterns = [
-            rf"\b(?i:{basis})[ -](?i:(?:{priced})\b|{between}(?:{named})s?\b)",
-            rf"\b(?i:{basis})[ -](?:{coded})\b",
-            rf"\b(?i:{basis}) (?i:{_SIGN})",
-            *([f"(?i:{alone})"] if alone else []),
-        ]
-        return [found for pattern in patterns for found in re.finditer(pattern, message)]
-
+    said = prices_said(
+        message,
+        nouns=(option.label.split()[-1].rstrip("s") for option in held),
+        codes=(option.id for option in held),
+    )
     if unit.prices is UnitPrices.CURRENT:
-        return bool(said(_CURRENT_ALONE, _CURRENT_BEFORE))
-    named_years = [found[1] for found in said(_YEAR_ALONE, _YEAR_BEFORE)]
-    if years := {int(year) for each in named_years for year in re.findall(r"\d{4}", each)}:
-        return unit.base_year in years
-    message = re.sub(f"(?i:{_NOT_ADJUSTED})", " ", message)
-    return bool(said(_CONSTANT_ALONE, _CONSTANT_BEFORE))
+        return said.current
+    return unit.base_year in said.years if said.years else said.constant
 
 
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:

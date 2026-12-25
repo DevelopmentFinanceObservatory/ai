@@ -84,25 +84,6 @@ def _step_order(shown: Plan) -> list[str]:
     return [*stepped, *(r.id for r in shown.evidence_requirements if r.id not in stepped)]
 
 
-# The words and signs of an ask that name money, prices or a currency.
-_MONEY_WORDS: typing.Final = re.compile(
-    r"[$\u20ac\u00a3\u00a5]"
-    r"|\b(?i:prices?|money|currenc(?:y|ies)|constant|nominal|real|deflat\w+|inflation|adjusted|unadjusted"
-    r"|current(?! account)|dollars?|euros?|pounds?|sterling|yen|yuan|renminbi|francs?|kron[ae]r?"
-    r"|kron[ao]s|kronor|pesos?|rands?|rupees?|rupiah|ri[ya]als?|dinars?|dirhams?|shillings?|naira"
-    r"|cedis?|birr|kwacha|lira|baht|ringgit|zloty|forint|koruna|shekels?|taka|won|rou?bles?|hryvnia"
-    r"|tenge|SDRs?)\b"
-    r"|\b(?:USD|EUR|GBP|JPY|CNY|CHF|CAD|AUD|NZD|SEK|NOK|DKK|KRW|INR|BRL|MXN|ZAR|KES|NGN|GHS|TZS"
-    r"|UGX|ETB|XOF|XAF|EGP|SAR|AED|TRY|PLN|HUF|CZK|LCU|PPP)(?:\d|\b)"
-)
-
-
-def names_money(ask: str) -> bool:
-    """Whether `ask`, the words of a brief, names money, prices or a currency in any way, and so
-    could name other ones than the plan is served in."""
-    return _MONEY_WORDS.search(ask) is not None
-
-
 def card_summary(plan: Plan) -> str | None:
     """One sentence saying what the answer counts, for whom, when and from which source.
 
