@@ -826,6 +826,8 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
     if requirement.get("source_spec_id"):
         return Step(id=step_id, op=Op.READ, spec=requirement["source_spec_id"], from_=from_, to=to)
     unit = requirement.get("unit")
+    if unit is None and (searched := requirement.get("search_unit")):
+        unit = {**searched, "model_chosen": True}
     across = tuple(requirement.get("across") or ())
     if _sector_breakdown(requirement):
         # Read member by member, sector is the read's breakdown (`unpinned_read`).

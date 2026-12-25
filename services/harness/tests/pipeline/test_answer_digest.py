@@ -11,7 +11,9 @@ import pytest
 from harness.cards.records.text import SearchReading, render_readings
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING, ResolverError
+from harness.pipeline.surface.context import current_user_message
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
+from harness.plan.search.part_reads import prices_bound
 from harness.turn.slots.searches import store_search
 from testkit import identity_v2
 
@@ -191,6 +193,43 @@ def test_a_no_data_part_it_read_reads_as_unsupported_with_its_reason() -> None:
         "qualifier_not_bound",
     )
     assert summary["warnings"][-1]["code"] == NO_DATA_WARNING
+
+
+@pytest.mark.parametrize(
+    ("message", "unit", "searched", "bound"),
+    [
+        ("in current dollars", {"prices": "current"}, True, True),
+        ("since 2010", {"prices": "current"}, True, False),
+        ("in constant dollars", {"prices": "current"}, True, False),
+        (None, {"prices": "current"}, True, False),
+        # The base year served is another than the message names, and the prices are constant.
+        ("in constant 2020 dollars", {"prices": "constant", "base_year": 2023}, True, True),
+        ("in 2020 dollars", {"prices": "constant", "base_year": 2023}, True, True),
+        ("in current dollars", {"prices": "constant", "base_year": 2023}, True, False),
+        # An edit, as a switch on a card, answers no words.
+        ("since 2010", {"prices": "current"}, False, True),
+    ],
+)
+def test_the_prices_of_a_search_are_the_questions_only_where_the_message_names_them(
+    message: str | None, unit: dict[str, Any], searched: bool, bound: bool
+) -> None:
+    answer = _one_part("definite")
+    row = {"relation": "scope", "axis": "unit", "active": True, "settled_by": "asked"}
+    years = {**row, "axis": "time"}
+    answer["parts"][0]["alternatives"] = [
+        {**row, "params": {"unit": {"currency": "USD", **unit}}},
+        years,
+    ]
+    token = current_user_message.set(message)
+    try:
+        digest = answer_digest(
+            answer, skill_descriptions={}, request_parts=[{"text": "aid"}] if searched else None
+        )
+    finally:
+        current_user_message.reset(token)
+
+    assert prices_bound(digest["spec_block"]) is bound
+    assert digest["spec_block"][ANSWER_ENTRY_KEY]["alternatives"][1] == years
 
 
 @pytest.mark.parametrize("sent", [False, True], ids=["rows-of-the-re-asks", "rows-sent"])

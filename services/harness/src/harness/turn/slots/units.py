@@ -26,9 +26,8 @@ from harness.cards.units.price_decisions import (
     user_priced_parts,
 )
 from harness.cards.units.prices import open_prices
-from harness.pipeline.evidence.spoken import prices_said
+from harness.pipeline.evidence.named_prices import named_prices
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
-from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.dataset_definition import (
@@ -63,7 +62,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_SETTLED_SLOT,
     ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
-from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
+from harness.wire.units import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
 
@@ -344,28 +343,26 @@ def user_prices(
     )
 
 
-def _names_prices(message: str, unit: UnitChoice) -> bool:
-    """Whether `message`, the user's own, names the prices of `unit`
-    (`harness.pipeline.evidence.spoken.prices_said`): current ones, or constant ones, at the base
-    year of `unit` where the message names any."""
-    said = prices_said(message)
-    if unit.prices is UnitPrices.CURRENT:
-        return said.current
-    return unit.base_year in said.years if said.years else said.constant
-
-
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
-    that search fixed (`prices_bound`), as the user's choice where their own message names
-    those prices (`_names_prices`), whatever the conversation held it in. The model writes a
-    search, so prices the message does not name are a default: they replace a default held, and
-    give way to the user's earlier choice, which is logged."""
+    that search fixed (`prices_bound`), as the user's choice where they named those prices
+    (`harness.pipeline.evidence.named_prices.named_prices`). A message of this turn replaces
+    whatever the conversation held it in, and one of an earlier turn gives way to the user's
+    pick for the part. Prices at a base year Search served in place of the one named are a
+    default: they replace a default held, and give way to the user's earlier choice, which is
+    logged."""
     if not prices_bound(block) or (unit := served_unit(block)) is None:
         return
     held = spec_price_decision(state, spec_id) or {}
     wanted = unit.model_dump(mode="json", exclude_none=True)
     source = held.get("source")
-    if _names_prices(current_user_message.get() or "", unit):
+    named = named_prices()
+    year = unit.base_year if named is not None and named.said.years else None
+    if (
+        named is not None
+        and named.names(unit.prices.value, year)
+        and (named.now or source != "user")
+    ):
         if source != "user" or held["unit"] != wanted:
             user_prices(state, [spec_id], wanted)
         return

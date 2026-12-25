@@ -95,6 +95,7 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     FirstYear,
     RequirementSide,
+    SearchUnit,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
@@ -274,6 +275,24 @@ async def test_a_named_source_reaches_search_as_an_included_source_and_moves_the
     (call,) = search_calls
     assert call["parts"][0]["sources"] == [{"text": "IDS"}]
     assert requirement_revision(named) != requirement_revision(requirement())
+
+
+async def test_a_unit_only_searched_in_goes_to_search_and_tells_its_search_apart(
+    surface: ParentSurface,
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    search_calls: list[dict[str, Any]],
+    context_holding: ContextHolding,
+) -> None:
+    searched = requirement(unit=None, search_unit=SearchUnit(currency="EUR", prices="current"))
+    context = context_holding(draft(evidence_requirements=[searched, derived_requirement()]))
+
+    await _discover(surface, context)
+
+    (call,) = search_calls
+    assert call["parts"][0]["unit"] == "current EUR"
+    assert requirement_revision(searched) != requirement_revision(requirement(unit=None))
 
 
 async def test_an_open_period_reaches_search_from_its_first_year_on(

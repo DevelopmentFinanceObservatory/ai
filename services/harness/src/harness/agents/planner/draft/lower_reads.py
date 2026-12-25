@@ -76,7 +76,9 @@ def lower_read(state: Lowering, step: Step) -> None:
 
 def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
     """The dataset requirement a read no reading serves lowers to over `span`, before
-    any filter after it: its measure, parties, sides, series code, publisher and unit."""
+    any filter after it: its measure, parties, sides, series code, publisher and unit. A
+    unit the model chose is only the one to search in, and the plan settles the prices
+    (`harness.turn.price_gate.price_plan_reads`)."""
     body: dict[str, Any] = {
         "kind": "dataset",
         "id": step.id,
@@ -92,7 +94,8 @@ def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
     if step.source is not None:
         body["source"] = step.source
     if step.unit is not None:
-        body["unit"] = step.unit.model_dump(exclude_none=True)
+        name = "search_unit" if step.unit.model_chosen else "unit"
+        body[name] = step.unit.model_dump(exclude_none=True, exclude={"model_chosen"})
     return body
 
 
@@ -378,7 +381,8 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
         return False
     constant = unit.prices == "constant"
     if any(
-        each.unit not in (None, unit) or not (constant or _one_year(each))
+        not (each.unit in (None, unit) or each.unit.model_chosen)
+        or not (constant or _one_year(each))
         for each in drafted
         if each.id not in pinned
     ):

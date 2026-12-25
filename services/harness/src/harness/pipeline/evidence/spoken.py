@@ -118,10 +118,13 @@ _SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
 # that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
 # "Current GDP" and "today's value" may ask for the newest figure, and aid can stay "constant",
 # so they name no prices.
-_NOT: Final = r"\b(?:not|non|no|without|never|before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
+# "As before adjusted for inflation" asks for constant prices again.
+_NOT: Final = (
+    r"\b(?:not|non|no|without|never|(?<!as )before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
+)
 _NOT_ADJUSTED: Final = (
     rf"(?:\bunadjusted|{_NOT}"
-    r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+"
+    r"(?:adjust\w*(?: \w+){0,3}? for inflation|inflation[ -]adjust\w+|deflat\w+"
     r"|in (?:constant|real)(?: \w+)? (?:prices?|money|terms)))\b"
 )
 # "Switch to current" names prices where it is a request and nothing they could belong to
@@ -140,7 +143,7 @@ _TO_CURRENT: Final = (
 _CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}|{_TO_CURRENT}"
 _CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
 _CONSTANT_ALONE: Final = (
-    r"\b(?:deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
+    r"\b(?:deflat\w+|inflation[ -]adjusted|adjust\w*(?: \w+){0,3}? for inflation"
     r"|(?:without|net of|excluding) inflation)\b"
 )
 _CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")

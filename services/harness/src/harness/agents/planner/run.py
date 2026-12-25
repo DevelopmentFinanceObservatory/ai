@@ -160,6 +160,7 @@ from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.evidence.named_prices import named_prices
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
@@ -1177,6 +1178,7 @@ class _Run:
             draft = Draft.model_validate(args)
         except ValidationError as exc:
             return validation_problems(exc, args)
+        draft = _prices_the_user_named(draft)
         self.draft_ids = tuple(step.id for step in draft.steps)
         self.draft = draft
         logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
@@ -1384,6 +1386,24 @@ class _Run:
             )
             return answer
         return self._answer([tool_problem(answer)])
+
+
+def _prices_the_user_named(draft: Draft) -> Draft:
+    """`draft`, the unit of each read of a measure marked `model_chosen` where the user named its
+    prices nowhere (`harness.pipeline.evidence.named_prices.named_prices`): the plan settles
+    prices nobody chose (`harness.turn.price_gate.price_plan_reads`)."""
+    named = named_prices()
+
+    def own(step: DraftStep) -> DraftStep:
+        unit = step.unit
+        if step.spec is not None or unit is None:
+            return step
+        theirs = named is not None and named.names(unit.prices, unit.base_year)
+        return step.model_copy(
+            update={"unit": unit.model_copy(update={"model_chosen": not theirs})}
+        )
+
+    return draft.model_copy(update={"steps": tuple(map(own, draft.steps))})
 
 
 def _stated_drop_refused(answer: Mapping[str, Any]) -> bool:

@@ -425,7 +425,7 @@ async def _replaying(task: Task) -> dict[str, Any] | None:
     """`task`'s recording when its searches still replay against it, else `None`."""
     try:
         recording = load_recording(task.id)
-        resolver = RecordedResolver(recording["searches"])
+        resolver = RecordedResolver(recording["searches"], question=task.question)
         await orchestrator_state(task, resolver)
     except (FileNotFoundError, RecordingMismatchError, TaskStateError):
         return None
