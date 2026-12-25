@@ -35,6 +35,7 @@ from harness.pipeline.contracts import (
     ResolverError,
     measure_choice,
 )
+from harness.pipeline.evidence.named_prices import named_prices, years_in
 from harness.plan.search.answer import (
     ENTITY_AMBIGUITY,
     SOURCE_AMBIGUITY_CODES,
@@ -94,7 +95,9 @@ def answer_digest(
     them. The answer states no `separate`: a part's summary is marked `separate` where
     the request part at its index asked for it, each block's rows (`asked_rows`) take
     the words of the entity rows that request part sent, and its source mentions
-    (`source_mentions`) the words of the source rows it sent.
+    (`source_mentions`) the words of the source rows it sent. The prices such a search names
+    are the user's only where a message of theirs names them (`_with_the_users_prices`). An
+    answer to an edit or a described dataset has no request parts, and keeps its marks.
 
     Raises:
         ResolverError: The answer is `declined`, with its refusal's code, detail and
@@ -117,6 +120,11 @@ def answer_digest(
             f"search asked {len(request_parts)} parts and answered {len(parts)}; "
             "a part's request cannot be told"
         )
+    if request_parts is not None:
+        parts = [
+            _with_the_users_prices(part, request)
+            for part, request in zip(parts, request_parts, strict=True)
+        ]
     requests = request_parts if request_parts is not None else [{}] * len(parts)
     summaries = [
         _part_summary(
@@ -250,6 +258,39 @@ def _refused_summary(
         "warnings": [*warnings, *added],
         "candidates": [],
         "spec_block": None,
+    }
+
+
+def _with_the_users_prices(
+    part: Mapping[str, Any], request: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """`part`, the answer to `request`, a search in words, its unit `asked` only where the user
+    named those prices (`harness.pipeline.evidence.named_prices.named_prices`): current ones, or
+    constant ones, and each base year the search gives. It is `assumed` elsewhere. Another base
+    year that Search served in place of the one the user named stays `asked`.
+
+    dfo-apis marks a unit `asked` where the words of the search name its prices, and the model
+    writes those words, while a reader of the block takes `asked` prices as the user's
+    (`harness.plan.search.part_reads.prices_bound`)."""
+    named = named_prices()
+    years = years_in(request.get("unit"))
+
+    def by_the_model(row: Mapping[str, Any]) -> bool:
+        if row.get("axis") != "unit" or row.get("settled_by") != "asked":
+            return False
+        prices = mapping(mapping(row.get("params")).get("unit")).get("prices")
+        if named is None or not named.names(prices):
+            return True
+        return prices == "constant" and not years <= named.said.years
+
+    rows = sequence(part.get("alternatives"))
+    if not any(map(by_the_model, rows)):
+        return part
+    return {
+        **part,
+        "alternatives": [
+            {**row, "settled_by": "assumed"} if by_the_model(row) else row for row in rows
+        ],
     }
 
 

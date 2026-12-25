@@ -45,7 +45,7 @@ from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import Step as CallStep
 from harness.agents.planner.carried import MAX_PROBLEMS
 from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.model import Draft, DraftError, Op, Readings, note_step
+from harness.agents.planner.draft.model import Ask, Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import MAX_SKILLS, SKILL_DESCRIPTION_CHARS, render_brief
@@ -85,6 +85,7 @@ from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind, UnitRefused
 from harness.plan import texts as plan_texts
@@ -1397,7 +1398,7 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     window: bool, years: dict[str, Any], period: dict[str, int] | None
 ) -> None:
-    program = {
+    program: dict[str, Any] = {
         "steps": [
             {
                 "id": "oda",
@@ -1405,6 +1406,7 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
                 "measure": "official development assistance",
                 "who": [{"name": "Malawi", "role": "recipient"}],
                 "across": ["donor"],
+                "unit": {"currency": "USD", "prices": "constant", "base_year": 2022},
                 **years,
             },
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
@@ -1417,6 +1419,8 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     if window:
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
         assert read["period"] == period
+        # The question names no prices, so the plan settles them.
+        assert (read.get("unit"), read["search_unit"]) == (None, program["steps"][0]["unit"])
     else:
         (answer,) = _answers(model.requests[1])
         assert [p["code"] for p in answer["problems"]] == ["unknown"]
@@ -1459,6 +1463,39 @@ def test_the_years_search_for_an_unpinned_read_sends_the_part_translation_sends(
     step = DraftStep.model_validate({"id": "oda", "op": "read", **read})
 
     assert carried.search_part(step) == part
+
+
+@pytest.mark.parametrize(
+    ("words", "stated"),
+    [
+        ("Malawi's GDP in constant 2015 dollars", True),
+        ("Malawi's GDP in constant dollars", False),
+        ("Malawi's GDP in current dollars", False),
+        ("Malawi's GDP in euros", False),
+        ("Malawi's GDP", False),
+    ],
+)
+def test_a_drafts_unit_is_the_plans_only_where_the_user_named_its_prices(
+    words: str, stated: bool
+) -> None:
+    """Search is asked for the same data either way."""
+    unit = {"currency": "EUR", "prices": "constant", "base_year": 2015}
+    step = {"id": "gdp", "op": "read", "measure": "GDP", "who": [{"name": "Malawi"}]}
+    draft = Draft.model_validate(
+        {"steps": [{**step, "unit": unit, "ask": [0], "from": "2015", "to": "2020"}]}
+    )
+    token = current_user_message.set(words)
+    try:
+        read = agent._prices_the_user_named(draft)
+    finally:
+        current_user_message.reset(token)
+
+    (lowered,) = lower(
+        read, Readings(question=words, asks=(Ask(text=words),))
+    ).evidence_requirements
+    assert lowered.get("unit") == (unit if stated else None)
+    assert lowered.get("search_unit") == (None if stated else unit)
+    assert carried.search_part(read.steps[0]) == carried.search_part(draft.steps[0])
 
 
 _PINNED = {"id": "oda", "spec": "spec_" + "0" * 32}

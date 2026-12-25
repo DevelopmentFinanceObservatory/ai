@@ -35,7 +35,8 @@ draft and the turn's readings: its decisions, each pin's parties and period, the
 unit of a pin whose prices the user chose, the place-level filter before a step
 over every country, and the like. Any other pin states no unit, and the plan reads
 all its money in one (`harness.turn.price_gate.price_plan_reads`): the unit the user
-chose, else the one the plan being edited reads, else the one the conversation holds data
+chose, else the prices their latest message naming any names, whichever turn it is of
+(`harness.pipeline.evidence.named_prices.named_prices`), where every amount offers them, else the one the plan being edited reads, else the one the conversation holds data
 of the plan in, else the one the last turn that showed money used, where every amount of
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
@@ -57,9 +58,12 @@ holds both amounts in one, and decides no prices for later reads. Amounts compar
 that cannot all be read in the plan's unit are read in current prices. An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
-reader hears why. Prices the words of a search fix are the user's choice where the user's own
-message names those prices (`harness.turn.slots.units.prices_in_words`), and otherwise a default,
-which gives way to current prices. A read of a reading that states a unit, measure, code or
+reader hears why. The model writes the words of a search and the unit of a read, so prices they name count only
+where a message of the user names them too (`harness.pipeline.answer_digest.answer_digest`,
+`harness.turn.slots.units.prices_in_words`), and a base year only where it names that year. Prices
+only the model named find the data and are settled as if nobody named any: data found in constant
+prices takes the default base year over several years, in a fetch as in a plan, and a read with no
+reading is searched in its unit (`DatasetRequirement.search_unit`) and held to its currency alone. A read of a reading that states a unit, measure, code or
 source goes back only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,

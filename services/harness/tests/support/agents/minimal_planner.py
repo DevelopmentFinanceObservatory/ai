@@ -57,7 +57,8 @@ class _Turn:
         entry.quiet_logs()
         task = next(task for task in recordings.load_every_task() if task.id == task_id)
         recording = recordings.load_recording(task.recording_id)
-        state = await entry.orchestrator_state(task, entry.RecordedResolver(recording["searches"]))
+        resolver = entry.RecordedResolver(recording["searches"], question=task.question)
+        state = await entry.orchestrator_state(task, resolver)
         action = pending_action(state)
         state.pop(ORCHESTRATOR_PENDING_KEY, None)
         assert action is not None

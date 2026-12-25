@@ -579,22 +579,28 @@ def search_answer(search: _UnitSearch, *datasets: str) -> dict[str, Any]:
 def _answering(answer: Mapping[str, Any]):
     """A `harness.tools.search.Resolver` answering every search with `answer`, a `/v2`
     answer, read with the definitions and currencies dfo-apis stores for its datasets
-    (`recorded_answer_digest`)."""
+    (`recorded_answer_digest`), as one to a question in words of as many parts."""
 
     async def resolve(**kwargs: Any) -> dict[str, Any]:
         resolve.calls.append(kwargs)
-        return await recorded_answer_digest(answer, skill_descriptions={})
+        asked = kwargs["parts"] if len(kwargs["parts"]) == len(answer["parts"]) else None
+        return await recorded_answer_digest(
+            answer, skill_descriptions={}, request_parts=asked or [{} for _ in answer["parts"]]
+        )
 
     resolve.calls = []
     return resolve
 
 
 async def _searched_parts(
-    search: _UnitSearch, *datasets: str, executor: FakeExecutor | None = None
+    search: _UnitSearch,
+    *datasets: str,
+    executor: FakeExecutor | None = None,
+    unit: str | None = None,
 ) -> tuple[dict[str, Any], OrchestratorCall, FakeExecutor]:
     """The tools, calling `get_data` on `executor` and reading definitions through
     `search`, after one search answered by a part for each of `datasets`, held
-    datasets of `search`."""
+    datasets of `search`, the words asking for `unit` where it names one."""
     executor = executor or FakeExecutor()
     tools = build_orchestrator_tools(
         resolver=_answering(search_answer(search, *datasets)),
@@ -603,7 +609,9 @@ async def _searched_parts(
     )
     by_name = {fn.__name__: fn for fn in tools}
     ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
-    await by_name["search"](ctx, [{"variable": "US total ODA"}])
+    await by_name["search"](
+        ctx, [{"variable": "US total ODA", **({"unit": unit} if unit is not None else {})}]
+    )
     return by_name, ctx, executor
 
 

@@ -153,6 +153,17 @@ def prices_bound(block: Mapping[str, Any] | None) -> bool:
     )
 
 
+def prices_assumed(block: Mapping[str, Any] | None) -> bool:
+    """Whether the prices of the part `block` keeps are neither the user's nor an edit's: the
+    active option of its unit axis is `settled_by` `assumed`."""
+    return any(
+        alternative.get("axis") == "unit"
+        and alternative.get("active") is True
+        and alternative.get("settled_by") == "assumed"
+        for alternative in sequence((answered_part(block) or {}).get("alternatives"))
+    )
+
+
 def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]:
     """The parties and places the part `block` keeps says it serves, each by the
     column it fills, its node and its label, in the part's order, as

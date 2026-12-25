@@ -132,11 +132,14 @@ class Party(_Model):
 
 
 class Unit(_Model):
-    """The currency and price basis an unpinned read is stated in."""
+    """The currency and price basis an unpinned read is stated in. The server sets
+    `model_chosen` where the user named no such prices: the read is searched in them, and the
+    plan settles the prices it is read in."""
 
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     prices: str = Field(pattern=r"^(current|constant)$")
     base_year: int | None = None
+    model_chosen: bool = Field(default=False, exclude_if=lambda chosen: not chosen)
 
 
 class Picked(_Model):

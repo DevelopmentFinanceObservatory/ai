@@ -13,6 +13,7 @@ from harness.pipeline.surface.context import (
     TurnHistory,
     current_conversation_id,
     current_conversation_key,
+    current_earlier_words,
     current_history,
     current_model_usage,
     current_user_message,
@@ -105,6 +106,7 @@ def set_turn_context(
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     current_user_message.set(conversation.turn.user_words)
+    current_earlier_words.set(tuple(conversation.earlier_user_words(len(conversation.turns))))
     current_earlier_blocks.set(conversation.earlier_blocks)
     current_recorded_identity.set(conversation.recorded_identity)
     current_history.set(

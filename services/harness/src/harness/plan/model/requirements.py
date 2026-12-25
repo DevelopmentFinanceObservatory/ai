@@ -197,6 +197,19 @@ class Unit(StrictModel):
         return self
 
 
+class SearchUnit(StrictModel):
+    """A unit in the words of a search, whose prices nobody chose."""
+
+    currency: str = Field(
+        pattern=r"^[A-Z]{3}$",
+    )
+    prices: Literal["current", "constant"]
+    # Unset where the words name constant prices of no year.
+    base_year: Year | None = Field(
+        default=None,
+    )
+
+
 class Coverage(StrictModel):
     """What an acceptable result does when its evidence cannot be confirmed."""
 
@@ -283,6 +296,12 @@ class DatasetRequirement(TaggedModel):
     # or price basis.
     unit: Unit | None = Field(
         default=None,
+    )
+    # The unit to search the data in where nobody chose its prices: with no `unit`, the plan
+    # settles them, and the data found has to be in this currency only.
+    search_unit: Annotated[SearchUnit | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        exclude_if=lambda unit: unit is None,
     )
     # Source the question names, in its own words.
     source: str | None = Field(

@@ -416,7 +416,7 @@ async def served_run(
     client = probe.client(
         settings.client if settings.client is not None else live_client(), edits=settings.edits
     )
-    resolver = RecordedResolver(recording["searches"])
+    resolver = RecordedResolver(recording["searches"], question=task.question)
     state = await orchestrator_state(task, resolver)
     if resolver.left():
         raise RecordingMismatchError(f"{task.id}: {resolver.left()} recorded searches went unasked")

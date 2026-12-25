@@ -62,6 +62,7 @@ from harness.pipeline.compilation.unit_pairs import (
     unit_groups,
 )
 from harness.pipeline.contracts import HarnessCode, settled_window
+from harness.pipeline.evidence.named_prices import NamedPrices, named_prices
 from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -110,6 +111,7 @@ from harness.turn.budget import current_turn_budget
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.units import (
@@ -961,8 +963,10 @@ def _by_rule(state: SessionState, money: PartMoney) -> bool:
     neither the read, the search for it nor an edited plan named it."""
     unit, part = money.shown.unit, money.part
     held = price_decision(state, part.key, part.spec_id) or {}
+    named = _words_for_all(state)
     return not (
         held.get("source") == "user"
+        or (named is not None and named.names(unit.prices.value))
         or money.stated
         or prices_bound(part.block)
         or _edited_unit(state, part.key) == unit
@@ -986,15 +990,19 @@ def _why_moved(
     was a single year's default and nothing the conversation holds is in these prices.
     `None` wherever another rule of `_plan_basis` and `_solved` could have."""
     units = [each.shown.unit for each in moved]
+    named = _words_for_all(state)
 
     def chosen(unit: UnitChoice) -> bool:
+        if named is not None and named.names(unit.prices.value):
+            return True
         of = [each.part for each in money if each.shown.unit == unit]
         held = [price_decision(state, part.key, part.spec_id) or {} for part in of]
         return any(each.get("source") == "user" and _unit(each) == unit for each in held)
 
     if all(chosen(unit) for unit in units):
         return _CHOSEN_PRICES
-    shown = [*last, *last_money(state)]
+    # A fetch counts among the money of its own turn before its figures are described.
+    shown = [*last, *(each for each in last_money(state) if each.unit not in units)]
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     this_turn = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
     held = [
@@ -1049,6 +1057,8 @@ def _shown_money(
         block=part.block, scope=scope, surface=_READABLE, currencies=held_currency_offers(state)
     )
     chosen = (spec_price_decision(state, spec_id) or {}).get("source") == "user"
+    named = _words_for_all(state)
+    chosen = chosen or (named is not None and named.names(unit.prices.value, unit.base_year))
     carried = any(each.unit == unit and not each.by_default for each in last_money(state))
     by_default = (
         unit.prices is UnitPrices.CURRENT
@@ -1226,10 +1236,12 @@ def _divisions(
 
 
 class _Basis(NamedTuple):
-    """The `unit` a plan reads its amounts of money in, and whether the user `chose` it."""
+    """The `unit` a plan reads its amounts of money in, whether the user `chose` it for data of
+    the plan, and whether a message of theirs `named` its prices."""
 
     unit: UnitChoice
     chosen: bool
+    named: bool = False
 
 
 def _prevailing(units: Sequence[tuple[int, UnitChoice]]) -> UnitChoice:
@@ -1264,20 +1276,78 @@ def _followed(last: Sequence[ShownMoney]) -> ShownMoney | None:
     return next(each for each in last if each.unit == unit)
 
 
+def _words_for_all(state: SessionState) -> NamedPrices | None:
+    """The prices the user named (`named_prices`) for the money of the turn. This turn's message
+    names those of one amount where a search of the turn holds them for it (`prices_bound`), and
+    so gives none to the others."""
+    named = named_prices()
+    if named is not None and named.now:
+        found = (reading.get("spec_id") for reading in ORCHESTRATOR_SEARCHES_SLOT.read(state))
+        if any(prices_bound(own_block(state, str(spec_id))) for spec_id in found if spec_id):
+            return None
+    return named
+
+
+def _named_unit(
+    named: NamedPrices | None, entries: Sequence[_KeyUnit], currencies: HeldCurrencies
+) -> UnitChoice | None:
+    """The unit of the prices the user named that every one of `entries` offers: current ones, or
+    constant ones at the latest base year named, else at the default one. `None` where they
+    named none or both, or where an amount lacks them."""
+    current = _current(entries)
+    free = [entry for entry in entries if entry.unstated]
+    if named is None or current is None or not free:
+        return None
+    units: list[UnitChoice | None] = []
+    if not named.names("constant"):
+        units = [current]
+    elif not named.said.current:
+        blocks = [block for entry in free if (block := entry.unstated[0].block)]
+        units = [
+            UnitChoice(currency=current.currency, prices=UnitPrices.CONSTANT, base_year=year)
+            for year in sorted(named.said.years, reverse=True)
+        ]
+        units.append(constant_unit(blocks, currency=current.currency, currencies=currencies))
+    return next(
+        (
+            unit
+            for unit in units
+            if unit is not None and all(_offers(entry, unit, currencies) for entry in free)
+        ),
+        None,
+    )
+
+
 def _wanted(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
-    """The constant units a fetch chooses for the reads of `entries` over several years."""
+    """The constant units the reads of `entries` over several years take by default: the one a
+    fetch chooses, or the one a search found the part in where nobody asked for it."""
     return [
-        read.unit.verdict.wanted.unit
+        unit
         for entry in entries
         for read in entry.unstated
-        if isinstance(read.unit.verdict, Open)
+        if (unit := _trend_unit(entry, read)) is not None
     ]
 
 
-def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
+def _trend_unit(entry: _KeyUnit, read: _PlanRead) -> UnitChoice | None:
+    """The constant unit `read`, one of `entry`, takes by default; `None` for one year, or
+    where the part's prices are not the harness's to choose."""
+    if isinstance(read.unit.verdict, Open):
+        return read.unit.verdict.wanted.unit
+    # The reason given for one year comes before this one, so these are several.
+    closed = read.unit.wanted == NoPriceDefault("not_current_money")
+    found = entry.searched
+    constant = found is not None and found.prices is UnitPrices.CONSTANT
+    return found if closed and constant else None
+
+
+def _fetch_unit(
+    state: SessionState, held: PartUnit, named: NamedPrices | None
+) -> UnitChoice | None:
     """The unit the first read of a part a fetch makes, `held`, is read in: as in a plan reading
-    it alone, the first of `_alone_in` the part offers, so that a part searched in another
-    currency than the last money shown keeps it; else its searched one."""
+    it alone, with the prices the user `named`: the first of `_alone_in` the part offers, so that
+    a part searched in another currency than the last money shown keeps it; else its searched
+    one."""
     spec_id = held.part.spec_id
     read = _PlanRead(
         DatasetRequirement.model_construct(id=spec_id, source_spec_id=spec_id, decision_ids=()),
@@ -1291,7 +1361,7 @@ def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
     if entry.searched is None or entry.worded is not None:
         return entry.searched
     currencies = held_currency_offers(state)
-    basis = _plan_basis([entry], currencies, last_money(state))
+    basis = _plan_basis([entry], currencies, last_money(state), named)
     if basis is None:
         return entry.searched
     return next(
@@ -1307,15 +1377,15 @@ def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
 def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> None:
     """Hold the part of `read` in `state`, the view of one card change, in the unit the
     change reads it in: as an edited plan starts from the plan's prices, the change starts from
-    `own`, the unit the card draws, and only the user's choice for the part comes before it
-    (`_fetch_unit`). A decision whose unit cannot be read is left as it is, and
+    `own`, the unit the card draws, and only the user's pick for the part comes before it
+    (`_fetch_unit`), since prices named for other figures leave the card's as they are. A decision whose unit cannot be read is left as it is, and
     `serve_part` refuses by it."""
     held = part_unit(state, read, None)
     source = (held.decision or {}).get("source")
     if source == "user" or (source == "default" and _unit(held.decision or {}) is None):
         return
     EDITED_PRICES_SLOT.write(state, {held.part.key: own.model_dump(mode="json")})
-    if (unit := _fetch_unit(state, held)) is not None:
+    if (unit := _fetch_unit(state, held, None)) is not None:
         ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(
             state,
             {
@@ -1326,25 +1396,42 @@ def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> No
 
 
 def _plan_basis(
-    entries: Sequence[_KeyUnit], currencies: HeldCurrencies, last: Sequence[ShownMoney]
+    entries: Sequence[_KeyUnit],
+    currencies: HeldCurrencies,
+    last: Sequence[ShownMoney],
+    named: NamedPrices | None,
 ) -> _Basis | None:
-    """The one unit a plan, or a fetch of one part, reads its money, `entries`, in: the unit the user
-    chose for them (`governing`); else the unit the plan it edits reads one in; else the unit
-    the conversation holds one in; else the unit of `last`, those the last turn that showed
-    money used, where each of `entries` offers exactly it; else, as a fetch chooses, constant
-    prices where one with constant prices to offer is read over several years, and current
-    prices where none is. That fetch rule comes first where `last` was only the default for
-    one year and it chooses constant prices.
+    """The one unit a plan, or a fetch of one part, reads its money, `entries`, in: the unit the
+    user chose for them (`governing`); else the prices they `named` in their latest message
+    naming any, where every one of `entries` offers them (`_named_unit`); else the unit the plan
+    it edits reads one in; else the unit the conversation holds one in; else the unit of `last`,
+    those the last turn that showed money used, where each of `entries` offers exactly it; else,
+    as a fetch chooses, constant prices where one with constant prices to offer is read over
+    several years, and current prices where none is. That fetch rule comes first where `last`
+    was only the default for one year and it chooses constant prices.
     `None` for a plan reading no money."""
     if chosen := [(entry.rank, unit) for entry in entries for unit in entry.governing]:
         return _Basis(_prevailing(chosen), True)
     unworded = [entry for entry in entries if entry.worded is None]
+    if (unit := _named_unit(named, unworded, currencies)) is not None:
+        return _Basis(unit, False, named=True)
     for held in (
         [(entry.rank, entry.edited) for entry in unworded if entry.edited is not None],
         [(entry.rank, entry.held) for entry in unworded if entry.held is not None],
     ):
         if held:
             return _Basis(_prevailing(held), False)
+    return _open_basis(entries, unworded, currencies, last)
+
+
+def _open_basis(
+    entries: Sequence[_KeyUnit],
+    unworded: Sequence[_KeyUnit],
+    currencies: HeldCurrencies,
+    last: Sequence[ShownMoney],
+) -> _Basis | None:
+    """The unit of money nobody has decided yet: that of `last` where each of `unworded`, the
+    `entries` whose search names no prices, offers it, else the default (`_plan_basis`)."""
     current = _current(entries)
     if current is None:
         return None
@@ -1371,7 +1458,7 @@ def _alone_in(entry: _KeyUnit, basis: _Basis, currencies: HeldCurrencies) -> lis
     """The units a part no operation combines with another may be read in, best first: the
     one the plan being edited reads it in, the plan's, then its own. Without a choice of the
     user's, a part in another currency keeps it and takes the plan's prices in it."""
-    if entry.edited is not None and not basis.chosen:
+    if entry.edited is not None and not (basis.chosen or basis.named):
         return [entry.edited, *_alone_in(replace(entry, edited=None), basis, currencies)]
     own = entry.held or entry.searched
     if own is None:
@@ -1452,6 +1539,7 @@ def _solved(
     choosing: bool,
     currencies: HeldCurrencies,
     last: Sequence[ShownMoney],
+    named: NamedPrices | None,
 ) -> UnitNotServed | None:
     """Settle the unit each part is read in, one for the plan (`_plan_basis`). Parts that
     operations hold to one unit (`_groups`) or divide (`_divisions`) are read in one:
@@ -1475,7 +1563,7 @@ def _solved(
         or entry.chosen
         or (entry.searched is not None and not entry.undecidable)
     }
-    basis = _plan_basis(list(priced.values()), currencies, last)
+    basis = _plan_basis(list(priced.values()), currencies, last, named)
     linked = [{key for key, _ in (*top, *bottom)} for top, bottom in divisions]
     grouped = [{key for key, _ in group} for group in groups]
     for keys in _joined_keys([*linked, *grouped, *({key} for key in priced)]):
@@ -2159,6 +2247,7 @@ async def _read_in_units(
             choosing=choosing,
             currencies=currencies,
             last=last_money(state),
+            named=_words_for_all(state),
         )
         if apart is not None:
             return apart
@@ -2243,6 +2332,7 @@ def drafted_units(
         choosing=may_record(view, decides=True),
         currencies=held_currency_offers(view),
         last=last_money(view),
+        named=_words_for_all(view),
     )
     if refused is not None:
         return {}
@@ -2779,7 +2869,7 @@ async def serve_part(
 
     async def first(verdict: AsSearched | Open) -> Gated:
         named = _names_unit(scope)
-        unit = None if named else _fetch_unit(state, held)
+        unit = None if named else _fetch_unit(state, held, _words_for_all(state))
         if unit is None or not block or unit == served_unit(block):
             written = (
                 decided(unit, source="default")

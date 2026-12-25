@@ -140,7 +140,7 @@ def search_part(step: DraftStep) -> dict[str, Any]:
     """
     # The part sends no time, so the requirement's years are any year it validates.
     body = unpinned_read(step, (2000, 2000))
-    unit = body.pop("unit", None)
+    unit = body.pop("unit", None) or body.pop("search_unit", None)
     requirement = DatasetRequirement.model_validate(body)
     part = dict(discovery_search_part(requirement, requirement.measure))
     part.pop("time", None)

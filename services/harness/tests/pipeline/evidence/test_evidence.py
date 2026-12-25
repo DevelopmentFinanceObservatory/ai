@@ -37,7 +37,14 @@ from harness.pipeline.evidence.series import (
 )
 from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
 from harness.pipeline.surface.retrieved import Retrieved, SummedDataset
-from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
+from harness.plan.model.requirements import (
+    Coverage,
+    DatasetRequirement,
+    Entity,
+    SearchUnit,
+    Unit,
+    open_window,
+)
 from harness.plan.model.text import truncate
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest, stat_var_reading
@@ -1006,6 +1013,20 @@ def test_a_unit_naming_a_different_currency_is_a_mismatch(
     assert issue.code is EvidenceIssueCode.UNIT_MISMATCH
     assert issue.found == "EUR"
     assert issue.required == "USD"
+
+
+def test_a_unit_only_searched_in_holds_the_source_to_its_currency_alone(
+    requirement: RequirementFactory, source: SourceFactory
+) -> None:
+    searched = requirement(
+        unit=None, search_unit=SearchUnit(currency="USD", prices="constant", base_year=2015)
+    )
+    current = evidence_from_source(source(unit_ref="usd", unit_label="Current US dollars"))
+    euros = evidence_from_source(source(unit_ref="eur", unit_label="Euros"))
+
+    assert errors(check_evidence(searched, current)) == []
+    (issue,) = errors(check_evidence(searched, euros))
+    assert (issue.code, issue.required) == (EvidenceIssueCode.UNIT_MISMATCH, "USD")
 
 
 def test_a_source_unit_label_naming_ppp_is_not_us_dollars(

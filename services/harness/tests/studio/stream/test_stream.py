@@ -47,7 +47,7 @@ from common.mcp.refusal import RetryMode
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.context import current_conversation_id, current_earlier_words
 from harness.settings import Settings
 from harness.studio import runner as runner_
 from harness.studio.clients.early_load import current_early_loads, keep_early, start_early_load
@@ -1579,3 +1579,17 @@ async def test_an_early_load_ends_with_its_segment_however_that_ends(
     held = current_early_loads.get()
     set_turn_context(PRINCIPAL, CONVERSATION, conversation, Settings())
     assert current_early_loads.get() is not held
+
+
+async def test_a_segment_holds_the_words_of_every_earlier_turn() -> None:
+    """In a task's own context, as a request sets it."""
+    conversation = ConversationState(conversation_id=CONVERSATION)
+    for words in ("Aid in current dollars", "", "And Ghana?"):
+        conversation.begin_turn()
+        conversation.turn.user_message = conversation.turn.user_words = words
+        conversation.close_turn(final_text="Done.")
+    conversation.begin_turn()
+
+    set_turn_context(PRINCIPAL, CONVERSATION, conversation, Settings())
+
+    assert current_earlier_words.get() == ("Aid in current dollars", "And Ghana?")
