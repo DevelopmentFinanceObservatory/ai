@@ -1,0 +1,46 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "financialFlowType": "ServicingPayment",
+            "interestRateVariability": {
+              "absent": true
+            }
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2016,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_d443bafe3ca6a412fc00916afdb65509",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_d443bafe3ca6a412fc00916afdb65509/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_d443bafe3ca6a412fc00916afdb65509 {\"body\":null}"
+}

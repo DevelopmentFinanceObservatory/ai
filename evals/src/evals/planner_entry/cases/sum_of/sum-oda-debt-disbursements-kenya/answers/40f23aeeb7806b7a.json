@@ -1,0 +1,561 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_02f6c330de2affe85e456a273b03ccf5",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_02f6c330de2affe85e456a273b03ccf5",
+                  "set": {
+                    "unit": {
+                      "currency": "KES",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_02f6c330de2affe85e456a273b03ccf5",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "KES",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2015,
+              "gaps_known": true,
+              "held_back": [
+                "2026 to 2033 (projected)"
+              ],
+              "held_back_runs": [
+                {
+                  "end_year": 2033,
+                  "partial": false,
+                  "served": false,
+                  "source": "provenance/WorldBankInternationalDebtStatistics",
+                  "start_year": 2026
+                }
+              ],
+              "kind": "exact",
+              "places": 1,
+              "rows": 3937,
+              "rows_exact": true,
+              "series": 497,
+              "to": 2022
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_02f6c330de2affe85e456a273b03ccf5",
+              "id": "spec_02f6c330de2affe85e456a273b03ccf5"
+            },
+            "entity_axes": [
+              {
+                "members": 50,
+                "role": "provider"
+              }
+            ],
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 17,
+              "digest": "8b7e2e33ecff30c973463a193902868f4358ebd2c784783bf994960d2cf20b54",
+              "exact": true,
+              "served": 18
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "financial flow",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "47 creditors and 3 unspecified creditors",
+                "origin": "asked"
+              },
+              {
+                "about": "how:financialFlowType",
+                "kind": "slot",
+                "label": "disbursement",
+                "node": "Disbursement",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2015 to 2022",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, recipient prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "served"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.BLAT.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DEGG.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DEPS.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DIMF.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DLTF.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DLXF.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DOPS.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.DPPG.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.IDAG.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.MLAT.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.OFFT.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.PBND.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.PCBK.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.PROP.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.DIS.PRVT.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.NFL.DECT.CD"
+              },
+              {
+                "exact": false,
+                "kind": "code",
+                "text": "DT.NTR.DECT.CD"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "financingResource",
+                "distinct": 2,
+                "summable": false,
+                "unstated": 15,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "DebtInstrument"
+                  },
+                  {
+                    "count": 1,
+                    "value": "UnrequitedTransfer"
+                  }
+                ]
+              },
+              {
+                "axis": "idsCreditorType",
+                "distinct": 7,
+                "summable": false,
+                "unstated": 10,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypeBLAT"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypePBND"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypePCBK"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypeMLAT"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypeOFFT"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypePROP"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSCreditorTypePRVT"
+                  }
+                ]
+              },
+              {
+                "axis": "idsDebtorType",
+                "distinct": 3,
+                "summable": false,
+                "unstated": 14,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "IDSDebtorTypeGG"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSDebtorTypeOPS"
+                  },
+                  {
+                    "count": 1,
+                    "value": "IDSDebtorTypePS"
+                  }
+                ]
+              },
+              {
+                "axis": "guaranteeStatus",
+                "distinct": 1,
+                "summable": false,
+                "unstated": 16,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "PublicOrPubliclyGuaranteed"
+                  }
+                ]
+              },
+              {
+                "axis": "includesIMFCredit",
+                "distinct": 2,
+                "summable": false,
+                "unstated": 15,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "WithIMFCredit"
+                  },
+                  {
+                    "count": 1,
+                    "value": "WithoutIMFCredit"
+                  }
+                ]
+              },
+              {
+                "axis": "maturityBand",
+                "distinct": 1,
+                "summable": false,
+                "unstated": 15,
+                "values": [
+                  {
+                    "count": 2,
+                    "value": "LongTermMaturity"
+                  }
+                ]
+              },
+              {
+                "axis": "netOf",
+                "distinct": 2,
+                "summable": false,
+                "unstated": 15,
+                "values": [
+                  {
+                    "count": 1,
+                    "value": "PrincipalRepayment"
+                  },
+                  {
+                    "count": 1,
+                    "value": "ServicingPayment"
+                  }
+                ]
+              },
+              {
+                "axis": "nettingBasis",
+                "distinct": 1,
+                "summable": false,
+                "unstated": 15,
+                "values": [
+                  {
+                    "count": 2,
+                    "value": "Net"
+                  }
+                ]
+              }
+            ],
+            "question": "spec_02f6c330de2affe85e456a273b03ccf5",
+            "sentence": "Kenya's financial flow from 47 creditors and 3 unspecified creditors for disbursement, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS).",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/KEN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Kenya"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "financial flow"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "47 creditors and 3 unspecified creditors"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:financialFlowType",
+                "kind": "slot",
+                "node": "Disbursement",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "disbursement"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2015 to 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, recipient prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers every provider with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_02f6c330de2affe85e456a273b03ccf5",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Kenya's financial flow from 47 creditors and 3 unspecified creditors for disbursement, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS).",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Kenya's financial flow from 47 creditors and 3 unspecified creditors for disbursement, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS).",
+      "spec_id": "spec_02f6c330de2affe85e456a273b03ccf5",
+      "status": "definite"
+    },
+    "text": "spec_02f6c330de2affe85e456a273b03ccf5: Kenya's financial flow from 47 creditors and 3 unspecified creditors for disbursement, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS)."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_bede217fd52e9e085ff026ab9d2f80e0\"}"
+}

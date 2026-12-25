@@ -1,0 +1,709 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, constant 2024 USD, donor prices",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, constant 2024 USD, donor prices",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_f7682eb94ab3df4e1ef3d32f2306ad6f",
+                  "id": "spec_f7682eb94ab3df4e1ef3d32f2306ad6f"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2021,
+              "kind": "exact",
+              "rows": 53,
+              "rows_exact": false,
+              "series": 53,
+              "to": 2021
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_99f23ebbe1282ae0ea3b2e771b93e017",
+              "id": "spec_99f23ebbe1282ae0ea3b2e771b93e017"
+            },
+            "departures": [
+              {
+                "about": "where:",
+                "code": "entity_unavailable",
+                "detail": "You asked for Seychelles. The data holds no values for it.",
+                "edit": {
+                  "base": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+                  "clear": [
+                    "roles.recipient"
+                  ]
+                }
+              },
+              {
+                "about": "origin:",
+                "code": "whole_total_read",
+                "detail": "This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'].",
+                "edit": {
+                  "base": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+                  "clear": [
+                    "roles.provider"
+                  ]
+                }
+              },
+              {
+                "about": "origin:",
+                "code": "official_donors_read",
+                "detail": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+                "edit": {
+                  "base": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+                  "clear": [
+                    "roles.provider"
+                  ]
+                },
+                "served": "OECD DAC2a"
+              }
+            ],
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Net disbursements (bilateral flows)",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Angola",
+                "node": "country/AGO",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "official donors (DAC)",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "total_of": "DACOfficialDonors"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "in 2021",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "recipient",
+                "label": "Burundi",
+                "node": "country/BDI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Benin",
+                "node": "country/BEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Burkina Faso",
+                "node": "country/BFA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Botswana",
+                "node": "country/BWA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Central African Republic",
+                "node": "country/CAF",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ivory Coast",
+                "node": "country/CIV",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Cameroon",
+                "node": "country/CMR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Democratic Republic of the Congo",
+                "node": "country/COD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Republic of the Congo",
+                "node": "country/COG",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Comoros",
+                "node": "country/COM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Cape Verde",
+                "node": "country/CPV",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Djibouti",
+                "node": "country/DJI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Algeria",
+                "node": "country/DZA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Egypt",
+                "node": "country/EGY",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Eritrea",
+                "node": "country/ERI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ethiopia",
+                "node": "country/ETH",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Gabon",
+                "node": "country/GAB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Guinea",
+                "node": "country/GIN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "The Gambia",
+                "node": "country/GMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Guinea-Bissau",
+                "node": "country/GNB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Equatorial Guinea",
+                "node": "country/GNQ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Liberia",
+                "node": "country/LBR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Libya",
+                "node": "country/LBY",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Lesotho",
+                "node": "country/LSO",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Morocco",
+                "node": "country/MAR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Madagascar",
+                "node": "country/MDG",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mali",
+                "node": "country/MLI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mozambique",
+                "node": "country/MOZ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mauritania",
+                "node": "country/MRT",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mauritius",
+                "node": "country/MUS",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Malawi",
+                "node": "country/MWI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Namibia",
+                "node": "country/NAM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Niger",
+                "node": "country/NER",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Nigeria",
+                "node": "country/NGA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Rwanda",
+                "node": "country/RWA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Sudan",
+                "node": "country/SDN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Senegal",
+                "node": "country/SEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Sierra Leone",
+                "node": "country/SLE",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Somalia",
+                "node": "country/SOM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "South Sudan",
+                "node": "country/SSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "S\u00e3o Tom\u00e9 and Pr\u00edncipe",
+                "node": "country/STP",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Swaziland",
+                "node": "country/SWZ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Seychelles",
+                "node": "country/SYC",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Chad",
+                "node": "country/TCD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Togo",
+                "node": "country/TGO",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Tunisia",
+                "node": "country/TUN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Tanzania",
+                "node": "country/TZA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Uganda",
+                "node": "country/UGA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "South Africa",
+                "node": "country/ZAF",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Zambia",
+                "node": "country/ZMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Zimbabwe",
+                "node": "country/ZWE",
+                "origin": "asked"
+              }
+            ],
+            "question": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+            "sentence": "Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance in 2021. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. You asked for Seychelles. The data holds no values for it. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Net disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/AGO",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "54 recipients"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official donors (DAC)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "in 2021"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " You asked for Seychelles. The data holds no values for it. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance in 2021. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. You asked for Seychelles. The data holds no values for it. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance in 2021. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. You asked for Seychelles. The data holds no values for it. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_99f23ebbe1282ae0ea3b2e771b93e017",
+      "status": "definite"
+    },
+    "text": "spec_99f23ebbe1282ae0ea3b2e771b93e017: Net disbursements (bilateral flows) to 54 recipients from official donors (DAC) for official development assistance in 2021. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. You asked for Seychelles. The data holds no values for it. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_2cfe7c8ed067244a84837c9b4829a3cd\"}"
+}

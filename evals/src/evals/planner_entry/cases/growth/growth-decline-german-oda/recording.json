@@ -11,6 +11,7 @@
     "75abe6b9e928f332",
     "e3bd6f1b0d743fad",
     "f780a99f25da9533",
+    "f8db5391ac1a3c93",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
@@ -498,10 +499,20 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1997,
+                      "to": 2021
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -529,9 +540,20 @@
                       "unit": {
                         "currency": "AED",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2023
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "AED",
                 "kind": "currency",
@@ -541,10 +563,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2002,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2002,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -584,10 +608,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -627,10 +653,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -670,10 +698,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -713,10 +743,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -756,10 +788,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -799,10 +833,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1995,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1995,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -842,10 +878,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 2014,
+                      "to": 2019
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -873,9 +915,20 @@
                       "unit": {
                         "currency": "AZN",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2023
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "AZN",
                 "kind": "currency",
@@ -885,10 +938,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1996,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1996,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -928,10 +983,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -971,10 +1028,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1014,10 +1073,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1057,10 +1118,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1100,10 +1163,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1985,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1143,10 +1208,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1186,10 +1253,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1986,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1986,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1229,10 +1298,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1272,10 +1343,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1315,10 +1388,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1358,10 +1433,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1401,10 +1478,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1444,10 +1523,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1487,10 +1568,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1530,10 +1613,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1573,10 +1658,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1616,10 +1703,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1659,10 +1748,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1702,10 +1793,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1745,10 +1838,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1788,10 +1883,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1993,
+                      "to": 1994
+                    },
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1831,10 +1932,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1874,10 +1977,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1917,10 +2022,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -1960,10 +2067,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2003,10 +2112,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2046,10 +2157,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2019,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2019
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2019
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2073,10 +2186,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2116,10 +2231,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1973,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1973,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2162,10 +2279,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2205,10 +2324,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2248,10 +2369,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1994,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1994,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2291,10 +2414,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2334,10 +2459,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2377,10 +2504,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2420,10 +2549,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2463,10 +2594,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2506,10 +2639,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2549,10 +2684,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2592,10 +2729,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2635,10 +2774,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2003,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 1992
+                    },
+                    {
+                      "from": 2003,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2678,10 +2823,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2721,10 +2868,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2764,10 +2913,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2807,10 +2958,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2000,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2000,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2850,10 +3003,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2893,10 +3048,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 1994
+                    },
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2936,10 +3097,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -2979,10 +3142,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3022,10 +3187,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3065,10 +3232,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3108,10 +3277,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3151,10 +3322,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1986,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1986,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3194,10 +3367,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3237,10 +3412,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1987,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1987,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3280,10 +3457,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1995,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1995,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3311,9 +3494,20 @@
                       "unit": {
                         "currency": "KWD",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2024
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "KWD",
                 "kind": "currency",
@@ -3323,10 +3517,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2013,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 2013,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3354,9 +3550,20 @@
                       "unit": {
                         "currency": "KZT",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2024
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "KZT",
                 "kind": "currency",
@@ -3366,10 +3573,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3409,10 +3618,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3452,10 +3663,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3475,7 +3688,7 @@
                   "active": false,
                   "coverage": {
                     "from": 2023,
-                    "to": 2024
+                    "to": 2025
                   },
                   "edit": {
                     "base": "spec_f6b3e54a1a3ea71fd245392438b716c2",
@@ -3495,10 +3708,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3538,10 +3753,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3581,10 +3798,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3624,10 +3843,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3667,10 +3888,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3710,10 +3933,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3753,10 +3978,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3796,10 +4023,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3839,10 +4068,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2001,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2001,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3882,10 +4113,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3925,10 +4158,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -3968,10 +4203,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4011,10 +4248,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4054,10 +4293,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4097,10 +4338,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4140,10 +4383,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4183,10 +4428,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1989,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1989,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4226,10 +4473,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4269,10 +4518,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1987,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1987,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4312,10 +4563,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4355,10 +4608,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4398,10 +4653,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1961,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1961,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4441,10 +4698,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4484,10 +4743,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4527,10 +4788,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4570,10 +4833,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4613,10 +4878,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4656,10 +4923,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1998,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1998,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4699,10 +4968,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4742,10 +5013,20 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 2020,
+                      "to": 2020
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2023
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4773,9 +5054,20 @@
                       "unit": {
                         "currency": "QAR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2023
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2024,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "QAR",
                 "kind": "currency",
@@ -4785,10 +5077,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2013,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2013,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4828,10 +5122,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1997,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1997,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4871,10 +5167,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2020,
-                  "base_years": {
-                    "from": 2010,
-                    "to": 2020
-                  },
+                  "base_years": [
+                    {
+                      "from": 2010,
+                      "to": 2020
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4898,10 +5196,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4941,10 +5241,24 @@
                 "constant": {
                   "active": false,
                   "base_year": 2023,
-                  "base_years": {
-                    "from": 2000,
-                    "to": 2023
-                  },
+                  "base_years": [
+                    {
+                      "from": 1985,
+                      "to": 1990
+                    },
+                    {
+                      "from": 1995,
+                      "to": 1995
+                    },
+                    {
+                      "from": 2000,
+                      "to": 2023
+                    },
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -4963,8 +5277,8 @@
                 "current": {
                   "active": false,
                   "coverage": {
-                    "from": 2023,
-                    "to": 2023
+                    "from": 2025,
+                    "to": 2025
                   },
                   "edit": {
                     "base": "spec_f6b3e54a1a3ea71fd245392438b716c2",
@@ -4972,9 +5286,20 @@
                       "unit": {
                         "currency": "SAR",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2025,
+                        "kind": "range",
+                        "to": 2025
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2024,
+                      "to": 2024
+                    }
+                  ]
                 },
                 "id": "SAR",
                 "kind": "currency",
@@ -4984,10 +5309,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5027,10 +5354,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5070,10 +5399,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5113,10 +5444,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5156,10 +5489,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5199,10 +5534,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5242,10 +5579,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5285,10 +5624,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2011,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2011,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5328,10 +5669,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5371,10 +5714,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2010,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2010
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2010
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5398,10 +5743,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5441,10 +5788,16 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2018,
-                    "to": 2024
-                  },
+                  "base_years": [
+                    {
+                      "from": 2006,
+                      "to": 2016
+                    },
+                    {
+                      "from": 2018,
+                      "to": 2024
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5472,9 +5825,20 @@
                       "unit": {
                         "currency": "THB",
                         "prices": "current"
+                      },
+                      "window": {
+                        "from": 2023,
+                        "kind": "range",
+                        "to": 2024
                       }
                     }
-                  }
+                  },
+                  "years_without_rate": [
+                    {
+                      "from": 2025,
+                      "to": 2025
+                    }
+                  ]
                 },
                 "id": "THB",
                 "kind": "currency",
@@ -5484,10 +5848,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5527,10 +5893,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5570,10 +5938,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5613,10 +5983,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5656,10 +6028,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1990,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1990,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5699,10 +6073,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5742,10 +6118,24 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2023,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1996,
+                      "to": 1996
+                    },
+                    {
+                      "from": 2006,
+                      "to": 2016
+                    },
+                    {
+                      "from": 2018,
+                      "to": 2021
+                    },
+                    {
+                      "from": 2023,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5785,10 +6175,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5828,10 +6220,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1991,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1991,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5871,10 +6265,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5914,10 +6310,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1960,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1960,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -5957,10 +6355,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6000,10 +6400,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1992,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1992,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6043,10 +6445,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2017,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2017,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6086,10 +6490,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6129,10 +6535,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6172,10 +6580,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6215,10 +6625,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6258,10 +6670,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6301,10 +6715,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6344,10 +6760,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 2014,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 2014,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6387,10 +6805,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6430,10 +6850,12 @@
                 "constant": {
                   "active": false,
                   "base_year": 2024,
-                  "base_years": {
-                    "from": 1980,
-                    "to": 2025
-                  },
+                  "base_years": [
+                    {
+                      "from": 1980,
+                      "to": 2025
+                    }
+                  ],
                   "coverage": {
                     "from": 2023,
                     "to": 2025
@@ -6497,7 +6919,9 @@
   ],
   "task": "growth-decline-german-oda",
   "translation": {
-    "answers": [],
+    "answers": [
+      "356b6a4b80093d86"
+    ],
     "resolved": {}
   }
 }

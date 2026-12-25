@@ -12,7 +12,9 @@ it admits each of the task's payloads, the re-draft of each plan-change amendmen
 route 5 edit that mints a `whole_of` total and the route 4 describe of it. Last, every call production's translation makes for each of those payloads: the
 search `discover_source` sends for each dataset requirement, with its warnings, each
 definition it resolves or describes, each entity name it resolves, and each code node
-it reads to climb a breakdown's named codes up their hierarchy.
+it reads to climb a breakdown's named codes up their hierarchy. Beside them, each dataset the
+planner is shown is read in the constant prices a plan over several years takes by default
+(`validate.constant_prices`), which one of the task's payloads need not ask for.
 
     just eval-planner-entry-record                   # tasks with no recording, a stale one,
                                                      # or one lacking a first-year read, a
@@ -79,6 +81,7 @@ from evals.planner_entry.recordings import (
 )
 from evals.planner_entry.validate import (
     accepted_run,
+    constant_prices,
     drafted,
     proposed,
     served_state,
@@ -328,12 +331,13 @@ class TranslationRecordError(RuntimeError):
 async def _translation_calls(
     client: Any, task: Task, recording: Mapping[str, Any], *, wall_s: float
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Every call the translation of each of `task`'s payloads makes, as the recording's
-    `translation` holds them, and each dfo-apis exchange it makes that the recording's
+    """Every call the translation of each of `task`'s payloads makes, with each dataset's
+    read in constant prices (`validate.constant_prices`), as the recording's `translation` holds
+    them, and each dfo-apis exchange it makes that the recording's
     `tools` lack, such as the route 6 read of a dataset discovery found, by the key
     `entry.RecordedSurface` looks it up under: answered from `recording` where it holds
-    the call under the same arguments, and made now otherwise. Calls no payload makes
-    are left out. Each entry may take `wall_s`, a served request's wall-clock bound.
+    the call under the same arguments, and made now otherwise. Any other call
+    is left out. Each entry may take `wall_s`, a served request's wall-clock bound.
 
     Raises:
         TranslationRecordError: If an entry errored or ran out of time, a live call
@@ -360,6 +364,9 @@ async def _translation_calls(
                 raise TranslationRecordError(f"{payload.label}: {failures[0]}")
             if run.error is not None:
                 raise TranslationRecordError(f"{payload.label}: {run.error.splitlines()[0]}")
+        await constant_prices(task, recording, calls, surface)
+        if failures := [*calls.failures, *surface.failures]:
+            raise TranslationRecordError(f"constant prices: {failures[0]}")
         kept = calls.kept()
         # A live search's digest reads its datasets' definitions in data-mcp, which a
         # replay reads through the process's dfo-apis client: those exchanges are made now.

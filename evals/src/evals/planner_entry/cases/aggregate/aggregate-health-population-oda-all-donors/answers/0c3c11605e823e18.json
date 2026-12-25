@@ -1,0 +1,517 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "about": "financial flow, amount, nominal, disbursement, net",
+                "axis": "what",
+                "dataset": {
+                  "href": "/v2/datasets/spec_81fd3f282ed4cd1a01473c6950078628",
+                  "id": "spec_81fd3f282ed4cd1a01473c6950078628"
+                },
+                "label": "net disbursements",
+                "relation": "measure",
+                "rows": 948196,
+                "rows_exact": false
+              },
+              {
+                "about": "financial obligation, amount, nominal, commitment",
+                "axis": "what",
+                "dataset": {
+                  "href": "/v2/datasets/spec_08e8fd4593b2e0ffd257f7007beda1af",
+                  "id": "spec_08e8fd4593b2e0ffd257f7007beda1af"
+                },
+                "label": "commitments",
+                "relation": "measure",
+                "rows": 805075,
+                "rows_exact": false
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "params": {
+                  "why": "constant_prices"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_06276cbe1d806aa151d3ea5607f9327d",
+                  "id": "spec_06276cbe1d806aa151d3ea5607f9327d"
+                },
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_0568e9cfbdd8a6064c1a81a381642322",
+                  "id": "spec_0568e9cfbdd8a6064c1a81a381642322"
+                },
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_0dd5a2ef50b840b8584000ba261de061",
+                  "id": "spec_0dd5a2ef50b840b8584000ba261de061"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "where:",
+                "code": "open_role",
+                "detail": "every recipient"
+              },
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every provider"
+              }
+            ],
+            "coverage": {
+              "from": 2015,
+              "gaps_known": true,
+              "kind": "breadth",
+              "rows": 923703,
+              "rows_exact": true,
+              "series": 273124,
+              "to": 2024
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_27b4fc74e7fd1bc09b14efa7c8c11d7a",
+              "id": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a"
+            },
+            "entity_axes": [
+              {
+                "members": 114,
+                "role": "provider"
+              },
+              {
+                "members": 171,
+                "role": "recipient"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 3077,
+              "digest": "ae83e171d60a4b843dd2a5716ee4079eaf2e670821a9e5219938048c2d9188bc",
+              "exact": true,
+              "served": 3798
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "146 recipients and 25 unallocated amounts",
+                "origin": "assumed"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "114 providers",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2015 to 2024",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsPurpose",
+                "distinct": 235,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 31,
+                    "value": "CRSPurposeCode23210"
+                  },
+                  {
+                    "count": 28,
+                    "value": "CRSPurposeCode24030"
+                  },
+                  {
+                    "count": 26,
+                    "value": "CRSPurposeCode43010"
+                  },
+                  {
+                    "count": 25,
+                    "value": "CRSPurposeCode23110"
+                  },
+                  {
+                    "count": 24,
+                    "value": "CRSPurposeCode24010"
+                  },
+                  {
+                    "count": 24,
+                    "value": "CRSPurposeCode99810"
+                  },
+                  {
+                    "count": 24,
+                    "value": "CRSPurposeCode32130"
+                  },
+                  {
+                    "count": 23,
+                    "value": "CRSPurposeCode15110"
+                  },
+                  {
+                    "count": 22,
+                    "value": "CRSPurposeCode16010"
+                  },
+                  {
+                    "count": 22,
+                    "value": "CRSPurposeCode21010"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 26,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 2251,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 455,
+                    "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 104,
+                    "value": "CRSTypeOfFinance510"
+                  },
+                  {
+                    "count": 83,
+                    "value": "CRSTypeOfFinance520"
+                  },
+                  {
+                    "count": 71,
+                    "value": "CRSTypeOfFinance210"
+                  },
+                  {
+                    "count": 67,
+                    "value": "CRSTypeOfFinance422"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSTypeOfFinance431"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSTypeOfFinance610"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSTypeOfFinance4221"
+                  },
+                  {
+                    "count": 4,
+                    "value": "CRSTypeOfFinance611"
+                  }
+                ]
+              },
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 21,
+                "summable": true,
+                "unstated": 38,
+                "values": [
+                  {
+                    "count": 697,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 296,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 288,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 222,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 212,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 206,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 182,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 155,
+                    "value": "CRSCooperationModalityE01"
+                  },
+                  {
+                    "count": 151,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 144,
+                    "value": "CRSCooperationModalityB033"
+                  }
+                ]
+              }
+            ],
+            "question": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a",
+            "sentence": "Gross ODA disbursements to 146 recipients and 25 unallocated amounts from 114 providers, 2015 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "146 recipients and 25 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "114 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2015 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every recipient; every provider."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 146 recipients and 25 unallocated amounts with data.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers every provider with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Gross ODA disbursements to 146 recipients and 25 unallocated amounts from 114 providers, 2015 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 146 recipients and 25 unallocated amounts from 114 providers, 2015 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+      "spec_id": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a",
+      "status": "definite"
+    },
+    "text": "spec_27b4fc74e7fd1bc09b14efa7c8c11d7a: Gross ODA disbursements to 146 recipients and 25 unallocated amounts from 114 providers, 2015 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_dc37aa86a9272ad2f7b9cd1de62b5e78\"}"
+}

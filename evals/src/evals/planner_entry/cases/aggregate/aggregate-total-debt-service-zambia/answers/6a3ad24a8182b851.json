@@ -1,0 +1,321 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_f235738068c4ba3aa70660c180296384",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_f235738068c4ba3aa70660c180296384",
+                  "set": {
+                    "unit": {
+                      "currency": "ZMW",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Zambian kwachas",
+                "params": {
+                  "unit": {
+                    "currency": "ZMW",
+                    "noun": "Zambian kwachas",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_f235738068c4ba3aa70660c180296384",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "ZMW",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Zambian kwachas",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "ZMW",
+                    "noun": "Zambian kwachas",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every creditor"
+              }
+            ],
+            "coverage": {
+              "from": 2015,
+              "gaps_known": true,
+              "held_back": [
+                "2026 to 2033 (projected)"
+              ],
+              "held_back_runs": [
+                {
+                  "end_year": 2033,
+                  "partial": false,
+                  "served": false,
+                  "source": "provenance/WorldBankInternationalDebtStatistics",
+                  "start_year": 2026
+                }
+              ],
+              "kind": "exact",
+              "places": 1,
+              "rows": 8,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2022
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_f235738068c4ba3aa70660c180296384",
+              "id": "spec_f235738068c4ba3aa70660c180296384"
+            },
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "b66541c53125ee32113e51b4f52a3a428043b5506e15f96277f37b89547fc1c4",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Zambia",
+                "node": "country/ZMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "external debt service",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "all creditors",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2015 to 2022",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, recipient prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.TDS.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "servicing payment",
+              "period": "2022",
+              "unit": "US Dollar",
+              "value": 1140204643.456469
+            },
+            "question": "spec_f235738068c4ba3aa70660c180296384",
+            "sentence": "Zambia's external debt service owed to all creditors, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/ZMB",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Zambia"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "external debt service"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " owed to "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "all creditors"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2015 to 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, recipient prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every creditor."
+              }
+            ]
+          }
+        ],
+        "question": "spec_f235738068c4ba3aa70660c180296384",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Zambia's external debt service owed to all creditors, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Zambia's external debt service owed to all creditors, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "spec_id": "spec_f235738068c4ba3aa70660c180296384",
+      "status": "definite"
+    },
+    "text": "spec_f235738068c4ba3aa70660c180296384: Zambia's external debt service owed to all creditors, 2015 to 2022. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_f0faba53178f77a27243a3972405be35\"}"
+}
