@@ -4872,6 +4872,75 @@ async def test_a_place_change_of_a_stale_defaulted_card_resolves_its_part_once(
     assert frame_of(frames, "component.created")["unit_change"]["offer"]["start"] == CONSTANT_2023
 
 
+_IN_2023 = {"window": {"kind": "range", "start_year": 2023, "end_year": 2023}}
+
+
+@pytest.mark.parametrize(
+    ("change", "since", "by_default"),
+    [
+        pytest.param(
+            {"kind": "window", "start_year": 2020, "end_year": 2020}, _TREND, True, id="year"
+        ),
+        pytest.param(UGANDA, _TREND, True, id="place"),
+        pytest.param(
+            {"kind": "window", "start_year": 2020, "end_year": 2020},
+            {**_TREND, "facets": {"unit": {"ref": "CurrencyUSD"}}},
+            False,
+            id="current-asked-since",
+        ),
+    ],
+)
+async def test_a_changed_card_keeps_its_own_prices_whatever_its_data_was_read_in_since(
+    pg_engine: AsyncEngine, change: dict[str, Any], since: dict[str, Any], by_default: bool
+) -> None:
+    """The card draws 2023 in current prices, the default for one year, and the next turn
+    reads its data over `since`, in constant prices unless it names current ones. The change
+    keeps the card's prices, and the money it shows stays a default unless current prices
+    were asked since."""
+    search = _DefaultSearch()
+    year = "Aid to Kenya, 2023"
+    app = build_app(
+        search_call("aid from France to Kenya"),
+        fetch_call(SPEC, stat_vars="sum", edit=fetch_edit(_IN_2023)),
+        make_charts_call(chart(frame_id_for(REF), type_="stat_card", title=year)),
+        text_part("Here is the card."),
+        fetch_call(SPEC, stat_vars="sum", edit=fetch_edit(since)),
+        text_part("It grew."),
+        resolver=Answers(search=search),
+        executor=ScriptedExecutor(
+            [
+                {"outcome": "ok", "frame_refs": [REF], "summary": "fetched"},
+                VIEW,
+                written_component("cmp_01unit0001", REF, year, (2023, 2023)),
+                {"outcome": "ok", "frame_refs": [_new_ref(default_series())], "summary": "fetched"},
+                VIEW,
+            ]
+        ),
+        tool_surface=search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+        definition_surface=search,
+        engine=pg_engine,
+    )
+    app.state.studio.place_options = Places()
+    changer = Changer(search=search)
+    changer.title = year
+    changer.type = "stat_card"
+    async with app_client(app) as client:
+        for question in ("France's aid to Kenya in 2023", "How did it grow?"):
+            await stream_frames(client, "/api/studio/turn", studio_turn_body(question))
+        before = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
+        app.state.studio.recorder._executor = changer
+        frames = await stream_frames(
+            client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change)
+        )
+
+    (shown,) = before["money_shown"]
+    assert (shown["unit"] == CONSTANT_2023) is by_default
+    assert [fetched["spec_id"] for fetched in changer.asked()] == [SPEC]
+    assert frame_of(frames, "component.created")["unit_change"]["offer"]["start"] == _CURRENT
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    assert conversation.turns[-1]["money_shown"] == [{"unit": _CURRENT, "by_default": by_default}]
+
+
 async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_part(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4939,19 +5008,28 @@ async def test_a_place_change_search_refuses_in_a_defaulted_cards_unit_is_refuse
     assert text == f"The card is unchanged. {failed[0]['detail']}"
 
 
-async def test_a_years_change_of_a_card_drawn_on_the_part_follows_its_default() -> None:
-    """A card drawn on France's aid to Kenya itself, as searched, widens to
-    2010 to 2022, and an earlier turn decided the part's prices `default`,
-    in constant 2023 US dollars: the change reads the part through its
-    series in that unit and names the part, served by default."""
+async def test_a_years_change_of_a_card_in_constant_prices_keeps_them() -> None:
+    """A card drawn on the series serving France's aid to Kenya in constant 2023 US dollars
+    widens to 2010 to 2022, and the conversation holds the part `default` in current
+    prices: the change reads the card's series and names the part, served by default."""
     part = spec_block()
     conversation = ConversationState(conversation_id="c1")
-    decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="default")
+    decision = decided(UnitChoice.model_validate(_CURRENT), source="default")
+    link = {"part": SPEC, "unit": CONSTANT_2023, "facets": None}
     conversation.turns = [
-        {"specs": {SPEC: part}, "price_decisions": {part_identity(part, SPEC): decision}}
+        {
+            "specs": {SPEC: part},
+            "price_decisions": {part_identity(part, SPEC): decision},
+            "unit_defaults": {default_series(): [link]},
+        }
     ]
     move = change_move(
         "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
+    )
+    move = replace(
+        move,
+        card=replace(move.card, spec_id=default_series()),
+        edit=move.edit.model_copy(update={"base": default_series()}),
     )
     search = Search()
     changer = Changer(search=search)

@@ -35,7 +35,13 @@ from harness.studio.edit.titles import changed_meta, changed_title, shown_labels
 from harness.studio.translate.fatal import failure_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState
-from harness.turn.price_gate import PartRead, part_unit, serve_part
+from harness.turn.price_gate import (
+    PartRead,
+    edited_money,
+    hold_edited_unit,
+    part_unit,
+    serve_part,
+)
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CURRENCIES_KEY,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -43,7 +49,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
-from harness.turn.slots.units import held_currency_offers
+from harness.turn.slots.units import ShownMoney, held_currency_offers
 from harness.wire.units import PlacesChange, UnitChoice, WindowChange
 
 logger = logging.getLogger(__name__)
@@ -154,6 +160,25 @@ def _price_view(conversation: ConversationState) -> dict[str, Any]:
     }
 
 
+def changed_money(
+    conversation: ConversationState, move: UnitMove | ChangeMove, read: Read
+) -> list[ShownMoney]:
+    """The money the card shows after `move`, read as `read`."""
+    if isinstance(move, UnitMove):
+        return [ShownMoney(unit=move.unit)]
+    part = read.part.spec_id if read.part is not None else move.card.spec_id
+    block = stored_block(conversation.turn.specs, conversation.turns, part)
+    if read.served is not None:
+        unit: UnitChoice | None = UnitChoice.model_validate(read.served.link["unit"])
+    else:
+        unit = served_unit(block) if block else None
+    if unit is None:
+        return []
+    change = move.change
+    years = (change.start_year, change.end_year) if isinstance(change, WindowChange) else move.drawn
+    return [edited_money(_price_view(conversation), PartRead(part, block=block), unit, years)]
+
+
 async def gated_fetch(
     surface: ToolSurface,
     recorder: RecordingExecutor,
@@ -172,7 +197,8 @@ async def gated_fetch(
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the change's edit of the dataset the card draws, or of the
     part a default's series stood for, over the series' facets
-    (`ConversationState.unit_defaults`), and decides nothing. The series the card is
+    (`ConversationState.unit_defaults`), in the unit the card draws
+    (`harness.turn.price_gate.hold_edited_unit`), and decides nothing. The series the card is
     on is read as the dataset the change's edit is of, the one the card draws, so the
     places, years and facets its earlier edits set stay. `facets`, by the
     contract's facet keys, join the edit's `set`, so the data API elects none again.
@@ -190,6 +216,7 @@ async def gated_fetch(
     dataset = read.dataset or read.spec_id
     # A series read under a change's edit, by the dataset the edit is of.
     drawn_from: dict[str, str] = {}
+    own = None
     if isinstance(move, UnitMove):
         part = read.spec_id
         part_block = block_of(part)
@@ -206,6 +233,7 @@ async def gated_fetch(
     elif (held := default_of(conversation, move.card.spec_id)) is not None:
         link, part_block, _ = held
         part = dataset = str(link["part"])
+        own = UnitChoice.model_validate(link["unit"])
         # The gate serves the part through the series the card is on, which the card
         # draws under its earlier edits: the change's edit is of that dataset.
         drawn_from = {move.card.spec_id: read.dataset} if read.dataset else {}
@@ -221,6 +249,9 @@ async def gated_fetch(
     else:
         part = move.card.spec_id
         part_block = stored_block(conversation.turn.specs, conversation.turns, part)
+        own = served_unit(part_block) if part_block else None
+    if isinstance(move, ChangeMove) and own is not None:
+        hold_edited_unit(view, PartRead(part, block=part_block), own)
     part_facets = _decision_unit_facets(view, part, part_block, part_facets)
     args = card.fetch_args(dataset, edit=_with_facets(read.edit, part_facets))
     copies: list[WindowedPin] = []

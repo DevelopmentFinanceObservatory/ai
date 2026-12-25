@@ -102,7 +102,7 @@ from harness.plan.terms.licence import closed_range
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
+from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_SLOT, ORCHESTRATOR_SPECS_SLOT
 from harness.turn.slots.units import (
     ShownMoney,
     choosing_money,
@@ -893,6 +893,15 @@ def _moved_sentence(now: str, before: str) -> str:
     return f"These figures are in {now}, while the last ones shown were in {before}."
 
 
+def edited_money(
+    state: SessionState, read: PartRead, unit: UnitChoice, years: tuple[int, int] | None
+) -> ShownMoney:
+    """The money a card changed to draw the part of `read` in `unit` over `years` shows."""
+    part = resolve_part(state, read.spec_id, block=read.block)
+    window = years and {"kind": "range", "start_year": years[0], "end_year": years[1]}
+    return _shown_money(state, part, read.spec_id, unit, window=window, stated=False)
+
+
 def _shown_money(
     state: SessionState,
     part: Part,
@@ -1176,9 +1185,29 @@ def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
         return entry.searched
     currencies = held_currency_offers(state)
     basis = _plan_basis([entry], currencies, last_money(state))
-    if basis is None or not _offers(entry, basis.unit, currencies):
+    if basis is None:
         return entry.searched
-    return basis.unit
+    kept = basis.unit == entry.edited
+    return basis.unit if kept or _offers(entry, basis.unit, currencies) else entry.searched
+
+
+def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> None:
+    """Hold the part of `read` in `state`, the view of one card change, in the unit the
+    change reads it in: as an edited plan starts from the plan's prices, the change starts from
+    `own`, the unit the card draws, and only the user's choice for the part comes before it
+    (`_fetch_unit`)."""
+    held = part_unit(state, read, None)
+    if (held.decision or {}).get("source") == "user":
+        return
+    EDITED_PRICES_SLOT.write(state, {held.part.key: own.model_dump(mode="json")})
+    if (unit := _fetch_unit(state, held)) is not None:
+        ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(
+            state,
+            {
+                **ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state),
+                held.part.key: decided(unit, source="default"),
+            },
+        )
 
 
 def _plan_basis(
