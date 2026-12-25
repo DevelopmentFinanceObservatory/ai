@@ -17,7 +17,7 @@ import asyncio
 import itertools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
@@ -456,11 +456,13 @@ def unit_refusal(
         else "the unit decided for it"
     )
     retry = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.DO_NOT_RETRY
+    way_on = "Fetch it over the scope an earlier fetch used, or answer without it."
+    if retryable:
+        way_on = "Asking again may help: make the same fetch once more, or answer without it."
     return {
         "spec_id": spec_id,
         "refusal": f"This data is served in {words} in this conversation, and it could not be "
-        f"fetched in them over this scope: {reason.rstrip('.')}. Fetch it over the scope "
-        "an earlier fetch used, or answer without it.",
+        f"fetched in them over this scope: {reason.rstrip('.')}. {way_on}",
         "code": HarnessCode.UNIT_NOT_SERVED.value,
         "retry_mode": retry.value,
     }
@@ -890,23 +892,50 @@ _READABLE = cast("ToolSurface", object())
 
 def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, ...]:
     """A sentence for the reader where any of `money`, that of new figures, is in none of the
-    units the money shown last was in (`last_shown`)."""
-    last = last_shown(state)
-    shown = _followed(last)
-    before = [each.unit for each in last]
-    moved = [each for each in money if each.shown.unit not in before]
-    if shown is None or not moved:
-        return ()
+    units the money shown last was in (`last_shown`), and one where any is in current prices
+    though the conversation holds its data in another unit by default (`_fallen_back`),
+    whatever was shown last. One sentence serves both where a single other unit was shown."""
+    before = [each.unit for each in last_shown(state)]
+    fallen = [(each, unit) for each in money if (unit := _fallen_back(state, each)) is not None]
+    moved = [each for each in money if before and each.shown.unit not in before]
     currencies = held_currency_offers(state)
 
-    def words(unit: UnitChoice, block: Mapping[str, Any] | None) -> str:
-        offer = unit_offer([block], currencies=currencies) if block else None
-        return unit_phrase(unit, offer)
+    def words(units: Iterable[tuple[UnitChoice, PartMoney]]) -> str:
+        named = (
+            unit_phrase(
+                unit,
+                unit_offer([block], currencies=currencies) if (block := of.part.block) else None,
+            )
+            for unit, of in units
+        )
+        return " and ".join(dict.fromkeys(named))
 
-    now = dict.fromkeys(words(each.shown.unit, each.part.block) for each in moved)
-    figures = "These figures are" if len(moved) == len(money) else "Some of these figures are"
-    was = words(shown.unit, moved[0].part.block)
-    return (f"{figures} in {' and '.join(now)}, while the last ones shown were in {was}.",)
+    def said(of: Sequence[PartMoney], rest: str = "") -> str:
+        figures = "These figures are" if len(of) == len(money) else "Some of these figures are"
+        return f"{figures} in {words((each.shown.unit, each) for each in of)}{rest}."
+
+    fell = [each for each, _ in fallen]
+    changed = [each for each in money if each in moved or each in fell]
+    if len(before) == 1 and changed and changed == moved:
+        return (
+            said(moved, f", while the last ones shown were in {words([(before[0], moved[0])])}"),
+        )
+    by_default = words((unit, each) for each, unit in fallen)
+    others = [each for each in moved if each not in fell]
+    return (
+        *([said(fell, f", not the {by_default} this data is read in by default")] if fell else []),
+        *([said(others)] if others else []),
+    )
+
+
+def _fallen_back(state: SessionState, money: PartMoney) -> UnitChoice | None:
+    """The unit the conversation holds the part of `money` in by default, where its figures are
+    in current prices instead and no read stated them; else `None`."""
+    if money.stated or money.shown.unit.prices is not UnitPrices.CURRENT:
+        return None
+    held = price_decision(state, money.part.key, money.part.spec_id) or {}
+    unit = _unit(held) if held.get("source") == "default" else None
+    return unit if unit != money.shown.unit else None
 
 
 def edited_money(
@@ -942,7 +971,7 @@ def _shown_money(
         and _open(wanted)
         and not (chosen or stated or carried or prices_bound(part.block))
     )
-    return PartMoney(part, ShownMoney(unit=unit, by_default=by_default))
+    return PartMoney(part, ShownMoney(unit=unit, by_default=by_default), stated=stated)
 
 
 def _edited_unit(state: SessionState, key: str) -> UnitChoice | None:
@@ -2328,13 +2357,13 @@ def _drop_series(state: SessionState, served: Served) -> None:
 
 
 async def _series_outcome(
-    get_data: GetData, args: dict[str, Any]
+    get_data: GetData, args: dict[str, Any], deadline: float | None
 ) -> dict[str, Any] | _SeriesFailed:
-    """`get_data`'s answer to `args`, a read of a series, one with no
+    """`get_data`'s answer to `args`, a read of a series within `deadline` seconds, one with no
     observations included, or `_SeriesFailed` for a refusal or a call that
     raised."""
     try:
-        data = await get_data(args, None)
+        data = await get_data(args, deadline)
     except Exception as exc:
         logger.info("series get_data(%s) raised: %r", args.get("spec_id"), exc)
         return _SeriesFailed(f"get_data did not answer ({type(exc).__name__}).", retryable=True)
@@ -2376,12 +2405,14 @@ async def _serve_series(
     get_data: GetData,
     answered_earlier: AnsweredEarlier | None,
     block_of: BlockOf,
+    again: bool = False,
 ) -> _SeriesServed | _SeriesFailed:
     """Serve `part`, whose block is `block`, in `unit` as `args`, the part's
     `get_data` arguments, read it: through the series held for the scope's
     facets (`_held_series`), else the one `resolve_series` answers, linked
     to the part once it serves or replays a read this turn. A refusal naming
-    a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once."""
+    a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once. With `again`, a read
+    of the part in another unit came before, and this one keeps to what is left of the turn."""
     scope = gate_scope(args)
     failed: _SeriesFailed | None = None
     for _ in range(2):
@@ -2405,7 +2436,7 @@ async def _serve_series(
         if found is not None:
             _keep_series(state, served, block_of)
             return _SeriesServed(sent, served, replayed=found)
-        outcome = await _series_outcome(get_data, sent)
+        outcome = await _series_outcome(get_data, sent, turn_time_left() if again else None)
         if not isinstance(outcome, _SeriesFailed):
             _keep_series(state, served, block_of)
             return _SeriesServed(sent, served, data=outcome)
@@ -2500,9 +2531,10 @@ async def serve_part(
 
     async def in_current(unit: UnitChoice, failed: _SeriesFailed) -> Gated | None:
         """The read of the part in current prices, its result saying why it is not in `unit`,
-        its default, which `failed`; `None` where no current prices serve it either."""
+        its default, which `failed`; a refusal asking again may settle where a passing fault
+        stopped it; `None` where no current prices serve the part either."""
         own = served_unit(block) if block else None
-        if own is None or not block:
+        if own is None or not block or unit.prices is UnitPrices.CURRENT:
             return None
         refused = refused_entry(block, unit, failed.reason, currencies=currencies)
         if own.prices is UnitPrices.CURRENT:
@@ -2515,8 +2547,6 @@ async def serve_part(
                 deadline=turn_time_left() if failed.fetched else None,
             )
         current = UnitChoice(currency=own.currency, prices=UnitPrices.CURRENT)
-        if current == unit:
-            return None
         read = await _serve_series(
             state,
             part=part,
@@ -2527,11 +2557,18 @@ async def serve_part(
             get_data=get_data,
             answered_earlier=answered_earlier,
             block_of=block_of,
+            again=failed.fetched,
         )
-        if isinstance(read, _SeriesFailed):
-            return None
         told = {key: refused[key] for key in ("source", "reason")}
         entry = {"unit_served": {**default_entry(block, current, currencies=currencies), **told}}
+        if isinstance(read, _SeriesFailed):
+            if _scope_refusal(read):
+                return Gated(read.sent or args, None, entry, read.served, read.refused)
+            if not read.retryable:
+                return None
+            both = f"{failed.reason.rstrip('.')}, and in current prices: {read.reason}"
+            refusal = unit_refusal(part, block, unit, both, retryable=True, currencies=currencies)
+            return Gated(args, block, refusal=refusal)
         return Gated(read.args, None, entry, read.served, read.data, replayed=read.replayed)
 
     async def by_decision(  # noqa: PLR0911 -- one read per decision source

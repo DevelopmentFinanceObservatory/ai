@@ -62,7 +62,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_SETTLED_SLOT,
     ORCHESTRATOR_UNSHOWN_PRICES_SLOT,
 )
-from harness.wire.units import UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)
 
@@ -343,50 +343,69 @@ def user_prices(
     )
 
 
-# The words a message names prices with, less a currency's own: "constant" and "nominal" alone,
-# "real", "current", "today's" or a year before what they price, as "in 2015 dollars", "at 2015
-# prices" and "today's money", and "prices of 2015".
-_BASIS: Final = r"(?:current|constant|real|nominal|today['\u2019]s|\d{4})"
-_NAMES_PRICES: Final = re.compile(
-    r"\b(?:constant|nominal|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
-    r"|(?:without|net of|excluding) inflation"
-    rf"|{_BASIS}[ -](?:prices?|money|terms|values?|gdp)|prices? (?:of|from|in) \d{{4}})\b"
-    rf"|\b{_BASIS} (?:u\.?s\.? ?)?[$\u20ac\u00a3]",
-    re.IGNORECASE,
-)
+# What a message prices with a basis or a base year, less a currency's own name.
 _CURRENCY_WORDS: Final = ("dollar", "euro", "pound", "yen")
+_SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
+
+# The words that name current prices and those that name constant ones, alone; and the words
+# that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
+# "Current GDP" and "today's value" may ask for the newest figure, so they name no prices.
+_CURRENT_ALONE: Final = r"\bnominal\b"
+_CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
+_CONSTANT_ALONE: Final = (
+    r"\b(?:constant|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
+    r"|(?:without|net of|excluding) inflation)\b"
+)
+_CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")
+# A base year, as in "2015 dollars", "at 2015 prices", "prices of 2015" and "base year 2015".
+_YEAR_ALONE: Final = r"\b(?:prices? (?:of|from|in)|base year(?: of)?) (\d{4})\b"
+_YEAR_BEFORE: Final = (r"(\d{4})", r"prices?|money")
 
 
-def _names_prices(state: SessionState, message: str) -> bool:
-    """Whether `message`, the user's own, names a price basis, as "in current U.S. dollars" or
-    "real GDP" do. A currency is one of `_CURRENCY_WORDS`, a noun or code dfo-apis lists for a
-    dataset of the conversation (`held_currency_offers`), or "USD", "EUR" or "GBP"."""
-    if _NAMES_PRICES.search(message):
-        return True
+def _names_prices(state: SessionState, message: str, unit: UnitChoice) -> bool:
+    """Whether `message`, the user's own, names the prices of `unit`: current ones, as "in
+    current U.S. dollars" does, or constant ones, as "real GDP" does, at the base year of
+    `unit` where the message names one, as "in 2015 dollars" does. A currency is one of
+    `_CURRENCY_WORDS`, a noun or code dfo-apis lists for a dataset of the conversation
+    (`held_currency_offers`), or "USD", "EUR" or "GBP"."""
     held = [each for of in held_currency_offers(state).values() for each in of.values()]
     nouns = {*_CURRENCY_WORDS, *(option.label.split()[-1].rstrip("s") for option in held)}
     codes = {"USD", "EUR", "GBP", *(option.id for option in held)}
     named = "|".join(map(re.escape, sorted(noun for noun in nouns if noun)))
     coded = "|".join(map(re.escape, sorted(codes)))
-    # One or two words may stand between, as in "current Canadian dollars".
-    return bool(
-        re.search(rf"\b{_BASIS}[ -](?:[\w.]+[ -]){{0,2}}(?:{named})s?\b", message, re.IGNORECASE)
-        or re.search(rf"\b(?i:{_BASIS})[ -](?:{coded})\b", message)
-    )
+
+    def said(alone: str | None, before: tuple[str, str]) -> list[re.Match[str]]:
+        basis, priced = before
+        # One or two words may stand between, as in "current Canadian dollars", though
+        # "2020 in dollars" gives a year and a currency.
+        between = r"(?:(?!in\b)[\w.]+[ -]){0,2}"
+        patterns = [
+            rf"\b(?i:{basis})[ -](?i:(?:{priced})\b|{between}(?:{named})s?\b)",
+            rf"\b(?i:{basis})[ -](?:{coded})\b",
+            rf"\b(?i:{basis}) (?i:{_SIGN})",
+            *([f"(?i:{alone})"] if alone else []),
+        ]
+        return [found for pattern in patterns for found in re.finditer(pattern, message)]
+
+    if unit.prices is UnitPrices.CURRENT:
+        return bool(said(_CURRENT_ALONE, _CURRENT_BEFORE))
+    if years := {int(found[1]) for found in said(_YEAR_ALONE, _YEAR_BEFORE)}:
+        return unit.base_year in years
+    return bool(said(_CONSTANT_ALONE, _CONSTANT_BEFORE))
 
 
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
     that search fixed (`prices_bound`), as the user's choice where their own message names
-    prices (`_names_prices`), whatever the conversation held it in. The model writes a search,
-    so prices only its words name are a default: they replace a default held, and give way to
-    the user's earlier choice, which is logged."""
+    those prices (`_names_prices`), whatever the conversation held it in. The model writes a
+    search, so prices the message does not name are a default: they replace a default held, and
+    give way to the user's earlier choice, which is logged."""
     if not prices_bound(block) or (unit := served_unit(block)) is None:
         return
     held = spec_price_decision(state, spec_id) or {}
     wanted = unit.model_dump(mode="json", exclude_none=True)
     source = held.get("source")
-    if _names_prices(state, current_user_message.get() or ""):
+    if _names_prices(state, current_user_message.get() or "", unit):
         if source != "user" or held["unit"] != wanted:
             user_prices(state, [spec_id], wanted)
         return
@@ -513,10 +532,12 @@ def with_money(shown: Iterable[Any], money: Iterable[ShownMoney]) -> list[dict[s
 
 
 class PartMoney(NamedTuple):
-    """The money an answer showed a part in."""
+    """The money an answer showed a part in; `stated` where the read named its unit, so its
+    prices were no default."""
 
     part: Part
     shown: ShownMoney
+    stated: bool = False
 
 
 def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
@@ -525,15 +546,20 @@ def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
         {
             "part": {"key": part.key, "spec_id": part.spec_id},
             "shown": shown.model_dump(mode="json", exclude_none=True),
+            "stated": stated,
         }
-        for part, shown in money
+        for part, shown, stated in money
     ]
 
 
 def items_money(items: Iterable[Mapping[str, Any]]) -> list[PartMoney]:
     """The money `items` (`money_items`) hold, its parts with no block."""
     return [
-        PartMoney(Part(**each["part"], block=None), ShownMoney.model_validate(each["shown"]))
+        PartMoney(
+            Part(**each["part"], block=None),
+            ShownMoney.model_validate(each["shown"]),
+            stated=each.get("stated") is True,
+        )
         for each in items
     ]
 
@@ -553,9 +579,9 @@ def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
 def keep_shown_defaults(state: SessionState, money: Iterable[PartMoney]) -> None:
     """Hold each part of `money`, that of a run an earlier turn's plan left unfinished, in the
     unit shown, by default where no decision is held: that turn showed no figures of the plan
-    and kept none of its defaults (`hold_unshown`)."""
-    for part, shown in money:
-        if not shown.by_default:
+    and kept none of its defaults (`hold_unshown`). A unit the plan stated is no default."""
+    for part, shown, stated in money:
+        if not (shown.by_default or stated):
             decide_price(state, part.key, decided(shown.unit, source="default"), part.spec_id)
 
 

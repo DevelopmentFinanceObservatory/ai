@@ -92,7 +92,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
-from harness.turn.slots.units import definitions_on_record
+from harness.turn.slots.units import definitions_on_record, held_currency_offers
 from harness.wire.units import UnitChoice
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
@@ -5060,6 +5060,7 @@ def _per_lookup(
             if r.spec_id in earlier
             else blocks.get(r.spec_id),
             definitions(r.spec_id),
+            held_currency_offers(state),
         )
         for r in parsed
         if r.spec_id is not None
