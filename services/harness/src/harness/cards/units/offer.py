@@ -25,6 +25,7 @@ import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal
 
+from common.reading.periods import span_words
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.units import read_unit_dcid
@@ -423,10 +424,7 @@ def served_base_years(block: Mapping[str, Any], *, currencies: HeldCurrencies) -
     years = _base_years(currency) if currency is not None else []
     if not years:
         return None
-    spans = [
-        str(span.first) if span.first == span.last else f"{span.first} to {span.last}"
-        for span in _spans(years)
-    ]
+    spans = [span_words(span.first, span.last) for span in _spans(years)]
     listed = " and ".join(filter(None, [", ".join(spans[:-1]), spans[-1]]))
     return f"base {'year' if len(years) == 1 else 'years'} {listed}"
 

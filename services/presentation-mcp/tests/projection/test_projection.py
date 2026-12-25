@@ -31,6 +31,7 @@ from presentation_mcp.projection.projection import (
     MAX_PROJECTION_BYTES,
     PROJECTION_CUT_NOTICE,
     delta_projection,
+    describe,
     drawn_text,
     text_projection,
     values_unchanged,
@@ -89,6 +90,28 @@ def test_each_projection_is_stamped_and_cited(member: str) -> None:
 
     assert f"(`{envelope['component_id']}`, revision {envelope['revision']})" in first
     assert last == f"Source: {envelope['provenance']['citation'].rstrip('.')}."
+
+
+@pytest.mark.parametrize("member", ["line_chart", "bar_chart"])
+@pytest.mark.parametrize(
+    ("start", "end", "span"),
+    [
+        ("2020", "2020", "2020"),
+        ("2020", "2022", "2020 to 2022"),
+        ("2020-01", "2020-06", "2020-01 to 2020-06"),
+    ],
+)
+def test_a_charts_description_states_one_period_once(
+    member: str, start: str, end: str, span: str
+) -> None:
+    component = resolved_revision(member)["component"]
+    window = {"start": start, "end": end}
+    if member == "line_chart":
+        component["x_axis"]["window"] = window
+    else:
+        component["category_axis"] = {"mode": "period", "window": window}
+
+    assert describe(component).endswith(f", {span}")
 
 
 def test_every_warning_prints_whole() -> None:

@@ -240,7 +240,7 @@ def describe(component: Mapping[str, Any]) -> str:
             window = component["x_axis"]["window"]
             text = (
                 f"Line chart of {_clip(component['y_axis']['label'], MAX_TEXT_CHARS)} for "
-                f"{_entities(component['series'])}, {window['start']} to {window['end']}"
+                f"{_entities(component['series'])}, {_span([window['start'], window['end']])}"
             )
         case "bar_chart":
             axis = component["category_axis"]
@@ -252,7 +252,7 @@ def describe(component: Mapping[str, Any]) -> str:
             span = (
                 axis["period"]
                 if axis["mode"] == "entity"
-                else f"{axis['window']['start']} to {axis['window']['end']}"
+                else _span([axis["window"]["start"], axis["window"]["end"]])
             )
             text = (
                 f"Bar chart of {_clip(component['value_axis']['label'], MAX_TEXT_CHARS)}{by} "
@@ -841,6 +841,7 @@ def _named(names: Sequence[str]) -> str:
 
 
 def _span(periods: Sequence[str]) -> str:
+    """The first and last of `periods`, in order, as labelled; one label where they are one."""
     if not periods:
         return "no periods"
     if periods[0] == periods[-1]:

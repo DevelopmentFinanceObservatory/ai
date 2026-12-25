@@ -1338,6 +1338,67 @@ def test_a_narrowed_card_offers_the_years_its_dataset_serves_beyond_the_reported
     assert moved(1988, 1988) == ("change_no_data", "The data holds no figures for 1988.")
 
 
+@pytest.mark.parametrize(
+    ("held", "served", "run", "years"),
+    [
+        pytest.param(
+            (1980, 2010, [1988]),
+            (2013, 2030),
+            None,
+            (1980, 2030, [1988, 2011, 2012]),
+            id="served-after-the-held",
+        ),
+        pytest.param(
+            (2013, 2024, []),
+            (2009, 2010),
+            None,
+            (2009, 2024, [2011, 2012]),
+            id="served-before-the-held",
+        ),
+        pytest.param((1980, 2010, []), (2011, 2030), None, (1980, 2030, []), id="touching"),
+        pytest.param(
+            (1980, 2024, [1988, 2022]),
+            (1980, 2024),
+            (2022, True),
+            (1980, 2024, [1988]),
+            id="partial-year-served",
+        ),
+        pytest.param(
+            (1980, 2024, [1988, 2022]),
+            (1980, 2024),
+            (2022, False),
+            (1980, 2024, [1988, 2022]),
+            id="partial-year-left-out",
+        ),
+    ],
+)
+def test_the_missing_years_are_those_neither_span_holds(
+    held: tuple[int, int, list[int]],
+    served: tuple[int, int],
+    run: tuple[int, bool] | None,
+    years: tuple[int, int, list[int]],
+) -> None:
+    """The years between two spans that do not touch hold nothing the part states. A
+    partly reported year is no year with data, so the gaps list it, and the part holds
+    figures for it where its read serves it."""
+    part = with_years_held(described_part(_BASE, "Aid", years=served), *held)
+    if run is not None:
+        partial, drawn = run
+        part["coverage"]["held_back_runs"] = [
+            {
+                "start_year": partial,
+                "end_year": partial,
+                "partial": True,
+                "served": drawn,
+                "source": "dc/base/Aid",
+            }
+        ]
+    with contract_with_years_with_data():
+        check_body("Coverage", part["coverage"])
+
+    assert changes.years_held(spec_block_view(part)) == years
+
+
 _PROJECTED = {"kind": "all", "include": ["projected"]}
 
 
