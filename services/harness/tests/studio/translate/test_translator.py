@@ -5406,6 +5406,27 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
     ]
 
 
+@pytest.mark.parametrize(
+    ("ask", "shown"),
+    [
+        ("health share of US ODA in 2023, in constant 2020 euros", "ealth share of US ODA in 2023"),
+        # Named some other way, the prices give way to the label of the answering step.
+        ("health in constant and current euros", "ealth as a share of official development"),
+    ],
+)
+def test_a_plan_card_states_the_prices_served_and_none_of_its_asks(ask: str, shown: str) -> None:
+    """The plan reads current US dollars, whatever prices the brief's words name."""
+    payload = {**recorded_payload("long"), "asks": [ask]}
+
+    frame = _translator()._interrupt_frames(_card(payload))[-1]
+
+    assert isinstance(frame, PlanProposed)
+    assert frame.asks is not None
+    for words in (frame.title, frame.asks[0].ask):
+        assert words[1:].startswith(shown)
+        assert "euros" not in words
+
+
 async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

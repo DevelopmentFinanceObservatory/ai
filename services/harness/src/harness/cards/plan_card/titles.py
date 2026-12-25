@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import typing
 from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 
 from common.reading.lists import joined
 
@@ -88,16 +89,54 @@ def _step_order(shown: Plan) -> list[str]:
 _PLAN_TITLE = "Research plan"
 
 
-def card_title(plan: Plan) -> str:
+# A currency in words, "US dollars" or "Saudi riyals", and the codes read as one with no
+# prices named. A code of three capitals can be a place or a measure, as "GDP" is.
+_CURRENCY: typing.Final = (
+    r"(?:(?:[A-Z][\w.]*|international|pounds?) ){0,3}(?:dollar|euro|pound|yen|yuan|renminbi|"
+    r"franc|kron[ae]|kronor|kroner|peso|rand|rupee|rupiah|ri[ya]al|dinar|dirham|shilling|naira|"
+    r"cedi|birr|kwacha|lira|baht|ringgit|zloty|forint|koruna|shekel|taka|ruble|rouble|hryvnia|"
+    r"tenge)s?(?: sterling)?|USD|EUR|GBP"
+)
+# Prices in words: "current US dollars", "constant 2022 EUR", "2015 prices", "real terms".
+_PRICES: typing.Final = (
+    r"(?:(?i:current|constant(?: \d{4})?|\d{4}(?: constant)?|nominal|real)[ -]"
+    rf"(?:(?:{_CURRENCY})(?: prices)?|(?i:prices|terms))|(?i:constant) \d{{4}} [A-Z]{{3}})\b"
+)
+# Whose prices, after them: ", donor prices" or " (donor prices)".
+_DEFLATED_BY: typing.Final = (
+    r"(?:,? (?:at )?(?:donor|provider|recipient|national)(?:'s)? prices"
+    r"| \((?:at )?(?:donor|provider|recipient|national)(?:'s)? prices\))?"
+)
+_PRICES_CLAUSE: typing.Final = re.compile(
+    rf" \((?:(?:in|at) )?(?:{_PRICES}|{_CURRENCY}){_DEFLATED_BY}\)"
+    rf"|,? (?:(?:measured|expressed) )?(?:in|at) (?:{_PRICES}|(?:{_CURRENCY})\b){_DEFLATED_BY}"
+    rf"|, {_PRICES}{_DEFLATED_BY}"
+)
+_PRICES_NAMED: typing.Final = re.compile(_PRICES)
+
+
+def without_prices(ask: str) -> str | None:
+    """`ask`, the words of a brief, with no word of the prices or the currency of its figures,
+    which the plan's steps state as served; `None` where the words name prices some other way.
+    An amount of money, as in "more than 200 million US dollars", stays."""
+    left = _PRICES_CLAUSE.sub("", ask).strip()
+    return None if _PRICES_NAMED.search(left) else left
+
+
+def card_title(plan: Plan, labels: Mapping[str, str] = MappingProxyType({})) -> str:
     """The plan card's title: the ask the answering step answers (`answer_step`), in the
-    user's words with its first letter raised; the first ask when that step answers
-    none by name; `_PLAN_TITLE` for a plan given no asks, or whose ask holds no
-    words."""
+    user's words with its first letter raised and no prices (`without_prices`); the first ask
+    when that step answers none by name. Where the prices cannot be left out of its words, the
+    title is the label of the step answering it, by its id in `labels`. `_PLAN_TITLE` for a
+    plan given no asks, or whose ask holds no words."""
     requirement_id = answer_requirement(plan, shown_plan(plan))
     number = answering_results(plan).get(requirement_id) if requirement_id else None
     if number is None and plan.asks:
         number = 0
-    ask = plan.asks[number].strip() if number is not None else ""
+    ask = without_prices(plan.asks[number]) if number is not None else ""
+    if ask is None and plan.translation is not None:
+        steps = [op.id for op in plan.translation.operations if op.requirement_id == requirement_id]
+        ask = next((labels[step] for step in steps if step in labels), None)
     if not ask:
         return _PLAN_TITLE
     return f"{ask[0].upper()}{ask[1:]}"

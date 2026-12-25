@@ -168,8 +168,8 @@ ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
 )
 # Each unit of money this turn's fetches, plans and card changes showed, as
-# `harness.turn.slots.units.ShownMoney` JSON, oldest first (`show_money`). An amount that only a ratio or
-# a share reads is not shown. The turn keeps them, and a later turn reads the newest turn's
+# `harness.turn.slots.units.ShownMoney` JSON, oldest first (`show_money`). The unit of
+# amounts that only a ratio or a share reads stands in while the turn shows no money. The turn keeps them, and a later turn reads the newest turn's
 # that has any as the prior ledger's `money_shown`.
 ORCHESTRATOR_MONEY_SHOWN_KEY = "orchestrator:money_shown"
 ORCHESTRATOR_MONEY_SHOWN_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(

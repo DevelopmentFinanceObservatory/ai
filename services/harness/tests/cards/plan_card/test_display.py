@@ -61,6 +61,7 @@ from harness.cards.plan_card.titles import (
     card_summary,
     card_title,
     with_source_names,
+    without_prices,
 )
 from harness.graph.nodes.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
@@ -4317,6 +4318,34 @@ def test_a_card_answering_an_ask_of_only_whitespace_takes_the_plans_title() -> N
     plan = Plan.model_validate({**plan.model_dump(), "asks": [" \n "]})
 
     assert card_title(plan) == "Research plan"
+
+
+@pytest.mark.parametrize(
+    ("ask", "shown"),
+    [
+        ("Aid in 2022, in current US dollars", "Aid in 2022"),
+        ("Debt stock in US dollars, 2012 to 2020", "Debt stock, 2012 to 2020"),
+        ("GDP in constant 2015 US dollars, each year", "GDP, each year"),
+        ("Aid in 2022, in constant 2025 Saudi riyals (donor prices)?", "Aid in 2022?"),
+        ("Aid from 2015 to 2022 (change, current US dollars)", "Aid from 2015 to 2022 (change)"),
+        (
+            "Ratio of US aid (in constant 2022 US dollars, donor prices) to UK aid (in current "
+            "US dollars), 2018 to 2022",
+            "Ratio of US aid to UK aid, 2018 to 2022",
+        ),
+        ("Which donors cut aid (constant 2024 US dollars)", "Which donors cut aid"),
+        ("Aid to the UAE at 2015 prices", "Aid to the UAE"),
+        ("Aid in real terms", "Aid"),
+        ("Aid in constant 2021 JPY", "Aid"),
+        ("Donors of more than 200 million US dollars in 2022",) * 2,
+        ("Kenya's nominal GDP",) * 2,
+        ("Current account balance and consumer prices in Ghana",) * 2,
+        ("Aid as a share of current GDP",) * 2,
+        ("GDP in current and constant US dollars", None),
+    ],
+)
+def test_a_card_shows_an_ask_without_the_prices_it_names(ask: str, shown: str | None) -> None:
+    assert without_prices(ask) == shown
 
 
 @pytest.mark.parametrize("name", ["short", "long", "long_switched_to_net"])

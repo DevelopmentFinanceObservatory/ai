@@ -1960,11 +1960,7 @@ async def test_the_unit_of_the_last_money_shown_gives_way_to_current_prices() ->
 
 
 async def test_a_plan_shows_the_money_its_answers_are_in() -> None:
-    """A ratio shows none, and an answer whose step stopped shows none."""
-    conversation = await _conversation(_US, _FR)
-    await conversation.propose([_dataset(), _fr(), _ratio()])
-    assert plan_money(conversation.state, conversation.plan, ()) == []
-
+    """An answer whose step stopped shows none."""
     apart = await _conversation(_US, _FR)
     await apart.propose([_dataset(), _fr(), _compare("gap", "us_oda", "fr_oda")])
     money = plan_money(apart.state, apart.plan, ())
@@ -1972,13 +1968,146 @@ async def test_a_plan_shows_the_money_its_answers_are_in() -> None:
     assert plan_money(apart.state, apart.plan, {"gap"}) == []
 
 
-async def test_a_ratio_decides_no_prices_for_a_later_chart() -> None:
+@pytest.mark.parametrize(
+    ("shown_first", "read_in"),
+    [
+        pytest.param([], _SERVED_CURRENT, id="ratio-alone"),
+        pytest.param(
+            [ShownMoney(unit=_CURRENT_CHOICE, by_default=True)],
+            _CONSTANT_2024,
+            id="beside-one-years-default",
+        ),
+    ],
+)
+async def test_a_chart_after_a_ratio_keeps_the_prices_it_took_its_amounts_in(
+    shown_first: list[ShownMoney], read_in: dict[str, Any]
+) -> None:
+    """The ratio decides no prices for the data, and its amounts' stand in for money shown only
+    in a turn that showed none."""
     conversation = await _conversation(_US, _FR)
-
+    _after(conversation, _CONSTANT_2024)
     await conversation.propose([_dataset(), _fr(), _ratio()])
-
     assert _read_units(conversation, "us_oda", "fr_oda") == [_SERVED_CURRENT] * 2
     assert [_decision_of(conversation.state, part) for part in (_US, _FR)] == [None, None]
+    money = plan_money(conversation.state, conversation.plan, ())
+    assert moved_prices(conversation.state, money) == ()
+
+    later = await _conversation(_US)
+    later.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
+        "money_shown": with_money(
+            with_money((), shown_first), [each.shown for each in items_money(money_items(money))]
+        )
+    }
+    await later.propose([_dataset(), _totals()])
+
+    assert _read_units(later, "us_oda") == [read_in]
+    moved = moved_prices(later.state, plan_money(later.state, later.plan, ()))
+    assert bool(moved) is (read_in != _SERVED_CURRENT)
+
+
+async def test_prices_that_differ_from_a_ratios_name_the_calculation() -> None:
+    conversation = await _conversation(_US)
+    taken = ShownMoney(unit=_CURRENT_CHOICE, taken=True)
+    conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": with_money((), [taken])}
+    _decide(conversation.state, _US, _BY_USER)
+
+    await conversation.propose([_dataset(), _totals()])
+
+    money = plan_money(conversation.state, conversation.plan, ())
+    (said,) = moved_prices(conversation.state, money)
+    assert "calculation" in said and "last ones" not in said
+
+
+@pytest.mark.parametrize(
+    ("last", "us", "setup", "with_ratio", "reason"),
+    [
+        pytest.param(
+            ShownMoney(unit=_CURRENT_CHOICE, by_default=True),
+            _US,
+            None,
+            False,
+            price_gate._TREND_PRICES,
+            id="one-year-then-several",
+        ),
+        pytest.param(
+            ShownMoney(unit=_IN_2024),
+            _without_price_bases(_US),
+            None,
+            False,
+            price_gate._UNSERVED_PRICES,
+            id="not-offered",
+        ),
+        pytest.param(
+            ShownMoney(unit=_IN_2024),
+            _US,
+            "refused",
+            False,
+            price_gate._UNSERVED_PRICES,
+            id="refused",
+        ),
+        pytest.param(
+            ShownMoney(unit=_IN_2024),
+            _asked_in(_US),
+            None,
+            False,
+            price_gate._WORDED_PRICES,
+            id="words-of-the-search",
+        ),
+        pytest.param(
+            ShownMoney(unit=_IN_2024), _US, None, True, price_gate._RATIO_PRICES, id="ratio"
+        ),
+        pytest.param(
+            ShownMoney(unit=_CURRENT_CHOICE),
+            _US,
+            "earlier",
+            False,
+            price_gate._EARLIER_PRICES,
+            id="held-from-an-earlier-turn",
+        ),
+        pytest.param(
+            ShownMoney(unit=_CURRENT_CHOICE),
+            _US,
+            "user",
+            False,
+            price_gate._CHOSEN_PRICES,
+            id="chosen",
+        ),
+        pytest.param(
+            ShownMoney(unit=_IN_2024),
+            _US,
+            "edited",
+            False,
+            price_gate._EDITED_PRICES,
+            id="kept-by-an-edit",
+        ),
+    ],
+)
+async def test_a_change_of_prices_gives_the_rule_that_decided_it(
+    last: ShownMoney, us: StubDataset, setup: str | None, with_ratio: bool, reason: str
+) -> None:
+    conversation = await _conversation(us, _FR)
+    if setup == "edited":
+        await conversation.propose([_dataset(period=_YEAR), _totals()])
+        conversation.state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {}
+    if setup == "refused":
+        conversation.translation.refusal = {"code": "recipe_not_declared", "message": "none"}
+    decisions = {_key(_US): _BY_DEFAULT} if setup == "earlier" else {}
+    conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
+        "money_shown": with_money((), [last]),
+        "price_decisions": decisions,
+    }
+    if setup == "user":
+        _decide(conversation.state, _US, _BY_USER)
+    plan = [_dataset(), _totals(), *([_fr(), _ratio()] if with_ratio else [])]
+
+    if setup == "edited":
+        await _edit(conversation, plan)
+    else:
+        await conversation.propose(plan)
+
+    money = plan_money(conversation.state, conversation.plan, ())
+    (said,) = moved_prices(conversation.state, money)
+    assert said.endswith(reason)
 
 
 @pytest.mark.parametrize(
@@ -2017,6 +2146,7 @@ async def test_an_edit_whose_prices_do_not_serve_what_it_adds_says_they_changed(
     assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
     [said] = PRICES_MOVED_SLOT.read(conversation.state)
     assert "constant 2024" in said and "current" in said
+    assert said.endswith(price_gate._UNSERVED_PRICES)
 
 
 @pytest.mark.parametrize("operation", ["ratio", "sum", "comparison"])

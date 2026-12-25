@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import operator
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Final, Literal, NamedTuple
 
 from common.apis.identity_view import is_version_2
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
@@ -206,13 +207,13 @@ def price_decision(
 
 
 def read_price_decision(
-    state: SessionState, keys: Iterable[str]
+    state: SessionState, keys: Iterable[str], *, before_turn: bool = False
 ) -> tuple[dict[str, Any], str] | None:
     """The decision on the prices of the part `keys` name, and the key it is
     held under, read by the one read rule
     (`harness.cards.units.price_decisions.read_decision`) over this turn's decisions and
-    the earlier turns' (the prior ledger's `price_decisions`), each raw
-    spec_id key resolved as `resolve_part` resolves it."""
+    the earlier turns' (the prior ledger's `price_decisions`), or the earlier turns' alone
+    (`before_turn`), each raw spec_id key resolved as `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
     definitions = definitions_on_record(state)
@@ -224,9 +225,8 @@ def read_price_decision(
             on_record = _blocks_on_record(state)
         return part_key(spec_id, block=_block_in(on_record, spec_id), definition_of=definitions)
 
-    return read_decision(
-        ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state), earlier, keys=keys, key_of=key_of
-    )
+    this_turn = {} if before_turn else ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
+    return read_decision(this_turn, earlier, keys=keys, key_of=key_of)
 
 
 def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, Any]) -> None:
@@ -514,30 +514,39 @@ def record_user_priced(state: SessionState, plan: PlannerPlan) -> None:
 class ShownMoney(BaseModel):
     """A unit a turn showed money in. `by_default` marks current prices that were only the
     default for a single year, or that stood in where Search served no constant ones, which
-    bind no later answer over several years."""
+    bind no later answer over several years. `taken` marks the unit a calculation took its
+    amounts in, as a ratio does, in a turn that showed no money."""
 
     unit: UnitChoice
     by_default: bool = False
+    taken: bool = Field(default=False, exclude_if=operator.not_)
 
 
 def with_money(shown: Iterable[Any], money: Iterable[ShownMoney]) -> list[dict[str, Any]]:
     """`shown`, the money a turn showed as JSON, with `money` after it, each unit held once
-    at its newest place, and `by_default` only where each showing of it was."""
+    at its newest place, and `by_default` only where each showing of it was. The units its
+    calculations took amounts in (`ShownMoney.taken`) are held only while it shows none."""
+    held = [*map(ShownMoney.model_validate, shown), *money]
+    only_taken = all(each.taken for each in held)
     kept: dict[str, ShownMoney] = {}
-    for each in (*map(ShownMoney.model_validate, shown), *money):
+    for each in (each for each in held if only_taken or not each.taken):
         key = each.unit.model_dump_json()
         before = kept.pop(key, each)
-        kept[key] = ShownMoney(unit=each.unit, by_default=each.by_default and before.by_default)
+        by_default = each.by_default and before.by_default
+        kept[key] = ShownMoney(unit=each.unit, by_default=by_default, taken=each.taken)
     return [each.model_dump(mode="json", exclude_none=True) for each in kept.values()]
 
 
 class PartMoney(NamedTuple):
     """The money an answer showed a part in; `stated` where the read named its unit, so its
-    prices were no default."""
+    prices were no default; `trend` where the part is read over several years, for which
+    constant prices are the default; and `divided` where a ratio of money reads it too."""
 
     part: Part
     shown: ShownMoney
     stated: bool = False
+    trend: bool = False
+    divided: bool = False
 
 
 def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
@@ -548,7 +557,7 @@ def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
             "shown": shown.model_dump(mode="json", exclude_none=True),
             "stated": stated,
         }
-        for part, shown, stated in money
+        for part, shown, stated, *_ in money
     ]
 
 
@@ -571,7 +580,7 @@ def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
     if (kept := with_money(shown, [each.shown for each in money])) != list(shown):
         ORCHESTRATOR_MONEY_SHOWN_SLOT.write(state, kept)
     unshown = ORCHESTRATOR_UNSHOWN_PRICES_SLOT.read(state)
-    seen = {each.part.key for each in money}
+    seen = {each.part.key for each in money if not each.shown.taken}
     if seen.intersection(unshown):
         ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, [key for key in unshown if key not in seen])
 
@@ -580,8 +589,8 @@ def keep_shown_defaults(state: SessionState, money: Iterable[PartMoney]) -> None
     """Hold each part of `money`, that of a run an earlier turn's plan left unfinished, in the
     unit shown, by default where no decision is held: that turn showed no figures of the plan
     and kept none of its defaults (`hold_unshown`). A unit the plan stated is no default."""
-    for part, shown, stated in money:
-        if not (shown.by_default or stated):
+    for part, shown, stated, *_ in money:
+        if not (shown.by_default or shown.taken or stated):
             decide_price(state, part.key, decided(shown.unit, source="default"), part.spec_id)
 
 

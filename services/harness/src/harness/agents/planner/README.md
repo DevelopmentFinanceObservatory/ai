@@ -39,9 +39,11 @@ chose, else the one the plan being edited reads, else the one the conversation h
 of the plan in, else the one the last turn that showed money used, where every amount of
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
-for a single year bind no later plan over several. An answer in other prices than the last
-one says so, and so does one in current prices of data the conversation holds in constant
-ones by default (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
+for a single year bind no later plan over several. The unit a ratio
+or a share took its amounts in stands in where a turn showed no money
+(`harness.turn.price_gate.plan_money`). An answer in other prices than the last
+one says so and why, and so does one in current prices of data the conversation holds in
+constant ones by default (`harness.turn.price_gate.moved_prices`). Constant prices that were only the
 default give way to current ones over years they are not served for. A plan's default lasts
 the conversation once an answer has shown its figures (`harness.turn.slots.units.show_money`).
 A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
