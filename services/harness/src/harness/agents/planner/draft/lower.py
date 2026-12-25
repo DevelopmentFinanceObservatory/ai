@@ -497,22 +497,8 @@ def _lower_compare(state: Lowering, step: Step) -> None:
     if not state.consumers.get(step.id):
         # A sum another step reads stays: the server takes out only a sum no step reads.
         state.sites[slot] = Site("separate", (step.id,))
-    _unasked_units_off(state, step)
     add(state, step, {"kind": "sum_of", "left": left, "right": right, "decision_ids": [slot]})
     one_span_when_collapsed(state, step)
-
-
-def _unasked_units_off(state: Lowering, step: Step) -> None:
-    """Take the reading's own unit off each read under sum `step` when some read under
-    it states none: admission refuses a sum whose sides state different units
-    (`sum_units_differ`), and a unit the user did not ask for is no reason to refuse."""
-    reads = state.reads_of(step.id)
-    lowered = {r["id"]: r for r in state.requirements}
-    if all("unit" in lowered.get(read.id, {}) for read in reads):
-        return
-    for read in reads:
-        if read.id in state.read_units:
-            lowered[read.id].pop("unit", None)
 
 
 def _sides_read_whole(

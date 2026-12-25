@@ -137,12 +137,10 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     if reading.across:
         body["across"] = list(reading.across)
     body["source_spec_id"] = step.spec
-    # The unit the user chose prices for, else the reading's: the server writes it,
-    # and a draft states none.
-    if (unit := state.readings.units.get(str(step.spec)) or reading.unit) is not None:
+    # The unit the user chose prices for. Any other read states none, so pricing reads its
+    # part in the part's one unit (`harness.turn.price_gate.price_plan_reads`).
+    if (unit := state.readings.units.get(str(step.spec))) is not None:
         body["unit"] = dict(unit)
-        if str(step.spec) not in state.readings.units:
-            state.read_units.add(step.id)
     if (option := _stated_option(state, step, reading)) is not None:
         body["scope_options"] = [option]
     _finish_read(

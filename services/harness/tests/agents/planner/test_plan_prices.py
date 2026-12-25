@@ -25,10 +25,14 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Draft, Readings
+from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.records.chips import basis_line
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     Part,
@@ -36,6 +40,7 @@ from harness.cards.units.price_decisions import (
     part_key,
 )
 from harness.cards.units.series import Served, resolve_series
+from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.surface.parent import ParentSurface
@@ -61,6 +66,7 @@ from harness.plan.search.answer import ANSWER_ENTRY_KEY, source_of_answer, spec_
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    ASKS_SLOT,
     PIN_SOURCES_SLOT,
     SCOPE_UNREAD_BLOCK_KEY,
     WINDOWED_PINS_SLOT,
@@ -81,12 +87,15 @@ from harness.turn.price_gate import (
     _Why,
 )
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.units import definitions_on_record, price_decision
 from harness.wire.units import UnitChoice
+from pydantic import TypeAdapter
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 
@@ -99,6 +108,7 @@ from ...support.agents.planner_tools import (
 )
 from ...support.agents.route5_wholes import minted_id
 from ...support.pipeline.converted_blocks import converted_block
+from ...support.tools import orchestrator_tools
 from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -109,6 +119,7 @@ from ...support.tools.orchestrator_tools import (
     _searched_parts,
     _unit_ref,
     _unit_requests,
+    _unit_rows,
     _UnitSearch,
     fetch_edit,
     in_unit,
@@ -118,6 +129,7 @@ from ...support.tools.orchestrator_tools import (
     stored_copies,
 )
 
+_REQUIREMENT: TypeAdapter[EvidenceRequirement] = TypeAdapter(EvidenceRequirement)
 _CURRENT = Unit(currency="USD", prices="current")
 _CURRENT_CHOICE = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
 _ONE_YEAR = {"window": {"kind": "range", "start_year": 2022, "end_year": 2022}}
@@ -385,6 +397,7 @@ class _Conversation:
         requirements: Sequence[EvidenceRequirement],
         *,
         decisions: Sequence[Mapping[str, Any]] = (),
+        answered: Sequence[Any] = (),
         amends_version: int | None = None,
         translated: bool = True,
     ) -> dict[str, Any]:
@@ -393,6 +406,8 @@ class _Conversation:
         arguments: dict[str, Any] = {
             "evidence_requirements": [r.model_dump(mode="json") for r in requirements]
         }
+        if answered:
+            arguments["answered"] = list(answered)
         if amends_version is None:
             arguments |= {"question": "How has US ODA changed?", "decisions": list(decisions)}
         else:
@@ -2344,3 +2359,127 @@ async def test_a_conversations_unit_against_another_names_the_decided_member() -
 
     referral = answer["translation"]
     assert (referral["requirement_id"], referral["partners"]) == ("us_oda", ["fr_oda"])
+
+
+# --- a plan the planner drafted ----------------------------------------------
+
+
+def _basis_row(unit_ref: str) -> dict[str, Any]:
+    """The option a part counting gross disbursements in the unit `unit_ref` names lists
+    active on its `measure_basis` axis, as dfo-apis labels it."""
+    return {
+        "relation": "scope",
+        "axis": "measure_basis",
+        "id": "measure_basis:gross",
+        "label": f"gross disbursements, {unit_ref}",
+        "active": True,
+        "available": True,
+    }
+
+
+def _counted(dataset: StubDataset) -> StubDataset:
+    """`dataset`, its part stating how it is counted (`_basis_row`)."""
+    rows = [*dataset.part["alternatives"], _basis_row(_unit_named(dataset))]
+    return replace(dataset, part={**dataset.part, "alternatives": rows})
+
+
+def _drafted(state: Any, *, years: Period, compared: bool) -> Proposal:
+    """What a draft reading the US and UK parts over `years` lowers to, over the readings
+    `state` holds: the UK's less the US's with `compared`, else each alone."""
+    steps: list[dict[str, Any]] = [
+        {"id": name, "op": "read", "spec": spec_id, "from": str(years.start), "to": str(years.end)}
+        for name, spec_id in (("us", _US.id), ("uk", _UK.id))
+    ]
+    if compared:
+        steps.append({"id": "gap", "op": "compare", "of": "uk", "with": "us", "ask": 0})
+    else:
+        steps = [{**step, "ask": number} for number, step in enumerate(steps)]
+    asks = [step for step in steps if "ask" in step]
+    ASKS_SLOT.write(state, [f"Question {number}" for number, _ in enumerate(asks)])
+    return lower(Draft.model_validate({"steps": steps}), Readings.from_state(state))
+
+
+@pytest.mark.parametrize("compared", [True, False], ids=["compared", "apart"])
+@pytest.mark.parametrize(
+    ("years", "fetched", "decision", "read_in"),
+    [
+        pytest.param(_TREND_YEARS, True, None, _CONSTANT_2024, id="fetched-by-default"),
+        pytest.param(_TREND_YEARS, False, None, None, id="undecided"),
+        pytest.param(Period(start=2022, end=2022), False, None, None, id="one-year"),
+        pytest.param(
+            _TREND_YEARS,
+            False,
+            decided(_CURRENT_CHOICE, source="default_refused", reason="No constant series."),
+            None,
+            id="default-refused",
+        ),
+        pytest.param(
+            _TREND_YEARS,
+            False,
+            decided(_CONSTANT_2022, source="user"),
+            _CONSTANT_2022.model_dump(exclude_none=True),
+            id="user-pick",
+        ),
+        pytest.param(
+            _TREND_YEARS,
+            True,
+            decided(_CONSTANT_2022, source="user"),
+            _CONSTANT_2022.model_dump(exclude_none=True),
+            id="user-pick-after-a-fetch",
+        ),
+        pytest.param(
+            _TREND_YEARS,
+            True,
+            decided(_CURRENT_CHOICE, source="user"),
+            None,
+            id="current-prices-after-a-fetch",
+        ),
+    ],
+)
+async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds(
+    monkeypatch: pytest.MonkeyPatch,
+    compared: bool,
+    years: Period,
+    fetched: bool,
+    decision: dict[str, Any] | None,
+    read_in: dict[str, Any] | None,
+) -> None:
+    """Lowering states no unit nobody chose, so the dataset each `get_data` step names, over
+    which data-mcp derives a sum of it, is the part in the unit its fetch or the user
+    decided, and the part as searched where nothing decided one or the default was refused.
+    The "Counted as" line states that dataset's basis, whatever unit an earlier fetch was
+    served in."""
+    monkeypatch.setattr(
+        orchestrator_tools,
+        "_unit_rows",
+        lambda dataset_id, unit_ref: [
+            *_unit_rows(dataset_id, unit_ref),
+            _basis_row(unit_ref),
+        ],
+    )
+    fetches = {_US.id: _TREND, _UK.id: _TREND} if fetched else None
+    conversation = await _conversation(_counted(_US), _counted(_UK), fetches=fetches)
+    if decision is not None:
+        _decide(conversation.state, _US, decision)
+        _decide(conversation.state, _UK, decision)
+    drafted = _drafted(conversation.state, years=years, compared=compared)
+
+    await conversation.propose(
+        [_REQUIREMENT.validate_python(dict(r)) for r in drafted.evidence_requirements],
+        decisions=drafted.decisions,
+        answered=drafted.answered,
+    )
+
+    current = _CURRENT_CHOICE.model_dump(exclude_none=True)
+    for name, part in (("us", _US), ("uk", _UK)):
+        read = conversation.identity(conversation.retrieved(name))
+        assert (read.get("unit") or current) == (read_in or current)
+        assert conversation.stated_pin(name) == part.id
+    record_plan(conversation.state, conversation.plan)
+    line = basis_line(
+        conversation.state[ORCHESTRATOR_SEARCHES_KEY],
+        specs=conversation.state[ORCHESTRATOR_SPECS_KEY],
+        plans=conversation.state[ORCHESTRATOR_PLAN_RECORDS_KEY],
+    )
+    unit_ref = _unit_ref(read_in) if read_in is not None else _unit_named(_US)
+    assert line == f"Counted as: {_basis_row(unit_ref)['label']}."

@@ -31,8 +31,11 @@ model (`harness.agents.models.gemini_model`), with a short system instruction
 The model writes what the question decides: which reading each read uses, the
 ops, the side an op runs over, years only where the question names them, and the
 ask each step answers. `harness.agents.planner.draft.lower` writes the rest of the plan from the
-draft and the turn's readings: its decisions, each pin's parties, period and unit,
-the place-level filter before a step over every country, and the like.
+draft and the turn's readings: its decisions, each pin's parties and period, the
+unit of a pin whose prices the user chose, the place-level filter before a step
+over every country, and the like. Any other pin states no unit, so the plan reads
+its part in the one unit the conversation serves it in
+(`harness.turn.price_gate.price_plan_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,
 the name every proposal is stored and admitted under

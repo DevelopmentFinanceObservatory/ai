@@ -19,7 +19,7 @@ from harness.cards.records.text import (
     part_name,
     used_readings,
 )
-from harness.plan.search.alternatives import AxisAlternatives
+from harness.plan.search.alternatives import AxisAlternatives, PartAlternatives
 from harness.plan.search.scope_choices import ServedScope
 
 
@@ -33,7 +33,8 @@ def basis_line(
 
     `None` when the turn used no part with scope choices or an elected
     count. A part is used as `used_readings` reads it; its newest reading
-    speaks for it. A compile
+    speaks for it. A part a plan read states the scope of the dataset the plan read, since
+    its cards draw that one, whatever a fetch of the part returned (`_read_axes`). A compile
     alignment moved inputs onto speaks through its plan source's
     `PlanSource.aligned_basis`, the newest plan's, unless a reading of its
     own does. The stated pin's reading does not speak for it, since its
@@ -71,7 +72,7 @@ def basis_line(
     parts: dict[tuple[str, ...], list[str]] = {}
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
-        clauses = _alternative_clauses(_served_axes(reading), served)
+        clauses = _alternative_clauses(_read_axes(reading, plans), served)
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
         ):
@@ -334,16 +335,44 @@ def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]])
     return found is None or found[1].active != applied.get("from_option_id")
 
 
+def _read_axes(
+    reading: SearchReading, plans: Sequence[Mapping[str, Any]]
+) -> list[AxisAlternatives]:
+    """The scope axes of `reading`'s part as the dataset the turn's cards read states
+    them: the one the newest of `plans` retrieved the part from, whose own block labels
+    them (`PlanSource.series_options`), or the reading's own where the plan read the part
+    as search found it; else, for a part no plan retrieved, as its fetch was served
+    (`_served_axes`)."""
+    for plan in reversed(plans):
+        failed = {step.get("spec_id") for step in plan.get("steps") or () if step.get("failed")}
+        for source in plan.get("sources") or ():
+            if source["spec_id"] in failed or reading.spec_id not in (
+                source["spec_id"],
+                source.get("windowed_from"),
+                source.get("series_of"),
+            ):
+                continue
+            if not source.get("series_of"):
+                return [choice.alternatives for choice in reading.held_choices]
+            if source.get("series_options"):
+                return _axes_in(reading, PartAlternatives.model_validate(source["series_options"]))
+    return _served_axes(reading)
+
+
+def _axes_in(reading: SearchReading, served: PartAlternatives | None) -> list[AxisAlternatives]:
+    """The axes of `reading`'s scope choices as `served` states each, else its own."""
+    return [
+        (served.axis(choice.axis) if served is not None else None) or choice.alternatives
+        for choice in reading.held_choices
+    ]
+
+
 def _served_axes(reading: SearchReading) -> list[AxisAlternatives]:
     """The scope axes of `reading`'s part as the figures it fetched were served: each
     axis as the series a price default served the fetch through states it
     (`FetchReading.series_options`), whose labels name the unit served, else as the
     reading holds it."""
-    held = reading.fetch.series_options if reading.fetch is not None else None
-    return [
-        (held.axis(choice.axis) if held is not None else None) or choice.alternatives
-        for choice in reading.held_choices
-    ]
+    return _axes_in(reading, reading.fetch.series_options if reading.fetch is not None else None)
 
 
 def _alternative_clauses(

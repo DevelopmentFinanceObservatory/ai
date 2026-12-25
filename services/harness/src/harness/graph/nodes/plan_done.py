@@ -23,7 +23,7 @@ from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
-from harness.cards.records.plan import PlanAsk, PlanRecord
+from harness.cards.records.plan import PlanAsk, PlanRecord, PlanSeries
 from harness.cards.records.text import AlignedBasis, aligned_basis
 from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.nodes.orchestrate import AgentHandBack
@@ -33,6 +33,7 @@ from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, r
 from harness.pipeline.results import ProblemCode
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
+from harness.plan.search.alternatives import settled_alternatives
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
@@ -61,7 +62,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
-from harness.turn.slots.units import record_user_priced
+from harness.turn.slots.units import own_block, record_user_priced, unit_defaults
 
 logger = logging.getLogger(__name__)
 
@@ -924,6 +925,7 @@ def record_plan(
         },
         aligned_from=aligned_stated_pins(state),
         aligned_bases=_aligned_bases(state),
+        series=_plan_series(state, plan),
     )
     ORCHESTRATOR_PLAN_RECORDS_SLOT.write(
         state,
@@ -935,6 +937,27 @@ def record_plan(
     # What the plan holds to the user's prices is the user's decision.
     record_user_priced(state, plan)
     return plan_record
+
+
+def _plan_series(state: SessionState, plan: Plan) -> dict[str, PlanSeries]:
+    """The part each source `plan` retrieves serves in the unit the conversation reads it
+    in, by the source's spec_id, for the sources that are such a series
+    (`harness.turn.slots.units.unit_defaults`), with the scope alternatives its block on
+    record states (`harness.plan.search.alternatives.settled_alternatives`)."""
+    assert plan.workflow is not None
+    links = unit_defaults(state)
+    series: dict[str, PlanSeries] = {}
+    for binding in plan.workflow.evidence_bindings:
+        source = plan.workflow.source_of(binding.step_id)
+        if source is None or source.spec_id in series:
+            continue
+        spec_id = source.spec_id
+        part = next(
+            (str(link["part"]) for link in links.get(spec_id, ()) if link["part"] != spec_id), None
+        )
+        if part is not None:
+            series[spec_id] = PlanSeries(part, settled_alternatives(own_block(state, spec_id)))
+    return series
 
 
 def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:

@@ -1881,10 +1881,10 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
 
 
-async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> None:
-    """The model's read states no unit; lowering writes the reading's current US
-    dollars on the dataset requirement, and the summary counts each apart, as on a task
-    whose question names no unit."""
+async def test_a_read_naming_no_unit_plans_none() -> None:
+    """The model's read states no unit and neither does the dataset requirement lowering
+    writes, on a task whose question names no unit, so the summary counts none stated in
+    the program or in the plan."""
     task_id = "comparison-uganda-health-education-aid"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
@@ -1906,7 +1906,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     reduced = summarise.reduce_run(record, task.model_copy(update={"unit_asked": False}))
 
     assert (reduced.unit_said, reduced.reads_said) == (0, 1)
-    assert (reduced.unit_stated, reduced.datasets) == (1, 1)
+    assert (reduced.unit_stated, reduced.datasets) == (0, 1)
 
 
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
