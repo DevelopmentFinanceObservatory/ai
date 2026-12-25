@@ -36,6 +36,7 @@ from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
+from harness.cards.plan_card.display import card_rows, card_title, shown_asks
 from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.cards.plan_card.steps import step_rows
 from harness.cards.records.chips import basis_line
@@ -59,6 +60,7 @@ from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
     AggregateRequirement,
+    AskAnswer,
     ComparisonRequirement,
     DatasetRequirement,
     Entity,
@@ -2235,6 +2237,20 @@ async def test_a_change_of_prices_gives_its_reason_only_where_that_is_plain(
     money = plan_money(conversation.state, conversation.plan, ())
     (said,) = moved_prices(conversation.state, money)
     assert said.partition(". ")[2] == (reason or "")
+
+
+async def test_an_ask_shown_by_its_step_leaves_out_the_steps_number() -> None:
+    """The number tells two steps of one label apart on the card alone."""
+    conversation = await _conversation(_US)
+    reads = [("a", _SERVED_CURRENT), ("b", _CONSTANT_2024)]
+    await conversation.propose([_dataset(requirement_id=name, unit=unit) for name, unit in reads])
+    asks = ("US aid in current US dollars", "US aid in constant 2024 US dollars")
+    answered = tuple(AskAnswer(ask=n, outputs=(name,)) for n, (name, _) in enumerate(reads))
+    plan = conversation.plan.model_copy(update={"asks": asks, "answered": answered})
+
+    label = "Fetch US total ODA from USA"
+    assert [row["label"] for row in card_rows(plan)] == [f"{label} (1)", f"{label} (2)"]
+    assert [card_title(plan), *shown_asks(plan)] == [label] * 3
 
 
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
