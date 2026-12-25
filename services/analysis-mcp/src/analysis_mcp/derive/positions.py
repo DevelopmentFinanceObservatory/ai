@@ -30,18 +30,24 @@ async def positions_of(
 ) -> dict[Member, tuple[int, int]]:
     """The first and last position of each of `rows`, the changes of position of the frame
     `ranking`, by member. A member whose two positions do not give its change is left out."""
+    table = await stored_rows(ranking, max_rows=max_rows, timeout_s=timeout_s)
+    return {} if table is None else _positions(rows, table)
+
+
+async def stored_rows(ref: FrameRef, *, max_rows: int, timeout_s: float) -> pa.Table | None:
+    """The rows of the frame `ref` as the frame store holds them, for words an answer can do
+    without; `None` for a frame it does not hold or that could not be read in `timeout_s`."""
     try:
         async with asyncio.timeout(timeout_s):
-            held = await get_store().open(ranking)
+            held = await get_store().open(ref)
             if held is None or held.num_rows is None or held.num_rows > max_rows:
-                return {}
+                return None
             with row_budget().claim(held.num_rows) as claim:
                 frame, _ = await claim.hold_through(held.read(max_rows=held.num_rows))
     except Exception:
-        # The number of places stands without the two positions.
-        logger.warning("the ranking %s was not read", ranking.spec_id, exc_info=True)
-        return {}
-    return _positions(rows, frame.table)
+        logger.warning("the stored frame of %s was not read", ref.spec_id, exc_info=True)
+        return None
+    return frame.table
 
 
 def _positions(rows: DerivedRows, ranking: pa.Table) -> dict[Member, tuple[int, int]]:

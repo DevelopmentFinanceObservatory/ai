@@ -48,6 +48,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
+from analysis_mcp.derive.overlaps import with_covering_figure
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
@@ -78,7 +79,8 @@ logger = logging.getLogger(__name__)
 
 # The bound on putting a built frame in the store, which the answer does not need.
 STORE_WRITE_TIMEOUT_S = 5.0
-# The bound on reading the ranking a change of position was computed from.
+# The bound on reading a stored frame for words the answer can do without, such as the ranking a
+# change of position was computed from.
 POSITIONS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
@@ -242,6 +244,13 @@ async def _computed(
                 max_rows=apis.max_rows,
                 timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
             )
+        version = await with_covering_figure(
+            version,
+            rows,
+            words=words,
+            max_rows=apis.max_rows,
+            timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
+        )
         return answer_of(version, rows, words=words, moves=moves)
 
 
