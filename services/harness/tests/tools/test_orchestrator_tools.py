@@ -533,7 +533,7 @@ def _fetched(first: int, last: int | None = None) -> dict[str, Any]:
     return {"spec_id": SPEC_LIFE, "edit": {"set": {"window": window}}}
 
 
-@pytest.mark.parametrize("asked", [None, 3, 5])
+@pytest.mark.parametrize("asked", [None, 3, 5, 9])
 @pytest.mark.parametrize(
     ("step", "fetched", "years"),
     [
@@ -555,8 +555,9 @@ async def test_a_chart_of_years_the_plan_counts_draws_that_many(
     asked: int | None,
 ) -> None:
     """The plan's own count sets the window and the title of a chart over its result, or
-    over a fetch of the dataset it reads from the first of those years on. Any other frame
-    takes the count the model states."""
+    over a fetch of the dataset it reads from the first of those years on, where the chart
+    states no count or a larger one; a smaller one is drawn as stated. Any other frame takes
+    the count the model states."""
     caplog.set_level(logging.INFO, logger="harness.tools.charts")
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
@@ -572,11 +573,11 @@ async def test_a_chart_of_years_the_plan_counts_draws_that_many(
     await tools["make_charts"]([chart], ctx)
 
     [intent] = [args["intent"] for tool, args in executor.calls if tool == "write_component"]
-    drawn = years or asked
+    drawn = min((count for count in (years, asked) if count is not None), default=None)
     assert intent.get("window") == (None if drawn is None else latest_window(drawn))
-    assert (f"last {years} " in intent["title"]) is (years is not None)
+    assert (f"last {drawn} " in intent["title"]) is (drawn is not None)
     logged = [r for r in caplog.records if "latest years on a" in r.getMessage()]
-    assert bool(logged) is (years is not None and asked != years)
+    assert bool(logged) is (years is not None and asked in (None, 9))
 
 
 def test_validating_arguments_leaves_every_declaration_as_the_model_sees_it():

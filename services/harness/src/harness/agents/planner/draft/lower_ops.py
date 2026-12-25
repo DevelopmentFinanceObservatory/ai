@@ -43,6 +43,12 @@ class Lowering:
     decisions: list[dict[str, Any]] = field(default_factory=list)
     periods: dict[str, tuple[int, int]] = field(default_factory=dict)
     latest: dict[str, int] = field(default_factory=dict)
+    # How many latest years each requirement's rows hold, for one resting on a read of its
+    # latest years through steps that keep them.
+    counted: dict[str, int] = field(default_factory=dict)
+    # The newest year each read running to the newest data counts from, by read
+    # (`harness.agents.planner.draft.lower_reads.newest_years`).
+    newest: Mapping[str, int] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
     # The parties and open sides each read was lowered with, the reading's for a pinned one.
     parties: dict[str, tuple[Party, ...]] = field(default_factory=dict)
@@ -139,6 +145,27 @@ def add(state: Lowering, step: Step, body: dict[str, Any], *, id_: str | None = 
         if source is not None and source in state.periods:
             state.periods[step_id] = state.periods[source]
             state.latest[step_id] = state.latest[source]
+            # Two sides counting back from one newest year share the fewer years.
+            read = [state.counted[r] for r in requirement_inputs(body) if r in state.counted]
+            if read:
+                _hold_latest(state, step_id, min(read), latest=state.latest[step_id])
+
+
+def _hold_latest(state: Lowering, requirement_id: str, last: int, *, latest: int) -> None:
+    """Record that `requirement_id` holds the `last` years to `latest`."""
+    state.counted[requirement_id] = last
+    state.periods[requirement_id] = (latest - last + 1, latest)
+    state.latest[requirement_id] = latest
+
+
+def keep_latest_years(state: Lowering, step: Step, read: str, last: int, *, latest: int) -> str:
+    """Add the filter keeping the `last` latest years of lowered read `read`, `latest` being
+    the newest today; its id."""
+    years = free_id(state, f"{read}_years")
+    predicates = latest_years(last, latest=latest)
+    add(state, step, {"kind": "filter", "input_id": read, "predicates": predicates}, id_=years)
+    _hold_latest(state, years, last, latest=latest)
+    return years
 
 
 def derived_breakdown(state: Lowering, read: Step) -> str | None:
@@ -319,10 +346,16 @@ def lower_change_over(state: Lowering, step: Step) -> None:
     assert step.of is not None
     span = state.periods.get(input_id(state, step.of))
     latest = state.latest.get(input_id(state, step.of))
+    counted = state.counted.get(input_id(state, step.of))
+    if counted is not None and not _within_counted(state, step, counted):
+        return
     start = span[0] if span is not None else None
     end = span[1] if span is not None else None
-    if step.from_ is not None:
-        start = state.year(step.from_, step, "from", latest=latest)
+    # Over a read of its latest years, a start left out is the first of them and moves
+    # with them.
+    from_ = step.from_ or (before_latest(counted - 1) if counted is not None else None)
+    if from_ is not None:
+        start = state.year(from_, step, "from", latest=latest)
     if step.to is not None:
         end = state.year(step.to, step, "to", latest=latest)
     if start is None or end is None:
@@ -340,17 +373,57 @@ def lower_change_over(state: Lowering, step: Step) -> None:
     # the newest year and follows it, as a ranking's does.
     if (
         _rests_on_open_reads(state, step.of)
-        and (rolling := _rolling(step.from_, step.to or "latest")) is not None
+        and (rolling := _rolling(from_, step.to or "latest")) is not None
     ):
         body["rolling"] = rolling
+        if step.to is None:
+            body["window_end"] = latest
     add(state, step, body)
     one_span(state, step.id)
+
+
+def _within_counted(state: Lowering, step: Step, counted: int) -> bool:
+    """Whether change `step` states no year outside the `counted` latest years its input
+    holds, with the problem of one that does. A first year of `counted` years before
+    `latest` is the count said the other way, so the server leaves it out
+    (`field_not_taken`); any other year is the model's to settle against the count."""
+    stated = [(name, text) for name, text in (("from", step.from_), ("to", step.to)) if text]
+    outside = [
+        name
+        for name, text in stated
+        if (match := LATEST.match(text)) is None or int(match.group(1) or 0) >= counted
+    ]
+    if not outside:
+        return True
+    if outside == ["from"] and step.from_ == before_latest(counted):
+        fixed = step.model_copy(update={"from_": None})
+        state.problems.append(
+            Problem(
+                step.id,
+                "from",
+                "field_not_taken",
+                f"{step.of} holds its latest {counted} years, and the change runs over them",
+                fix=(fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),),
+            )
+        )
+        return False
+    state.problems.append(
+        Problem(
+            step.id,
+            outside[0],
+            "years_not_held",
+            f"{step.of} holds its latest {counted} years; leave from and to out for the change "
+            "over them, or state no last in the read and the years here",
+        )
+    )
+    return False
 
 
 def one_span(state: Lowering, step_id: str) -> None:
     """Mark `step_id`'s rows as one span each, so no step after it picks a year."""
     state.periods.pop(step_id, None)
     state.latest.pop(step_id, None)
+    state.counted.pop(step_id, None)
 
 
 def same_years(state: Lowering, step: Step, left: str, right: str) -> tuple[str, str]:
@@ -562,6 +635,8 @@ def lower_filter(state: Lowering, step: Step) -> None:
         predicates.append(predicate)
     source_id = state.years.get(step.of, step.of)
     add(state, step, {"kind": "filter", "input_id": source_id, "predicates": predicates})
+    if any(p["kind"] == "period_threshold" for p in predicates):
+        state.counted.pop(step.id, None)
     kept = [p["year"] for p in predicates if p["kind"] == "period_threshold" and p["op"] == "eq"]
     if len(kept) == 1:
         state.periods[step.id] = (kept[0], kept[0])
