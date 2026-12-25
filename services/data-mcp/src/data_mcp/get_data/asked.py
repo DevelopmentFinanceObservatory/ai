@@ -272,8 +272,9 @@ async def _calculate(
 
     A calculation keeps apart the lines of each role the definition binds or opens. A
     definition that names none covers every place where its measure is observed at places, and
-    is one total otherwise. dfo-apis knows which: it refuses the column `place` where the
-    dataset has none, and the calculation is then posted again without it.
+    is one total otherwise. A version stating the sides of a flow and no place holds no column
+    `place` (`_has_no_place`). Else dfo-apis knows: it refuses the column where the dataset has
+    none, and the calculation is then posted again without it.
 
     A definition that leaves the code system out holds each of its codes, and dfo-apis breaks it
     down where those codes add up to its total. It refuses the column otherwise.
@@ -309,7 +310,7 @@ async def _calculate(
                 raise
             raise _lists_no_codes(breakdown) from exc
 
-    if words:
+    if words or (made_from is not None and _has_no_place(made_from)):
         posted = await post(words)
     else:
         try:
@@ -356,6 +357,12 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
             )
         )
     return [entry for entry in stated if isinstance(entry, dict)]
+
+
+def _has_no_place(made_from: Mapping[str, Any]) -> bool:
+    """Whether the base `made_from` states is about the parties of a flow and no place."""
+    axes = {axis_of(str(entry.get("name"))) for entry in _dimensions(made_from)} - {None}
+    return bool(axes) and "place" not in axes
 
 
 def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:

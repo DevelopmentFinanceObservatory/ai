@@ -1022,6 +1022,11 @@ async def test_a_pooled_share_states_the_year_a_recipients_series_ends(
             ["Philippines' series ends in 2021."],
             id="name-ending-in-s",
         ),
+        pytest.param(
+            [_short("education, no further detail given", reach=(2015, 2018))],
+            ["The series for education, no further detail given, ends in 2018."],
+            id="name-holding-a-comma",
+        ),
         # Series of no size stated are named in the order of their refs.
         pytest.param(
             [_short("Uganda", reach=(2015, 2021)), _short("Kenya", reach=(2015, 2019))],

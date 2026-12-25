@@ -160,6 +160,16 @@ def source_requirement_matches(*, requirement: DatasetRequirement, source: Selec
     return not source_issues(requirement, evidence_from_source(source))
 
 
+def names_source(source: SelectedSource, text: str) -> bool:
+    """Whether `text` names the source of `source`: Search resolved it to that source, or
+    its provenance's ref or label states it."""
+    return (
+        source_constraint_matches(source.resolved_sources, text=text, ref=None, exclude=False)
+        or _mentions(source.provenance_ref, text)
+        or _mentions(source.provenance_label, text)
+    )
+
+
 def source_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,

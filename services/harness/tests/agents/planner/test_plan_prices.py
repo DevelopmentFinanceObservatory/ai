@@ -26,7 +26,7 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.model import Draft, Readings
+from harness.agents.planner.draft.model import Draft, DraftError, Readings
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
@@ -2545,6 +2545,26 @@ def _drafted(state: Any, *, years: Period, compared: bool) -> Proposal:
     asks = [step for step in steps if "ask" in step]
     ASKS_SLOT.write(state, [f"Question {number}" for number, _ in enumerate(asks)])
     return lower(Draft.model_validate({"steps": steps}), Readings.from_state(state))
+
+
+@pytest.mark.parametrize("fetched", [True, False], ids=["decided", "undecided"])
+async def test_a_draft_may_state_the_unit_the_conversation_reads_a_part_in(fetched: bool) -> None:
+    """The fetch decided the part's prices. Before one, a part is read as it is served."""
+    conversation = await _conversation(_US, fetches={_US.id: _TREND} if fetched else None)
+    read_in, other = (_CONSTANT_2024, {"currency": "USD", "prices": "current"})[
+        :: 1 if fetched else -1
+    ]
+    readings = Readings.from_state(conversation.state)
+    ASKS_SLOT.write(conversation.state, ["Question"])
+
+    def codes(unit: Mapping[str, Any]) -> list[str]:
+        read = {"id": "us", "op": "read", "spec": _US.id, "ask": 0, "unit": unit}
+        with pytest.raises(DraftError) as raised:
+            lower(Draft.model_validate({"steps": [read]}), readings)
+        return [problem.code for problem in raised.value.problems]
+
+    assert codes(read_in) == ["field_not_taken"]
+    assert codes(other) == ["unit_not_in_reading"]
 
 
 @pytest.mark.parametrize("compared", [True, False], ids=["compared", "apart"])

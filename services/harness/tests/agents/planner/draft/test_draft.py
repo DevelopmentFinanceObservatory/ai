@@ -47,6 +47,8 @@ from harness.agents.planner.draft.model import (
     Reading,
     Readings,
     Step,
+    Unit,
+    UnitRead,
     wire_form,
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
@@ -1918,6 +1920,103 @@ def test_a_read_that_loses_its_prices_or_its_split_goes_back_to_the_planner(
     else:
         assert isinstance(lowered_, list) and settled == []
         assert [p["code"] for p in lowered_] == [code]
+
+
+_CONSTANT = Unit(currency="USD", prices="constant", base_year=2024)
+_CURRENT = Unit(currency="USD", prices="current")
+
+
+@pytest.mark.parametrize(
+    ("stated", "code"),
+    [
+        ({"measure": "oda to  Kenya"}, None),
+        ({"measure": "Bilateral aid"}, None),
+        ({"measure": "Remittances to Kenya"}, "measure_not_in_reading"),
+        ({"code": "dt.oda.alld.cd"}, None),
+        ({"code": "SP.POP.TOTL"}, "code_not_in_reading"),
+        ({"source": "World Bank"}, None),
+        ({"source": "UNICEF"}, "source_not_in_reading"),
+        ({"unit": _CONSTANT.model_dump()}, None),
+        ({"unit": _CURRENT.model_dump()}, "unit_not_in_reading"),
+    ],
+)
+def test_a_read_that_repeats_its_reading_is_taken_and_one_that_differs_goes_back(
+    source: Callable[..., SelectedSource], stated: dict[str, Any], code: str | None
+) -> None:
+    held = source(
+        measure_label="Bilateral aid",
+        exact_codes=("DT.ODA.ALLD.CD",),
+        provenance_ref="dc/s/WorldBank",
+        provenance_label="World Bank",
+    )
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=held)
+    readings = dataclasses.replace(
+        readings,
+        readings={_ODA["spec"]: reading},
+        unit_read={_ODA["spec"]: UnitRead(_CONSTANT, "donor prices")}.get,
+    )
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
+
+    found, settled, _ = lower_settling(draft, readings)
+
+    if code is None:
+        assert not isinstance(found, list), found
+        assert [s["code"] for s in settled] == ["field_not_taken"]
+    else:
+        assert isinstance(found, list) and settled == []
+        assert [p["code"] for p in found] == [code]
+
+
+def test_a_read_that_differs_in_several_fields_hears_of_each_at_once() -> None:
+    stated = {"measure": "Remittances", "code": "SP.POP.TOTL", "source": "UNICEF"}
+    draft = Draft.model_validate({"steps": [{**_ODA, **stated, "ask": 0}]})
+
+    found, _, _ = lower_settling(draft, _oda_readings())
+
+    assert isinstance(found, list)
+    assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
+
+
+@pytest.mark.parametrize(
+    ("other", "words", "taken"),
+    [
+        (_CONSTANT, "donor prices", True),
+        # Amounts deflated apart, or in two units, are priced again.
+        (_CONSTANT, "recipient prices", False),
+        (_CURRENT, None, False),
+    ],
+    ids=["one-unit", "other-deflator", "other-prices"],
+)
+def test_a_stated_unit_is_taken_beside_another_read_only_where_both_are_read_in_it(
+    other: Unit, words: str | None, taken: bool
+) -> None:
+    readings = _named_oda_readings()
+    oda = readings.readings[_ODA["spec"]]
+    debt = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
+    reads = {
+        oda.spec_id: UnitRead(_CONSTANT, "donor prices"),
+        debt.spec_id: UnitRead(other, words),
+    }
+    readings = dataclasses.replace(
+        readings, readings={r.spec_id: r for r in (oda, debt)}, unit_read=reads.get
+    )
+    steps = [
+        {**_ODA, "unit": _CONSTANT.model_dump()},
+        {**_ODA, "id": "debt", "spec": debt.spec_id},
+        {
+            "id": "gap",
+            "op": "compare",
+            "of": _ODA["id"],
+            "with": "debt",
+            "ask": 0,
+        },
+    ]
+
+    found, settled, _ = lower_settling(Draft.model_validate({"steps": steps}), readings)
+
+    codes = [p["code"] for p in (found if isinstance(found, list) else settled)]
+    assert codes == ["field_not_taken" if taken else "unit_not_in_reading"]
 
 
 def _unmarked() -> Readings:

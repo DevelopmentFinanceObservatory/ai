@@ -725,7 +725,7 @@ type _SeriesKey = tuple[str, str | None, tuple[tuple[str, str], ...]]
 
 
 class _ShortSeries(NamedTuple):
-    """One series a note states: whose it is ("Kenya's"), `None` where one
+    """One series a note states: whose it is ("Kenya"), `None` where one
     of its entities has no label; the measure its requirement reads; how it
     falls short ("ends in 2021"); the verb phrase, plural and singular, a
     count of series short the same way takes; and where it sorts among the
@@ -939,13 +939,20 @@ def _short_reach(reach: Period, window: Period) -> tuple[str, tuple[str, str]] |
 
 
 def _owner_of(entities: Sequence[SeriesEntity]) -> str | None:
-    """Whose series `entities` hold, as a sentence names them ("Germany's"),
+    """Whose series `entities` hold, as a sentence names them ("Uganda and Germany"),
     or `None` where one of them has no label."""
     labels = [entity.label for entity in entities]
     if None in labels:
         return None
-    name = " and ".join(label for label in labels if label is not None)
-    return f"{name}'" if name.endswith("s") else f"{name}'s"
+    return " and ".join(label for label in labels if label is not None)
+
+
+def _of_owner(owner: str, noun: str) -> str:
+    """`noun` as `owner`'s: "Kenya's series", or "the series for education, no further
+    detail given," where the owner's label holds a comma, which takes no possessive."""
+    if "," in owner:
+        return f"the {noun} for {owner},"
+    return f"{owner}' {noun}" if owner.endswith("s") else f"{owner}'s {noun}"
 
 
 def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
@@ -969,9 +976,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     names = [
         None
         if one.owner is None
-        else f"{one.owner} series for {one.measure}"
-        if several
-        else f"{one.owner} series"
+        else _of_owner(one.owner, "series") + (f" for {one.measure}" if several else "")
         for _, one in ranked
     ]
     shared = Counter(names)
@@ -990,13 +995,14 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     owners = {one.owner for one in rest.values()}
     sources = {source for source, _, _ in rest}
     if len(owners) == 1 and len(sources) == 1 and None not in owners and len(rest) > 1:
-        counted = f"of {owners.pop()} indicators"
+        counted = f"of {_of_owner(str(owners.pop()), 'indicators')}"
     else:
         counted = "other series" if named else "series"
     parts = list(named)
     for (many, once), count in Counter(one.counted for one in rest.values()).most_common():
         parts.append(f"1 {counted} {once}" if count == 1 else f"{count} {counted} {many}")
-    return f"{joined(parts)}."
+    note = f"{joined(parts)}."
+    return f"The {note.removeprefix('the ')}" if note.startswith("the ") else note
 
 
 def _dropped_key_sentences(

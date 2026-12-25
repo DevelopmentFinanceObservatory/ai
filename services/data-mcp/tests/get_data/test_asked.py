@@ -550,13 +550,29 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
 
 
 @pytest.mark.parametrize("population", ["FinancialFlow", "FinancialObligation", "Person"])
-@pytest.mark.parametrize("places", [False, True], ids=["one-total", "every-place"])
+@pytest.mark.parametrize(
+    ("sides", "places", "posts"),
+    [
+        # A version stating no axis leaves dfo-apis to say whether there are places.
+        ((), False, 2),
+        ((), True, 1),
+        (("observationAbout",), True, 1),
+        # One about the parties of a flow has no places to ask for.
+        (_FLOW, False, 1),
+    ],
+    ids=["one-total", "every-place", "places-stated", "flow-stated"],
+)
 @pytest.mark.parametrize("broken_down", [False, True], ids=["sum", "breakdown"])
-async def test_dfo_apis_says_whether_a_dataset_that_names_no_role_has_places(
-    ask: Any, population: str, places: bool, broken_down: bool
+async def test_a_calculation_over_a_dataset_that_names_no_role_keeps_the_places_it_has(
+    ask: Any,
+    population: str,
+    sides: tuple[str, ...],
+    places: bool,
+    posts: int,
+    broken_down: bool,
 ) -> None:
     shape = {**_AID["shape"], "population_type": population}
-    apis = _Apis(_aid(roles=None, shape=shape), places=places)
+    apis = _Apis(_aid(roles=None, shape=shape), places=places, sides=sides)
     level = {"code_system": "crsPurpose", "level": 0}
 
     result = await ask(apis, **({"breakdown": level} if broken_down else {"stat_vars": "sum"}))
@@ -564,8 +580,8 @@ async def test_dfo_apis_says_whether_a_dataset_that_names_no_role_has_places(
     assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
     codes = [{"role": "crsPurpose", "level": 0}] if broken_down else []
     asked = [body["derive"]["steps"][0]["by"] for body in apis.posted("derive")]
-    kept = ["place", *codes]
-    assert asked == ([kept] if places else [kept, codes or ["period"]])
+    kept, whole = ["place", *codes], codes or ["period"]
+    assert asked == ([kept, whole] if posts == 2 else [kept] if places else [whole])
 
 
 @pytest.mark.parametrize(
@@ -647,16 +663,20 @@ async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     assert apis.posted("derive") == []
 
 
-@pytest.mark.parametrize("roles", [{"recipient": [_KENYA]}, None], ids=["a-party", "no-role"])
+@pytest.mark.parametrize(
+    ("roles", "position"),
+    [({"recipient": [_KENYA]}, 1), (None, 0)],
+    ids=["a-party", "no-role"],
+)
 async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
-    ask: Any, roles: dict[str, Any] | None
+    ask: Any, roles: dict[str, Any] | None, position: int
 ) -> None:
     apis = _Apis(_aid(roles=roles))
     apis.replies["derive"] = problem_response(
         "derive_step_invalid",
         detail="data has no column idsCreditorType. Its columns: recipient.",
         cause="role_ambiguous",
-        pointer="/derive/steps/0/by/1",
+        pointer=f"/derive/steps/0/by/{position}",
     )
 
     content = _content(await ask(apis, breakdown={"code_system": "idsCreditorType", "level": 0}))

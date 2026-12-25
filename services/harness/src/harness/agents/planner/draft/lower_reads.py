@@ -27,9 +27,11 @@ from harness.agents.planner.draft.model import (
     Problem,
     Reading,
     Step,
+    Unit,
     inputs,
     year_of,
 )
+from harness.pipeline.evidence.matching import names_source
 
 _SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
 
@@ -93,7 +95,7 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     """A read of a reading: everything but its years, and those unless stated, from the reading."""
     stated = [name for name in READING_FIELDS if getattr(step, name) != STEP_DEFAULTS[name]]
     if stated:
-        state.problems.append(_fields_not_taken(state, step, stated))
+        state.problems += _fields_not_taken(state, step, stated)
         return
     reading = state.readings.readings.get(str(step.spec))
     if reading is None:
@@ -207,50 +209,118 @@ def _stated_years(step: Step) -> tuple[int, int] | None:
     return (start, end) if start is not None and end is not None else None
 
 
-def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Problem:
-    """The problem of a read of a reading that states `stated`, which the reading
-    fixes; its fix reads the reading as it stands, pinned. Where `who` names a
-    party the reading does not, the problem is `party_not_in_reading`, naming those
-    parties: a filter keeps only the parties a read names (`_members_unnamed`), so the
-    model adds a read naming them or declines the asks that need them, and the server
-    applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Neither does
-    it where the fix would change what the user is shown: a unit the user did not choose
-    for the reading (`unit_not_in_reading`), and a split by sector that no step over the
-    read makes (`split_not_in_reading`). Any other is `field_not_taken`, whose fix the
-    server applies."""
+def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> list[Problem]:
+    """The problems of a read of a reading that states `stated`, which the reading
+    fixes; the fix of each reads the reading as it stands, pinned. A field that says what
+    the reading already holds is `field_not_taken`, whose fix the server applies alone
+    (`harness.agents.planner.carried._settled_alone`), unless another field says otherwise.
+    The model settles the others, since the fix would change what the user is shown:
+
+    - `party_not_in_reading`: `who` names a party the reading does not. A filter keeps only
+      the parties a read names (`_members_unnamed`), so the model adds a read naming them or
+      declines the asks that need them.
+    - `unit_not_in_reading`: a unit the plan would not read the reading in (`_reads_in`).
+    - `split_not_in_reading`: a split by sector that no step over the read makes.
+    - `measure_not_in_reading`, `code_not_in_reading` and `source_not_in_reading`: a value
+      the reading does not confirm, by differing from it or by having nothing to compare."""
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
-    own = [party.name for party in reading.parties] if reading is not None else []
-    names = [party.name for party in step.who if party.name not in own]
-    if reading is not None and names:
-        return Problem(
-            step.id,
+    if reading is None:
+        # An unknown spec is the read's problem once the fields are gone (`unknown_spec`).
+        return [_same_as_reading(step, stated, fix)]
+    problems: list[Problem] = []
+
+    def told(name: str, say: str, *, what: str | None = None) -> None:
+        problems.append(Problem(step.id, name, f"{what or name}_not_in_reading", say, fix=fix))
+
+    own = [party.name for party in reading.parties]
+    if names := [party.name for party in step.who if party.name not in own]:
+        told(
             "who",
-            "party_not_in_reading",
             f"{step.spec} names {joined(own, oxford=False) if own else 'no party'}, not "
             f"{joined(names, oxford=False)}; a read of a reading takes its parties from it: read it "
             f"without {joined(list(stated), oxford=False)}, and add a read naming "
             f"{joined(names, oxford=False)}, or decline the asks that need them",
-            fix=fix,
+            what="party",
         )
-    if step.unit is not None and step.unit.model_dump(mode="json", exclude_none=True) != (
-        state.readings.units.get(str(step.spec))
-    ):
-        say = (
+    if step.unit is not None and not _reads_in(state, step, step.unit):
+        told(
+            "unit",
             f"the plan reads {step.spec} in the prices the search or the user settled, and "
             "states no others: leave unit out, or, where an ask names other prices, read a "
-            "reading in them or decline the ask"
+            "reading in them or decline the ask",
         )
-        return Problem(step.id, "unit", "unit_not_in_reading", say, fix=fix)
     if SECTOR in step.across and derived_breakdown(state, fixed) is None:
-        say = (
+        told(
+            "across",
             f"to split {step.id} by sector, total it in an aggregate by {SECTOR}; a read of a "
-            "reading states no across"
+            "reading states no across",
+            what="split",
         )
-        return Problem(step.id, "across", "split_not_in_reading", say, fix=fix)
+    for name in _unconfirmed(step, reading):
+        told(
+            name,
+            f"{step.spec} does not confirm this {name}: leave {name} out if the reading is what "
+            "the ask needs, else read the measure with no spec, or decline the ask",
+        )
+    return problems or [_same_as_reading(step, stated, fix)]
+
+
+def _same_as_reading(
+    step: Step, stated: Sequence[str], fix: tuple[Mapping[str, Any], ...]
+) -> Problem:
     say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
     return Problem(step.id, stated[0], "field_not_taken", say, fix=fix)
+
+
+def _unconfirmed(step: Step, reading: Reading) -> list[str]:
+    """Those of the measure, code and source `step` states that `reading` does not confirm:
+    a measure under none of its names, a code its source is not exactly, and a source
+    Search did not resolve to its own or name it by."""
+    source = reading.source
+    found: list[str] = []
+    if step.measure is not None:
+        names = [reading.spec_id, reading.text]
+        if source is not None:
+            names += [source.measure_label, source.concept_label, source.searched_as]
+        if _plain(step.measure) not in {_plain(name) for name in names if name}:
+            found.append("measure")
+    if step.code is not None and (
+        source is None or step.code.strip().upper() not in source.exact_codes
+    ):
+        found.append("code")
+    if step.source is not None and (source is None or not names_source(source, step.source)):
+        found.append("source")
+    return found
+
+
+def _plain(words: str) -> str:
+    return " ".join(words.casefold().split())
+
+
+def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
+    """Whether the plan reads `step`, a read of a reading, in `unit`: the unit the user chose
+    for the reading, else the one a plan reads it in alone (`Readings.unit_read`), where every
+    read a step combines it with is read in that unit too. Pricing can move reads that
+    differ (`harness.turn.price_gate.price_plan_reads`), and constant prices differ where
+    their words do, as donor prices do from recipient prices."""
+    spec = str(step.spec)
+    if (chosen := state.readings.units.get(spec)) is not None:
+        return unit.model_dump(mode="json", exclude_none=True) == chosen
+    beside = {
+        read.spec
+        for other in state.draft.steps
+        if other.op is not Op.READ and len(reads := state.reads_of(other.id)) > 1 and step in reads
+        for read in reads
+    } | {spec}
+    if any(str(each) in state.readings.units for each in beside):
+        return False
+    reads = [state.readings.unit_read(str(each)) for each in beside]
+    if any(read is None or read.unit != unit for read in reads):
+        return False
+    words = {read.words for read in reads if read is not None}
+    return len(reads) == 1 or unit.prices == "current" or (len(words) == 1 and None not in words)
 
 
 def _stated_option(state: Lowering, step: Step, reading: Reading) -> str | None:
