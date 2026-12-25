@@ -849,6 +849,67 @@ def test_a_read_of_the_latest_years_beside_fixed_ones_is_told_to_fix_its_own() -
 
 
 @pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
+async def test_an_answer_beside_an_earlier_source_leaves_the_other_its_newest_year(
+    opened: bool,
+) -> None:
+    """Aid over its latest five years ends in its own newest year, though aid per person ends
+    where population does. The plan reads aid for each, and is admitted."""
+    task_id, spec = _FRANCE_AID
+    ratio = {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"}
+    proposal, plan = await _lowered_plan(
+        task_id,
+        [
+            {"id": "oda", "op": "read", "spec": spec, "last": 5, "ask": [0]},
+            {"id": "people", "op": "read", "spec": "spec_53ff69d7e", "last": 5},
+            ratio | {"id": "answer", "ask": [1]},
+        ],
+        AskedOutput(text="aid over the latest five years"),
+        AskedOutput(text="aid per person over the latest five years"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        ends={spec: 2024, "spec_53ff69d7e": 2023},
+        opened=[spec, "spec_53ff69d7e"] if opened else (),
+    )
+
+    assert plan.workflow is not None
+    newest = {
+        r["id"]: r["predicates"][1]["year"]
+        for r in proposal.evidence_requirements
+        if r["kind"] == "filter"
+    }
+    assert newest == {"oda_years": 2024, "oda_latest_years": 2023, "people_years": 2023}
+    assert [answer["outputs"] for answer in proposal.answered] == [["oda_years"], ["answer"]]
+
+
+def test_a_choice_on_a_copied_step_is_made_on_the_step_it_stands_for() -> None:
+    """A ranking that answers an ask and is compared with a source ending earlier is lowered
+    twice. A card switch of either count edits the one ranking the program holds, and both
+    take the user's pick."""
+    readings = _oda_readings(open_end=True)
+    [reading] = readings.readings.values()
+    earlier = dataclasses.replace(reading, spec_id=_OTHER_SPEC, window=(2015, 2023))
+    readings = dataclasses.replace(readings, readings={_SPEC: reading, _OTHER_SPEC: earlier})
+    top = {"op": "top_n", "by": "donor", "per_period": True}
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "oda", "op": "read", "spec": _SPEC, "last": 5},
+                {"id": "other", "op": "read", "spec": _OTHER_SPEC, "last": 5},
+                top | {"id": "top", "of": "oda", "ask": [0]},
+                {"id": "both", "op": "join", "of": "top", "with": "other", "ask": [1]},
+            ]
+        }
+    )
+    sites = [site for site in lowered(draft, readings).sites.values() if site.edit == "n"]
+    assert [site.steps for site in sites] == [("top",), ("top",)]
+
+    program = edited(draft, sites[1], "3")
+
+    assert program is not None
+    ranks = [r for r in lower(program, readings).evidence_requirements if r["kind"] == "rank"]
+    assert [(r["id"], r["limit"]) for r in ranks] == [("top", 3), ("top_latest", 3)]
+
+
+@pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
 async def test_a_draft_with_a_second_read_of_the_latest_years_is_admitted(opened: bool) -> None:
     """The fix of a read that answers besides compiles: two reads of one reading, one of every
     year and one of the latest five."""

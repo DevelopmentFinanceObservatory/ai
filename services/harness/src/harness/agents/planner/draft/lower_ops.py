@@ -50,6 +50,9 @@ class Lowering:
     # The newest year each read running to the newest data counts from, by read
     # (`harness.agents.planner.draft.lower_reads.newest_years`).
     newest: Mapping[str, int] = field(default_factory=dict)
+    # The step of the program each step the server copied stands for
+    # (`harness.agents.planner.draft.paired_years.with_own_newest_years`).
+    copies: Mapping[str, str] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
     # The parties and open sides each read was lowered with, the reading's for a pinned one.
     parties: dict[str, tuple[Party, ...]] = field(default_factory=dict)
