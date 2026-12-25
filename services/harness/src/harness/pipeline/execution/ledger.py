@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -69,6 +69,7 @@ from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.outcomes import AnalysisWarning, ListLines, SummedRead
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.plan.terms.records import SpecId, StrictModel
 
 
@@ -288,7 +289,7 @@ class Attempt:
 @dataclass(frozen=True)
 class Seal:
     """Seal the retrieved inputs. Each must be a source the authorisation
-    names; resealing the same inputs is a no-op, and sealing other inputs, as
+    names, or the plain sum of one (`_authorised`); resealing the same inputs is a no-op, and sealing other inputs, as
     a run carried on after its seal does, replaces them. `retrievals` are the
     `get_data` results the inputs were read from, which the ledger stores
     with each seal that changes the inputs, apart from the record
@@ -578,6 +579,25 @@ def _require_status(run: RunRecord, change: RunChange, *allowed: RunStatus) -> N
         raise IllegalTransitionError(run, change, f"it needs a run that is {wanted}")
 
 
+def _authorised(policy: SourcePolicy, retrievals: tuple[JsonValue, ...]) -> set[str]:
+    """The datasets `policy` lets a run read: the sources it names, and the plain sum of one
+    (`RetrievedCalculation.plain_sum`) that `retrievals` holds the result of, since dfo-apis
+    stores a sum as a dataset of its own."""
+    named = set(policy.sources)
+    sums: set[str] = set()
+    for result in retrievals:
+        try:
+            read = parse_retrieved(result) if isinstance(result, Mapping) else None
+        except RetrievedError:
+            continue
+        if read is None or read.derived is None:
+            continue
+        summed = read.derived.plain_sum
+        if summed is not None and summed.spec_id in named:
+            sums.add(read.version.dataset.id)
+    return named | sums
+
+
 def _sealed(run: RunRecord, change: Seal, now: datetime) -> RunRecord:
     # The manifest is the set of (source, version) pairs read.
     entries = tuple(sorted(set(change.entries), key=lambda e: (e.spec_id, e.content_version)))
@@ -586,7 +606,7 @@ def _sealed(run: RunRecord, change: Seal, now: datetime) -> RunRecord:
     _require_in_force(run.authorisation, now)
     if not entries:
         raise ManifestOutsideAuthorisationError(run.run_id, "a manifest names at least one input")
-    authorised = set(run.authorisation.source_policy.sources)
+    authorised = _authorised(run.authorisation.source_policy, change.retrievals)
     outside = sorted({entry.spec_id for entry in entries} - authorised)
     if outside:
         raise ManifestOutsideAuthorisationError(

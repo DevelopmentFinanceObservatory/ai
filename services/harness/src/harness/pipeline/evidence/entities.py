@@ -10,6 +10,7 @@ from common.reading.lists import joined
 from pydantic import ConfigDict, Field, JsonValue, field_validator
 
 from harness.pipeline.surface.frame_columns import columns_on_axes
+from harness.pipeline.surface.retrieved import SummedDataset
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
 from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
@@ -63,6 +64,10 @@ class RetrievalEvidence(StrictModel):
     and `identity` are `None` when the side that supplied the evidence stated
     nothing, which is unverified rather than fine; a manifest always counts
     its rows, so only discovery leaves `has_data` unknown.
+
+    `summed` is the dataset the retrieval added up, from the definition of the
+    calculation it read (`RetrievedCalculation.plain_sum`), whose own id is `spec_id`.
+    `None` for a stored dataset read as it stands and for any other calculation.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics
     actually carried observations for, used only by `series_issues`.
@@ -120,6 +125,7 @@ class RetrievalEvidence(StrictModel):
     origin: Literal["discovery", "manifest"]
     spec_id: SpecId
     has_data: bool | None
+    summed: SummedDataset | None = None
     stat_vars: tuple[str, ...] = ()
     entities: tuple[ResolvedEntity, ...] = ()
     open_entity_axes: tuple[OpenEntityAxis, ...] | None = None

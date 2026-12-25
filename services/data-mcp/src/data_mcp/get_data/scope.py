@@ -216,6 +216,12 @@ def stated_roles(definition: Mapping[str, Any]) -> list[str]:
     return [*(definition.get("roles") or {}), *(definition.get("open_roles") or ())]
 
 
+def kept_apart(definition: Mapping[str, Any]) -> tuple[str, ...]:
+    """The words of the roles a sum of the dataset with `definition` keeps apart: each one the
+    definition binds or opens. Empty where it states none."""
+    return tuple(sorted({word_of(role) for role in stated_roles(definition)}))
+
+
 def _roles_named(
     definition: Mapping[str, Any], entities: Mapping[str, Sequence[str]]
 ) -> dict[str, str]:

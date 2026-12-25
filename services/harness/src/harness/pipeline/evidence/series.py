@@ -132,7 +132,8 @@ def evidence_from_retrieved(
     same as unavailable, per `series_issues`.
 
     The dataset is `version.dataset.id`, which the drift check compares with the approved
-    dataset id. A `/v2` dataset id names its definition, so the result states no
+    dataset id, with the dataset it adds up where it is a plain sum
+    (`RetrievedCalculation.plain_sum`). A `/v2` dataset id names its definition, so the result states no
     identity, and none is compared. Provenance is the version's sources
     (`version.trace.sources`), their node ids joined with `"; "`, labelled by the
     sources its citation names. `axis_by_column` comes from `version.dimensions`, each
@@ -148,6 +149,7 @@ def evidence_from_retrieved(
         origin="manifest",
         spec_id=version.dataset.id,
         has_data=version.coverage.rows > 0,
+        summed=retrieved.derived.plain_sum if retrieved.derived is not None else None,
         stat_vars=_series_stat_vars(series_stats) if series_stats is not None else (),
         entities=_series_entities(series_stats) if series_stats is not None else (),
         axis_by_column=retrieved.axis_by_column,

@@ -774,6 +774,11 @@ def _short_series_sentences(
     sources: dict[str, str] = {}
     for binding in plan.workflow.evidence_bindings if plan.workflow else ():
         sources.setdefault(binding.requirement_id, binding.spec_id)
+    # A summed retrieval's record names the sum's own dataset, and a population the one approved.
+    approved = {
+        binding.step_id: binding.spec_id
+        for binding in (plan.workflow.evidence_bindings if plan.workflow else ())
+    }
     anchors: dict[str, dict[str, _Anchoring]] = {}
     reaches: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
     holes: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
@@ -793,7 +798,9 @@ def _short_series_sentences(
         for gap in record.gaps:
             if not gap.entities:
                 continue
-            if anchoring is not None and not anchoring.counts(gap.entities, spec_id=record.spec_id):
+            if anchoring is not None and not anchoring.counts(
+                gap.entities, spec_id=approved.get(record.step_id, record.spec_id)
+            ):
                 continue
             key = (
                 sources.get(origin, origin),

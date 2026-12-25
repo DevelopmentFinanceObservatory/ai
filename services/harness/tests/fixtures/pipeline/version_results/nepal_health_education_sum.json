@@ -1,0 +1,168 @@
+{
+  "definition": {
+    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+      "recipient": [
+        "country/NPL"
+      ]
+    },
+    "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+        "crsPurpose": {
+          "set": [
+            "CRSPurposeCode110",
+            "CRSPurposeCode120",
+            "CRSPurposeCode130"
+          ]
+        },
+        "crsTypeOfFlow": "CRSTypeOfFlow10",
+        "financialFlowType": "Disbursement",
+        "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+    },
+    "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2022
+    }
+  },
+  "result": {
+    "version": {
+      "id": "cv_acafea3e1cc6c83eb874fc399d5aa61b",
+      "dataset": {
+        "id": "spec_3b77c3fbf3405f555378fc34b5e42c6f",
+        "href": "/v2/datasets/spec_3b77c3fbf3405f555378fc34b5e42c6f"
+      },
+      "built_at": "2026-12-25T01:05:25Z",
+      "series": [
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 314208285.0,
+            "period": "2015"
+          },
+          "label": "Nepal",
+          "change": 0.097,
+          "latest": {
+            "value": 344677404.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 272936937.0,
+            "period": "2016"
+          },
+          "highest": {
+            "value": 545873541.0,
+            "period": "2021"
+          },
+          "change_value": 30469119.0
+        }
+      ],
+      "preview": [
+        {
+          "value": 314208285.0,
+          "period": "2015",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 272936937.0,
+          "period": "2016",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 293600562.0,
+          "period": "2017",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 370079593.0,
+          "period": "2018",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 363537147.0,
+          "period": "2019",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 542548377.0,
+          "period": "2020",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 545873541.0,
+          "period": "2021",
+          "financingRecipient": "Nepal"
+        },
+        {
+          "value": 344677404.0,
+          "period": "2022",
+          "financingRecipient": "Nepal"
+        }
+      ],
+      "coverage": {
+        "to": 2022,
+        "from": 2015,
+        "rows": 8,
+        "series": 1
+      },
+      "rows_sha256": "18aac853419aa20fbd7a1d19e3dd554377af99912e112c5bcfd884c4e05841bb",
+      "facts_format": 1,
+      "series_total": 1,
+      "party_totals_left_out": [],
+      "inputs": {
+        "data": "cv_c4f607f08bc9b7180d8322f419799ac1"
+      }
+    },
+    "frame_ref": {
+      "spec_id": "spec_3b77c3fbf3405f555378fc34b5e42c6f",
+      "content_version": "cv_acafea3e1cc6c83eb874fc399d5aa61b"
+    },
+    "role_keys": [
+      "financingRecipient"
+    ],
+    "stat_var_count": 1,
+    "entity_labels": {},
+    "derived": {
+      "dataset_id": "spec_3b77c3fbf3405f555378fc34b5e42c6f",
+      "version_id": "cv_acafea3e1cc6c83eb874fc399d5aa61b",
+      "inputs": [
+        {
+          "name": "data",
+          "dataset_id": "spec_14858a4fea9391fc07521efa5ecb905c",
+          "built": "cv_c4f607f08bc9b7180d8322f419799ac1",
+          "read": null,
+          "moved": false
+        }
+      ],
+      "steps": [
+        {
+          "allow_sparse": true,
+          "as": "total",
+          "by": [
+            "recipient"
+          ],
+          "input": "data",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ],
+      "citation": [
+        {
+          "source": "OECD Creditor Reporting System (CRS)"
+        }
+      ],
+      "dimensions": [
+        {
+          "name": "financingRecipient",
+          "axis": "destination"
+        }
+      ]
+    }
+  }
+}

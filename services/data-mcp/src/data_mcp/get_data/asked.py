@@ -51,8 +51,8 @@ from data_mcp.get_data.scope import (
     axis_of,
     base_dataset,
     invalid,
+    kept_apart,
     sets_a_member,
-    stated_roles,
     word_of,
 )
 from data_mcp.get_data.version_path import (
@@ -278,7 +278,7 @@ async def _calculate(
 
     The rows are the dataset's own, added up by code, so parties and years with no figure refuse
     nothing: the step states `allow_sparse`, and dfo-apis warns how many have one."""
-    words = tuple(sorted({word_of(role) for role in stated_roles(base.definition)}))
+    words = kept_apart(base.definition)
     argument = "stat_vars" if breakdown is None else "breakdown"
     if made_from is None and base.latest is not None:
         with suppress(Refused, UpstreamError):
@@ -527,6 +527,7 @@ def _calculated(
         entity_labels=base.labels,
         derived={
             **_derived(version, frame),
+            "steps": [dict(step) for step in calculation.posted.steps],
             "sentence": told["sentence"],
             "citation": told["citation"],
             "dimensions": kept,
