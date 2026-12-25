@@ -69,6 +69,7 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
     GrowthRequirement,
+    JoinRequirement,
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
@@ -3121,6 +3122,125 @@ async def test_amounts_one_of_which_has_no_constant_prices_are_read_in_current_o
     ]
     assert conversation.unit_edits("FRA") == []
     assert _decision_of(conversation.state, unpriced) is None
+
+
+def _gross_total() -> StubDataset:
+    """US gross aid, whose source names US dollars by another ref than that of `_US`."""
+    shape = US_TOTAL_DEFINITION["shape"]
+    slots = {**shape["slots"], "nettingBasis": "Gross"}
+    definition = {**US_TOTAL_DEFINITION, "shape": {**shape, "slots": slots}}
+    sentence = US_TOTAL_SENTENCE.replace("net", "gross")
+    return _sourced(
+        oda_dataset(minted_id(definition), definition, sentence=sentence, unit_ref="USDollar")
+    )
+
+
+_US_GROSS = _gross_total()
+
+
+def _gross(dataset: StubDataset) -> DatasetRequirement:
+    return _dataset(requirement_id="us_gross", measure="US gross ODA", pin=dataset.id)
+
+
+@pytest.mark.parametrize(
+    ("gross", "pick", "read_in"),
+    [
+        pytest.param(
+            _without_price_bases(_US_GROSS), None, [_SERVED_CURRENT] * 3, id="lacks-constant"
+        ),
+        pytest.param(
+            _without_price_bases(_in_unit(_US_GROSS, _CONSTANT_2022)),
+            None,
+            [_CONSTANT_2024, _IN_2022, _CONSTANT_2024],
+            id="lacks-current",
+        ),
+        pytest.param(
+            _without_price_bases(_US_GROSS),
+            decided(_CONSTANT_2022, source="user"),
+            [_IN_2022, _SERVED_CURRENT, _IN_2022],
+            id="prices-picked",
+        ),
+    ],
+)
+async def test_amounts_side_by_side_in_one_table_are_read_in_current_prices(
+    gross: StubDataset, pick: dict[str, Any] | None, read_in: list[dict[str, Any]]
+) -> None:
+    """The table holds US aid net and gross, and a comparison holds UK aid to the US prices."""
+    conversation = await _conversation(_US, _UK, gross)
+    if pick is not None:
+        _decide(conversation.state, _US, pick)
+
+    await conversation.propose(
+        [
+            _dataset(),
+            _gross(gross),
+            _uk(),
+            JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+            _compare("gap", "us_oda", "uk_oda"),
+        ]
+    )
+
+    assert _read_units(conversation, "us_oda", "us_gross", "uk_oda") == read_in
+
+
+@pytest.mark.parametrize(
+    ("named", "read_in"),
+    [("current", [_SERVED_CURRENT] * 2), ("constant 2022", [_IN_2022, _CONSTANT_2024])],
+)
+async def test_an_amount_beside_one_whose_prices_were_named_joins_it_only_in_current_prices(
+    named: str, read_in: list[dict[str, Any]]
+) -> None:
+    net = _US if named == "current" else _in_unit(_US, _CONSTANT_2022)
+    with user_message(f"US aid in {named} dollars, beside gross aid"):
+        conversation = await _conversation(_asked_in(net), _US_GROSS)
+        await conversation.propose(
+            [
+                _dataset(pin=net.id),
+                _gross(_US_GROSS),
+                JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+            ]
+        )
+
+    assert _read_units(conversation, "us_oda", "us_gross") == read_in
+
+
+async def test_a_draft_reads_an_amount_a_join_moves_in_current_prices() -> None:
+    gross = _without_price_bases(_US_GROSS)
+    conversation = await _conversation(_US, gross)
+    ASKS_SLOT.write(conversation.state, ["Question"])
+    over = {"from": str(_TREND_YEARS.start), "to": str(_TREND_YEARS.end)}
+
+    def codes(unit: Mapping[str, Any]) -> list[str]:
+        steps = [
+            {"id": "net", "op": "read", "spec": _US.id, "unit": unit, **over},
+            {"id": "gross", "op": "read", "spec": gross.id, **over},
+            {"id": "table", "op": "join", "of": "net", "with": "gross", "ask": 0},
+        ]
+        with pytest.raises(DraftError) as raised:
+            lower(Draft.model_validate({"steps": steps}), Readings.from_state(conversation.state))
+        return [problem.code for problem in raised.value.problems if problem.step == "net"]
+
+    assert codes(_SERVED_CURRENT) == ["field_not_taken"]
+    assert codes(_CONSTANT_2024) == ["unit_not_in_reading"]
+
+
+async def test_a_table_moved_to_current_prices_says_so_where_others_were_asked_or_shown() -> None:
+    gross = _without_price_bases(_US_GROSS)
+    plan = [
+        _dataset(),
+        _gross(gross),
+        JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+    ]
+    with user_message("US aid, net and gross, in one table, in constant dollars"):
+        conversation = await _conversation(_US, gross)
+        await conversation.propose(plan)
+        asked = prices_not_as_asked(conversation.state, conversation.plan)
+    shown = await _conversation(_US, gross, last=[ShownMoney(unit=_IN_2024)])
+    await shown.propose(plan)
+
+    assert len(asked) == 1
+    assert _read_units(conversation, "us_oda", "us_gross") == [_SERVED_CURRENT] * 2
+    assert moved_prices(shown.state, plan_money(shown.state, shown.plan, ()))
 
 
 async def test_a_unit_the_plan_states_governs_the_amounts_it_is_combined_with() -> None:

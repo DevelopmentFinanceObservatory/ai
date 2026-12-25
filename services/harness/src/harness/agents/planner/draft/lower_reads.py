@@ -373,7 +373,7 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     drafted = [each for each in state.draft.steps if each.op is Op.READ]
     pinned = {each.id: each for each in drafted if each.spec is not None}
     combined = _combined(state)
-    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined)
+    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined, _tabled(state))
     if (own := settled.get(step.id)) is None:
         return False
     held = own[0]
@@ -416,7 +416,7 @@ def divides_money(state: Lowering, step: Step) -> bool:
     if step.op not in _SHARES or step.how != "ratio":
         return step.op in _SHARES
     pinned = [each for each in state.draft.steps if each.op is Op.READ and each.spec is not None]
-    money = state.readings.plan_units(_drafted(state, pinned), _combined(state))
+    money = state.readings.plan_units(_drafted(state, pinned), _combined(state), _tabled(state))
     return _shares_money(state, step, money)
 
 
@@ -481,6 +481,25 @@ def _combined(state: Lowering) -> list[frozenset[str]]:
         frozenset(read.id for side in (step.of, step.with_) for read in state.reads_of(side))
         for step in state.draft.steps
         if step.op is Op.COMPARE and step.of is not None and step.with_ is not None
+    ]
+
+
+def _tabled(state: Lowering) -> list[frozenset[str]]:
+    """The reads each join of the draft sets side by side, those under a share or a change left
+    out, whose figures are in no prices of their own."""
+
+    def shown(ref: str) -> set[str]:
+        step = state.steps[ref]
+        if step.op is Op.READ:
+            return {ref}
+        if step.op in (*_SHARES, Op.CHANGE_OVER):
+            return set()
+        return {read for each in inputs(step) for read in shown(each)}
+
+    return [
+        frozenset(shown(step.of) | shown(step.with_))
+        for step in state.draft.steps
+        if step.op is Op.JOIN and step.of is not None and step.with_ is not None
     ]
 
 
