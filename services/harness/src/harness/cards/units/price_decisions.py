@@ -237,6 +237,7 @@ def decided(
     *,
     source: Literal["default", "user"],
     reason: str | None = None,
+    after: tuple[int, int] | None = None,
 ) -> dict[str, Any]: ...
 
 
@@ -246,6 +247,7 @@ def decided(
     *,
     source: Literal["default_refused"],
     reason: str | None = None,
+    after: tuple[int, int] | None = None,
 ) -> dict[str, Any]: ...
 
 
@@ -254,11 +256,13 @@ def decided(
     *,
     source: PriceSource,
     reason: str | None = None,
+    after: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """A decision as the record holds it. A `default` or `user` decision
     names the unit the part is served in; with `unit` `None` it raises
     `ValueError`, so a writer that cannot read a unit writes nothing. A `user` one holds its
-    place `after` the user's words so far (`words_so_far`)."""
+    place among the user's words: `after` those so far (`words_so_far`), or, taken from the
+    user's words, `after` the place of those words, which stay the user's newest choice."""
     if unit is None and source != "default_refused":
         raise ValueError(f"a {source} prices decision names its unit")
     stated = (
@@ -273,7 +277,7 @@ def decided(
         "route": "unit_request" if source == "default" else None,
         "source": source,
         "reason": reason,
-        **({"after": list(words_so_far())} if source == "user" else {}),
+        **({"after": list(after or words_so_far())} if source == "user" else {}),
     }
 
 

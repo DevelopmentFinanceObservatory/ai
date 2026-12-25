@@ -1186,7 +1186,7 @@ def _by_the_newest_words(
     if len(offered) < len(units):
         return
     for entry in older:
-        entry.decision = decided(offered[id(entry)], source="user")
+        entry.decision = decided(offered[id(entry)], source="user", after=named.at)
 
 
 def _named(named: NamedPrices, unit: UnitChoice) -> bool:

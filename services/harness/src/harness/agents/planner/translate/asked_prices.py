@@ -7,9 +7,8 @@ from harness.pipeline.evidence.spoken import PricesSaid
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan
 from harness.plan.state.slot import SessionState
-from harness.turn.price_gate import plan_money
-from harness.turn.price_gate import prices_asked as asked_prices
-from harness.turn.slots.units import held_currency_offers, price_decision
+from harness.turn.price_gate import plan_money, prices_asked
+from harness.turn.slots.units import PartMoney, held_currency_offers
 from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
 
 
@@ -32,9 +31,9 @@ def _offers(offer: UnitOffer, currency: str, said: PricesSaid) -> bool:
 
 def prices_not_as_asked(state: SessionState, plan: Plan) -> tuple[str, ...]:
     """A sentence on the money of `plan` that is in other prices than this turn's message asks
-    for, by the one reading of the user's words pricing takes, with why; a unit the user picked
-    aside. Read off the plan accepted, so it holds whatever the planner stated."""
-    asked = asked_prices(state)
+    for (`prices_asked`), with why; amounts in a unit the user picked later aside. Read off the
+    plan accepted, so it holds whatever the planner stated."""
+    asked = prices_asked(state)
     if asked is None or not asked.now:
         return ()
     years = asked.said.years
@@ -44,22 +43,20 @@ def prices_not_as_asked(state: SessionState, plan: Plan) -> tuple[str, ...]:
 
     currencies = held_currency_offers(state)
     money = plan_money(state, plan, ())
+    # A later pick for one amount is the unit of every amount the plan reads with it.
+    picked = [each.shown.unit for each in money if prices_asked(state, each.part) is None]
     apart: dict[str, None] = {}
     lacking = False
-    count = 0
+    off: list[PartMoney] = []
     for each in money:
         unit, block = each.shown.unit, each.part.block
-        held = price_decision(state, each.part.key, each.part.spec_id) or {}
-        picked = held.get("source") == "user" and held.get("unit") == unit.model_dump(
-            mode="json", exclude_none=True
-        )
-        if picked or is_asked(unit.prices, unit.base_year):
+        if unit in picked or is_asked(unit.prices, unit.base_year):
             continue
-        count += 1
+        off.append(each)
         offer = unit_offer([block], currencies=currencies) if block else None
         apart[unit_phrase(unit, offer)] = None
         lacking = lacking or offer is None or not _offers(offer, unit.currency, asked.said)
-    if not count:
+    if not off:
         return ()
     if asked.said.current:
         wanted = CURRENT_PRICES
@@ -67,7 +64,11 @@ def prices_not_as_asked(state: SessionState, plan: Plan) -> tuple[str, ...]:
         wanted = f"constant {' or '.join(map(str, sorted(years)))} prices"
     else:
         wanted = CONSTANT_PRICES
-    figures = "The figures are" if count == len(money) else "Some of the figures are"
+    whole = len(off) == len(money)
+    if all(each.shown.taken for each in off):
+        figures = f"{'The' if whole else 'Some of the'} amounts this was worked out from are"
+    else:
+        figures = "The figures are" if whole else "Some of the figures are"
     why = (
         f"not all of this data is published in {wanted}"
         if lacking

@@ -4382,29 +4382,66 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     assert all(d.active_option_id == "measure_basis:gross" for d in decisions)
 
 
+_LATER_PICK = {**_BY_USER, "after": [0, 2]}
+
+
 @pytest.mark.parametrize(
-    ("words", "beside", "picked", "told"),
+    ("question", "words", "beside", "pick", "told"),
     [
-        pytest.param("Use current US dollars", False, False, None, id="served"),
-        pytest.param("Use constant 1950 US dollars", False, False, "1950", id="year-not-offered"),
-        pytest.param("Use constant 2022 US dollars", True, False, "2022", id="one-amount-lacks-it"),
-        pytest.param("Use constant 1950 US dollars", False, True, None, id="picked"),
-        pytest.param("Only the total", False, False, None, id="no-prices-named"),
+        pytest.param(None, "Use current US dollars", None, None, None, id="served"),
+        pytest.param(None, "Use constant 1950 US dollars", None, None, "1950", id="not-offered"),
+        pytest.param(None, "Use constant 2022 US dollars", "lacks", None, "2022", id="one-lacks"),
+        pytest.param(
+            None, "Use constant 1950 US dollars", None, _LATER_PICK, None, id="later-pick"
+        ),
+        pytest.param(
+            None, "Use constant 1950 US dollars", "beside", _LATER_PICK, None, id="pick-for-both"
+        ),
+        pytest.param(None, "Use constant 1950 US dollars", None, _BY_USER, "1950", id="older-pick"),
+        pytest.param(
+            "Aid by year in current US dollars",
+            "Use constant 1950 US dollars",
+            None,
+            None,
+            "1950",
+            id="both-kinds-named",
+        ),
+        pytest.param(None, "Use constant 1950 US dollars", "ratio", None, "worked out", id="ratio"),
+        pytest.param(
+            None,
+            "Use constant 1950 US dollars",
+            "ratio-and-amount",
+            None,
+            "figures are",
+            id="ratio-beside-an-amount",
+        ),
+        pytest.param(None, "Only the total", None, None, None, id="no-prices-named"),
     ],
 )
 async def test_an_accepted_plan_in_other_prices_than_asked_says_so(
-    words: str, beside: bool, picked: bool, told: str | None
+    question: str | None,
+    words: str,
+    beside: str | None,
+    pick: dict[str, Any] | None,
+    told: str | None,
 ) -> None:
     """The plan states no unit, as where the planner drops the one it was asked for."""
-    french = _without_price_bases(_FR)
+    question = question or "Aid by year"
+    french = _without_price_bases(_FR) if beside == "lacks" else _FR
     conversation = await _conversation(_US, french)
-    plan = [_dataset(), *([_fr(french)] if beside else [])]
-    with user_message("Aid by year"):
+    plan: list[EvidenceRequirement] = [_dataset()]
+    if beside:
+        plan.append(_fr(french))
+    if beside in ("ratio", "ratio-and-amount"):
+        plan.append(_ratio())
+    if beside == "ratio-and-amount":
+        plan.append(_totals())
+    with user_message(question):
         await conversation.propose(plan)
-    if picked:
-        _decide(conversation.state, _US, _BY_USER)
+    if pick is not None:
+        _decide(conversation.state, _US, pick)
 
-    with user_message(f"Aid by year\n(then: {words})"):
+    with user_message(f"{question}\n(then: {words})"):
         await _edit(conversation, plan)
         apart = prices_not_as_asked(conversation.state, conversation.plan)
 
