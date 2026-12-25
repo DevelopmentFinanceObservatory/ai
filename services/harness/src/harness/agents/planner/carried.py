@@ -188,10 +188,9 @@ def lower_settling(
 
 def _settled_alone(problem: Problem, *, kind: EntryKind) -> bool:
     """Whether the server writes `problem`'s fix itself: the one legal value is the
-    step without the fields it may not state, the read with the count of years the step
-    pairing it reads by (`harness.agents.planner.draft.paired_years`), or, on an amendment,
-    the step without a pick the user's change left nothing to apply to."""
-    codes = {"field_not_taken", "last_shared"}
+    step without the fields it may not state, or, on an amendment, the step without a pick
+    the user's change left nothing to apply to."""
+    codes = {"field_not_taken"}
     if kind == "amendment":
         codes.add("picked_not_used")
     return (

@@ -5,15 +5,13 @@ A step over two results matches them on their years. Where one side reads its la
 other's stays, so admission refuses the step. The count is settled on the draft before it
 is lowered, where the read to change is known.
 
-The server acts alone only where no figure can change: every row of the other read reaches
-the step year by year, so the step keeps the shared years whatever else that read holds, or
-the read holds no year outside the counted ones.
+Whether the two sides mean the same years is for the question to say, so every such read is
+the model's to settle (`last_not_shared`), and the server sets no years on it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from harness.agents.planner.draft.lower_ops import Lowering, free_id
@@ -31,28 +29,19 @@ from harness.agents.planner.draft.model import (
 )
 
 _TWO_SIDED = (Op.SHARE_OF, Op.COMPARE, Op.JOIN)
-
-
-@dataclass
-class _Uses:
-    """Where the rows of one uncounted read go: the steps pairing it with a counted read, each
-    with whether a step on the way puts its years to one figure, and whether an ask is
-    answered from it with no such pairing between."""
-
-    pairs: dict[str, bool] = field(default_factory=dict)
-    elsewhere: bool = False
+# No plan matches two spans of different years.
+_OTHER_MEANING = "If it compares different years, decline the ask"
 
 
 def with_paired_years(draft: Draft, readings: Readings) -> tuple[Draft, list[Problem]]:
     """`draft` with each read that a two-sided step pairs with a read of its latest years
-    counting as many, and a problem for each such read, whose fix is the steps as changed.
+    counting as many, so that lowering finds its other problems, and a problem for each such
+    read, whose fix is the steps as changed.
 
-    Where no figure can change, the server gives the read the count (`last_shared`). Any
-    other read is the model's to settle (`last_not_shared`): one that states years of its
-    own, one whose years reach the step as one figure, and one an ask is answered from
-    besides, whose fix is a second read for the step. So is the counted read where the
-    other has no reading, since that one's years are fixed. A read paired more than once
-    takes the largest count, or one read per count where its years reach a step as one figure.
+    A read an ask is answered from besides takes a second read for the step. The counted
+    read is the one to change where the other has no reading, since that one's years are
+    fixed. A read paired more than once takes the largest count, or one read per count where
+    a step pairing it puts years to one figure.
     """
     steps = {step.id: step for step in draft.steps}
     held = {
@@ -82,40 +71,31 @@ def with_paired_years(draft: Draft, readings: Readings) -> tuple[Draft, list[Pro
 
     paired = draft
     problems: list[Problem] = []
-    shareable: dict[str, int] = {}
     for read, others in pairings.items():
-        uses = _uses(Lowering.of(paired, readings), read, others)
-        groups = _by_count(uses, {pair: counts[others[pair]] for pair in uses.pairs})
-        own = steps[read].from_ is not None or steps[read].to is not None
-        for index, (last, pairs) in enumerate(groups.items()):
-            pair = max(pairs, key=lambda step_id: counts[others[step_id]])
-            facts = f"{pair} pairs {read} with {others[pair]}, which holds its latest {last} years"
+        state = Lowering.of(paired, readings)
+        pairs, elsewhere = _uses(state, read, others)
+        groups = _by_count(state, {pair: counts[others[pair]] for pair in pairs})
+        for index, (last, group) in enumerate(groups.items()):
+            pair = max(group, key=lambda step_id: counts[others[step_id]])
             counting = {"last": last, "from_": None, "to": None}
-            if uses.elsewhere or index:
+            if elsewhere or index:
                 paired, fix = _second_read(
-                    Lowering.of(paired, readings), read, pairs=pairs, counting=counting
+                    Lowering.of(paired, readings), read, pairs=group, counting=counting
                 )
-                change = f"add a second read of the reading with last {last} for {pair}"
+                change = f"add a second read with last {last}, as in fix"
             else:
-                changed = steps[read].model_copy(update=counting)
-                paired, fix = _replaced(paired, {read: [changed]}), [changed]
-                change = f"state last {last} on {read} too, and no from or to"
-                if len(groups) == 1 and not own:
-                    shareable[read] = len(problems)
+                fix = [steps[read].model_copy(update=counting)]
+                paired = _replaced(paired, {read: fix})
+                change = f"state last {last} here and no from or to"
+            newest = newest_years(Lowering.of(paired, readings)).get(fix[0].id)
+            years, added = _years_held(steps[read], held[read], last=last, newest=newest)
             say = (
-                f"{facts}. If the question means the same years for both, {change}. "
-                "If it sets different years against each other, decline the ask"
+                f"{pair} pairs this read{years} with the latest {last} years of {others[pair]}. "
+                f"If the question means the same years for both, {change}{added}. {_OTHER_MEANING}"
             )
             problems.append(
                 Problem(read, "last", "last_not_shared", say, fix=tuple(map(_wire, fix)))
             )
-        if read in shareable and any(uses.pairs.values()):
-            state = Lowering.of(paired, readings)
-            [last] = groups
-            if not _all_counted(held[read], newest=newest_years(state).get(read), last=last):
-                del shareable[read]
-    for index in shareable.values():
-        problems[index] = _shared(problems[index])
     problems += [
         _fixed_problem(steps, held, read=read, pair=pair, other=other, last=counts[read])
         for read, (pair, other) in fixed.items()
@@ -123,25 +103,41 @@ def with_paired_years(draft: Draft, readings: Readings) -> tuple[Draft, list[Pro
     return paired, problems
 
 
-def _shared(found: Problem) -> Problem:
-    """`found` as one the server settles by its fix."""
-    return Problem(found.step, found.field, "last_shared", found.say, fix=found.fix)
+def _years_held(
+    step: Step, reading: Reading | None, *, last: int, newest: int | None
+) -> tuple[str, str]:
+    """The years read `step` of `reading` holds, in words, and those that counting the `last`
+    years to `newest` adds before them; each empty where there is none to say."""
+    if reading is None or reading.window is None:
+        return "", ""
+    start, end = reading.window
+    start = year_of(step.from_ or "", latest=end) or start
+    held = f" ({start} to {year_of(step.to or '', latest=end) or end})"
+    widened = newest is not None and newest - last + 1 < start
+    return held, f"; that adds years before {start}" if widened else ""
 
 
-def _uses(state: Lowering, read: str, pairs: Mapping[str, str]) -> _Uses:
-    """Where the rows of `read` go, `pairs` being the steps that pair it with a counted read."""
-    uses = _Uses(elsewhere=bool(state.steps[read].ask))
+def _uses(state: Lowering, read: str, pairs: Collection[str]) -> tuple[list[str], bool]:
+    """Those of `pairs`, the steps pairing `read` with a counted read, that its rows reach with
+    no other of them between; and whether they reach an ask with none between."""
+    reached: list[str] = []
+    asked = bool(state.steps[read].ask)
+    pending = [read]
+    while pending:
+        for step in state.consumers.get(pending.pop(0), ()):
+            if step.id not in pairs:
+                asked = asked or bool(step.ask)
+                pending.append(step.id)
+            elif step.id not in reached:
+                reached.append(step.id)
+    return reached, asked
 
-    def follow(ref: str, *, one_figure: bool) -> None:
-        for step in state.consumers.get(ref, ()):
-            if step.id in pairs:
-                uses.pairs[step.id] = uses.pairs.get(step.id, False) or one_figure
-                continue
-            uses.elsewhere = uses.elsewhere or bool(step.ask)
-            follow(step.id, one_figure=one_figure or _joins_years(state, step))
 
-    follow(read, one_figure=False)
-    return uses
+def _one_figure(state: Lowering, step: Step) -> bool:
+    """Whether a side of `step` reaches it with its years put to one figure, which lowering
+    then does to the other side too (`harness.agents.planner.draft.lower_ops.same_years`)."""
+    sources = [state.steps[ref] for ref in inputs(step)]
+    return any(_joins_years(state, source) or _one_figure(state, source) for source in sources)
 
 
 def _joins_years(state: Lowering, step: Step) -> bool:
@@ -152,22 +148,15 @@ def _joins_years(state: Lowering, step: Step) -> bool:
     return step.op is Op.CHANGE_OVER or (step.op is Op.TOP_N and not step.per_period)
 
 
-def _by_count(uses: _Uses, counts: Mapping[str, int]) -> dict[int, list[str]]:
+def _by_count(state: Lowering, counts: Mapping[str, int]) -> dict[int, list[str]]:
     """The steps pairing a read by the count of years it takes for them: the largest for all,
-    since each step matches years; or each step's own where one takes the years as one figure."""
-    if not any(uses.pairs.values()):
+    since each step matches years; or each step's own where one takes years as one figure."""
+    if not any(_one_figure(state, state.steps[pair]) for pair in counts):
         return {max(counts.values()): list(counts)}
     groups: dict[int, list[str]] = {}
     for pair, last in counts.items():
         groups.setdefault(last, []).append(pair)
     return groups
-
-
-def _all_counted(reading: Reading | None, *, newest: int | None, last: int) -> bool:
-    """Whether every year `reading` holds is one of the `last` years to `newest`."""
-    if reading is None or reading.window is None or newest is None:
-        return False
-    return newest - last < reading.window[0] and reading.window[1] <= newest
 
 
 def _second_read(
@@ -245,9 +234,9 @@ def _fixed_problem(
         years = {"last": None, "from_": str(end - last + 1), "to": str(end)}
         fix = (_wire(steps[read].model_copy(update=years)),)
     say = (
-        f"{pair} pairs {read} with {other}, whose years are fixed; state from and to here too. "
-        "The result will not move with new data. If the question sets different years against "
-        "each other, decline the ask"
+        f"{pair} pairs this read with {other}, whose years are fixed. If the question means the "
+        "same years for both, state from and to here, and the result will not move with new "
+        f"data. {_OTHER_MEANING}"
     )
     return Problem(read, "last", "last_not_shared", say, fix=fix)
 
