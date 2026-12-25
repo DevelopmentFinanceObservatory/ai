@@ -13,6 +13,7 @@ from harness.agents.planner.draft.lower_ops import (
     add,
     derived_breakdown,
     free_id,
+    input_id,
     keep_latest_years,
     latest_years,
     place_level,
@@ -408,6 +409,26 @@ def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
         for side in (step.of, step.per)
     )
     return bool(top and bottom) and len(top | bottom) > 1
+
+
+def divides_money(state: Lowering, step: Step) -> bool:
+    """Whether `step` is a share, or a ratio of two amounts of money (`_shares_money`)."""
+    if step.op not in _SHARES or step.how != "ratio":
+        return step.op in _SHARES
+    pinned = [each for each in state.draft.steps if each.op is Op.READ and each.spec is not None]
+    money = state.readings.plan_units(_drafted(state, pinned), _combined(state))
+    return _shares_money(state, step, money)
+
+
+def rests_on_yearly_share(state: Lowering, step: Step) -> bool:
+    """Whether the result of `step` is a share or a ratio of money (`divides_money`), or is
+    computed from one, over several years. Added over its years it is no share of them."""
+    span = state.periods.get(input_id(state, step.id)) or state.periods.get(step.id)
+    if span is None or span[0] == span[1]:
+        return False
+    return divides_money(state, step) or any(
+        rests_on_yearly_share(state, state.steps[ref]) for ref in inputs(step)
+    )
 
 
 def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool:

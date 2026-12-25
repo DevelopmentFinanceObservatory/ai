@@ -1667,7 +1667,8 @@ def basis_unservable_for_view(
 
     `detail.basis` names the calculation, the input, and its pin and the
     option it cannot be counted on, `None` and no option for an input with
-    no pin.
+    no pin. An input no search found a dataset for permits the decline and does not
+    require it, since a plan that finds the figures another way answers the ask.
     """
     return basis_unservable(
         spec_id=spec_id,
@@ -1675,7 +1676,7 @@ def basis_unservable_for_view(
         requirement_id=requirement_id,
         step_id=step_id,
         reason=reason,
-        record=view.record_unsupported,
+        record=view.record_unsupported if spec_id is not None else view.record_optional_decline,
         proposer=proposer,
     )
 

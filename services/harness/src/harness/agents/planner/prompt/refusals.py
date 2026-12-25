@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from common.mcp.search_gap import GAP_MENDS, Gap, Mend, gap_clause
 
-from harness.agents.planner.draft.model import inputs
+from harness.agents.planner.draft.model import Op, inputs
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -84,6 +84,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SHARE_AXIS_REQUIRED: (
         "share_of divides a result holding several members by a total: use "
         "share_of_total over the side, or filter the result to one member first"
+    ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
+        "take share_of_total of the part, or of its total over the years, over the side the "
+        "whole leaves open: its whole is counted from the part's own data"
     ),
     CompileIssueCode.SHARE_KEY_UNKNOWN: "share_of_total over a side both results hold",
     CompileIssueCode.RANK_AXIS_REQUIRED: "set top_n's by to the side it ranks",
@@ -460,6 +464,10 @@ def admission_problems(
         sides := _dropped_side_problems(detail, arguments, steps)
     ):
         return sides
+    if code == ProblemCode.OPERATION_UNSUPPORTED and (
+        whole := _whole_not_found(detail, ids, steps)
+    ):
+        return [whole]
     errors = detail.get("errors")
     if isinstance(errors, list) and errors:
         return [_validation_problem(error, code, arguments, ids) for error in errors]
@@ -470,6 +478,30 @@ def admission_problems(
         return [problem(step, "", code, ROLLING_WORDS[RollingIssue(str(detail["issue"]))])]
     message = str(answer.get("message") or "") if code == ProblemCode.INVALID_PLAN else ""
     return [problem(step, "", code, _said(code, message, _listed(detail)))]
+
+
+def _whole_not_found(
+    detail: Mapping[str, Any], ids: Sequence[str], steps: Sequence[Step]
+) -> dict[str, Any] | None:
+    """An `operation_unsupported` refusal of an input no search settles on a dataset
+    (`detail.basis`), where a share divides by that input alone: the share can count its whole
+    from its part's own data. None for any other input."""
+    basis = _mapping(detail.get("basis"))
+    if not basis or basis.get("spec_id") is not None:
+        return None
+    read = draft_step(str(basis.get("requirement_id") or ""), ids)
+    reads = {step.id: inputs(step) for step in steps}
+    for step in steps:
+        if step.op is not Op.SHARE_OF or step.how != "share" or not (step.of and step.per):
+            continue
+        if read in reached(step.per, reads) and read not in reached(step.of, reads):
+            say = (
+                f"No data was found for {read}, the whole of {step.id}. Make {step.id} a "
+                f"share_of_total of {step.of}, over the side {read} totals, and drop {read}: "
+                "the whole is then counted from the part's own data."
+            )
+            return problem(step.id, "per", ProblemCode.OPERATION_UNSUPPORTED.value, say)
+    return None
 
 
 def _validation_problem(
