@@ -160,7 +160,7 @@ from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
-from harness.pipeline.evidence.named_prices import named_prices
+from harness.pipeline.evidence.named_prices import prices_for_data
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
@@ -1390,9 +1390,9 @@ class _Run:
 
 def _prices_the_user_named(draft: Draft) -> Draft:
     """`draft`, the unit of each read of a measure marked `model_chosen` where the user named its
-    prices nowhere (`harness.pipeline.evidence.named_prices.named_prices`): the plan settles
+    prices nowhere (`harness.pipeline.evidence.named_prices.prices_for_data`): the plan settles
     prices nobody chose (`harness.turn.price_gate.price_plan_reads`)."""
-    named = named_prices()
+    named = prices_for_data()
 
     def own(step: DraftStep) -> DraftStep:
         unit = step.unit

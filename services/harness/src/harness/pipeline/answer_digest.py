@@ -35,7 +35,7 @@ from harness.pipeline.contracts import (
     ResolverError,
     measure_choice,
 )
-from harness.pipeline.evidence.named_prices import named_prices, years_in
+from harness.pipeline.evidence.named_prices import prices_for_data, years_in
 from harness.plan.search.answer import (
     ENTITY_AMBIGUITY,
     SOURCE_AMBIGUITY_CODES,
@@ -265,14 +265,14 @@ def _with_the_users_prices(
     part: Mapping[str, Any], request: Mapping[str, Any]
 ) -> Mapping[str, Any]:
     """`part`, the answer to `request`, a search in words, its unit `asked` only where the user
-    named those prices (`harness.pipeline.evidence.named_prices.named_prices`): current ones, or
+    named those prices (`harness.pipeline.evidence.named_prices.prices_for_data`): current ones, or
     constant ones, and each base year the search gives. It is `assumed` elsewhere. Another base
     year that Search served in place of the one the user named stays `asked`.
 
     dfo-apis marks a unit `asked` where the words of the search name its prices, and the model
     writes those words, while a reader of the block takes `asked` prices as the user's
     (`harness.plan.search.part_reads.prices_bound`)."""
-    named = named_prices()
+    named = prices_for_data()
     years = years_in(request.get("unit"))
 
     def by_the_model(row: Mapping[str, Any]) -> bool:

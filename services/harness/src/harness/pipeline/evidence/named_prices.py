@@ -1,5 +1,6 @@
-"""The prices the user named in their own messages, which every reader of prices takes as their
-choice. A search and a plan are in the model's words, whose prices are no choice."""
+"""The prices the user chose in their own messages (`named_prices`), which every reader of prices
+takes as their choice, and those their words give one dataset (`prices_for_data`). A search and a
+plan are in the model's words, whose prices are no choice."""
 
 from __future__ import annotations
 
@@ -7,7 +8,8 @@ import re
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-from harness.pipeline.evidence.spoken import PricesSaid, prices_said
+from harness.pipeline.evidence.chosen_prices import prices_chosen, series_prices
+from harness.pipeline.evidence.spoken import PricesSaid
 from harness.pipeline.surface.context import (
     ADDED_LINE,
     current_earlier_words,
@@ -16,7 +18,7 @@ from harness.pipeline.surface.context import (
 
 
 class NamedPrices(NamedTuple):
-    """The prices the user's latest words naming any `said`, their place `at` among the user's
+    """The prices the user's latest words choosing any `said`, their place `at` among the user's
     words (`words_so_far`), and whether this turn's message holds them (`now`)."""
 
     said: PricesSaid
@@ -59,14 +61,45 @@ def words_so_far() -> tuple[int, int]:
 
 
 def named_prices() -> NamedPrices | None:
-    """The prices the user named last, in the newest line of theirs that names any, whichever
-    turn it is of; `None` where none does."""
+    """The prices the user chose last, in the newest line of theirs that chooses any
+    (`harness.pipeline.evidence.chosen_prices.prices_chosen`), whichever turn it is of; `None`
+    where none does. Words of an earlier turn that ask for current and constant prices both, as a
+    comparison of the two does, leave no one choice for later figures."""
     turns = [*current_earlier_words.get(), current_user_message.get() or ""]
     for turn, message in reversed(list(enumerate(turns))):
+        now = turn == len(turns) - 1
         for line, words in reversed(list(enumerate(_lines(message)))):
-            if any(said := prices_said(words)):
-                return NamedPrices(said, at=(turn, line), now=turn == len(turns) - 1)
+            said = prices_chosen(words)
+            if any(said) and (now or not (said.current and (said.constant or said.years))):
+                return NamedPrices(said, at=(turn, line), now=now)
     return None
+
+
+def prices_for_data() -> NamedPrices | None:
+    """The prices the user's words give a dataset searched or read this turn: those they chose
+    (`named_prices`) and those of a series this turn's message names since, as "nominal GDP" does.
+    The name of a series fixes the prices of its own data, so a caller holds these to the prices
+    the data was asked in, and takes `named_prices` for any other money."""
+    chosen = named_prices()
+    turn = len(current_earlier_words.get())
+    lines = _lines(current_user_message.get() or "")
+    since = chosen.at[1] if chosen is not None and chosen.now else 0
+    named = [
+        (line, said)
+        for line, words in enumerate(lines)
+        if line >= since and any(said := series_prices(words))
+    ]
+    if not named:
+        return chosen
+    of_series = [said for _, said in named]
+    if chosen is not None and chosen.now:
+        of_series.append(chosen.said)
+    said = PricesSaid(
+        current=any(each.current for each in of_series),
+        constant=any(each.constant for each in of_series),
+        years=frozenset(year for each in of_series for year in each.years),
+    )
+    return NamedPrices(said, at=(turn, named[-1][0]), now=True)
 
 
 def years_in(words: object) -> set[int]:

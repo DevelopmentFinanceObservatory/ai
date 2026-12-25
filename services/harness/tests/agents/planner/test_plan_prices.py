@@ -2082,6 +2082,37 @@ _NOW_CURRENT = "US aid in constant 2022 dollars\n(then: Use current US dollars)"
             id="a-pick-after-words",
         ),
         pytest.param([], _NOW_CURRENT, [0, 2], _CONSTANT_2022, id="a-pick-after-an-amendment"),
+        pytest.param(
+            ["US aid"], "Don't use constant prices", [1, 0], _CURRENT_CHOICE, id="a-denial"
+        ),
+        pytest.param(
+            ["US aid"],
+            "Use current prices instead of constant prices",
+            [1, 0],
+            _CURRENT_CHOICE,
+            id="one-kind-instead-of-the-other",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "What are constant prices?"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="a-question-about-prices-between",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "Kenya's real GDP growth since 2010"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="the-name-of-a-series-between",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "Compare it in current and constant dollars"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="a-comparison-of-the-two-between",
+        ),
     ],
 )
 async def test_the_users_newest_choice_of_prices_wins_words_or_pick(

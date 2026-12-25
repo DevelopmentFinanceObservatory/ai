@@ -26,7 +26,7 @@ from harness.cards.units.price_decisions import (
     user_priced_parts,
 )
 from harness.cards.units.prices import open_prices
-from harness.pipeline.evidence.named_prices import named_prices
+from harness.pipeline.evidence.named_prices import prices_for_data
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
@@ -346,7 +346,7 @@ def user_prices(
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
     that search fixed (`prices_bound`), as the user's choice where they named those prices
-    (`harness.pipeline.evidence.named_prices.named_prices`). Words later than
+    (`harness.pipeline.evidence.named_prices.prices_for_data`). Words later than
     the user's pick for the part replace it, and a later pick stays. Prices at a base year Search served in place of the one named are a
     default: they replace a default held, and give way to the user's earlier choice, which is
     logged."""
@@ -355,7 +355,7 @@ def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any])
     held = spec_price_decision(state, spec_id) or {}
     wanted = unit.model_dump(mode="json", exclude_none=True)
     source = held.get("source")
-    named = named_prices()
+    named = prices_for_data()
     year = unit.base_year if named is not None and named.said.years else None
     if (
         named is not None

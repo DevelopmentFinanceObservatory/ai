@@ -52,7 +52,9 @@ the conversation once an answer has shown its figures (`harness.turn.slots.units
 A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
 keeps the currency its data was searched in, as a plan reading that data alone does,
 and takes the unit another fetch of its turn chose. Words
-that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
+that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A question about
+prices, a remark on the figures shown, and a denial that leaves no one kind choose none, and a
+denial of one kind chooses the other (`harness.pipeline.evidence.chosen_prices`). A division of
 money by money is read in current prices unless the user chose a unit or the conversation
 holds both amounts in one, and decides no prices for later reads. Amounts compared or added
 that cannot all be read in the plan's unit are read in current prices. A share of money is
