@@ -7,8 +7,8 @@ from harness.pipeline.evidence.spoken import PricesSaid
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan
 from harness.plan.state.slot import SessionState
-from harness.turn.price_gate import _words_for_all as asked_prices
 from harness.turn.price_gate import plan_money
+from harness.turn.price_gate import prices_asked as asked_prices
 from harness.turn.slots.units import held_currency_offers, price_decision
 from harness.wire.units import UnitChoice, UnitOffer, UnitPrices
 

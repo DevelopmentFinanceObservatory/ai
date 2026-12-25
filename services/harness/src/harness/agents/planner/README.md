@@ -60,7 +60,11 @@ figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). 
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
 reader hears why. The model writes the words of a search and the unit of a read, so prices they name count only
 where a message of the user names them too (`harness.pipeline.answer_digest.answer_digest`,
-`harness.turn.slots.units.prices_in_words`), and a base year only where it names that year. Prices
+`harness.turn.slots.units.prices_in_words`), and a base year only where it names that year. A pick
+and words are one order of the user's choices: the newest wins, each pick holding its place
+among the user's words (`harness.cards.units.price_decisions.decided`). Where an amount does not
+come in the prices named, the reader of a fetch hears which (`harness.turn.price_gate.lacked_prices`) and
+the figures follow the rest of this order. Prices
 only the model named find the data and are settled as if nobody named any: data found in constant
 prices takes the default base year over several years, in a fetch as in a plan, and a read with no
 reading is searched in its unit (`DatasetRequirement.search_unit`) and held to its currency alone. A read of a reading that states a unit, measure, code or
