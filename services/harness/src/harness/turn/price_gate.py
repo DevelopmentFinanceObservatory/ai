@@ -590,15 +590,16 @@ class _KeyUnit:
     @property
     def worded(self) -> UnitChoice | None:
         """The unit the question's words fixed for the part's unstated reads (`prices_bound`),
-        as "nominal GDP" does: the user's choice for this part alone."""
+        as "nominal GDP" does, for this part alone: the user's choice where their own message
+        named them, held as one (`harness.turn.slots.units.prices_in_words`), else a default."""
         bound = any(prices_bound(read.block) for read in self.unstated)
         return self.searched if bound and self.held in (None, self.searched) else None
 
     @property
     def picked(self) -> UnitChoice | None:
-        """The unit the user chose for the part's unstated reads: the one picked for it, or
-        the one the question's words fixed (`worded`)."""
-        return self.held if self.source == "user" else self.worded
+        """The unit the user chose for the part's unstated reads: picked for it, or named in
+        their message."""
+        return self.held if self.source == "user" else None
 
     @property
     def governing(self) -> list[UnitChoice]:
@@ -888,10 +889,12 @@ _READABLE = cast("ToolSurface", object())
 
 
 def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, ...]:
-    """A sentence for the reader where any of `money`, that of new figures, is in another unit
-    than the money shown last (`last_shown`)."""
-    shown = _followed(last_shown(state))
-    moved = [each for each in money if shown is not None and each.shown.unit != shown.unit]
+    """A sentence for the reader where any of `money`, that of new figures, is in none of the
+    units the money shown last was in (`last_shown`)."""
+    last = last_shown(state)
+    shown = _followed(last)
+    before = [each.unit for each in last]
+    moved = [each for each in money if each.shown.unit not in before]
     if shown is None or not moved:
         return ()
     currencies = held_currency_offers(state)
@@ -902,8 +905,8 @@ def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, 
 
     now = dict.fromkeys(words(each.shown.unit, each.part.block) for each in moved)
     figures = "These figures are" if len(moved) == len(money) else "Some of these figures are"
-    before = words(shown.unit, moved[0].part.block)
-    return (f"{figures} in {' and '.join(now)}, while the last ones shown were in {before}.",)
+    was = words(shown.unit, moved[0].part.block)
+    return (f"{figures} in {' and '.join(now)}, while the last ones shown were in {was}.",)
 
 
 def edited_money(
@@ -1184,9 +1187,11 @@ def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> No
     """Hold the part of `read` in `state`, the view of one card change, in the unit the
     change reads it in: as an edited plan starts from the plan's prices, the change starts from
     `own`, the unit the card draws, and only the user's choice for the part comes before it
-    (`_fetch_unit`)."""
+    (`_fetch_unit`). A decision whose unit cannot be read is left as it is, and
+    `serve_part` refuses by it."""
     held = part_unit(state, read, None)
-    if (held.decision or {}).get("source") == "user":
+    source = (held.decision or {}).get("source")
+    if source == "user" or (source == "default" and _unit(held.decision or {}) is None):
         return
     EDITED_PRICES_SLOT.write(state, {held.part.key: own.model_dump(mode="json")})
     if (unit := _fetch_unit(state, held)) is not None:
@@ -1261,6 +1266,15 @@ def _alone_in(entry: _KeyUnit, basis: _Basis, currencies: HeldCurrencies) -> lis
     return [constant, own] if constant is not None else [own]
 
 
+def _in_words(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
+    """The units the words of a search fixed for `entries` (`_KeyUnit.worded`), best first."""
+    units = [(entry.rank, unit) for entry in entries if (unit := entry.worded) is not None]
+    if not units:
+        return []
+    best = _prevailing(units)
+    return [best, *(unit for _, unit in units if unit != best)]
+
+
 def _shared(units: Sequence[UnitChoice | None]) -> list[UnitChoice]:
     """The one unit all of `units` are, or none."""
     first = units[0] if units else None
@@ -1322,6 +1336,7 @@ def _solved(
     operations hold to one unit (`_groups`) or divide (`_divisions`) are read in one:
 
     - the one unit the user chose for them, or a refusal;
+    - the unit the words of a search fixed for one of them (`_in_words`), else as below;
     - divided, the unit the conversation holds them all in already, else current prices.
       Amounts of one year in current prices divide exactly, while constant prices of one
       base year can come from different deflators, as aid's do from the provider's and debt
@@ -1370,6 +1385,8 @@ def _solved(
         if chosen:
             ((unit, read),) = chosen.values()
             ladder, beside = [unit], read.requirement.id
+        elif worded := _in_words(entries):
+            ladder = worded if divided else [*worded, basis.unit]
         elif divided:
             ladder = _shared([e.edited or e.held or _unopened(e) for e in entries])
         elif len(entries) > 1:
@@ -2453,7 +2470,7 @@ async def serve_part(
       after its retry, or a refusal naming the series,
       `harness.cards.units.series.SERIES_REFUSALS`), when no block is held to resolve one, or when
       the unit decided cannot be read. A new answer reads a `default` part no series
-      serves as searched, in current prices, saying so; a card change is refused.
+      serves in current prices, saying so, as a plan does; a card change is refused.
       Any other refusal of the series is the part's own, its code, fix and mode kept. A `default` result names the
       unit served.
     - `default_refused`: read as asked, the result saying why where it
@@ -2480,6 +2497,42 @@ async def serve_part(
     identity = held.part.key
     wanted = held.wanted
     currencies = held_currency_offers(state)
+
+    async def in_current(unit: UnitChoice, failed: _SeriesFailed) -> Gated | None:
+        """The read of the part in current prices, its result saying why it is not in `unit`,
+        its default, which `failed`; `None` where no current prices serve it either."""
+        own = served_unit(block) if block else None
+        if own is None or not block:
+            return None
+        refused = refused_entry(block, unit, failed.reason, currencies=currencies)
+        if own.prices is UnitPrices.CURRENT:
+            return await _as_asked(
+                args,
+                block,
+                {"unit_served": refused},
+                get_data=get_data,
+                answered_earlier=answered_earlier,
+                deadline=turn_time_left() if failed.fetched else None,
+            )
+        current = UnitChoice(currency=own.currency, prices=UnitPrices.CURRENT)
+        if current == unit:
+            return None
+        read = await _serve_series(
+            state,
+            part=part,
+            block=block,
+            unit=current,
+            args=args,
+            surface=surface,
+            get_data=get_data,
+            answered_earlier=answered_earlier,
+            block_of=block_of,
+        )
+        if isinstance(read, _SeriesFailed):
+            return None
+        told = {key: refused[key] for key in ("source", "reason")}
+        entry = {"unit_served": {**default_entry(block, current, currencies=currencies), **told}}
+        return Gated(read.args, None, entry, read.served, read.data, replayed=read.replayed)
 
     async def by_decision(  # noqa: PLR0911 -- one read per decision source
         decision: Mapping[str, Any],
@@ -2571,23 +2624,13 @@ async def serve_part(
                 # The series refused the scope, as the part would: the part's
                 # own refusal, the series named as the part where the model reads it.
                 return Gated(attempt.sent or args, None, entry, attempt.served, attempt.refused)
-            own = served_unit(block)
             if (
                 source == "default"
                 and decides
                 and not attempt.retryable
-                and own is not None
-                and own.prices is UnitPrices.CURRENT
+                and (found := await in_current(unit, attempt)) is not None
             ):
-                refused = refused_entry(block, unit, attempt.reason, currencies=currencies)
-                return await _as_asked(
-                    args,
-                    block,
-                    {"unit_served": refused},
-                    get_data=get_data,
-                    answered_earlier=answered_earlier,
-                    deadline=turn_time_left() if attempt.fetched else None,
-                )
+                return found
             return Gated(
                 args,
                 block,

@@ -343,33 +343,69 @@ def user_prices(
     )
 
 
-# A message that names a price basis, as "in current dollars", "in 2022 US dollars", "real
-# GDP" or "adjusted for inflation" do. A message it misses leaves the user's earlier choice.
+# The words a message names prices with, less a currency's own: "constant" and "nominal" alone,
+# "real", "current", "today's" or a year before what they price, as "in 2015 dollars", "at 2015
+# prices" and "today's money", and "prices of 2015".
+_BASIS: Final = r"(?:current|constant|real|nominal|today['\u2019]s|\d{4})"
 _NAMES_PRICES: Final = re.compile(
     r"\b(?:constant|nominal|deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
-    r"|real[ -](?:terms|value|gdp|us|dollars?|euros?|pounds?)"
-    r"|(?:current|today's|\d{4})[ -](?:us[ -]?)?"
-    r"(?:dollars?|usd|euros?|eur|pounds?|gbp|prices))\b"
-    r"|\b(?:current|real|\d{4}) (?:us ?)?[$€£]",
+    r"|(?:without|net of|excluding) inflation"
+    rf"|{_BASIS}[ -](?:prices?|money|terms|values?|gdp)|prices? (?:of|from|in) \d{{4}})\b"
+    rf"|\b{_BASIS} (?:u\.?s\.? ?)?[$\u20ac\u00a3]",
     re.IGNORECASE,
 )
+_CURRENCY_WORDS: Final = ("dollar", "euro", "pound", "yen")
+
+
+def _names_prices(state: SessionState, message: str) -> bool:
+    """Whether `message`, the user's own, names a price basis, as "in current U.S. dollars" or
+    "real GDP" do. A currency is one of `_CURRENCY_WORDS`, a noun or code dfo-apis lists for a
+    dataset of the conversation (`held_currency_offers`), or "USD", "EUR" or "GBP"."""
+    if _NAMES_PRICES.search(message):
+        return True
+    held = [each for of in held_currency_offers(state).values() for each in of.values()]
+    nouns = {*_CURRENCY_WORDS, *(option.label.split()[-1].rstrip("s") for option in held)}
+    codes = {"USD", "EUR", "GBP", *(option.id for option in held)}
+    named = "|".join(map(re.escape, sorted(noun for noun in nouns if noun)))
+    coded = "|".join(map(re.escape, sorted(codes)))
+    # One or two words may stand between, as in "current Canadian dollars".
+    return bool(
+        re.search(rf"\b{_BASIS}[ -](?:[\w.]+[ -]){{0,2}}(?:{named})s?\b", message, re.IGNORECASE)
+        or re.search(rf"\b(?i:{_BASIS})[ -](?:{coded})\b", message)
+    )
 
 
 def prices_in_words(state: SessionState, spec_id: str, block: Mapping[str, Any]) -> None:
     """Hold the part `spec_id`, whose block a search just answered, in the prices the words of
-    that search fixed (`prices_bound`), where the conversation holds it in others: the user's
-    newest words are their choice. The model writes a search, so it replaces a unit the user
-    chose only where the user's own message names prices (`_NAMES_PRICES`). A part held in none
-    keeps none, since its block says it."""
+    that search fixed (`prices_bound`), as the user's choice where their own message names
+    prices (`_names_prices`), whatever the conversation held it in. The model writes a search,
+    so prices only its words name are a default: they replace a default held, and give way to
+    the user's earlier choice, which is logged."""
     if not prices_bound(block) or (unit := served_unit(block)) is None:
         return
-    held = spec_price_decision(state, spec_id)
+    held = spec_price_decision(state, spec_id) or {}
     wanted = unit.model_dump(mode="json", exclude_none=True)
-    if held is None or held.get("source") not in ("user", "default") or held["unit"] == wanted:
+    source = held.get("source")
+    if _names_prices(state, current_user_message.get() or ""):
+        if source != "user" or held["unit"] != wanted:
+            user_prices(state, [spec_id], wanted)
         return
-    if held["source"] == "user" and not _NAMES_PRICES.search(current_user_message.get() or ""):
-        return
-    user_prices(state, [spec_id], wanted)
+    if source == "user" and held["unit"] != wanted:
+        logger.info(
+            "the prices of a search of %s are set aside for the user's earlier choice",
+            spec_id,
+            extra={"spec_id": spec_id, "asked": wanted, "kept": held["unit"]},
+        )
+    elif source == "default" and held["unit"] != wanted:
+        for key in price_keys(state, [spec_id]):
+            _replace_default(state, key, wanted)
+
+
+def _replace_default(state: SessionState, key: str, unit: HeldUnit) -> None:
+    """Hold the part `key` in `unit` by default, in place of the default held."""
+    held = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
+    others = {part: each for part, each in held.items() if part != key}
+    ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(state, {**others, key: decided(unit, source="default")})
 
 
 def user_priced(
@@ -483,6 +519,25 @@ class PartMoney(NamedTuple):
     shown: ShownMoney
 
 
+def money_items(money: Iterable[PartMoney]) -> list[dict[str, Any]]:
+    """`money` as JSON, each with the key of its part, for `items_money`."""
+    return [
+        {
+            "part": {"key": part.key, "spec_id": part.spec_id},
+            "shown": shown.model_dump(mode="json", exclude_none=True),
+        }
+        for part, shown in money
+    ]
+
+
+def items_money(items: Iterable[Mapping[str, Any]]) -> list[PartMoney]:
+    """The money `items` (`money_items`) hold, its parts with no block."""
+    return [
+        PartMoney(Part(**each["part"], block=None), ShownMoney.model_validate(each["shown"]))
+        for each in items
+    ]
+
+
 def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
     """Record `money` as shown this turn (`ORCHESTRATOR_MONEY_SHOWN_KEY`), and its parts as
     no longer unshown (`hold_unshown`)."""
@@ -493,6 +548,15 @@ def show_money(state: SessionState, money: Sequence[PartMoney]) -> None:
     seen = {each.part.key for each in money}
     if seen.intersection(unshown):
         ORCHESTRATOR_UNSHOWN_PRICES_SLOT.write(state, [key for key in unshown if key not in seen])
+
+
+def keep_shown_defaults(state: SessionState, money: Iterable[PartMoney]) -> None:
+    """Hold each part of `money`, that of a run an earlier turn's plan left unfinished, in the
+    unit shown, by default where no decision is held: that turn showed no figures of the plan
+    and kept none of its defaults (`hold_unshown`)."""
+    for part, shown in money:
+        if not shown.by_default:
+            decide_price(state, part.key, decided(shown.unit, source="default"), part.spec_id)
 
 
 def hold_unshown(state: SessionState, parts: Sequence[str]) -> None:

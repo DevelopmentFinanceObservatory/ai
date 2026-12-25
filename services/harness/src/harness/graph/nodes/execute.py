@@ -85,6 +85,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
 )
 from harness.turn.slots.searches import readable_plan
+from harness.turn.slots.units import money_items
 
 logger = logging.getLogger(__name__)
 
@@ -301,14 +302,15 @@ def _kept_asks(
     plan: PlannerPlan,
     revision: str,
     reasons: Mapping[int, str],
+    state: SessionState,
     moved: Sequence[str] = (),
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
     executed (`plan_revision`), whose steps the step ids name, per answering
     step its id, tool, frame ref, store ref, digest and list lines, the sentences on prices
-    the plan `moved` (`PRICES_MOVED_SLOT`) and the notes on how
-    those frames were computed (`answer_notes`: family totals and keys left
+    the plan `moved` (`PRICES_MOVED_SLOT`), the money they are in (`plan_money`) and the
+    notes on how those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
     its reason (`reasons`, `ask_rows`), as `_ask_status` reports it. A plan call's asks are fixed
     (`plan_start`), so an ask's number names the same ask in every plan the
@@ -317,6 +319,7 @@ def _kept_asks(
     records = {record.step_id: record for record in presentable_steps(outcome)}
     rows = steps_.ask_rows(plan, reasons)
     kept = dict(kept or {})
+    terminal = plan.translation.terminal if plan.translation is not None else ()
     for number in _computed_asks(plan, answers):
         row = rows[number]
         steps = cast("list[str]", row["answered_by"])
@@ -339,6 +342,9 @@ def _kept_asks(
                 *moved,
                 *answer_notes(tool_surface, outcome, plan=plan, terminals=steps),
             ],
+            "money": money_items(
+                plan_money(state, plan, [step for step in terminal if step not in steps])
+            ),
         }
         if row["declined"] is not None:
             kept[str(number)]["not_computed"] = {
@@ -716,6 +722,7 @@ def execute_node(
                     plan=finished,
                     revision=revision,
                     reasons=DECLINE_REASONS_SLOT.read(ctx.state),
+                    state=ctx.state,
                     moved=moved,
                 ),
             )

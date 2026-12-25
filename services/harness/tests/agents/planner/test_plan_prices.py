@@ -94,12 +94,14 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import (
     PRICE_SERIES_KEY,
+    PartRead,
     PartUnit,
     UnitNotServed,
     Unread,
     _PlanRead,
     _series_source,
     _Why,
+    hold_edited_unit,
     moved_prices,
     plan_money,
 )
@@ -114,6 +116,7 @@ from harness.turn.slots.units import (
     ShownMoney,
     definitions_on_record,
     keep_price_decision,
+    keep_shown_defaults,
     last_money,
     price_decision,
     price_decision_order,
@@ -1413,19 +1416,110 @@ async def test_a_default_not_served_over_new_years_gives_way_to_current_prices(
         ("Show US aid again", False),
         ("What are current food prices and inflation?", False),
         (None, False),
+        ("in current U.S. dollars", True),
+        ("in today\u2019s dollars", True),
+        ("in today's money", True),
+        ("at the current price", True),
+        ("in current-price terms", True),
+        ("in prices of 2015", True),
+        ("at 2015 prices", True),
+        ("in current US$", True),
+        ("in current Canadian dollars", True),
+        ("in current Kenyan shillings", True),
+        ("in 2015 KES", True),
+        ("aid to Kenya in 2015 top donors", False),
+        ("what the current government spends", False),
     ],
 )
 async def test_a_search_replaces_the_users_pick_only_where_their_message_names_prices(
-    message: str | None, taken: bool
+    message: str | None, taken: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     turn = await _conversation(_asked_in(_US))
-    turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"price_decisions": {_key(_US): _BY_USER}}
+    turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
+        "price_decisions": {_key(_US): _BY_USER},
+        "currencies": {"spec_other": [{"id": "KES", "label": "Kenyan shillings"}]},
+    }
     searched = OrchestratorCall(state=turn.state, turn_id="turn-2")
-    with user_message(message):
+    with user_message(message), caplog.at_level("INFO", logger="harness.turn.slots.units"):
         await turn.tools["search"](searched, [{"variable": "US total ODA in current US dollars"}])
 
     held = _CURRENT_CHOICE if taken else _CONSTANT_2022
     assert _decision_unit(turn.state, _US) == ("user", held)
+    logged = [record.getMessage() for record in caplog.records if hasattr(record, "kept")]
+    assert len(logged) == (not taken)
+    assert not any(message and message in line for line in logged)
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["by-the-user", "by-the-search"])
+async def test_prices_only_a_search_named_give_way_where_an_amount_lacks_them(
+    named: bool,
+) -> None:
+    """The search fixed constant 2022 prices for US aid, which French aid does not have."""
+    asked, french = _asked_in(_in_unit(_US, _CONSTANT_2022)), _without_price_bases(_FR)
+    with user_message("US aid in constant 2022 dollars" if named else "US and French aid"):
+        conversation = await _conversation(asked, french)
+    held = (_decision_of(conversation.state, asked) or {}).get("source")
+    assert held == ("user" if named else None)
+    if named:
+        conversation.translation.refused_donor = "FRA"
+        conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+
+    answer = await conversation.propose(
+        [_dataset(pin=asked.id), _fr(french), _sum("both", "us_oda", "fr_oda")],
+        translated=not named,
+    )
+
+    if named:
+        assert answer["translation"]["stop_code"] == "unit_not_served"
+    else:
+        read = [
+            _unit_requested(conversation.identity(conversation.retrieved(name)))
+            for name in ("us_oda", "fr_oda")
+        ]
+        assert [unit or _SERVED_CURRENT for unit in read] == [_SERVED_CURRENT] * 2
+
+
+async def test_a_fetch_of_data_found_in_constant_prices_falls_back_to_current_ones() -> None:
+    """The part is held in constant 2024 prices by default and searched in constant 2022."""
+    found = _in_unit(_US, _CONSTANT_2022)
+    conversation = await _conversation(found)
+    _decide(conversation.state, found, _BY_DEFAULT)
+    search = conversation.fetch_search
+    search.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    search.refuses = lambda definition: "2024" in json.dumps(definition.get("unit"))
+    call = OrchestratorCall(state=conversation.state, turn_id="turn-1")
+
+    read = await conversation.tools["fetch"](found.id, call, edit=fetch_edit(_TREND))
+
+    assert read["unit_served"]["unit"] == _SERVED_CURRENT
+    assert read["unit_served"]["source"] == "default_refused"
+    assert read["unit_served"]["reason"]
+
+
+async def test_a_plan_a_later_turn_finishes_keeps_its_default_prices() -> None:
+    conversation = await _conversation(_US)
+    await conversation.propose([_dataset(), _totals()])
+    turn = ConversationState(conversation_id="c1")
+    later = _next_turn(turn, conversation.state, 2)
+    assert _decision_of(later.state, _US) is None
+
+    money = plan_money(conversation.state, conversation.plan, ())
+    show_money(later.state, money)
+    keep_shown_defaults(later.state, money)
+    keep_turn_records(turn, later.state)
+
+    assert turn.turn.price_decisions[_key(_US)]["source"] == "default"
+
+
+async def test_a_card_change_leaves_a_default_it_cannot_read_to_be_refused() -> None:
+    conversation = await _conversation(_US)
+    unread = {"source": "default", "unit": {"currency": "USD", "prices": "real"}}
+    _decide(conversation.state, _US, unread)
+
+    read = PartRead(_US.id, block=spec_block_view(_US.part))
+    hold_edited_unit(conversation.state, read, _CURRENT_CHOICE)
+
+    assert _decision_of(conversation.state, _US) == unread
 
 
 async def test_a_decision_replaced_in_a_turn_is_its_latest() -> None:
@@ -1573,6 +1667,22 @@ def _after(conversation: _Conversation, *units: Mapping[str, Any]) -> None:
             None,
             _CONSTANT_2024,
             id="a-turn-in-both",
+        ),
+        pytest.param(
+            [_CONSTANT_2024, _SERVED_CURRENT],
+            _YEAR,
+            _without_price_bases(_UK),
+            None,
+            _SERVED_CURRENT,
+            id="a-turn-in-both-and-a-read-lacks-one",
+        ),
+        pytest.param(
+            [_IN_2022],
+            _YEAR,
+            _UK,
+            None,
+            _IN_2022,
+            id="a-base-year-the-user-named-holds-for-the-next-countrys-aid",
         ),
     ],
 )

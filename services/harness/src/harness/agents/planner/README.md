@@ -51,9 +51,10 @@ holds both amounts in one, and decides no prices for later reads. Amounts compar
 that cannot all be read in the plan's unit are read in current prices. An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
-reader hears why. The words of a later search replace it only where the user's own message names
-prices (`harness.turn.slots.units.prices_in_words`). A read of a reading that states a unit, measure, code or source goes back
-only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
+reader hears why. Prices the words of a search fix are the user's choice where the user's own
+message names prices (`harness.turn.slots.units.prices_in_words`), and otherwise a default,
+which gives way to current prices. A read of a reading that states a unit, measure, code or
+source goes back only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,
 the name every proposal is stored and admitted under

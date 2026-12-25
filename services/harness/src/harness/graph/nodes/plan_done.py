@@ -63,7 +63,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
-from harness.turn.slots.units import own_block, record_user_priced, show_money, unit_defaults
+from harness.turn.slots.units import (
+    items_money,
+    own_block,
+    record_user_priced,
+    show_money,
+    unit_defaults,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1107,6 +1113,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             """Ask `number` as an earlier run of this plan call computed it,
             from its kept frames, adding their summaries and notes."""
             entry = kept[str(number)]
+            show_money(ctx.state, items_money(entry.get("money") or ()))
             hand_back.summaries.extend(
                 StepSummary.of(step) for step in entry["steps"] if step["digest"]
             )
