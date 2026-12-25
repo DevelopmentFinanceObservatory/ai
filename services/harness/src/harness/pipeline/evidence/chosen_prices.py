@@ -27,8 +27,13 @@ NO_PRICES: Final = PricesSaid(current=False, constant=False, years=frozenset())
 
 _I: Final = re.IGNORECASE
 _NT: Final = r"n['\u2019]?t"
-# The full stop of "U.S." ends no sentence.
-_SENTENCE: Final = re.compile(r"(?:(?<!\b[A-Za-z])[.]|[?!;\n])(?=\s|$)")
+# The full stop of "U.S." ends no sentence. A request ends the remark before it, as in "that's in
+# constant prices, I asked for current ones".
+_SENTENCE: Final = re.compile(
+    r"(?:(?<!\b[A-Za-z])[.]|[?!;\n])(?=\s|$)"
+    r"|(?:,|(?=\s(?:but|and)\s))(?=\s+(?:(?:but|and)\s+)?(?:i (?:want|need|asked)|please (?!$)|use\b))",
+    _I,
+)
 
 # The figures an answer holds, whatever they measure, and the words that point at them.
 _SHOWN: Final = (
@@ -53,6 +58,7 @@ _ABOUT_PRICES: Final = re.compile(
     rf"|^\W*(?:so |and |but )?(?:has|have) {_THESE}{{1,3}}been\b"
     rf"|^\W*(?:so |and |but )?(?:do|does|did|has|have)(?:{_NT}| not)? you\b"
     rf"|^\W*(?:so |and |but )?{_THESE}{{1,3}}(?:is|are|was|were|seems?|looks?)(?:{_NT}| not)?\b"
+    rf"|^\W*(?:so |and |but )?(?:it|that|they)['\u2019](?:s|re) (?:not )?(?:in )?(?:{_KIND}|\d{{4}})\b"
     r"|^\W*(?:so |and |but )?you (?!should|can|could|must|need|may)\b"
     r"|\bif\b(?! possible)|\bwhether\b",
     _I,
