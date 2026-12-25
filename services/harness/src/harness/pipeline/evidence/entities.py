@@ -313,9 +313,13 @@ def _binds_group(
 ) -> bool:
     """Whether the refs `bound` for one entity are `group`: its own ref, total or registry id,
     or exactly the parties `source` binds on its role column, whole or less the first ref.
+    A set read as its published total binds that total alone, so other parties on the
+    column are those of a set beside it.
     """
     if {group.ref, group.total, group.group_id} & set(bound):
         return True
+    if group.total is not None:
+        return False
     parties = {one.ref for one in source.entities if one.role == group.role}
     return bool(parties) and parties in (set(bound), set(bound[1:]))
 

@@ -1141,7 +1141,7 @@ async def test_search_returns_a_refusal_as_an_error_and_stops_at_its_budget():
     spent = await tools["search"](ctx, [{"variable": "x"}])
 
     assert "limit" in spent["error"]
-    assert texts_.ASK_AGAIN in spent["error"]
+    assert texts_.ASK_AGAIN not in spent["error"]
     assert _stated(spent) == (HarnessCode.TOOL_BUDGET_SPENT, "do_not_retry")
 
 

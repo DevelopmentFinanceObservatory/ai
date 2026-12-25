@@ -181,7 +181,7 @@ from harness.plan.search.dataset_edit import (
     edited_answer,
     ready_edit,
 )
-from harness.plan.search.envelope import readable_source, with_switched_names
+from harness.plan.search.envelope import paired_sets, readable_source, with_switched_names
 from harness.plan.search.scope_choices import (
     mark_planner_axes,
     planner_axes,
@@ -719,15 +719,14 @@ def _keep_names(digest: dict[str, Any], *, origin: Mapping[str, Any] | None) -> 
 
 def _relabelled(origin: Mapping[str, Any], block: Mapping[str, Any]) -> dict[str, str]:
     """The label of each named set `block`, a switched dataset's, states, by the label
-    `origin`'s block gives the set on the same role column, where the two differ."""
+    `origin`'s block gives the same set (`paired_sets`), where the two differ."""
     before, after = readable_source(origin), readable_source(block)
     if before is None or after is None:
         return {}
-    labels = {group.role: group.label for group in after.groups}
     return {
-        group.label: label
-        for group in before.groups
-        if (label := labels.get(group.role)) is not None and label != group.label
+        old.label: new.label
+        for old, new in paired_sets(before.groups, after.groups)
+        if new is not None and new.label != old.label
     }
 
 
