@@ -32,6 +32,7 @@ from harness.cards.plan_card.sentence_tables import (
     STOP_REASONS,
     STOP_SENTENCES,
     UNITS_APART,
+    UNSPLIT_SECTOR,
     FailureClass,
     PlanWords,
     StopCode,
@@ -122,7 +123,8 @@ _VERB = re.compile(
 
 
 @pytest.mark.parametrize(
-    "cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values(), ONE_SECTOR, UNITS_APART]
+    "cause",
+    [*GAP_REASONS.values(), *DECLINE_REASONS.values(), ONE_SECTOR, UNSPLIT_SECTOR, UNITS_APART],
 )
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
     """A reason with no verb of its own ("no data for a series it needs") reads as broken

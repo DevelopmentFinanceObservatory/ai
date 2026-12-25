@@ -26,7 +26,12 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     opened_role,
 )
-from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level, leaf_code
+from harness.plan.search.breakdowns import (
+    BREAKDOWN_CODE_SYSTEMS,
+    breakdown_level,
+    leaf_code,
+    unsplit_code,
+)
 from harness.plan.search.families import (
     UnreadSlotBindingError,
     bound_codes,
@@ -329,8 +334,8 @@ class CoverageChecks(BuildBase):
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
         """Report a breakdown by a code system the source's family does not vary along,
-        of a source naming one code with none below it, or one whose level the named
-        codes' paths do not settle.
+        of a source naming one code with none below it or with all its amounts under
+        one code, or one whose level the named codes' paths do not settle.
 
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
@@ -350,6 +355,12 @@ class CoverageChecks(BuildBase):
             detail = (
                 f"it holds one {requirement.breakdown.dimension.value}, {code}, and the "
                 "code system has none below it"
+            )
+        elif (code := unsplit_code(requirement.breakdown.dimension, source)) is not None:
+            issue = CompileIssueCode.SECTOR_UNSPLIT
+            detail = (
+                f"{code} has {requirement.breakdown.dimension.value}s below it, and all the "
+                "source's amounts sit under one code"
             )
         elif not varies_along(source, code_system):
             detail = (

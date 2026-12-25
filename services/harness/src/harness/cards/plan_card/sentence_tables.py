@@ -22,6 +22,7 @@ from harness.plan.state.plan_slots import (
     MAX_PLAN_ROUNDS,
     ONE_SECTOR_REASON,
     UNITS_APART_REASON,
+    UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
 )
 
@@ -57,6 +58,9 @@ _NO_CALCULATION = "the system has no calculation that does this"
 # Why an ask by sector has no answer where its data holds one sector, and the code system has
 # none below it (`ONE_SECTOR_REASON`).
 ONE_SECTOR = "the source's sector list has no smaller sectors below that one"
+# Why it has none where the sector has smaller ones and its data states one code for every
+# amount (`UNSPLIT_SECTOR_REASON`).
+UNSPLIT_SECTOR = "that sector has smaller sectors, but this data does not tell them apart"
 # Why an ask has no answer where its figures cannot be had in one unit (`UNITS_APART_REASON`).
 UNITS_APART = "the figures it needs are not all in the same prices, and current prices may work"
 _OVER_COMBINED = "the system cannot calculate further on a comparison or a combined table"
@@ -137,6 +141,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "the dataset found holds the group as one figure and none of its members"
     ),
     CompileIssueCode.SECTOR_UNDIVIDED: ONE_SECTOR,
+    CompileIssueCode.SECTOR_UNSPLIT: UNSPLIT_SECTOR,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "the dataset found does not list the countries the question asks for"
     ),
@@ -248,6 +253,8 @@ def decline_reason(code: UnsupportedOperation, reason: str | None = None) -> str
         return DECLINE_REASONS[code]
     if reason == ONE_SECTOR_REASON:
         return ONE_SECTOR
+    if reason == UNSPLIT_SECTOR_REASON:
+        return UNSPLIT_SECTOR
     if reason == UNITS_APART_REASON:
         return UNITS_APART
     if reason != UNSTATED_REASON:

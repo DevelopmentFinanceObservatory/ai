@@ -169,6 +169,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT
             | CompileIssueCode.MEMBERS_NOT_READ
             | CompileIssueCode.SECTOR_UNDIVIDED
+            | CompileIssueCode.SECTOR_UNSPLIT
             | CompileIssueCode.COUNTRY_NOT_LISTED
             | CompileIssueCode.WINDOW_OUTSIDE_PERIOD
             | CompileIssueCode.ROLLING_NEEDS_OPEN_PERIOD
@@ -219,6 +220,11 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             assert_never(code)
 
 
+# The repair of a breakdown by sector of a source that has no sectors to list.
+_TOTAL_WHOLE = (
+    "leave `breakdown` out of the dataset requirement and total it whole, and decline an ask "
+    "for its sectors"
+)
 # What the planner may change for each `IssueResolution.REPAIR` code. The
 # issue's own reason says what was found.
 _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
@@ -261,10 +267,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "the name stands for every member of a party, as World does for countries, name no "
         "entity on that side and state the party in `across`"
     ),
-    CompileIssueCode.SECTOR_UNDIVIDED: (
-        "leave `breakdown` out of the dataset requirement and total it whole, and decline an "
-        "ask for its sectors"
-    ),
+    CompileIssueCode.SECTOR_UNDIVIDED: _TOTAL_WHOLE,
+    CompileIssueCode.SECTOR_UNSPLIT: _TOTAL_WHOLE,
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "state the party receiving the flow, such as 'recipient', in the dataset "
         "requirement's `across`, or pin a source that holds it; where the ask is about the "

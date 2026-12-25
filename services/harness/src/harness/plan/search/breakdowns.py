@@ -5,7 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from harness.plan.search.families import UnreadSlotBindingError, bound_codes
+from harness.plan.search.families import (
+    UnreadSlotBindingError,
+    bound_codes,
+    is_family,
+    varies_along,
+)
 from harness.plan.terms.records import Breakdown, BreakdownDimension
 from harness.plan.terms.workflow import SelectedSource
 
@@ -32,6 +37,30 @@ def leaf_code(dimension: BreakdownDimension, source: SelectedSource) -> str | No
     except UnreadSlotBindingError:
         return None
     return codes[0] if len(codes) == 1 and codes[0] in source.leaf_codes else None
+
+
+def unsplit_code(dimension: BreakdownDimension, source: SelectedSource) -> str | None:
+    """The one code of `dimension`'s code system that `source`'s definition names, where the
+    graph holds codes below it and `source` shows that all its amounts sit under one code: it
+    holds one StatVar (`is_family`), or its slot admits one code (`SelectedSource.slot_codes`).
+    Its total then has no parts. `None` for any other source.
+
+    A list of axes without the system's shows nothing. A stored part can predate the listing of
+    axes the definition binds (`OpenAxis.bound`), and reads as one whose StatVars share a code.
+    `None` too where the hierarchy read recorded no path for the code, and where the definition
+    binds a slot in a form no reader reads."""
+    code_system = BREAKDOWN_CODE_SYSTEMS[dimension]
+    try:
+        codes = bound_codes(source, code_system)
+    except UnreadSlotBindingError:
+        return None
+    if len(codes) != 1 or varies_along(source, code_system):
+        return None
+    admitted = (source.slot_codes or {}).get(code_system)
+    if is_family(source) and (admitted is None or len(admitted) != 1):
+        return None
+    [code] = codes
+    return code if source.code_paths.get(code) and code not in source.leaf_codes else None
 
 
 def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
