@@ -722,9 +722,9 @@ async def test_a_plan_retrieves_a_trend_part_in_the_unit_its_fetch_decided(
 async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
     """The fetch read the part over the years its block holds, 2010 to 2023,
     and kept the series' block. A plan over those years retrieves that
-    series with no call to data-mcp, pinned as the dataset on record it is:
-    no copy is recorded, the plan as the planner states it pins the series,
-    and an amendment carrying the requirement keeps it."""
+    series with no call to data-mcp, as a copy of the part: the plan as the
+    planner states it pins the part, and an amendment carrying the
+    requirement keeps the series."""
     found_years = {"window": {"kind": "range", "start_year": 2010, "end_year": 2023}}
     conversation = await _conversation(_US, fetches={_US_TOTAL_ID: found_years})
     (series,) = conversation.fetch_search.stored
@@ -734,11 +734,11 @@ async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
     assert conversation.retrieved("us_oda") == series
     assert conversation.translation.posted == []
     assert conversation.translation.searched == 0
-    assert series not in WINDOWED_PINS_SLOT.read(conversation.state)
+    assert series in WINDOWED_PINS_SLOT.read(conversation.state)
     stated = statement(
         conversation.plan, to_origin=windowed_origins(conversation.state), alignments={}
     )
-    assert stated.requirement("us_oda").source_spec_id == series  # type: ignore[union-attr]
+    assert stated.requirement("us_oda").source_spec_id == _US_TOTAL_ID  # type: ignore[union-attr]
 
     await conversation.propose(
         [_totals(reduction=Reduction.MEAN)], amends_version=answer["version"]
@@ -812,9 +812,10 @@ async def test_a_pin_its_own_search_confirms_reads_the_decided_unit(
     assert _unit_requested(retrieved) == _CONSTANT_2024
     assert retrieved["window"] == _window(_FOUND_YEARS)
     # The series over the years Search found the part over is the one the
-    # fetch read through its window copy, a dataset on record, pinned as itself.
+    # fetch read through its window copy, and the plan states the part it serves.
     (series,) = stored_copies(conversation.fetch_search)
-    assert conversation.stated_pin("us_oda") == series
+    assert conversation.retrieved("us_oda") == series
+    assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
 
 
 async def test_a_part_with_no_held_block_reads_its_decision_by_the_found_identity() -> None:
@@ -2697,8 +2698,7 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
         {"spec_id": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
     ]
     assert not isinstance(moved, UnitNotServed)
-    source, served, on_record = moved
-    assert not on_record
+    source, served = moved
     assert source.spec_id == served.spec_id == stored
     assert served.edit == {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
 
@@ -2807,6 +2807,58 @@ async def test_an_edited_plan_keeps_stating_the_dataset_its_priced_copy_was_made
 
         assert conversation.retrieved("us_oda") == copy
         assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
+
+
+async def test_a_plan_over_the_years_a_fetch_read_states_the_dataset_the_planner_chose() -> None:
+    """A fetch served the part's constant-price series over the years the plan reads. The
+    plan retrieves that series and states the dataset the planner chose, so an edit to
+    other years reads it with no search of the translation's own."""
+    found_years = {"window": {"kind": "range", "start_year": 2010, "end_year": 2023}}
+    conversation = await _conversation(_US, fetches={_US_TOTAL_ID: found_years})
+    (series,) = conversation.fetch_search.stored
+
+    await conversation.propose([_dataset(period=Period(start=2010, end=2023)), _totals()])
+
+    assert conversation.retrieved("us_oda") == series
+    stated = conversation.stated_pin("us_oda")
+    assert stated == _US_TOTAL_ID
+
+    await _edit(conversation, [_dataset(period=_OTHER_YEARS, pin=stated), _totals()])
+
+    retrieved = conversation.identity(conversation.retrieved("us_oda"))
+    assert retrieved["window"] == _window(_OTHER_YEARS)
+    assert _unit_requested(retrieved) == _CONSTANT_2024
+    assert conversation.stated_pin("us_oda") == _US_TOTAL_ID
+    assert conversation.translation.searched == 0
+
+
+async def test_a_plan_stating_a_dataset_and_its_priced_series_states_the_series_for_both() -> None:
+    """An earlier turn served the series for its dataset, a search of this turn found the
+    series, and the plan states each. Both requirements retrieve the series, whose one pin
+    is the dataset the second states."""
+    conversation = await _conversation(_US)
+    await conversation.propose([_dataset(), _totals()])
+    series = conversation.retrieved("us_oda")
+    shown = PIN_SOURCES_SLOT.read(conversation.state)[_US_TOTAL_ID]
+    later = _next_turn(ConversationState(conversation_id="c1"), conversation.state, 2)
+    conversation.planner.state = later.state
+    block = own_block(later.state, series)
+    assert block is not None
+    found = PinSource(
+        provenance_ref=_DAC1_SOURCE["node"],
+        block=dict(block),
+        answer=dict(block[ANSWER_ENTRY_KEY]),
+        definition=dict(conversation.identity(series)),
+        settled=True,
+    )
+    PIN_SOURCES_SLOT.write(later.state, {_US_TOTAL_ID: shown, series: found})
+    both = [_dataset(), _dataset(pin=series, requirement_id="us_constant"), _totals()]
+
+    await conversation.propose(both)
+
+    for requirement_id in ("us_oda", "us_constant"):
+        assert conversation.requirement(requirement_id).source_spec_id == series
+        assert conversation.stated_pin(requirement_id) == series
 
 
 async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
