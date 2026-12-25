@@ -7,6 +7,11 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from harness.pipeline.window_copy import EDIT_ARG
+from harness.plan.model.plan import plan_revision
+from harness.plan.shapes.latest_years import fetched_latest_years, result_latest_years
+from harness.plan.state.held_plan import load_plan
+from harness.plan.state.plan_slots import windowed_origins
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
     FRAME_PLAN_REVISION,
@@ -81,6 +86,8 @@ def register_frames(
     hands the card it draws on the frame (`frame_plan_ref`). The entry is
     stored with the turn's state, so a card drawn after a replan carries the
     frame forward, or after a restart, names the plan step it came from.
+    An entry whose rows are the latest years a plan counts keeps how many, as its
+    `latest_years` (`_latest_years`), which `make_charts` draws.
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.
 
@@ -107,6 +114,9 @@ def register_frames(
         if plan_steps and frame_id in plan_steps:
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
+        step = (plan_steps or {}).get(frame_id)
+        if (years := _latest_years(state, step=step, fetch_args=fetch_args)) is not None:
+            frames[frame_id]["latest_years"] = years
         entries.append({"frame": frame_id, "view": view})
     ORCHESTRATOR_FRAMES_SLOT.write(state, frames)
     calls = ORCHESTRATOR_CALLS_SLOT.read(state)
@@ -115,6 +125,29 @@ def register_frames(
             state, {tool: count for tool, count in calls.items() if tool != "make_charts_failed"}
         )
     return entries
+
+
+def _latest_years(
+    state: SessionState, *, step: PlanStepRef | None, fetch_args: Mapping[str, Any] | None
+) -> int | None:
+    """How many latest years the plan `state` holds counts for a frame: those of the plan's
+    step `step` it is the result of, or those the plan reads of the dataset `fetch_args`
+    fetched from the first of them on, with no last year. `None` for any other frame."""
+    edit = ((fetch_args or {}).get(EDIT_ARG) or {}).get("set") or {}
+    window = edit.get("window") or {}
+    first_year = window.get("from") if window.get("to") is None else None
+    if (step is None and first_year is None) or (plan := load_plan(state)) is None:
+        return None
+    if step is not None:
+        ran = plan_revision(plan) == step.revision
+        return result_latest_years(plan, step.step_id) if ran else None
+    assert first_year is not None
+    return fetched_latest_years(
+        plan,
+        spec_id=str((fetch_args or {}).get("spec_id")),
+        first_year=int(first_year),
+        origins=windowed_origins(state),
+    )
 
 
 def frame_plan_ref(entry: Mapping[str, Any]) -> PlanStepRef | None:

@@ -59,6 +59,7 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    drawn_at_one,
     frame_reads_once,
     frame_work,
     kinds_known,
@@ -401,18 +402,42 @@ def _unchanged_intent(intent: Mapping[str, Any], decided: ChartIntent) -> dict[s
     return unchanged
 
 
-def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
+def _latest_periods(chart: Chart, select: Mapping[str, Any], held: int | None) -> int | None:
+    """How many latest periods `chart` draws: the `held` latest years its plan counts, where
+    it draws every period of the frame, whatever number the chart states; else the chart's
+    own. A chart that draws one period (`drawn_at_one`), and a bar chart whose select is
+    yet to be written, take none from the plan, since the period they state is one year."""
+    if held is None or not isinstance(select, Mapping):
+        return chart.latest_periods
+    unwritten = chart.type == "bar_chart" and not select
+    if unwritten or drawn_at_one(chart.type, select):
+        return chart.latest_periods
+    if chart.latest_periods != held:
+        logger.info(
+            "make_charts: drew the plan's %d latest years on a %s that asked for %s",
+            held,
+            chart.type,
+            chart.latest_periods,
+        )
+    return held
+
+
+def _chart_request(
+    chart: Chart, select: dict[str, Any], *, latest_years: int | None = None
+) -> ChartRequest:
     """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
-    states no window of fixed periods: its `latest_periods` is the window of that
-    many periods counted from the latest (`latest_window`). A stat card asks for
+    states no window of fixed periods: its window is the periods it draws counted from the
+    latest (`_latest_periods`, `latest_window`), `latest_years` being those the frame's plan
+    counts. A stat card asks for
     DFO's default change (`new_headline_change`), as `/mcp`'s headline does. One on
     a frame whose change a plan computed as a frame of its own is written without
     it (`make_charts`' `change_drawn`)."""
     headline = chart.type == "stat_card"
+    periods = _latest_periods(chart, select, latest_years)
     return ChartRequest(
         type=chart.type,
         select=select,
-        window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
+        window=None if periods is None else latest_window(periods),
         order=Order("descending") if chart.order_by_value else None,
         change=new_headline_change(None) if headline else None,
     )
@@ -1055,7 +1080,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     )
                     continue
                 own = select
-                request = _chart_request(chart, own)
+                request = _chart_request(chart, own, latest_years=frame.get("latest_years"))
                 try:
                     decided = await _decided(chart, request, frame, call.state, executor)
                 except Exception:

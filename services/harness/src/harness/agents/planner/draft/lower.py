@@ -98,7 +98,7 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     answered: dict[int, list[str]] = {}
     for step in draft.steps:
         for ask in step.ask:
-            # A read over every country answers through the place-level filter after it.
+            # A read answers through the filters the server put after it.
             answered.setdefault(ask, []).append(
                 state.outputs.get(step.id) or input_id(state, step.id)
             )
@@ -441,7 +441,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
         step,
         {
             "kind": "aggregate",
-            "input_id": step.id,
+            "input_id": input_id(state, step.id),
             "reduction": reduction,
             "group_by": group_by,
             "decision_ids": [slot],
@@ -636,7 +636,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
             )
         )
         return
-    # The read itself, which `of` may name through the place-level filter after it.
+    # The read itself, which `of` may name through the filters after it.
     lowered = next((r for r in state.requirements if r["id"] == step.of), None)
     if lowered is None:
         # The read did not lower; its own problem says why.

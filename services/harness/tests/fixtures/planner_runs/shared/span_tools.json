@@ -2,7 +2,7 @@
   {
     "type": "function",
     "name": "plan",
-    "description": "Record the program. Returns ok, or every problem with its fix.\nread(spec, from?, to?): a reading, by its id\nread(measure, who?, across?, from?, to?, unit?, code?, source?): where no reading fits\naggregate(of, by?, how=sum): total or average per period, by at most one side\ntop_n(of, by, n=10, how=largest, per_period?, from?, to?): n=0 keeps the whole ranking\nshare_of_total(of, over): the read's share of the whole of one side\nshare_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures\nchange_over(of, from?, to?, change=relative)\ncompare(of, with, how=difference): difference or sum of two results\njoin(of, with)\nfilter(of, keep): named members, a place level, or a threshold\nA period is \"2019\", \"latest\" or \"latest-5\".",
+    "description": "Record the program. Returns ok, or every problem with its fix.\nread(spec, last?, from?, to?): a reading, by its id\nread(measure, who?, across?, last?, from?, to?, unit?, code?, source?): where no reading fits\naggregate(of, by?, how=sum): total or average per period, by at most one side\ntop_n(of, by, n=10, how=largest, per_period?, last?, from?, to?): n=0 keeps the whole ranking\nshare_of_total(of, over): the read's share of the whole of one side\nshare_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures\nchange_over(of, from?, to?, change=relative)\ncompare(of, with, how=difference): difference or sum of two results\njoin(of, with)\nfilter(of, keep): named members, a place level, or a threshold\nlast=5, alone, is the latest five years. A period is \"2019\" or \"latest\"; in change_over also \"5 years before latest\".",
     "parameters": {
       "type": "object",
       "properties": {
@@ -100,6 +100,10 @@
               "to": {
                 "type": "string",
                 "description": "Last period."
+              },
+              "last": {
+                "type": "integer",
+                "description": "Latest years to take."
               }
             },
             "required": [
@@ -169,6 +173,10 @@
               "to": {
                 "type": "string",
                 "description": "Last period."
+              },
+              "last": {
+                "type": "integer",
+                "description": "Latest years to take."
               },
               "how": {
                 "type": "string",

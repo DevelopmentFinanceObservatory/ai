@@ -2927,6 +2927,14 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
             FilterRequirement(
                 id="apart", input_id="debt", predicates=(PeriodIn(years=(2015, 2020)),)
             ),
+            FilterRequirement(
+                id="recent",
+                input_id="debt",
+                predicates=(
+                    PeriodThreshold(op="gte", year=2020, rolling=RelativePeriod(offset=-4)),
+                    PeriodThreshold(op="lte", year=2024, rolling=latest),
+                ),
+            ),
         ],
         # The dataset starts where the plan does, so reading it whole splits nothing.
         first_years=[FirstYear(requirement_id="debt", year=2015)],
@@ -2948,12 +2956,19 @@ def test_a_period_that_follows_the_newest_data_says_so_beside_its_years(
         "fixed": f"The change in {measure} from 2015 to 2020, read as a percentage change.",
         "newest": "Keeps rows where the year is exactly 2024, following the newest year.",
         "apart": "Keeps rows where the year is 2015 or 2020.",
+        "recent": (
+            "Keeps rows where the year is one of the latest 5, 2020 to 2024, following the "
+            "newest year."
+        ),
     }
     assert (
         _label(plan.requirement("last_five"), plan)
         == f"Growth in {measure}, 2019-2024, following the newest year"
     )
     assert _label(plan.requirement("apart"), plan) == "Keep 2015 and 2020"
+    assert _label(plan.requirement("recent"), plan) == "Keep the latest 5 years"
+    card = _card_label(plan.requirement("recent"), plan, concepts={"debt": measure}, kept=())
+    assert card == "Keep the latest 5 years"
 
 
 # --- A plan whose dataset is read from its first year -------------------------------

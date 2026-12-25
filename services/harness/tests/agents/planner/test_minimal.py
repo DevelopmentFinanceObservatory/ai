@@ -191,6 +191,30 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer(
     assert not any(problem["say"] in logged for problem in answer["problems"])
 
 
+async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bound that is no year, and a step's id, can hold the user's words and are left out."""
+    caplog.set_level(logging.INFO, logger="harness.agents.planner.run")
+    read = {"id": "oda", "op": "read", "spec": MALAWI_SPEC}
+    change = {"id": "change", "op": "change_over", "of": "oda", "ask": [0]}
+    top = {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}
+    drafts = [
+        {"steps": [read, change | {"from": "5 years before latest", "to": "my last job"}]},
+        {"steps": [read | {"last": 5}, top]},
+    ]
+
+    await run_minimal([[("plan", draft)] for draft in drafts])
+
+    logged = [r.getMessage() for r in caplog.records if " years: " in r.getMessage()]
+    assert logged == [
+        "plan draft 1 states years: 2 change_over(from=5 years before latest, to=?)",
+        "plan draft 2 states years: 1 read(last=5)",
+        "plan draft 2 reads years: 1 dataset(2020..2024, open); "
+        "2 filter(gte 2020@-4, lte 2024@0); 3 rank(2024@0..2024@0)",
+    ]
+
+
 async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_reason(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1079,13 +1103,13 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
     [
         (True, {}, {"start": 1960, "end": 2024}),
         (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
-        (True, {"from": "latest-4"}, {"start": 2020, "end": 2024}),
+        (True, {"last": 5}, {"start": 2020, "end": 2024}),
         (False, {}, None),
     ],
-    ids=["found", "to-latest", "from-latest-n", "not_found"],
+    ids=["found", "to-latest", "latest-years", "not_found"],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, str], period: dict[str, int] | None
+    window: bool, years: dict[str, Any], period: dict[str, int] | None
 ) -> None:
     program = {
         "steps": [

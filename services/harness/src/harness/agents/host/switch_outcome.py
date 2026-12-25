@@ -161,7 +161,9 @@ class SwitchContext:
 
 def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
     """What every switch of `plan` reads in `state` (`SwitchContext`). A stored
-    program that lowers to no plan is logged as an error and read as none."""
+    program that lowers to no plan, as one written in a form drafts no longer take, is
+    logged, and the plan is read as the program it projects to (`program_of`), or as one
+    with none where it projects to none."""
     session = cast(SessionState, state)
     stated = statement(
         plan, to_origin=windowed_origins(session), alignments=ALIGNMENTS_SLOT.read(session)
@@ -174,7 +176,11 @@ def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
         before = lowered(program, readings)
     except DraftError:
         logger.exception("plan %s: its stored program lowers to no plan", plan.version)
-        return SwitchContext(state, plan, stated)
+        try:
+            program = program_of(plan, state)
+            before = lowered(program, readings)
+        except (DraftError, InexpressibleError):
+            return SwitchContext(state, plan, stated)
     sites = {**before.sites, **prices_sites(plan, program)}
     return SwitchContext(state, plan, stated, program, readings, before, sites)
 

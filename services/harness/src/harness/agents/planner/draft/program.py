@@ -228,6 +228,7 @@ OPTIONAL_ORDER = (
     "across",
     "from_",
     "to",
+    "last",
     "by",
     "over",
     "n",

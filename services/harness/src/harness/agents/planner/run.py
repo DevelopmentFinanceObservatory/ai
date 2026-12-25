@@ -119,6 +119,7 @@ from harness.agents.planner.carried import (
 from harness.agents.planner.draft.lower import Lowered
 from harness.agents.planner.draft.lower_ops import year_of
 from harness.agents.planner.draft.model import (
+    LATEST,
     Draft,
     Op,
     Readings,
@@ -340,15 +341,20 @@ class DraftCall:
 
 def takes_searched_years(step: DraftStep) -> bool:
     """Whether `step` is a read no reading serves whose years Search's window settles:
-    one that leaves an end out, or states it as `latest` or `latest-N`."""
+    one that leaves an end out, or counts it from `latest`, or counts its
+    latest years (`last`)."""
     fixed = all(end is not None and end.isdigit() for end in (step.from_, step.to))
     return step.op is Op.READ and step.spec is None and step.measure is not None and not fixed
 
 
 def with_window(step: DraftStep, window: tuple[int, int]) -> DraftStep:
     """`step` with each end it leaves out taken from `window`, the years Search finds
-    for it, and each it states as `latest` or `latest-N` counted back from the
-    window's end."""
+    for it, and each it counts from `latest` counted back from the
+    window's end. The latest years it counts (`last`) are the window's own last ones."""
+    if step.last is not None:
+        start = max(window[0], window[1] - step.last + 1)
+        years = {"from_": str(start), "to": str(window[1]), "last": None}
+        return step.model_copy(update=years)
 
     def bound(text: str | None, default: int) -> str:
         if text is None:
@@ -359,6 +365,51 @@ def with_window(step: DraftStep, window: tuple[int, int]) -> DraftStep:
     return step.model_copy(
         update={"from_": bound(step.from_, window[0]), "to": bound(step.to, window[1])}
     )
+
+
+def stated_years(draft: Draft) -> str:
+    """The years each step of `draft` states, by the step's place and operation. A bound
+    that is no year is `?`: it and the step's id are words that can quote the user."""
+
+    def bound(text: str) -> str:
+        return text if text.isdigit() or LATEST.match(text) else "?"
+
+    said = []
+    for place, step in enumerate(draft.steps, 1):
+        years = [f"last={step.last}"] if step.last is not None else []
+        ends = (("from", step.from_), ("to", step.to))
+        years += [f"{name}={bound(text)}" for name, text in ends if text is not None]
+        if years:
+            said.append(f"{place} {step.op}({', '.join(years)})")
+    return "; ".join(said) or "none"
+
+
+def lowered_years(requirements: Sequence[Mapping[str, Any]]) -> str:
+    """The years each of `requirements` keeps, by its place and kind, each that follows the
+    newest year with the years it lies from it:
+    `1 dataset(2021..2025, open); 2 filter(gte 2021@-4, lte 2025@0)`."""
+
+    def year(value: object, relative: Mapping[str, Any] | None) -> str:
+        return f"{value}@{relative['offset']}" if relative else str(value)
+
+    kept = []
+    for place, requirement in enumerate(requirements, 1):
+        years: list[str] = []
+        if (period := requirement.get("period")) is not None:
+            years.append(f"{period['start']}..{period['end']}")
+            years += ["open"] if requirement.get("period_end_open") else []
+        if requirement.get("window_start") is not None:
+            rolling = requirement.get("rolling") or {}
+            ends = (year(requirement[n], rolling.get(n)) for n in ("window_start", "window_end"))
+            years.append("..".join(ends))
+        years += [
+            f"{predicate['op']} {year(predicate['year'], predicate.get('rolling'))}"
+            for predicate in requirement.get("predicates") or ()
+            if predicate["kind"] == "period_threshold"
+        ]
+        if years:
+            kept.append(f"{place} {requirement['kind']}({', '.join(years)})")
+    return "; ".join(kept) or "none"
 
 
 def note_answer(
@@ -1089,6 +1140,7 @@ class _Run:
             return validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
         self.draft = draft
+        logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
         draft, problems = await self._found_years(draft)
         return problems or self._lowered(draft)
 
@@ -1141,6 +1193,11 @@ class _Run:
         self.record.server_set += server_set
         if not isinstance(found, Lowered):
             return found
+        logger.info(
+            "plan draft %d reads years: %s",
+            len(self.record.drafts),
+            lowered_years(found.proposal.evidence_requirements),
+        )
         self.program = lowered_from
         self.decline_reasons = found.reasons
         self._log_unexplained_declines()

@@ -67,6 +67,7 @@ from harness.plan.terms.records import (
     PlaceType,
     Predicate,
     Reduction,
+    RelativePeriod,
     RollingWindow,
     StatVarReading,
     ValueThreshold,
@@ -600,7 +601,33 @@ def _predicate_phrase(predicate: Predicate) -> str:
     raise AssertionError(f"unhandled predicate kind: {predicate!r}")
 
 
+def _latest_years(predicates: Sequence[Predicate]) -> tuple[int, int] | None:
+    """The first and last of the latest years two thresholds keep between them, both ends
+    moving with the newest year; `None` for any other predicates."""
+    match predicates:
+        case [
+            PeriodThreshold(op="gte", rolling=RelativePeriod(offset=back), year=start),
+            PeriodThreshold(op="lte", rolling=RelativePeriod(offset=0), year=end),
+        ]:
+            if end - start == -back:
+                return start, end
+    return None
+
+
+def latest_years_label(predicates: Sequence[Predicate]) -> str | None:
+    """The label of a filter keeping its latest years alone: "Keep the latest 5 years"."""
+    if (kept := _latest_years(predicates)) is None:
+        return None
+    count = kept[1] - kept[0] + 1
+    return "Keep the latest year" if count == 1 else f"Keep the latest {count} years"
+
+
 def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
+    if (kept := _latest_years(predicates)) is not None:
+        start, end = kept
+        if start == end:
+            return f"the year is the latest, {end}{FOLLOWING}"
+        return f"the year is one of the latest {end - start + 1}, {start} to {end}{FOLLOWING}"
     return " and ".join(_predicate_phrase(predicate) for predicate in predicates)
 
 
@@ -897,6 +924,8 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
         return f"Keep {listed_years(listed[0], 'and')}"
+    if (label := latest_years_label(requirement.predicates)) is not None:
+        return label
     upstream = plan.requirement(requirement.input_id)
     return f"Filter {measure_of(upstream, plan)}"
 

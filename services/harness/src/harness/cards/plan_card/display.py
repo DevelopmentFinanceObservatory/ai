@@ -56,6 +56,7 @@ from harness.cards.plan_card.steps import (
     governing,
     kept_phrase,
     kept_words,
+    latest_years_label,
     listed_slots,
     listed_years,
     parties,
@@ -545,7 +546,7 @@ def _fetched(requirement: DatasetRequirement, plan: Plan, concepts: Mapping[str,
 
 
 def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
-    """A filter's short card label: the entities it keeps, the level of place, or neither."""
+    """A filter's short card label: the entities it keeps, the level of place, or its latest years."""
     entity_names = sorted(
         {
             name
@@ -562,6 +563,8 @@ def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
         return f"Keep {listed_years(listed[0], 'and')}"
+    if (label := latest_years_label(requirement.predicates)) is not None:
+        return label
     return f"Filter {concept}"
 
 
