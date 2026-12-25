@@ -837,7 +837,9 @@ class PlannerAdapter:
             detail.get("reason"),
         )
         answer = PlannerAdapter._refused(refused)
-        answer["refused"]["reason"] = refusal_reason(refused, words=words)
+        answer["refused"]["reason"] = refusal_reason(
+            refused, words=words, switched=stage == "translation"
+        )
         if stage is not None:
             answer["refused"]["stage"] = stage
         return answer

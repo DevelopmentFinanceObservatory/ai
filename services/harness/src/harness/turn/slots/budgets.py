@@ -19,13 +19,16 @@ _PENDING_ACTION = TypeAdapter(Annotated[PendingAsk | PendingPlan, Field(discrimi
 
 # Calls one turn may make of each of the orchestrator's tools
 # (`harness.tools.build`). `search` counts every resolver call, `fetch`
-# every dataset read; a plan is one per turn, and a plan that failed gives it
-# back (`plan_done`) for a brief that avoids the failure. `make_charts` counts
+# every dataset read; a plan is one per turn, a plan that failed gives it
+# back once (`plan_done`) for a brief that avoids the failure, and each answer
+# of the user to `ask_user` gives it back (`give_plan_for_answer`), so the choice
+# they made can be carried out. `make_charts` counts
 # the calls that drew at least one chart, `make_charts_failed` the calls that
 # drew none since a frame last reached the turn. A registration that adds a
 # frame id clears it (`register_frames`). Each clear costs a spent `fetch` or
-# a plan hand-back (at most 2 with the plan given back), so a turn makes at
-# most 3 x (1 + 6 + 2) = 27 calls that draw nothing.
+# a plan hand-back (at most 4: the first, the one after a failure, and one for
+# each of the 2 `ask_user` calls), so a turn makes at most 3 x (1 + 6 + 4) = 33
+# calls that draw nothing.
 # `invalid_arguments` counts the calls of any tool refused for malformed
 # arguments, which spend nothing of the tool's own budget.
 BUDGETS = {
@@ -71,6 +74,16 @@ def count_call(state: Any, tool: str) -> None:
     calls = dict(ORCHESTRATOR_CALLS_SLOT.read(state))
     calls[tool] = int(calls.get(tool, 0)) + 1
     ORCHESTRATOR_CALLS_SLOT.write(state, calls)
+
+
+def give_plan_for_answer(state: Any) -> None:
+    """Give the turn's plan call back for an answer of the user to `ask_user`. The
+    answer is a new word of the user, and may settle on what only a plan carries out,
+    after a plan already ran. `ask_user`'s own budget bounds how often. A turn whose
+    budget allows no plan (`turn_budgets`) still makes none."""
+    calls = dict(ORCHESTRATOR_CALLS_SLOT.read(state))
+    if calls.get("plan"):
+        ORCHESTRATOR_CALLS_SLOT.write(state, {**calls, "plan": 0})
 
 
 def pending_action(state: Any) -> PendingAsk | PendingPlan | None:

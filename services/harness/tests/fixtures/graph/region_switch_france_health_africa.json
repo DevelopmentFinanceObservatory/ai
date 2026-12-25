@@ -1,0 +1,1903 @@
+{
+ "comment": "France's health aid to Africa's 54 countries, 2018 to 2022, as dfo-apis answers it: the search's part, and the dataset its option `region:members_and_residuals` stores, described with no words. Each dataset holds its `/v2` part, less the tokens, open axes, assumptions and departures, and its definition; `made_by` is the edit that stores the second.",
+ "search": {
+  "parts": [
+   {
+    "text": "health aid",
+    "entities": [
+     {
+      "text": "France",
+      "role": "provider"
+     },
+     {
+      "text": "Africa",
+      "role": "recipient",
+      "members": true
+     }
+    ],
+    "time": "2018 to 2022"
+   }
+  ],
+  "context": {
+   "user_message": "What was France's average yearly health aid to Africa over 2018 to 2022, by recipient country?"
+  }
+ },
+ "datasets": [
+  {
+   "part": {
+    "index": 0,
+    "status": "definite",
+    "question": "health aid",
+    "dataset": {
+     "id": "spec_5b104417cdf7e197c0b21bc904c09e30",
+     "href": "/v2/datasets/spec_5b104417cdf7e197c0b21bc904c09e30"
+    },
+    "guides": [
+     "oda-crs"
+    ],
+    "sentence": "France's gross ODA disbursements to the 54 countries in Africa for health and population policy, programme, and reproductive health, 2018 to 2022. Current US dollars · OECD Creditor Reporting System (CRS). The data holds no values for 2 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). Assumed: official development assistance.",
+    "names": [
+     {
+      "kind": "provider",
+      "node": "country/FRA",
+      "label": "France",
+      "origin": "asked",
+      "about": "origin:"
+     },
+     {
+      "kind": "measure",
+      "node": "amount",
+      "label": "gross ODA disbursements",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "africa",
+      "label": "the 54 countries in Africa",
+      "origin": "asked",
+      "about": "where:"
+     },
+     {
+      "kind": "slot",
+      "label": "health and population policy, programme, and reproductive health",
+      "origin": "asked",
+      "about": "how:crsPurpose"
+     },
+     {
+      "kind": "period",
+      "label": "2018 to 2022",
+      "origin": "asked",
+      "about": "when:"
+     },
+     {
+      "kind": "unit",
+      "node": "CurrencyUSD",
+      "label": "Current US dollars",
+      "origin": "asked",
+      "about": "unit:"
+     },
+     {
+      "kind": "source",
+      "node": "provenance/OECDCreditorReportingSystem",
+      "label": "OECD Creditor Reporting System (CRS)",
+      "origin": "provider_reported"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/AGO",
+      "label": "Angola",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BDI",
+      "label": "Burundi",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BEN",
+      "label": "Benin",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BFA",
+      "label": "Burkina Faso",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BWA",
+      "label": "Botswana",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CAF",
+      "label": "Central African Republic",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CIV",
+      "label": "Ivory Coast",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CMR",
+      "label": "Cameroon",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COD",
+      "label": "Democratic Republic of the Congo",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COG",
+      "label": "Republic of the Congo",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COM",
+      "label": "Comoros",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CPV",
+      "label": "Cape Verde",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/DJI",
+      "label": "Djibouti",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/DZA",
+      "label": "Algeria",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/EGY",
+      "label": "Egypt",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ERI",
+      "label": "Eritrea",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ETH",
+      "label": "Ethiopia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GAB",
+      "label": "Gabon",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GHA",
+      "label": "Ghana",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GIN",
+      "label": "Guinea",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GMB",
+      "label": "The Gambia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GNB",
+      "label": "Guinea-Bissau",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GNQ",
+      "label": "Equatorial Guinea",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/KEN",
+      "label": "Kenya",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LBR",
+      "label": "Liberia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LBY",
+      "label": "Libya",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LSO",
+      "label": "Lesotho",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MAR",
+      "label": "Morocco",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MDG",
+      "label": "Madagascar",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MLI",
+      "label": "Mali",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MOZ",
+      "label": "Mozambique",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MRT",
+      "label": "Mauritania",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MUS",
+      "label": "Mauritius",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MWI",
+      "label": "Malawi",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NAM",
+      "label": "Namibia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NER",
+      "label": "Niger",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NGA",
+      "label": "Nigeria",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/RWA",
+      "label": "Rwanda",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SDN",
+      "label": "Sudan",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SEN",
+      "label": "Senegal",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SLE",
+      "label": "Sierra Leone",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SOM",
+      "label": "Somalia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SSD",
+      "label": "South Sudan",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/STP",
+      "label": "São Tomé and Príncipe",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SWZ",
+      "label": "Swaziland",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SYC",
+      "label": "Seychelles",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TCD",
+      "label": "Chad",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TGO",
+      "label": "Togo",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TUN",
+      "label": "Tunisia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TZA",
+      "label": "Tanzania",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/UGA",
+      "label": "Uganda",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZAF",
+      "label": "South Africa",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZMB",
+      "label": "Zambia",
+      "origin": "asked",
+      "member_of": "africa"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZWE",
+      "label": "Zimbabwe",
+      "origin": "asked",
+      "member_of": "africa"
+     }
+    ],
+    "coverage": {
+     "kind": "exact",
+     "from": 2018,
+     "to": 2022,
+     "series": 792,
+     "rows": 1789,
+     "rows_exact": true,
+     "gaps_known": true
+    },
+    "members": {
+     "count": 82,
+     "exact": true,
+     "served": 390,
+     "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431"
+    },
+    "licence": {
+     "label": "OECD Terms and Conditions",
+     "url": "https://www.oecd.org/en/about/terms-conditions.html"
+    },
+    "alternatives": [
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Current US dollars",
+      "active": true,
+      "settled_by": "assumed",
+      "available": true,
+      "params": {
+       "unit": {
+        "currency": "USD",
+        "prices": "current",
+        "noun": "US dollars"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Constant 2024 US dollars",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "set": {
+        "unit": {
+         "currency": "USD",
+         "prices": "constant",
+         "base_year": 2024
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "USD",
+        "prices": "constant",
+        "base_year": 2024,
+        "noun": "US dollars"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Current euros",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current",
+        "noun": "euros"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Constant 2024 euros",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "constant",
+         "base_year": 2024
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "constant",
+        "base_year": 2024,
+        "noun": "euros"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "health incl. population and reproductive health (CRS 120 + 130)",
+      "id": "sector:120+130",
+      "active": true,
+      "settled_by": "assumed",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "health, CRS 120 alone",
+      "id": "sector:120",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "sector:120"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "population policy, programme, and reproductive health, CRS 130 alone",
+      "id": "sector:130",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "sector:130"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "region",
+      "label": "Africa's countries only",
+      "id": "region:members_only",
+      "active": true,
+      "settled_by": "asked",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "region",
+      "label": "Africa incl. regional and unspecified amounts",
+      "id": "region:members_and_residuals",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "set": {
+        "roles": {
+         "recipient": [
+          "DACAfricaUnallocated",
+          "DACEasternAfricaUnallocated",
+          "DACMiddleAfricaUnallocated",
+          "DACNorthOfSaharaUnallocated",
+          "DACSouthOfSaharaUnallocated",
+          "DACSouthernAfricaUnallocated",
+          "DACWesternAfricaUnallocated",
+          "country/AGO",
+          "country/BDI",
+          "country/BEN",
+          "country/BFA",
+          "country/BWA",
+          "country/CAF",
+          "country/CIV",
+          "country/CMR",
+          "country/COD",
+          "country/COG",
+          "country/COM",
+          "country/CPV",
+          "country/DJI",
+          "country/DZA",
+          "country/EGY",
+          "country/ERI",
+          "country/ETH",
+          "country/GAB",
+          "country/GHA",
+          "country/GIN",
+          "country/GMB",
+          "country/GNB",
+          "country/GNQ",
+          "country/KEN",
+          "country/LBR",
+          "country/LBY",
+          "country/LSO",
+          "country/MAR",
+          "country/MDG",
+          "country/MLI",
+          "country/MOZ",
+          "country/MRT",
+          "country/MUS",
+          "country/MWI",
+          "country/NAM",
+          "country/NER",
+          "country/NGA",
+          "country/RWA",
+          "country/SDN",
+          "country/SEN",
+          "country/SLE",
+          "country/SOM",
+          "country/SSD",
+          "country/STP",
+          "country/SWZ",
+          "country/SYC",
+          "country/TCD",
+          "country/TGO",
+          "country/TUN",
+          "country/TZA",
+          "country/UGA",
+          "country/ZAF",
+          "country/ZMB",
+          "country/ZWE"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "gross disbursements, current USD",
+      "id": "measure_basis:gross",
+      "active": true,
+      "settled_by": "assumed",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "net disbursements, current USD",
+      "id": "measure_basis:net",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "measure_basis:net"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "grant equivalents, current USD",
+      "id": "measure_basis:grant_equivalent",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "measure_basis:grant_equivalent"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "commitments, current USD",
+      "id": "measure_basis:commitments",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "measure_basis:commitments"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral flows only",
+      "id": "provider:bilateral",
+      "active": true,
+      "settled_by": "assumed",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral plus imputed multilateral",
+      "id": "provider:inclusive",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+       "options": [
+        "provider:inclusive"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD Creditor Reporting System (CRS)",
+      "node": "provenance/OECDCreditorReportingSystem",
+      "active": true,
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC1",
+      "node": "provenance/OECDDAC1",
+      "active": false,
+      "reason": "role_not_published",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2a",
+      "node": "provenance/OECDDAC2A",
+      "active": false,
+      "reason": "no_counterpart",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2b",
+      "node": "provenance/OECDDAC2B",
+      "active": false,
+      "reason": "no_counterpart",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "IATI",
+      "node": "dataset/InternationalAidTransparencyInitiative",
+      "active": false,
+      "caveats": [
+       "overlapping_reporters"
+      ],
+      "available": true,
+      "dataset": {
+       "id": "spec_17c91abde0283682d92fb936aea5e8dd",
+       "href": "/v2/datasets/spec_17c91abde0283682d92fb936aea5e8dd"
+      }
+     }
+    ],
+    "alternatives_truncated": false,
+    "warnings": [
+     {
+      "code": "members_left_out",
+      "severity": "warn",
+      "params": {
+       "members": [
+        {
+         "id": "DACAfricaUnallocated",
+         "label": "Africa, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACEasternAfricaUnallocated",
+         "label": "Eastern Africa, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACMiddleAfricaUnallocated",
+         "label": "Middle Africa, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACNorthOfSaharaUnallocated",
+         "label": "North of Sahara, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACSouthOfSaharaUnallocated",
+         "label": "South of Sahara, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACSouthernAfricaUnallocated",
+         "label": "Southern Africa, unallocated by country (DAC)"
+        },
+        {
+         "id": "DACWesternAfricaUnallocated",
+         "label": "Western Africa, unallocated by country (DAC)"
+        }
+       ]
+      }
+     },
+     {
+      "code": "loose_match",
+      "severity": "info",
+      "params": {
+       "label": "gross disbursements"
+      }
+     }
+    ]
+   },
+   "definition": {
+    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "provider": [
+      "country/FRA"
+     ],
+     "recipient": [
+      "country/AGO",
+      "country/BDI",
+      "country/BEN",
+      "country/BFA",
+      "country/BWA",
+      "country/CAF",
+      "country/CIV",
+      "country/CMR",
+      "country/COD",
+      "country/COG",
+      "country/COM",
+      "country/CPV",
+      "country/DJI",
+      "country/DZA",
+      "country/EGY",
+      "country/ERI",
+      "country/ETH",
+      "country/GAB",
+      "country/GHA",
+      "country/GIN",
+      "country/GMB",
+      "country/GNB",
+      "country/GNQ",
+      "country/KEN",
+      "country/LBR",
+      "country/LBY",
+      "country/LSO",
+      "country/MAR",
+      "country/MDG",
+      "country/MLI",
+      "country/MOZ",
+      "country/MRT",
+      "country/MUS",
+      "country/MWI",
+      "country/NAM",
+      "country/NER",
+      "country/NGA",
+      "country/RWA",
+      "country/SDN",
+      "country/SEN",
+      "country/SLE",
+      "country/SOM",
+      "country/SSD",
+      "country/STP",
+      "country/SWZ",
+      "country/SYC",
+      "country/TCD",
+      "country/TGO",
+      "country/TUN",
+      "country/TZA",
+      "country/UGA",
+      "country/ZAF",
+      "country/ZMB",
+      "country/ZWE"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "slots": {
+      "crsPurpose": {
+       "set": [
+        "CRSPurposeCode120",
+        "CRSPurposeCode130"
+       ]
+      },
+      "crsTypeOfFlow": "CRSTypeOfFlow10",
+      "financialFlowType": "Disbursement",
+      "nettingBasis": "Gross"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "from": 2018,
+     "kind": "range",
+     "to": 2022
+    }
+   }
+  },
+  {
+   "part": {
+    "index": 0,
+    "status": "definite",
+    "question": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+    "dataset": {
+     "id": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+     "href": "/v2/datasets/spec_f8e09a5cc1882581a93535d1a8c85c28"
+    },
+    "guides": [
+     "oda-crs"
+    ],
+    "sentence": "France's gross ODA disbursements to 61 recipients for health and population policy, programme, and reproductive health, 2018 to 2022. Current US dollars · OECD Creditor Reporting System (CRS). You asked for Southern Africa, unallocated by country (DAC), Eritrea, and Seychelles. The data holds no values for them.",
+    "names": [
+     {
+      "kind": "provider",
+      "node": "country/FRA",
+      "label": "France",
+      "origin": "asked",
+      "about": "origin:"
+     },
+     {
+      "kind": "measure",
+      "node": "amount",
+      "label": "gross ODA disbursements",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACAfricaUnallocated",
+      "label": "Africa, unallocated by country (DAC)",
+      "origin": "asked",
+      "about": "where:"
+     },
+     {
+      "kind": "slot",
+      "label": "health and population policy, programme, and reproductive health",
+      "origin": "asked",
+      "about": "how:crsPurpose"
+     },
+     {
+      "kind": "period",
+      "label": "2018 to 2022",
+      "origin": "asked",
+      "about": "when:"
+     },
+     {
+      "kind": "unit",
+      "node": "CurrencyUSD",
+      "label": "Current US dollars",
+      "origin": "asked",
+      "about": "unit:"
+     },
+     {
+      "kind": "source",
+      "node": "provenance/OECDCreditorReportingSystem",
+      "label": "OECD Creditor Reporting System (CRS)",
+      "origin": "provider_reported"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACEasternAfricaUnallocated",
+      "label": "Eastern Africa, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACMiddleAfricaUnallocated",
+      "label": "Middle Africa, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACNorthOfSaharaUnallocated",
+      "label": "North of Sahara, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACSouthOfSaharaUnallocated",
+      "label": "South of Sahara, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACSouthernAfricaUnallocated",
+      "label": "Southern Africa, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "DACWesternAfricaUnallocated",
+      "label": "Western Africa, unallocated by country (DAC)",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/AGO",
+      "label": "Angola",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BDI",
+      "label": "Burundi",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BEN",
+      "label": "Benin",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BFA",
+      "label": "Burkina Faso",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/BWA",
+      "label": "Botswana",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CAF",
+      "label": "Central African Republic",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CIV",
+      "label": "Ivory Coast",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CMR",
+      "label": "Cameroon",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COD",
+      "label": "Democratic Republic of the Congo",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COG",
+      "label": "Republic of the Congo",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/COM",
+      "label": "Comoros",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/CPV",
+      "label": "Cape Verde",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/DJI",
+      "label": "Djibouti",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/DZA",
+      "label": "Algeria",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/EGY",
+      "label": "Egypt",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ERI",
+      "label": "Eritrea",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ETH",
+      "label": "Ethiopia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GAB",
+      "label": "Gabon",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GHA",
+      "label": "Ghana",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GIN",
+      "label": "Guinea",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GMB",
+      "label": "The Gambia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GNB",
+      "label": "Guinea-Bissau",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/GNQ",
+      "label": "Equatorial Guinea",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/KEN",
+      "label": "Kenya",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LBR",
+      "label": "Liberia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LBY",
+      "label": "Libya",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/LSO",
+      "label": "Lesotho",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MAR",
+      "label": "Morocco",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MDG",
+      "label": "Madagascar",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MLI",
+      "label": "Mali",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MOZ",
+      "label": "Mozambique",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MRT",
+      "label": "Mauritania",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MUS",
+      "label": "Mauritius",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/MWI",
+      "label": "Malawi",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NAM",
+      "label": "Namibia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NER",
+      "label": "Niger",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/NGA",
+      "label": "Nigeria",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/RWA",
+      "label": "Rwanda",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SDN",
+      "label": "Sudan",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SEN",
+      "label": "Senegal",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SLE",
+      "label": "Sierra Leone",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SOM",
+      "label": "Somalia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SSD",
+      "label": "South Sudan",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/STP",
+      "label": "São Tomé and Príncipe",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SWZ",
+      "label": "Swaziland",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/SYC",
+      "label": "Seychelles",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TCD",
+      "label": "Chad",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TGO",
+      "label": "Togo",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TUN",
+      "label": "Tunisia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/TZA",
+      "label": "Tanzania",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/UGA",
+      "label": "Uganda",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZAF",
+      "label": "South Africa",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZMB",
+      "label": "Zambia",
+      "origin": "asked"
+     },
+     {
+      "kind": "recipient",
+      "node": "country/ZWE",
+      "label": "Zimbabwe",
+      "origin": "asked"
+     }
+    ],
+    "coverage": {
+     "kind": "exact",
+     "from": 2018,
+     "to": 2022,
+     "series": 848,
+     "rows": 1895,
+     "rows_exact": true,
+     "gaps_known": true
+    },
+    "members": {
+     "count": 84,
+     "exact": true,
+     "served": 390,
+     "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431"
+    },
+    "licence": {
+     "label": "OECD Terms and Conditions",
+     "url": "https://www.oecd.org/en/about/terms-conditions.html"
+    },
+    "alternatives": [
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Current US dollars",
+      "active": true,
+      "settled_by": "held",
+      "available": true,
+      "params": {
+       "unit": {
+        "currency": "USD",
+        "prices": "current",
+        "noun": "US dollars"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Constant 2024 US dollars",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "set": {
+        "unit": {
+         "currency": "USD",
+         "prices": "constant",
+         "base_year": 2024
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "USD",
+        "prices": "constant",
+        "base_year": 2024,
+        "noun": "US dollars"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Current euros",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current",
+        "noun": "euros"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "unit",
+      "label": "Constant 2024 euros",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "constant",
+         "base_year": 2024
+        }
+       }
+      },
+      "params": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "constant",
+        "base_year": 2024,
+        "noun": "euros"
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "health incl. population and reproductive health (CRS 120 + 130)",
+      "id": "sector:120+130",
+      "active": true,
+      "settled_by": "held",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "health, CRS 120 alone",
+      "id": "sector:120",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "sector:120"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "sector",
+      "label": "population policy, programme, and reproductive health, CRS 130 alone",
+      "id": "sector:130",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "sector:130"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "region",
+      "label": "Africa incl. regional and unspecified amounts",
+      "id": "region:members_and_residuals",
+      "active": true,
+      "settled_by": "held",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "region",
+      "label": "Africa's countries only",
+      "id": "region:members_only",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "set": {
+        "roles": {
+         "recipient": [
+          "DACAfricaUnallocated",
+          "DACEasternAfricaUnallocated",
+          "DACMiddleAfricaUnallocated",
+          "DACNorthOfSaharaUnallocated",
+          "DACSouthOfSaharaUnallocated",
+          "DACSouthernAfricaUnallocated",
+          "DACWesternAfricaUnallocated",
+          "country/AGO",
+          "country/BDI",
+          "country/BEN",
+          "country/BFA",
+          "country/BWA",
+          "country/CAF",
+          "country/CIV",
+          "country/CMR",
+          "country/COD",
+          "country/COG",
+          "country/COM",
+          "country/CPV",
+          "country/DJI",
+          "country/DZA",
+          "country/EGY",
+          "country/ERI",
+          "country/ETH",
+          "country/GAB",
+          "country/GHA",
+          "country/GIN",
+          "country/GMB",
+          "country/GNB",
+          "country/GNQ",
+          "country/KEN",
+          "country/LBR",
+          "country/LBY",
+          "country/LSO",
+          "country/MAR",
+          "country/MDG",
+          "country/MLI",
+          "country/MOZ",
+          "country/MRT",
+          "country/MUS",
+          "country/MWI",
+          "country/NAM",
+          "country/NER",
+          "country/NGA",
+          "country/RWA",
+          "country/SDN",
+          "country/SEN",
+          "country/SLE",
+          "country/SOM",
+          "country/SSD",
+          "country/STP",
+          "country/SWZ",
+          "country/SYC",
+          "country/TCD",
+          "country/TGO",
+          "country/TUN",
+          "country/TZA",
+          "country/UGA",
+          "country/ZAF",
+          "country/ZMB",
+          "country/ZWE"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "gross disbursements, current USD",
+      "id": "measure_basis:gross",
+      "active": true,
+      "settled_by": "held",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "net disbursements, current USD",
+      "id": "measure_basis:net",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "measure_basis:net"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "grant equivalents, current USD",
+      "id": "measure_basis:grant_equivalent",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "measure_basis:grant_equivalent"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "measure_basis",
+      "label": "commitments, current USD",
+      "id": "measure_basis:commitments",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "measure_basis:commitments"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral flows only",
+      "id": "provider:bilateral",
+      "active": true,
+      "settled_by": "held",
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "provider",
+      "label": "bilateral plus imputed multilateral",
+      "id": "provider:inclusive",
+      "active": false,
+      "available": true,
+      "edit": {
+       "base": "spec_f8e09a5cc1882581a93535d1a8c85c28",
+       "options": [
+        "provider:inclusive"
+       ]
+      }
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD Creditor Reporting System (CRS)",
+      "node": "provenance/OECDCreditorReportingSystem",
+      "active": true,
+      "available": true
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC1",
+      "node": "provenance/OECDDAC1",
+      "active": false,
+      "reason": "role_not_published",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2a",
+      "node": "provenance/OECDDAC2A",
+      "active": false,
+      "reason": "no_counterpart",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "OECD DAC2b",
+      "node": "provenance/OECDDAC2B",
+      "active": false,
+      "reason": "no_counterpart",
+      "available": false
+     },
+     {
+      "relation": "scope",
+      "axis": "source",
+      "label": "IATI",
+      "node": "dataset/InternationalAidTransparencyInitiative",
+      "active": false,
+      "caveats": [
+       "overlapping_reporters"
+      ],
+      "available": true,
+      "dataset": {
+       "id": "spec_f72e230bf234fc7d2df6f9717675b531",
+       "href": "/v2/datasets/spec_f72e230bf234fc7d2df6f9717675b531"
+      }
+     }
+    ],
+    "alternatives_truncated": false
+   },
+   "definition": {
+    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "provider": [
+      "country/FRA"
+     ],
+     "recipient": [
+      "DACAfricaUnallocated",
+      "DACEasternAfricaUnallocated",
+      "DACMiddleAfricaUnallocated",
+      "DACNorthOfSaharaUnallocated",
+      "DACSouthOfSaharaUnallocated",
+      "DACSouthernAfricaUnallocated",
+      "DACWesternAfricaUnallocated",
+      "country/AGO",
+      "country/BDI",
+      "country/BEN",
+      "country/BFA",
+      "country/BWA",
+      "country/CAF",
+      "country/CIV",
+      "country/CMR",
+      "country/COD",
+      "country/COG",
+      "country/COM",
+      "country/CPV",
+      "country/DJI",
+      "country/DZA",
+      "country/EGY",
+      "country/ERI",
+      "country/ETH",
+      "country/GAB",
+      "country/GHA",
+      "country/GIN",
+      "country/GMB",
+      "country/GNB",
+      "country/GNQ",
+      "country/KEN",
+      "country/LBR",
+      "country/LBY",
+      "country/LSO",
+      "country/MAR",
+      "country/MDG",
+      "country/MLI",
+      "country/MOZ",
+      "country/MRT",
+      "country/MUS",
+      "country/MWI",
+      "country/NAM",
+      "country/NER",
+      "country/NGA",
+      "country/RWA",
+      "country/SDN",
+      "country/SEN",
+      "country/SLE",
+      "country/SOM",
+      "country/SSD",
+      "country/STP",
+      "country/SWZ",
+      "country/SYC",
+      "country/TCD",
+      "country/TGO",
+      "country/TUN",
+      "country/TZA",
+      "country/UGA",
+      "country/ZAF",
+      "country/ZMB",
+      "country/ZWE"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "slots": {
+      "crsPurpose": {
+       "set": [
+        "CRSPurposeCode120",
+        "CRSPurposeCode130"
+       ]
+      },
+      "crsTypeOfFlow": "CRSTypeOfFlow10",
+      "financialFlowType": "Disbursement",
+      "nettingBasis": "Gross"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "from": 2018,
+     "kind": "range",
+     "to": 2022
+    }
+   },
+   "made_by": [
+    {
+     "base": "spec_5b104417cdf7e197c0b21bc904c09e30",
+     "set": {
+      "roles": {
+       "recipient": [
+        "DACAfricaUnallocated",
+        "DACEasternAfricaUnallocated",
+        "DACMiddleAfricaUnallocated",
+        "DACNorthOfSaharaUnallocated",
+        "DACSouthOfSaharaUnallocated",
+        "DACSouthernAfricaUnallocated",
+        "DACWesternAfricaUnallocated",
+        "country/AGO",
+        "country/BDI",
+        "country/BEN",
+        "country/BFA",
+        "country/BWA",
+        "country/CAF",
+        "country/CIV",
+        "country/CMR",
+        "country/COD",
+        "country/COG",
+        "country/COM",
+        "country/CPV",
+        "country/DJI",
+        "country/DZA",
+        "country/EGY",
+        "country/ERI",
+        "country/ETH",
+        "country/GAB",
+        "country/GHA",
+        "country/GIN",
+        "country/GMB",
+        "country/GNB",
+        "country/GNQ",
+        "country/KEN",
+        "country/LBR",
+        "country/LBY",
+        "country/LSO",
+        "country/MAR",
+        "country/MDG",
+        "country/MLI",
+        "country/MOZ",
+        "country/MRT",
+        "country/MUS",
+        "country/MWI",
+        "country/NAM",
+        "country/NER",
+        "country/NGA",
+        "country/RWA",
+        "country/SDN",
+        "country/SEN",
+        "country/SLE",
+        "country/SOM",
+        "country/SSD",
+        "country/STP",
+        "country/SWZ",
+        "country/SYC",
+        "country/TCD",
+        "country/TGO",
+        "country/TUN",
+        "country/TZA",
+        "country/UGA",
+        "country/ZAF",
+        "country/ZMB",
+        "country/ZWE"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

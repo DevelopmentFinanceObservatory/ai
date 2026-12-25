@@ -59,7 +59,7 @@ from harness.turn.slots.asks import (
     resume_answers,
     unit_asks,
 )
-from harness.turn.slots.budgets import pending_action
+from harness.turn.slots.budgets import give_plan_for_answer, pending_action
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
@@ -375,9 +375,11 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         reply names the spec_id to fetch. Skipping the whole pause skips a
         lone unit question the same way; among other questions, each unit
         question's parts are re-read and decided as on its skip, and the
-        turn closes. The node writes the state through
-        one view, and the hand-back names the keys it wrote, so Studio
-        reads a re-read's block before the agent fetches it."""
+        turn closes. Any other answer gives the turn's plan call back
+        (`give_plan_for_answer`), one that leaves a question to the agent
+        included, since the agent goes on with an option it may have to plan. The
+        node writes the state through one view, and the hand-back names the keys it
+        wrote, so Studio reads a re-read's block before the agent fetches it."""
         state = RecordingState(ctx.state)
         questions = PendingAsk.model_validate(node_input).questions
         answers = resume_answers(answer)
@@ -421,6 +423,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             # The user answered, and may ask for other outputs than a plan call
             # given back was held to.
             ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(state, None)
+            give_plan_for_answer(state)
         if len(questions) == 1:
             lines = [f"You asked the user: {questions[0].question}", *filter(None, replies)]
         else:
