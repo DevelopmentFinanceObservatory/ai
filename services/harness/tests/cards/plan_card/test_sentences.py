@@ -27,6 +27,7 @@ from harness.cards.plan_card.sentence_tables import (
     FAILURE_SENTENCES,
     GAP_REASONS,
     MAX_SENTENCE_CHARS,
+    ONE_SECTOR,
     REFERRAL_REASONS,
     STOP_REASONS,
     STOP_SENTENCES,
@@ -117,7 +118,7 @@ _VERB = re.compile(
 )
 
 
-@pytest.mark.parametrize("cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values()])
+@pytest.mark.parametrize("cause", [*GAP_REASONS.values(), *DECLINE_REASONS.values(), ONE_SECTOR])
 def test_a_decline_reason_reads_as_a_whole_sentence_after_because(cause: str) -> None:
     """A reason with no verb of its own ("no data for a series it needs") reads as broken
     English in each sentence that says "because", and one too long is left out of the

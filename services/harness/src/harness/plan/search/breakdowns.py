@@ -22,22 +22,31 @@ def breakdown_column(breakdown: Breakdown) -> str:
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
 
 
+def only_code(dimension: BreakdownDimension, source: SelectedSource) -> str | None:
+    """The one code of `dimension`'s code system that `source`'s definition names, `None`
+    where it names several, none, or binds a slot in a form no reader reads. Such a source
+    has no breakdown by `dimension`: `get_data` groups a dataset's codes and cannot split
+    one into the codes below it."""
+    try:
+        codes = bound_codes(source, BREAKDOWN_CODE_SYSTEMS[dimension])
+    except UnreadSlotBindingError:
+        return None
+    return codes[0] if len(codes) == 1 else None
+
+
 def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     """The level a retrieval of `source` broken down by `breakdown` reads.
 
     With no code of the breakdown's code system named in the source's
-    identity, the level is the plan's own. Named codes set a floor, the
-    shallowest level at which the breakdown holds more than one group. For
-    several codes that is where their paths (`SelectedSource.code_paths`)
-    part: health (120) and population (130) share the parent social
-    infrastructure (100) at level 0 and part at level 1, so a breakdown of
-    the two reads level 1. For one code it is the level below it, its
-    children: health alone reads level 2, its subsectors. A code the graph
-    holds nothing below (`SelectedSource.leaf_codes`) keeps its own level.
-    A level the plan states deeper than the floor is kept.
-    `None` when a named code has no path recorded, or the source's definition binds a
-    slot in a form no reader reads (`UnreadSlotBindingError`), so the level cannot be
-    known.
+    identity, the level is the plan's own. Several named codes set a floor, the
+    shallowest level at which the breakdown holds more than one group, where
+    their paths (`SelectedSource.code_paths`) part: health (120) and
+    population (130) share the parent social infrastructure (100) at level 0
+    and part at level 1, so a breakdown of the two reads level 1. A level the
+    plan states deeper than the floor is kept.
+    `None` when the source names one code alone (`only_code`), when a named code has no
+    path recorded, or when the source's definition binds a slot in a form no reader
+    reads (`UnreadSlotBindingError`): no level breaks its total down.
     """
     prop = BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]
     try:
@@ -47,13 +56,9 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     if not codes:
         return breakdown.level
     paths = [path for code in codes if (path := source.code_paths.get(code))]
-    if len(paths) < len(codes):
+    if len(codes) == 1 or len(paths) < len(codes):
         return None
-    if len(paths) > 1:
-        return max(breakdown.level, _split_level(paths))
-    (path,) = paths
-    leaf = path[-1] in source.leaf_codes
-    return max(breakdown.level, len(path) - 1 if leaf else len(path))
+    return max(breakdown.level, _split_level(paths))
 
 
 def breakdown_read(breakdown: Breakdown, source: SelectedSource) -> tuple[str, int]:

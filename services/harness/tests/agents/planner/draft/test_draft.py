@@ -3367,6 +3367,43 @@ def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, a
     assert lower(draft, readings).evidence_requirements[1]["axis"] == axis
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"op": "aggregate", "of": "oda", "by": "sector"},
+        {"op": "top_n", "of": "oda", "by": "sector", "n": 3},
+        {"op": "share_of_total", "of": "oda", "over": "sector"},
+    ],
+    ids=["total", "ranking", "shares"],
+)
+@pytest.mark.parametrize("sectors", ["CRSPurposeCode110", {"set": ["CRSPurposeCode110"]}, None])
+def test_a_reading_of_one_sector_is_not_read_by_sector(step: dict[str, Any], sectors: Any) -> None:
+    """Education aid by sector: the reading holds education alone, which `get_data` cannot
+    split, so the draft is refused before a plan reads it. A reading of education and
+    health is broken down into the two."""
+    named = sectors or {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}
+    source = SelectedSource(
+        spec_id=_ODA["spec"],
+        sentence="aid",
+        has_data=True,
+        identity=identity_v2.made(shape={"measure": "amount", "slots": {"crsPurpose": named}}),
+    )
+    readings = _oda_readings()
+    reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=source)
+    readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+    draft = Draft.model_validate({"steps": [_ODA, {"id": "answer", **step, "ask": [0]}]})
+
+    if sectors is None:
+        by_id = {r["id"]: r for r in lower(draft, readings).evidence_requirements}
+        assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
+        return
+    with pytest.raises(DraftError) as raised:
+        lower(draft, readings)
+    (problem,) = raised.value.problems
+    assert (problem.step, problem.code, problem.fix) == ("oda", "one_sector", ())
+    assert len(problem.say) <= SAY_CHARS
+
+
 def test_a_share_over_sector_of_a_read_totals_its_sectors() -> None:
     """rank-france-oda-by-sector-2024: `share_of_total(of=read, over=sector)`."""
     reading = _one_reading(

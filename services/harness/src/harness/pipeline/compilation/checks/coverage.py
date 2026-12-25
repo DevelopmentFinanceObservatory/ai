@@ -25,7 +25,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     opened_role,
 )
-from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level, only_code
 from harness.plan.search.families import (
     UnreadSlotBindingError,
     bound_codes,
@@ -326,7 +326,8 @@ class CoverageChecks(BuildBase):
         self, operation: RetrieveOperation, requirement: DatasetRequirement, source: SelectedSource
     ) -> None:
         """Report a breakdown by a code system the source's family does not vary along,
-        or one whose level the named codes' paths do not settle.
+        of a source naming one code alone, or one whose level the named codes' paths do
+        not settle.
 
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
@@ -344,6 +345,11 @@ class CoverageChecks(BuildBase):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
+            )
+        elif (code := only_code(requirement.breakdown.dimension, source)) is not None:
+            detail = (
+                f"it holds one {requirement.breakdown.dimension.value}, {code}, which cannot be "
+                "split into the codes below it. Read it whole, or read one source per code"
             )
         elif breakdown_level(requirement.breakdown, source) is None:
             detail = _unknown_level(source, code_system)

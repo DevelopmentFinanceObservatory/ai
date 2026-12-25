@@ -145,8 +145,8 @@ def _by_ask_stored(texts: Mapping[int, str]) -> dict[str, str]:
 
 
 # The session-state slot holding why Search gave no series for a read of the entry's
-# last draft, a `common.mcp.search_gap.Gap`, by the number of each ask that rests on the
-# read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
+# last draft, a `common.mcp.search_gap.Gap`, or `ONE_SECTOR_REASON`, by the number of each
+# ask that rests on the read. Cleared and kept with `UNSUPPORTED_STATE_KEY`.
 READ_GAPS_STATE_KEY = "planner:read_gaps"
 READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
     READ_GAPS_STATE_KEY, load=_by_ask, dump=_by_ask_stored
@@ -154,11 +154,14 @@ READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
 
 # What `DECLINE_REASONS_SLOT` holds for a decline whose reason nothing states.
 UNSTATED_REASON = "unstated"
+# What it holds where the ask is by sector and the reading it needs holds one sector alone,
+# which is also the code of the draft problem that says so.
+ONE_SECTOR_REASON = "one_sector"
 
 # The session-state slot holding why the recorded plan declines an ask, by the ask's
 # number, where `UnsupportedOperation` has no code for it: a
-# `common.mcp.search_gap.Gap` or `UNSTATED_REASON`. The plan states `unsupported_ask` for
-# such a decline. The reason sits beside the plan because a release rejects a stored plan
+# `common.mcp.search_gap.Gap`, `ONE_SECTOR_REASON` or `UNSTATED_REASON`. The plan states
+# `unsupported_ask` for such a decline. The reason sits beside the plan because a release rejects a stored plan
 # that holds a code or a field it does not know (`harness.plan.model.plan.stored_plan`),
 # and reads past a state key it does not know. Cleared with the plan (`clear_plan`).
 DECLINE_REASONS_STATE_KEY = "planner:decline_reasons"
