@@ -90,7 +90,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.executor import Executor
 from harness.turn.node import NodeCtx
 from harness.turn.price_gate import moved_prices, plan_money
-from harness.turn.slots.units import show_money
+from harness.turn.slots.units import keep_shown_defaults, show_money
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +246,7 @@ def run_resumer(
         money = plan_money(ctx.state, plan, ()) if plan is not None else []
         moved = moved_prices(ctx.state, money)
         show_money(ctx.state, money)
+        keep_shown_defaults(ctx.state, money)
         hand_back = HandBack(
             executor,
             summaries=[

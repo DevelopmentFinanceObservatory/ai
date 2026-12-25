@@ -1841,6 +1841,12 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
                         "plan_revision": "rev_ran",
                         "steps": [_FINAL_RETRIEVAL | {"frame_ref": REF_A, "digest": "fetched"}],
                         "totals": [],
+                        "money": [
+                            {
+                                "part": {"key": "part:us_oda", "spec_id": "spec_us"},
+                                "shown": {"unit": {"currency": "USD", "prices": "current"}},
+                            }
+                        ],
                     }
                 },
             },
@@ -1872,6 +1878,10 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
     }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
     assert frame_store_ref(entry) == REF_A
+    # The money of a kept ask counts as shown once the ask is handed back.
+    kept = state.get(ORCHESTRATOR_KEPT_ASKS_KEY, {}).get("0", {}).get("money", ())
+    shown = ctx.state.get(ORCHESTRATOR_MONEY_SHOWN_KEY, ())
+    assert [each["unit"] for each in shown] == [each["shown"]["unit"] for each in kept]
 
 
 @pytest.mark.parametrize(
