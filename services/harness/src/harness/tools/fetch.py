@@ -48,7 +48,13 @@ from harness.tools.budgets import (
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
 from harness.turn.price_gate import serve_part
-from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
+from harness.turn.slots.frames import (
+    DescribedFrame,
+    forget_plan_steps,
+    frame_id_for,
+    named_as,
+    register_frames,
+)
 from harness.turn.slots.keys import (
     CONVERSATION_IDS_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
@@ -239,7 +245,7 @@ class _Fetched:
     """What a `fetch` returns before the one rename at its return point:
     `result`; `series`, the spec_id `get_data` was called with where a price
     default served the part through one, every mention of which the result
-    names as the part (`_named_as`); and whether the result is added to the
+    names as the part (`named_as`); and whether the result is added to the
     part's readings (`attach`, `_attach_fetch`), with `args`."""
 
     result: dict[str, Any]
@@ -248,27 +254,27 @@ class _Fetched:
     args: Mapping[str, Any] | None = None
 
 
-def _named_as(value: Any, series: str, part: str) -> Any:
-    """`value`, part of a `fetch` result, with every mention of `series`, the
-    spec_id `get_data` was called with, naming `part`, the spec_id the model
-    fetched: no surface the model reads names a default's series."""
-    if series == part:
-        return value
-    if isinstance(value, str):
-        return value.replace(series, part)
-    if isinstance(value, Mapping):
-        return {key: _named_as(item, series, part) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_named_as(item, series, part) for item in value]
-    return value
-
-
 def _copies_named(value: Any, copies: Mapping[str, str]) -> Any:
     """`value`, part of a `fetch` result, with every mention of each copy over a window
     in `copies` naming the dataset it copies: no surface the model reads names a copy."""
     for copied, origin in copies.items():
-        value = _named_as(value, copied, origin)
+        value = named_as(value, copied, origin)
     return value
+
+
+def _held_values(view: Mapping[str, Any], shown: Mapping[str, Any]) -> dict[str, str]:
+    """Each dimension value of `view`, a frame's as described, that `shown`, the view the
+    model reads, names by another dataset (`named_as`): the value shown, and the value
+    the frame's rows hold. A summed indicator is one, a value naming its dataset."""
+    return {
+        str(named): str(held)
+        for before, after in zip(
+            view.get("dimensions") or (), shown.get("dimensions") or (), strict=True
+        )
+        if isinstance(before, Mapping)
+        for held, named in zip(before.get("values") or (), after.get("values") or (), strict=True)
+        if named != held
+    }
 
 
 def _unresolved_refusal(
@@ -769,16 +775,18 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # A series' refusal names the part, as its frames would.
             return _Fetched(_copies_named(refused, copies), series=named)
         described: list[DescribedFrame] = []
+        held_values: dict[str, dict[str, str]] = {}
         unavailable: list[str] = []
         for ref, store_ref in stated_frames(data):
             view = await executor(tool="describe_frame", args={"frame_ref": ref})
             if view.get("outcome") == "ok":
                 # The view the turn keeps names the part the model fetched,
                 # as the result does (`fetch`).
-                shown = _copies_named(view.get("view") or {}, copies)
-                described.append(
-                    (ref, _named_as(shown, named, spec_id) if named else shown, store_ref)
-                )
+                as_held = view.get("view") or {}
+                shown = _copies_named(as_held, copies)
+                shown = named_as(shown, named, spec_id) if named else shown
+                described.append((ref, shown, store_ref))
+                held_values[frame_id_for(ref)] = _held_values(as_held, shown)
             else:
                 unavailable.append((view.get("refusal") or {}).get("message") or "not described")
         found: dict[str, Any] = {
@@ -789,6 +797,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 described,
                 fetch_args=args,
                 years_asked=years_asked,
+                held_values=held_values,
             ),
             **window_note,
             **served_entry,
@@ -849,7 +858,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # The one point a fetch returns: no surface the model reads names a
         # default's series, every mention of it naming the part.
         result = (
-            _named_as(fetched.result, fetched.series, spec_id)
+            named_as(fetched.result, fetched.series, spec_id)
             if fetched.series is not None
             else fetched.result
         )

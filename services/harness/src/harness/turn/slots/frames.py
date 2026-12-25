@@ -62,6 +62,7 @@ def register_frames(
     changes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
     years_asked: bool = False,
+    held_values: Mapping[str, Mapping[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -92,6 +93,10 @@ def register_frames(
     An entry read for stated years, which `years_asked` says of a `fetch`'s frames and
     every plan step's result is, keeps it as its `years_asked`, and `make_charts`
     tells the model of those a bar chart leaves out.
+    `held_values` maps the id of a frame whose view names dimension values by another
+    dataset than its rows do to each such value and the value its rows hold, kept as the
+    entry's `held_values`, by which `make_charts` reads and writes the frame
+    (`frame_as_held`).
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.
 
@@ -119,6 +124,8 @@ def register_frames(
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
         step = (plan_steps or {}).get(frame_id)
+        if held_values and (renamed := held_values.get(frame_id)):
+            frames[frame_id]["held_values"] = dict(renamed)
         if years_asked or step is not None:
             frames[frame_id]["years_asked"] = True
         if (years := _latest_years(state, step=step, fetch_args=fetch_args)) is not None:
@@ -154,6 +161,50 @@ def _latest_years(
         first_year=int(first_year),
         origins=windowed_origins(state),
     )
+
+
+def named_as(value: Any, series: str, part: str) -> Any:
+    """`value`, part of a tool's result, with every mention of `series`, the spec_id
+    `get_data` was called with, naming `part`, the spec_id the model fetched: no surface
+    the model reads names a default's series."""
+    if series == part:
+        return value
+    if isinstance(value, str):
+        return value.replace(series, part)
+    if isinstance(value, Mapping):
+        return {key: named_as(item, series, part) for key, item in value.items()}
+    if isinstance(value, list):
+        return [named_as(item, series, part) for item in value]
+    return value
+
+
+def value_as_held(value: Any, entry: Mapping[str, Any]) -> Any:
+    """`value`, a dimension value or a list or mapping of them as the view of `entry`, an
+    entry of `ORCHESTRATOR_FRAMES_KEY`, names them, as the frame's rows hold them
+    (`held_values`)."""
+    if isinstance(value, Mapping):
+        return {key: value_as_held(item, entry) for key, item in value.items()}
+    if isinstance(value, list):
+        return [value_as_held(item, entry) for item in value]
+    held = entry.get("held_values") or {}
+    return held.get(value, value) if isinstance(value, str) else value
+
+
+def frame_as_held(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`entry`, an entry of `ORCHESTRATOR_FRAMES_KEY`, its view naming each dimension
+    value as the frame's rows hold it, so a select of one matches them."""
+    if not entry.get("held_values"):
+        return entry
+    view = entry["view"]
+    return {**entry, "view": {**view, "dimensions": value_as_held(view["dimensions"], entry)}}
+
+
+def as_named_to_model(value: Any, entry: Mapping[str, Any]) -> Any:
+    """`value`, part of a tool's result about the frame of `entry`, naming its dimension
+    values as the view the model read does, the inverse of `value_as_held`."""
+    for shown, held in (entry.get("held_values") or {}).items():
+        value = named_as(value, held, shown)
+    return value
 
 
 def frame_plan_ref(entry: Mapping[str, Any]) -> PlanStepRef | None:

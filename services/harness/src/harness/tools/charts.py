@@ -87,7 +87,13 @@ from harness.tools.texts import ANSWER_NOW
 from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call
-from harness.turn.slots.frames import frame_plan_ref, frame_store_ref
+from harness.turn.slots.frames import (
+    as_named_to_model,
+    frame_as_held,
+    frame_plan_ref,
+    frame_store_ref,
+    value_as_held,
+)
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
 if TYPE_CHECKING:
@@ -867,7 +873,9 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         that drew or read a chart or one that did neither. A chart whose card
         is on the canvas, drawn this turn or an earlier one, is not drawn
         again: its figures are read from the card's head revision
-        (`_stored_card`), and a card that cannot be read is refused."""
+        (`_stored_card`), and a card that cannot be read is refused. A frame is read and
+        drawn by the values its rows hold (`frame_as_held`), and each entry names them as
+        the view the model read does."""
         frames = ORCHESTRATOR_FRAMES_SLOT.read(call.state)
         # The frames whose change a plan computed as a frame of its own, which a
         # card on that frame states (`register_frames`' `change_of`).
@@ -1116,7 +1124,8 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         entered = None
         try:
             attempted = charts[:MAX_CHARTS_PER_CALL]
-            for index, chart in enumerate(attempted):
+            for index, asked in enumerate(attempted):
+                chart = asked
                 if call.call_id is not None:
                     token = current_chart_entry.set((call.call_id, index))
                     entered = entered or token
@@ -1132,6 +1141,10 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                         )
                     )
                     continue
+                chart = chart.model_copy(
+                    update={"state_values_for": value_as_held(chart.state_values_for, frame)}
+                )
+                frame = frame_as_held(frame)
                 # A title the model copied from a card already cut loses that
                 # suffix, and one copied from a card of shares everything from
                 # the whole's clause on, its period included, so the card's own
@@ -1156,7 +1169,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 if (unfit := _period_refusal(chart, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, unfit, code=HarnessCode.TOOL_ARGUMENTS_INVALID))
                     continue
-                own = select
+                own = select = value_as_held(select, frame)
                 request = _chart_request(chart, own, latest_years=frame.get("latest_years"))
                 try:
                     decided = await _decided(chart, request, frame, call.state, executor)
@@ -1192,7 +1205,11 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             # `try`. A failed write is caught above. A call that read a card
             # on the canvas gave figures, so it counts as one that drew.
             count_call(call.state, "make_charts" if landed or read else "make_charts_failed")
-        return drawn
+        # A stop leaves the charts after it without an entry.
+        return [
+            as_named_to_model(entry, frames.get(chart.frame) or {})
+            for chart, entry in zip(attempted, drawn, strict=False)
+        ]
 
     async def make_charts(charts: list[Chart], call: OrchestratorCall) -> dict[str, Any]:
         """Draw charts on the user's canvas.

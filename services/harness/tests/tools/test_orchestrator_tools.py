@@ -9867,6 +9867,57 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     assert found["frames"][0]["view"]["spec_id"] == _US_TOTAL_ID
 
 
+class _SummedExecutor(WideFrameExecutor):
+    """A `WideFrameExecutor` whose frame holds the sum of the dataset fetched, under a
+    variable named for that dataset, as dfo-apis names one."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "get_data":
+            self.variable = f"dcid:{args['spec_id']}"
+            self.view["dimensions"][0]["values"] = [self.variable]
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+class _SummedFrames(HeldFrames):
+    """`HeldFrames`, its rows under the variable `executor` fetched."""
+
+    def __init__(self, executor: _SummedExecutor) -> None:
+        super().__init__(providers=3)
+        self.executor = executor
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [{**row, "stat_var": self.executor.variable} for row in super().rows()]
+
+
+@pytest.mark.parametrize("bound", [True, False], ids=["variable-named", "empty-select"])
+async def test_a_chart_of_a_defaulted_sum_draws_by_the_variable_its_view_names(
+    monkeypatch: pytest.MonkeyPatch, bound: bool
+) -> None:
+    """A fetch served in constant prices by default shows the frame's variable under the
+    part's name, while its rows hold the served dataset's. A select of the name shown,
+    and an empty one, draw the variable the rows hold, and the answer names the part's."""
+    search = _UnitSearch()
+    executor = _SummedExecutor(providers=3)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _SummedFrames(executor))
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    (shown,) = found["frames"][0]["view"]["dimensions"][0]["values"]
+    assert shown == f"dcid:{_US_TOTAL_ID}" != executor.variable
+    select = {"stat_var": shown, "financingRecipient": "country/KEN"} if bound else {}
+
+    result = await tools["make_charts"](
+        [_wide_chart(select_json=json.dumps(select)), _wide_chart(select_json='{"stat_var": "x"}')],
+        ctx,
+    )
+
+    (intent, *_) = _intents(executor)
+    drawn, refused = result["charts"]
+    assert "error" not in drawn
+    assert intent["select"]["stat_var"] == executor.variable
+    assert "error" in refused
+    assert executor.variable not in json.dumps(result)
+
+
 async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> None:
     """The series a default chose holds no observations, so the part's first
     fetch is refused as `empty_result`, served in constant prices by

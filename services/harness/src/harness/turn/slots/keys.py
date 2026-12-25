@@ -39,6 +39,7 @@ class FrameEntry(TypedDict, total=False):
     plan_revision: str
     latest_years: int
     years_asked: bool
+    held_values: dict[str, str]
     member_cells: dict[str, dict[str, str]]
 
 
