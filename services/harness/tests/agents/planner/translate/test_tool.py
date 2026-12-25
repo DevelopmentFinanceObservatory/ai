@@ -1008,6 +1008,7 @@ def test_an_uncovered_operation_refers_its_requirement_as_unsupported_before_a_r
     ("code", "resolution"),
     [
         (CompileIssueCode.COUNTRY_NOT_LISTED, IssueResolution.REPAIR),
+        (CompileIssueCode.SECTOR_UNDIVIDED, IssueResolution.REPAIR),
         (CompileIssueCode.SHARE_UNITS_DIFFER, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_AXIS_REQUIRED, IssueResolution.REPAIR),
         (CompileIssueCode.QUOTIENT_KEY_UNKNOWN, IssueResolution.REPAIR),

@@ -93,6 +93,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "every member of a side, as World does for countries, name no party there and list "
         "the side in across"
     ),
+    CompileIssueCode.SECTOR_UNDIVIDED: (
+        "total the read with no sector in by or over for the asks that need no sectors, and "
+        "decline the asks by sector"
+    ),
     CompileIssueCode.COUNTRY_NOT_LISTED: (
         "use a reading open on the side receiving the flow, such as recipient, or read by "
         "measure across that side; where the ask is about the side giving it, decline the ask"

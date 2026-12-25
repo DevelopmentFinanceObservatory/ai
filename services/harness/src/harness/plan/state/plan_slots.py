@@ -154,8 +154,8 @@ READ_GAPS_SLOT: Final[Slot[dict[int, str], Mapping[int, str]]] = Slot(
 
 # What `DECLINE_REASONS_SLOT` holds for a decline whose reason nothing states.
 UNSTATED_REASON = "unstated"
-# What it holds where the ask is by sector and the reading it needs holds one sector alone,
-# which is also the code of the draft problem that says so.
+# What it holds where the ask is by sector and the reading it needs holds one sector with none
+# below it (`CompileIssueCode.SECTOR_UNDIVIDED`).
 ONE_SECTOR_REASON = "one_sector"
 
 # The session-state slot holding why the recorded plan declines an ask, by the ask's

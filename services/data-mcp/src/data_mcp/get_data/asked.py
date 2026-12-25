@@ -209,8 +209,9 @@ async def _found(
     sum or a `breakdown` asks for, both stored and neither built. A sum of a dataset that
     does not say it covers several codes is left to the caller, who can count its variables.
 
-    A breakdown of a dataset that holds one code of the system has one group, the dataset
-    itself, and comes back as the base dataset with the note that says so."""
+    A dataset that holds one code of the system is broken down at a level below the code where
+    the code has codes there. Any other breakdown of it has one group, the dataset itself, and
+    comes back as the base dataset with the note that says so."""
     try:
         async with asyncio.timeout(_left(deadline, current_call_budget().pre_mint_reserve_s)):
             base = await base_dataset(client, spec_id, scope=scope, deadline=deadline)
@@ -219,8 +220,9 @@ async def _found(
             if (
                 breakdown is not None
                 and (code := _one_code(base.definition, breakdown)) is not None
+                and (note := await _one_group(client, code, breakdown, deadline=deadline))
             ):
-                return base, None, await _one_group(client, code, breakdown, deadline=deadline)
+                return base, None, note
             return base, await _calculate(client, base, breakdown, deadline=deadline), None
     except TimeoutError as exc:
         raise Refused(
@@ -436,10 +438,10 @@ def _lists_no_codes(breakdown: Breakdown) -> Refused:
 
 async def _one_group(
     client: UpstreamClient, code: str, breakdown: Breakdown, *, deadline: CallDeadline
-) -> str:
-    """The note on a `breakdown` of a dataset that holds `code` alone: its one group is the
-    whole dataset. Refuses a level above the code, whose group the dataset holds only part of,
-    and a level below it that the code has codes at, since dfo-apis cannot split one code."""
+) -> str | None:
+    """The note on a `breakdown` of a dataset that holds `code` alone, where its one group is
+    the whole dataset, and `None` where the level is below the code and the code has codes
+    there. Refuses a level above the code, whose group the dataset holds only part of."""
     system, asked = breakdown.code_system, breakdown.level
     place = await code_level(client, code, deadline=deadline)
     if place is None:
@@ -448,6 +450,8 @@ async def _one_group(
             f"this dataset holds one {system} code, {code}, and the platform does not say which "
             "level it is at. Leave breakdown out to read the dataset",
         )
+    if asked > place.level and place.below:
+        return None
     named = f"one {system} code, {fenced_detail(place.label)} ({code}), at level {place.level}"
     if asked < place.level:
         raise invalid(
@@ -455,14 +459,9 @@ async def _one_group(
             f"this dataset holds {named}, which is only part of its group at level {asked}. "
             f"Use level {place.level}, or leave breakdown out",
         )
-    if asked > place.level and place.below:
-        raise invalid(
-            "/breakdown/level",
-            f"this dataset holds {named}, and the platform cannot split one code into the "
-            f"codes below it. {_SEARCH_GROUPS}, or use level {place.level} to read it whole",
-        )
+    deeper = f" Level {place.level + 1} has the codes below it." if place.below else ""
     return (
-        f"Note: this dataset holds {named}, so the breakdown has that one group. The rows are "
+        f"Note: this dataset holds {named}, so the breakdown has that one group.{deeper} The rows are "
         "the dataset's own: each series stands apart, not added up, and there is no "
         f"stat_var_{system} column."
     )

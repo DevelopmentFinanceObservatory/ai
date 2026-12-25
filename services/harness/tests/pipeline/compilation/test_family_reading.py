@@ -1391,14 +1391,20 @@ _PATHS = {
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", True, 0, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", False, 0, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), "set", True, 2, 2),
+        (("CRSPurposeCode120",), "value", True, 0, 2),
+        (("CRSPurposeCode120",), "set", False, 0, 2),
         (("CRSPurposeCode120", "CRSPurposeCode12220"), "set", True, 0, 2),
+        (("CRSPurposeCode130", "CRSPurposeCode12220"), "set", True, 0, 3),
         ((), "value", True, 0, 0),
     ],
     ids=[
         "health-and-population-part-below-their-shared-parent",
         "health-and-population-with-no-expansion-stated",
         "a-finer-stated-level-is-kept",
+        "one-code-reads-its-children",
+        "one-code-with-no-expansion-stated-reads-its-children",
         "a-code-under-another-parts-below-it",
+        "no-code-is-read-above-its-own-level",
         "no-code-keeps-the-stated-level",
     ],
 )
@@ -1412,7 +1418,9 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
 ) -> None:
     """ "Health and population ODA to Kenya by sector": the two share social
     infrastructure (100) at the top level, so a breakdown there is one total; it reads
-    level 1, where they are two sectors."""
+    level 1, where they are two sectors. "Health ODA by sector" reads health's subsectors.
+    "Population and basic health care ODA by sector" reads the lowest level, since the
+    source holds only part of the health sector above basic health care."""
     source = (
         _naming_sectors(
             codes,
@@ -1441,8 +1449,9 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
     [
         (("CRSPurposeCode120", "CRSPurposeCode130"), True, 1),
         (("CRSPurposeCode120", "CRSPurposeCode130"), False, 1),
+        (("CRSPurposeCode120",), False, 2),
     ],
-    ids=["health-and-population", "health-and-population-unwidened"],
+    ids=["health-and-population", "health-and-population-unwidened", "health-alone-as-a-set"],
 )
 def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
     compile_question: Callable[..., CompileResult],
@@ -1474,32 +1483,27 @@ def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
 
 @pytest.mark.parametrize("stated", [0, 2], ids=["top-level", "level-below-the-code"])
 @pytest.mark.parametrize(
-    ("code", "binding", "expanded"),
-    [
-        ("CRSPurposeCode120", "value", True),
-        ("CRSPurposeCode120", "set", False),
-        ("CRSPurposeCode12220", "value", False),
-        ("CRSPurposeCode12220", "set", False),
-    ],
-    ids=["health", "health-as-a-set", "a-leaf", "a-leaf-as-a-set"],
+    ("binding", "listed"), [("value", True), ("set", False)], ids=["one-value", "a-set"]
 )
-def test_a_breakdown_of_a_source_naming_one_sector_is_unusable(
+def test_a_breakdown_of_a_sector_with_none_below_it_is_a_repair(
     compile_question: Callable[..., CompileResult],
-    code: str,
     binding: str,
-    expanded: bool,
+    listed: bool,
     stated: int,
 ) -> None:
-    """ "Health ODA by sector": `get_data` cannot split health into the codes below it, and
-    basic health care has none, so neither has a breakdown at any level."""
-    source = _naming_sectors((code,), {code: _PATHS[code]}, binding=binding, expanded=expanded)
+    """ "Basic health care ODA by sector": no code sits below basic health care, so it has a
+    breakdown at no level, whether or not the source lists the purpose as an axis."""
+    code = "CRSPurposeCode12220"
+    source = _naming_sectors((code,), {code: _PATHS[code]}, binding=binding, expanded=False)
+    if not listed:
+        source = source.model_copy(update={"open_axes": ()})
 
     result = _compile_top_sectors(
         compile_question, source, Breakdown(dimension=BreakdownDimension.SECTOR, level=stated)
     )
 
     assert [(issue.code, issue.requirement_id) for issue in result.issues] == [
-        (CompileIssueCode.SOURCE_UNUSABLE, "oda")
+        (CompileIssueCode.SECTOR_UNDIVIDED, "oda")
     ]
 
 

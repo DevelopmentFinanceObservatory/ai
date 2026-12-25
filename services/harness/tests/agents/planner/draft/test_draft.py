@@ -3565,32 +3565,25 @@ def test_a_ranking_runs_on_the_one_side_its_reads_carry(party: Party, by: str, a
     ],
     ids=["total", "ranking", "shares"],
 )
-@pytest.mark.parametrize("sectors", ["CRSPurposeCode110", {"set": ["CRSPurposeCode110"]}, None])
-def test_a_reading_of_one_sector_is_not_read_by_sector(step: dict[str, Any], sectors: Any) -> None:
-    """Education aid by sector: the reading holds education alone, which `get_data` cannot
-    split, so the draft is refused before a plan reads it. A reading of education and
-    health is broken down into the two."""
-    named = sectors or {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}
+def test_a_reading_of_one_sector_is_broken_down_by_sector(step: dict[str, Any]) -> None:
+    """Education aid by sector: the reading holds education alone, and the plan reads it by
+    sector at the level compile sets."""
     source = SelectedSource(
         spec_id=_ODA["spec"],
         sentence="aid",
         has_data=True,
-        identity=identity_v2.made(shape={"measure": "amount", "slots": {"crsPurpose": named}}),
+        identity=identity_v2.made(
+            shape={"measure": "amount", "slots": {"crsPurpose": "CRSPurposeCode110"}}
+        ),
     )
     readings = _oda_readings()
     reading = dataclasses.replace(readings.readings[_ODA["spec"]], source=source)
     readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
     draft = Draft.model_validate({"steps": [_ODA, {"id": "answer", **step, "ask": [0]}]})
 
-    if sectors is None:
-        by_id = {r["id"]: r for r in lower(draft, readings).evidence_requirements}
-        assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
-        return
-    with pytest.raises(DraftError) as raised:
-        lower(draft, readings)
-    (problem,) = raised.value.problems
-    assert (problem.step, problem.code, problem.fix) == ("oda", "one_sector", ())
-    assert len(problem.say) <= SAY_CHARS
+    by_id = {r["id"]: r for r in lower(draft, readings).evidence_requirements}
+
+    assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
 
 
 def test_a_share_over_sector_of_a_read_totals_its_sectors() -> None:
@@ -4051,10 +4044,10 @@ def _admitted(
 
 @pytest.mark.parametrize(
     ("axis", "open_by_sector"),
-    [({}, True), ({"bound": True}, False), ({"summable": False}, False)],
+    [({}, True), ({"bound": True}, True), ({"summable": False}, False)],
     ids=["left-open", "bound", "not-summable"],
 )
-def test_a_reading_is_open_by_sector_only_where_its_definition_leaves_the_purpose_open(
+def test_a_reading_is_open_by_sector_where_its_members_sum_over_the_purpose(
     axis: dict[str, Any], open_by_sector: bool
 ) -> None:
     answer, definitions = _gdp_every_place()
