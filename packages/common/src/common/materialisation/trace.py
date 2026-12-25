@@ -84,8 +84,8 @@ class MaterialisationTrace:
 
     `derivation` is what a version of a derived dataset states about how it was made, beside
     its rows: `inputs`, the version of each input the build read by the input's name, and
-    where it states them `resolved_periods`, what the relative periods of its steps resolved
-    to, and `warnings`, which name the members a step left out. `None` on a frame of a
+    where it states them `data_built_at`, the oldest build time of the stored data under it,
+    `resolved_periods`, what the relative periods of its steps resolved to, and `warnings`, which name the members a step left out. `None` on a frame of a
     base dataset and on one registered with a trace that lacks the member.
 
     `rendered_content_version` is a rendering's own frame-grammar `cv_`

@@ -146,9 +146,9 @@ from harness.studio.clients.resolver import (
 )
 from harness.studio.clients.summaries import (
     Written,
+    calculated_frame,
     card_withheld_words,
     complete_frame,
-    derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
     presentation_refusal_outcome,
@@ -958,7 +958,7 @@ class McpExecutor:
         from the cached mint manifest(s) of that frame. The component's own
         `warnings`, where `reply` states any, ride as given. A card drawn from a
         derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`derived_frame_warnings`) under codes the step
+        that frame's manifest (`calculated_frame`) under codes the step
         that produced the frame did not raise, then those the step raised
         (`ProvenanceStore.warnings`), after the retrievals' own and each code
         and message once, so a failed manifest read still states what the
@@ -1018,9 +1018,9 @@ class McpExecutor:
             content_version=frame_ref.get("content_version"),
         )
         raised = {warning.get("code") for warning in step_warnings}
-        served = await derived_frame_warnings(frame_ref)
+        calculated = await calculated_frame(frame_ref)
         frame_warnings = [
-            *(warning for warning in served if warning.get("code") not in raised),
+            *(warning for warning in calculated.warnings if warning.get("code") not in raised),
             *step_warnings,
         ]
         component = {
@@ -1050,6 +1050,7 @@ class McpExecutor:
                 partial_period=envelope_partial_period(envelope),
                 drawn=platform_facts.get("window") or axis_window(envelope["component"]),
                 frame_warnings=frame_warnings,
+                data_date=calculated.data_date,
             ),
         }
         if warnings := stated_warnings(reply.get("warnings")):

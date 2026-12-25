@@ -60,7 +60,7 @@ import httpx2
 import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis import versions
-from common.apis.derive import BuildTimedOut
+from common.apis.derive import BuildTimedOut, derivation_of
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_name import frame_ref_for
@@ -513,22 +513,11 @@ def _trace(
         artifact_digest=artifact_digest,
         dataset_content_version=dataset.content_version,
         v2_version=True,
-        derivation=_derivation(facts),
+        derivation=derivation_of(facts),
         # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
         # frame-grammar cv_ is recorded for the store's content-version check.
         rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
     )
-
-
-def _derivation(facts: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What the version of a derived dataset states of how it was made, for its frame's trace
-    (`MaterialisationTrace.derivation`). `None` for a version of a base dataset, which names
-    no inputs."""
-    if not facts.get("inputs"):
-        return None
-    return {
-        name: facts[name] for name in ("inputs", "resolved_periods", "warnings") if facts.get(name)
-    }
 
 
 def _registered_or_refused(outcome: MaterialisationOutcome, *, ref: FrameRef) -> None:
