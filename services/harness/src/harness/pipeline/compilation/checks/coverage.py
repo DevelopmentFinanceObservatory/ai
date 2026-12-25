@@ -26,7 +26,12 @@ from harness.plan.model.requirements import (
     opened_role,
 )
 from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level
-from harness.plan.search.families import UnreadSlotBindingError, bound_codes, stat_var_reading
+from harness.plan.search.families import (
+    UnreadSlotBindingError,
+    bound_codes,
+    stat_var_reading,
+    varies_along,
+)
 from harness.plan.search.groups import open_side_column
 from harness.plan.terms.operations import (
     CompareOperation,
@@ -287,9 +292,9 @@ class CoverageChecks(BuildBase):
         `stat_var_reading` reads a family summed by the rule only when every
         open axis is summable, but the plan may ask for `sum` over any family;
         `get_data` would refuse that retrieval `rollup_not_summable`. A family
-        with no open axis is summable only where its source states the mint
-        adds its components (`sum_unstated`), so one stating neither is refused
-        too.
+        with no open axis is summable only where its definition binds the codes it
+        differs on or its source states the mint adds its components
+        (`sum_unstated`), so one stating neither is refused too.
         """
         if source.stat_var_reading is not StatVarReading.SUM:
             return
@@ -335,7 +340,7 @@ class CoverageChecks(BuildBase):
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-        if not _varies_along(source, code_system):
+        if not varies_along(source, code_system):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
@@ -433,25 +438,6 @@ class CoverageChecks(BuildBase):
         if all(flow_side(role.column) == "giving" for role in listed):
             return listed[0]
         return next((role for side in inputs if (role := self._givers_alone(side))), None)
-
-
-def _varies_along(source: SelectedSource, prop: str) -> bool:
-    """Whether `source`'s member StatVars state more than one value on `prop`.
-
-    A `/v2` part lists an axis among its `open_axes` only where its definition leaves
-    the property unbound. A definition binding it to several codes, or to one its
-    members widen to descendants, also has members that differ on it: a set of nodes,
-    or a node the part's `expanded_to_children` assumption widens
-    (`SelectedSource.slot_codes`). One code admitted alone, a leaf or an `exact`
-    binding, leaves nothing to vary.
-    """
-    if any(axis.property == prop for axis in source.open_axes):
-        return True
-    slot_codes = source.slot_codes or {}
-    if prop not in slot_codes:
-        return False
-    codes = slot_codes[prop]
-    return codes is None or len(codes) > 1
 
 
 def _unknown_level(source: SelectedSource, code_system: str) -> str:

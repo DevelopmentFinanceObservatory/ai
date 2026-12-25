@@ -14,6 +14,7 @@ from harness.pipeline.compilation.readings import Arguments, axis_column, keyed_
 from harness.pipeline.compilation.rolling import rolling_ref, window_overlay
 from harness.pipeline.compilation.shapes import (
     ResolvedRole,
+    log_shape_refused,
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
@@ -444,6 +445,7 @@ class ArgumentWriter(BuildBase):
         candidates = level_roles(predicate, resolved.columns)
         if len(candidates) != 1:
             named = predicate.role or "an omitted role"
+            log_shape_refused(operation, "place_level_names_no_single_role")
             self._issue(
                 CompileIssueCode.INPUT_SHAPE_UNSUPPORTED,
                 f"operation {operation.id!r} has a place_level filter for {named!r}, which "

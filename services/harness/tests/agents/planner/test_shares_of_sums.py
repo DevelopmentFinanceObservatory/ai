@@ -1,0 +1,280 @@
+"""Shares of a sum of two datasets, from the planner's draft through lowering and
+admission to a compiled workflow, over the `/v2` parts and definitions dfo-apis answered
+for aid to Nepal by sector (`tests/fixtures/agents/aid_to_nepal_by_sector_parts.json`,
+without the options each part offers and the tokens of its sentence).
+
+Health aid binds its purpose to the set of the health and the population code. Germany's
+serves nine series that differ on the purpose alone, so its part states no open axis,
+where the other three state the cooperation modality their series also vary along."""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from analysis_mcp.server import mcp as analysis_mcp
+from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
+from harness.agents.planner.carried import proposal_arguments
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Ask, Draft, Party, Reading, Readings
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
+from harness.pipeline.results import Outcome
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import build_discover_source
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.search.answer import block_source, spec_block_view
+from harness.plan.search.envelope import readable_source
+from harness.plan.state.held_plan import load_plan
+from harness.plan.state.plan_slots import ASKS_SLOT, PIN_SOURCES_SLOT, PinSource
+from harness.plan.terms.records import StatVarReading
+
+from ...support.agents.planner_agent import _FakeToolContext, _pins, _SearchRefused
+from ...support.agents.planner_tools import call_planner_tool, planner_tools
+
+_PARTS: dict[str, dict[str, Any]] = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "agents" / "aid_to_nepal_by_sector_parts.json"
+    ).read_text()
+)
+
+type Parts = Mapping[str, Mapping[str, Any]]
+
+
+_NAMES = {"country/DEU": "Germany", "country/NPL": "Nepal"}
+_WORDS = {"provider": "donor", "recipient": "recipient"}
+
+
+def _pin(held: Mapping[str, Any]) -> PinSource:
+    return PinSource(
+        block=spec_block_view(held["part"]),
+        answer=held["part"],
+        definition=held["definition"],
+        settled=True,
+    )
+
+
+def _readings(parts: Parts) -> Readings:
+    """Each of `parts` as a reading the brief lists: the parties its definition binds, and
+    the side it holds open."""
+    readings = {}
+    for held in parts.values():
+        part, roles = held["part"], held["definition"]["roles"]
+        readings[_id(held)] = Reading(
+            spec_id=_id(held),
+            text=part["sentence"].partition(". ")[0],
+            window=(2022, 2022),
+            parties=tuple(
+                Party(name=_NAMES[ref], role=_WORDS[role])
+                for role, refs in roles.items()
+                for ref in refs
+            ),
+            across=tuple(word for role, word in _WORDS.items() if role not in roles),
+            source=readable_source(spec_block_view(part), definition=held["definition"]),
+        )
+    question = "Germany's share of aid to Nepal for health and education together in 2022"
+    return Readings(question=question, asks=(Ask(text=question),), readings=readings)
+
+
+def _id(held: Mapping[str, Any]) -> str:
+    return held["part"]["dataset"]["id"]
+
+
+async def _compile(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> CompileResult:
+    """The draft `steps`, after a read of each of `parts` they use, lowered, admitted, each read discovered from its pin and compiled
+    against data-mcp's and analysis-mcp's schemas."""
+    ctx = _FakeToolContext()
+    PIN_SOURCES_SLOT.write(ctx.state, {_id(held): _pin(held) for held in parts.values()})
+    readings = _readings(parts)
+    ASKS_SLOT.write(ctx.state, tuple(ask.text for ask in readings.asks))
+    used = {value for step in steps for value in step.values() if isinstance(value, str)}
+    reads = [
+        {"id": name, "op": "read", "spec": _id(held)}
+        for name, held in parts.items()
+        if name in used
+    ]
+    lowered = lower(Draft.model_validate({"steps": [*reads, *steps]}), readings)
+    admitted = call_planner_tool(
+        planner_tools()["propose_plan"], tool_context=ctx, **proposal_arguments(lowered)
+    )
+    assert admitted["outcome"] == Outcome.OK.value, admitted
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    pins = dict(_pins(ctx))
+    discover = build_discover_source(surface=cast(ToolSurface, _SearchRefused()))
+    for requirement_id in pins:
+        found = await discover(requirement_id=requirement_id, state=ctx.state)
+        assert found["status"] == "definite", (requirement_id, found)
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
+    discovered = {
+        rid: block_source(
+            cast(Any, shown[spec_id].spec_block(spec_id)), definition=shown[spec_id].definition
+        )
+        for rid, spec_id in pins.items()
+        if spec_id is not None
+    }
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=child_executor
+    ).list_tools()
+    return compile_plan(
+        plan=plan,
+        translation=build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()}),
+        schemas={tool.name: tool for tool in tools},
+        discovered=discovered,
+    )
+
+
+def _sum(name: str, of: str, to: str) -> dict[str, Any]:
+    return {"id": name, "op": "compare", "how": "sum", "of": of, "with": to}
+
+
+def _total(name: str, of: str) -> dict[str, Any]:
+    return {"id": name, "op": "aggregate", "of": of, "how": "sum"}
+
+
+def _share(of: str, per: str, over: str = "donor") -> dict[str, Any]:
+    return {
+        "id": "share",
+        "op": "share_of",
+        "of": of,
+        "per": per,
+        "how": "share",
+        "over": over,
+        "ask": [0],
+    }
+
+
+def _water(sector: Mapping[str, Any]) -> dict[str, Any]:
+    """`sector`, an education part, as one for water supply (purpose 140)."""
+    held = copy.deepcopy(dict(sector))
+    held["part"]["dataset"]["id"] = f"spec_{'0' * 24}{_id(sector)[-8:]}"
+    held["part"]["sentence"] = held["part"]["sentence"].replace("education", "water supply")
+    held["part"]["assumptions"] = []
+    held["definition"]["shape"]["slots"]["crsPurpose"] = "CRSPurposeCode140"
+    return held
+
+
+def _to_every_recipient(sector: Mapping[str, Any]) -> dict[str, Any]:
+    """`sector`, a part for every donor's aid to Nepal, as Germany's to every recipient."""
+    held = copy.deepcopy(dict(sector))
+    part, definition = held["part"], held["definition"]
+    germany = next(n for n in _PARTS["germany_health"]["part"]["names"] if n["kind"] == "provider")
+    part["names"] = [germany, *(n for n in part["names"] if n["kind"] != "recipient")]
+    part["entity_axes"] = [{"role": "recipient", "members": 120}]
+    definition["roles"] = {"provider": ["country/DEU"]}
+    definition["open_roles"] = ["recipient"]
+    return held
+
+
+_WITH_WATER = {
+    **_PARTS,
+    "germany_water": _water(_PARTS["germany_education"]),
+    "donors_water": _water(_PARTS["donors_education"]),
+}
+_BY_RECIPIENT = {
+    **_PARTS,
+    "recipients_health": _to_every_recipient(_PARTS["donors_health"]),
+    "recipients_education": _to_every_recipient(_PARTS["donors_education"]),
+}
+_GERMANY = _sum("part", "germany_health", "germany_education")
+_ALL_DONORS = [
+    _total("all_health", "donors_health"),
+    _total("all_education", "donors_education"),
+    _sum("whole", "all_health", "all_education"),
+]
+
+
+@pytest.mark.parametrize(
+    ("steps", "parts"),
+    [
+        ([_GERMANY, *_ALL_DONORS, _share("part", "whole")], _PARTS),
+        ([_GERMANY, *_ALL_DONORS, _share("part", "whole", over="none")], _PARTS),
+        (
+            [
+                _total("health", "germany_health"),
+                _total("education", "germany_education"),
+                _sum("part", "health", "education"),
+                *_ALL_DONORS,
+                _share("part", "whole"),
+            ],
+            _PARTS,
+        ),
+        ([*_ALL_DONORS, _share("germany_health", "whole", over="none")], _PARTS),
+        (
+            [
+                _GERMANY,
+                _sum("three", "part", "germany_water"),
+                *_ALL_DONORS,
+                _total("all_water", "donors_water"),
+                _sum("all_three", "whole", "all_water"),
+                _share("three", "all_three"),
+            ],
+            _WITH_WATER,
+        ),
+        (
+            [
+                _GERMANY,
+                _total("all_health", "recipients_health"),
+                _total("all_education", "recipients_education"),
+                _sum("whole", "all_health", "all_education"),
+                _share("part", "whole", over="recipient"),
+            ],
+            _BY_RECIPIENT,
+        ),
+    ],
+    ids=[
+        "each-side-summed",
+        "pooled",
+        "each-read-totalled",
+        "one-series-over-a-sum",
+        "three-sectors",
+        "every-recipient",
+    ],
+)
+async def test_a_share_of_two_sums_compiles_with_every_family_read_summed(
+    steps: Sequence[Mapping[str, Any]], parts: Parts
+) -> None:
+    result = await _compile(steps, parts)
+
+    assert result.issues == ()
+    assert result.workflow is not None
+    assert [step.tool.name for step in result.workflow.steps][-1] == "share_of"
+    readings = {source.stat_var_reading for source in result.workflow.sources}
+    assert readings == {StatVarReading.SUM}
+
+
+async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Germany's health aid bound to both netting bases: its series count one flow
+    twice, so no sum of them is a side. The log names the step and the check, and no
+    word of the question."""
+    parts = copy.deepcopy(_PARTS)
+    slots = parts["germany_health"]["definition"]["shape"]["slots"]
+    slots["nettingBasis"] = {"set": ["Gross", "Net"]}
+
+    result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
+
+    assert [issue.code for issue in result.issues] == [CompileIssueCode.INPUT_SHAPE_UNSUPPORTED]
+    logged = [r.getMessage() for r in caplog.records if "shape refused" in r.getMessage()]
+    assert logged == [
+        "translation: input shape refused step=sum_of rule=several_measures",
+    ]
+
+
+async def test_a_sum_of_two_sectors_that_share_one_stays_refused() -> None:
+    """Education aid bound to population aid too, which the health part holds, in a set
+    whose descendants the part does not state."""
+    parts = copy.deepcopy(_PARTS)
+    slots = parts["germany_education"]["definition"]["shape"]["slots"]
+    slots["crsPurpose"] = {"set": ["CRSPurposeCode110", "CRSPurposeCode130"]}
+
+    result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
+
+    assert [issue.code for issue in result.issues] == [CompileIssueCode.SUM_OVERLAP_UNDECIDED]

@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases, keyed_axes
-from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape
+from harness.pipeline.compilation.shapes import (
+    ResolvedRole,
+    ResolvedShape,
+    log_shape_refused,
+)
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
@@ -205,6 +209,7 @@ class KeyChecks(BuildBase):
                 members = self._column_members(op_id, role)
                 if len(members) < 2:
                     continue
+                log_shape_refused(operation, "join_side_repeats_its_keys")
                 self._issue(
                     CompileIssueCode.INPUT_SHAPE_UNSUPPORTED,
                     f"operation {operation.id!r} joins one row per key on each side, and "
