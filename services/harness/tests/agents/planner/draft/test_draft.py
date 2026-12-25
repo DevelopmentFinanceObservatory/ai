@@ -3197,6 +3197,8 @@ _US, _UK = Party(name="United States", role="donor"), Party(name="United Kingdom
 _KENYA, _ETHIOPIA, _GHANA = (
     Party(name=name, role="recipient") for name in ("Kenya", "Ethiopia", "Ghana")
 )
+_TWO_OF_US = (_US, _KENYA, _ETHIOPIA)
+_TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
 
 
 @pytest.mark.parametrize(
@@ -4520,52 +4522,104 @@ def test_a_share_over_years_divides_the_totals_of_its_sides(
     assert again.evidence_requirements == lowered.evidence_requirements
 
 
-@pytest.mark.parametrize("totals", ["by-the-server", "by-the-draft"])
-@pytest.mark.parametrize(
-    ("share", "whole", "scope"),
-    [
-        ({"op": "share_of_total", "over": "recipient"}, (), "pooled"),
-        ({"op": "share_of_total", "over": "donor"}, (), "per_axis"),
-        ({"op": "share_of", "how": "share"}, (_US,), "pooled"),
-        ({"op": "share_of", "how": "share"}, (_KENYA, _ETHIOPIA), "per_axis"),
-        ({"op": "share_of", "how": "share", "over": "recipient"}, (_US,), None),
-    ],
-    ids=["of-one-whole", "of-its-whole", "of-one-read", "of-its-read", "together"],
-)
-def test_each_party_named_has_its_own_share_over_years(
-    share: dict[str, Any], whole: tuple[Party, ...], scope: str | None, totals: str
-) -> None:
-    readings = Readings(
+def _named_sides(part: tuple[Party, ...], whole: tuple[Party, ...]) -> Readings:
+    """An ask across years, with `_PART` and `_ALL` naming the parties of each side."""
+    return Readings(
         question="q",
         asks=(Ask(text="share", across_years=True),),
         readings={
             read["spec"]: Reading(
                 spec_id=read["spec"], text=read["id"], window=(2018, 2022), parties=parties
             )
-            for read, parties in ((_PART, (_US, _KENYA, _ETHIOPIA)), (_ALL, whole))
+            for read, parties in ((_PART, part), (_ALL, whole))
         },
     )
-    sides = {"of": _PART, **({"per": _ALL} if whole else {})}
-    steps = [*sides.values()]
-    if totals == "by-the-draft":
-        steps += [
-            {"id": f"{read['id']}_sum", "op": "aggregate", "of": read["id"], "over": "years"}
-            for read in sides.values()
-        ]
-    reads = {
-        side: f"{read['id']}{'_sum' * (len(steps) > len(sides))}" for side, read in sides.items()
-    }
-    draft = Draft.model_validate({"steps": [*steps, {"id": "share", **share, **reads, "ask": [0]}]})
 
-    lowered = lower(draft, readings)
+
+def _share_draft(
+    share: dict[str, Any], *, per: bool, totalled: tuple[str, ...], over: dict[str, str]
+) -> Draft:
+    """`share` of `_PART`, and of `_ALL` where `per`, each side `totalled` by the draft first."""
+    sides = {"of": _PART, **({"per": _ALL} if per else {})}
+    totals = {
+        side: {"id": f"{read['id']}_sum", "op": "aggregate", "of": read["id"], **over}
+        for side, read in sides.items()
+        if side in totalled
+    }
+    reads = {side: step["id"] for side, step in (sides | totals).items()}
+    steps = [*sides.values(), *totals.values(), {"id": "share", **share, **reads, "ask": [0]}]
+    return Draft.model_validate({"steps": steps})
+
+
+@pytest.mark.parametrize(
+    ("totalled", "over"),
+    [
+        ((), {}),
+        (("of", "per"), {"over": "years"}),
+        (("of", "per"), {}),
+        (("per",), {"over": "years"}),
+    ],
+    ids=["by-the-server", "by-the-draft", "by-the-draft-unsaid", "whole-by-the-draft"],
+)
+@pytest.mark.parametrize(
+    ("share", "part", "whole", "scope"),
+    [
+        ({"op": "share_of_total", "over": "recipient"}, _TWO_OF_US, (), "pooled"),
+        ({"op": "share_of_total", "over": "donor"}, _TWO_OF_US, (), "per_axis"),
+        ({"op": "share_of", "how": "share"}, _TWO_OF_US, (_US,), "pooled"),
+        ({"op": "share_of", "how": "share", "over": "recipient"}, _TWO_OF_US, (_US,), "pooled"),
+        ({"op": "share_of", "how": "share"}, _TWO_OF_US, _TWO_OF_US[1:], "per_axis"),
+        ({"op": "share_of", "how": "share"}, _TWO_PLACES, _TWO_PLACES, "per_axis"),
+        ({"op": "share_of", "how": "share", "over": "recipient"}, *[_TWO_OF_US[1:]] * 2, None),
+    ],
+    ids=[
+        "of-one-whole",
+        "of-its-whole",
+        "of-one-read",
+        "of-one-read-over-them",
+        "of-its-read",
+        "of-its-read-in-no-role",
+        "together",
+    ],
+)
+def test_each_party_named_has_its_own_share_over_years(
+    share: dict[str, Any],
+    part: tuple[Party, ...],
+    whole: tuple[Party, ...],
+    scope: str | None,
+    totalled: tuple[str, ...],
+    over: dict[str, str],
+) -> None:
+    readings = _named_sides(part, whole)
+
+    lowered = lower(_share_draft(share, per=bool(whole), totalled=totalled, over=over), readings)
 
     by_id = {r["id"]: r for r in lowered.evidence_requirements}
     made = by_id["share"]
     groups = [by_id[made[side]["input_id"]]["group_by"] for side in ("numerator", "denominator")]
-    assert (made.get("axis"), made.get("denominator_scope")) == (scope and "recipient", scope)
+    axis = scope and (part[-1].role or "country")
+    assert (made.get("axis"), made.get("denominator_scope")) == (axis, scope)
     assert groups == [["entity"] if scope else [], ["entity"] if scope == "per_axis" else []]
     again = lower(project(lowered, readings), readings)
     assert again.evidence_requirements == lowered.evidence_requirements
+
+
+@pytest.mark.parametrize("totalled", [(), ("of", "per")], ids=["by-the-server", "by-the-draft"])
+@pytest.mark.parametrize(
+    ("part", "whole"),
+    [((_US, _UK, _KENYA, _ETHIOPIA), (_KENYA, _ETHIOPIA)), (_TWO_OF_US, _TWO_PLACES)],
+    ids=["two-donors-by-two-recipients", "places-in-another-role"],
+)
+def test_a_share_over_years_keeps_one_role_apart(
+    part: tuple[Party, ...], whole: tuple[Party, ...], totalled: tuple[str, ...]
+) -> None:
+    share = {"op": "share_of", "how": "share"}
+    draft = _share_draft(share, per=True, totalled=totalled, over={"over": "years"})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _named_sides(part, whole))
+
+    assert [(p.step, p.code) for p in raised.value.problems] == [("share", "shares_not_summed")]
 
 
 def test_a_share_of_the_whole_takes_no_total_by_sector() -> None:
@@ -4599,7 +4653,7 @@ def test_yearly_shares_are_not_added_over_years(after: dict[str, Any]) -> None:
     assert [(p.step, p.code) for p in raised.value.problems] == [("sum", "shares_not_summed")]
 
 
-@pytest.mark.parametrize("unit", ["Percent", "CurrencyUSD"])
+@pytest.mark.parametrize("unit", ["Percent", "RelativeChange", "CurrencyUSD"])
 def test_yearly_rates_are_averaged_and_yearly_amounts_added(
     source: Callable[..., SelectedSource], unit: str
 ) -> None:
@@ -4625,7 +4679,7 @@ def test_yearly_rates_are_averaged_and_yearly_amounts_added(
     lowered = lower(draft, readings)
 
     reductions = {r["id"]: r.get("reduction") for r in lowered.evidence_requirements}
-    how = "mean" if unit == "Percent" else "sum"
+    how = "sum" if unit == "CurrencyUSD" else "mean"
     assert reductions == {"debt": None, "total": how, "top": how, "debt_total": how}
     again = lower(project(lowered, readings), readings)
     assert again.evidence_requirements == lowered.evidence_requirements

@@ -596,7 +596,7 @@ def holds_rates(state: Lowering, requirement_id: str) -> bool:
                 source is not None
                 and source.unit_ref is not None
                 and unit_reading(source.unit_ref, label=source.unit_label).kind
-                in ("percent", "rate")
+                in ("percent", "rate", "relative_change")
             )
         case "filter" | "aggregate":
             return holds_rates(state, requirement["input_id"])
