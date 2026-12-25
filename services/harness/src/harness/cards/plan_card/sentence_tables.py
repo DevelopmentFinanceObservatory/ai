@@ -874,6 +874,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "scope_too_broad",
             "over_ceiling",
             "frame_too_large",
+            "calculation_too_long",
             "collection_probe_ceiling",
             "resource_exhausted",
             "payload_too_large",
@@ -1255,6 +1256,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "derived_dataset_unavailable": FailureText(
         "The data was fetched in an earlier form that this calculation cannot read",
         "so ask for it again",
+    ),
+    "calculation_too_long": FailureText(
+        "This figure takes more steps than one calculation can hold",
+        "so ask for its parts one at a time",
     ),
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",

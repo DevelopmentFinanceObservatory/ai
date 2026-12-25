@@ -104,6 +104,8 @@ class CallWords:
         return "entity_by" if verb is Verb.GROWTH else _ARGUMENTS[verb].get("by")
 
     def _step_argument(self, step: Mapping[str, Any], rest: Sequence[str]) -> str | None:
+        if step["as"] in self.derive.within:
+            return self._frame(step["as"])
         member = rest[0] if rest else None
         if member in ("input", "of"):
             return self._frame(step[member])
@@ -133,17 +135,15 @@ class CallWords:
     def _frame(self, name: str) -> str | None:
         """The frame argument the input or step `name` reads."""
         steps = {step["as"]: step for step in self.derive.steps}
-        while name in steps:
+        while name in steps and name not in self.derive.within:
             name = steps[name]["input"]
-        dataset = self.derive.inputs.get(name)
-        return next(
-            (
-                argument
-                for argument, source in self.sources.items()
-                if source.frame.dataset_id == dataset
-            ),
-            None,
-        )
+        arguments = {
+            source.frame.dataset_id: argument
+            for argument, source in reversed(list(self.sources.items()))
+        }
+        # An input can be one the call names and one a frame written out read.
+        datasets = (self.derive.inputs.get(name), self.derive.within.get(name))
+        return next((arguments[each] for each in datasets if each in arguments), None)
 
     def text(self, text: str) -> str:
         """`text` with the derive's names and column words as the call states them."""
@@ -399,6 +399,8 @@ def refusal_of_compile(
             message=f"{detail} {_amounts_edit(op_spec.verb)}",
             fix={"detail": detail, "reason": str(refused.reason)},
         )
+    if refused.reason in _TOO_LONG:
+        return ToolRefusal.calculation_too_long(detail=refused.detail, reason=str(refused.reason))
     detail = refused.detail
     for word, name in columns.items():
         detail = re.sub(rf"\b{re.escape(word)}\b", name, detail)
@@ -438,6 +440,12 @@ def refusal_of_compile(
         detail = f"{detail.rstrip('.')}. {_searched(again)}"
     refusal = ToolRefusal.op_spec_invalid(detail=detail.rstrip("."))
     return replace(refusal, fix={**refusal.fix, **fix})
+
+
+# The bounds of one derived dataset that a calculation as a whole can pass.
+_TOO_LONG = frozenset(
+    {Reason.TOO_DEEP, Reason.TOO_MANY_INPUTS, Reason.TOO_MANY_NODES, Reason.TOO_MANY_STEPS}
+)
 
 
 def _searched(again: str) -> str:

@@ -48,6 +48,7 @@ The runner refuses with its own codes, retry modes and fixes, and a refusal reac
 | `role_ambiguous`                     | `correct_and_retry` | every verb                                                                            |
 | `operation_uncovered`                | `correct_and_retry` | `aggregate`, `rank`                                                                   |
 | `frame_too_large`                    | `correct_and_retry` | every verb                                                                            |
+| `calculation_too_long`               | `correct_and_retry` | every verb                                                                            |
 | `frame_ref_incomplete`               | `correct_and_retry` | every verb                                                                            |
 | `unit_heterogeneous`                 | `correct_and_retry` | `aggregate`, `compare`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of` |
 | `facet_heterogeneous`                | `correct_and_retry` | `aggregate`, `compare`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of` |

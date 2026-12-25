@@ -61,6 +61,7 @@ from analysis_mcp.derive.sources import (
     Source,
     columns_by_word,
     columns_of,
+    definition_at,
     named_of,
     opened,
     read_latest,
@@ -189,15 +190,26 @@ async def _built(
     derive: Derive, sources: Iterable[Source], *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedVersion:
     # The call read no version of a dataset it opened a role of.
-    read = {
-        source.frame.dataset_id: source.frame.version_id for source in sources if not source.edited
+    edited = {source.frame.dataset_id for source in sources if source.edited}
+    versions = {
+        name: sorted(read)
+        for name, read in derive.versions.items()
+        if derive.inputs[name] not in edited
     }
-    return await build_derived(
+    version = await build_derived(
         apis.client,
         {"inputs": derive.inputs, "steps": derive.steps},
-        read={name: read[bound] for name, bound in derive.inputs.items() if bound in read},
+        read={name: read[0] for name, read in versions.items()},
         deadline=deadline,
     )
+    # An input read at several versions was built at another one than some of them.
+    inputs = tuple(
+        replace(each, read=next(read for read in versions[each.name] if read != each.built))
+        if len(versions.get(each.name, ())) > 1 and not each.moved
+        else each
+        for each in version.inputs
+    )
+    return replace(version, inputs=inputs)
 
 
 async def _sources(
@@ -223,20 +235,24 @@ async def _computed(
         _keep_source(version, rows, words=words, apis=apis)
         await _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
         moves: dict[Member, tuple[int, int]] = {}
-        if moves_places(words):
+        if moves_places(words) and (ranking := _ranking_read(version, words)) is not None:
             moves = await positions_of(
                 rows,
-                ranking=_ranking_read(version, words),
+                ranking=ranking,
                 max_rows=apis.max_rows,
                 timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
             )
         return answer_of(version, rows, words=words, moves=moves)
 
 
-def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef:
+def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:
     """The ranking the changes of position in `version` were computed from: the one the call
-    names, or the version the build read where that ranking has changed since."""
+    names, or the version the build read where that ranking has changed since. `None` where the
+    calculation holds the steps of the ranking and read later data than it, since no version of
+    the ranking is known to have those positions."""
     named = words.sources["frame_ref"].frame
+    if version.moved and named.dataset_id not in words.derive.inputs.values():
+        return None
     built = next(
         (read.built for read in version.moved if read.dataset_id == named.dataset_id),
         named.version_id,
@@ -272,18 +288,26 @@ def _with_reporters(version: DerivedVersion, words: CallWords) -> DerivedVersion
 def _keep_source(
     version: DerivedVersion, rows: DerivedRows, *, words: CallWords, apis: DerivedApis
 ) -> None:
+    derive = words.derive
+    inputs = {
+        each.name: replace(
+            derive.sources[each.name], dataset_id=each.dataset_id, version_id=each.built
+        )
+        for each in version.inputs
+    }
     apis.keep(
         Source(
             frame=SourceFrame(
                 dataset_id=version.dataset_id,
                 version_id=version.version_id,
-                lines=words.derive.lines,
-                depth=words.derive.depth,
+                lines=derive.lines,
+                depth=derive.depth,
+                definition=definition_at(derive.depth, inputs=inputs, steps=derive.steps),
             ),
             columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
             reporters=reporters_of(words.sources.values()),
             named=named_of(words.sources.values()),
-            summed=sums_reporters(words.derive.steps, words.sources.values()),
+            summed=sums_reporters(derive.steps, words.sources.values()),
         )
     )
 

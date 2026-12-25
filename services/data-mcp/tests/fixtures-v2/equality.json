@@ -1,7 +1,7 @@
 {
   "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
   "consumer": "ai",
-  "contract_sha256": "d8d7073cadb6c46ffac0e9faaae03e422cab3e367277e4b980f41659d2f798b1",
+  "contract_sha256": "8e0abb68f3ccca4219a3a49da84578fc45b5526ca1303f651c360260ac058850",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -6088,7 +6088,7 @@
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].values[].value",
       "v2_home": "parts[].open_axes[].values[].value",
-      "v2_path": "parts[].open_axes[].values[].value"
+      "v2_path": "parts[].open_axes[bound!=true].values[].value"
     },
     {
       "blocked": "",
@@ -6099,7 +6099,7 @@
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].property",
       "v2_home": "parts[].open_axes[].axis",
-      "v2_path": "parts[].open_axes[].axis"
+      "v2_path": "parts[].open_axes[bound!=true].axis"
     },
     {
       "blocked": "",
@@ -7595,7 +7595,7 @@
       "read_by": "ai",
       "v1_paths": "event:sentence:slots[].summable",
       "v2_home": "open_axes[].summable, the summable of the slot on each open axis",
-      "v2_path": "parts[].open_axes[].summable"
+      "v2_path": "parts[].open_axes[bound!=true].summable"
     },
     {
       "blocked": "",

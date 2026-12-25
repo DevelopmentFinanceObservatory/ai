@@ -1,0 +1,2331 @@
+{
+  "built_at": "2026-12-25T05:45:21Z",
+  "cite_as": "https://v2.invalid/v/cv_e27904efc4b379cf20c9bf798ee3ce31",
+  "coverage": {
+    "from": 2022,
+    "rows": 73,
+    "series": 73,
+    "to": 2025
+  },
+  "data_built_at": "2026-12-25T05:39:53Z",
+  "dataset": {
+    "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd",
+    "id": "spec_0872fd83056ed373b6ae549fba8a8dfd"
+  },
+  "expires_at": "2027-01-24T05:20:20Z",
+  "facts_format": 1,
+  "files": {
+    "bundle": {
+      "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd/versions/cv_e27904efc4b379cf20c9bf798ee3ce31/data?format=bundle",
+      "state": "stored"
+    },
+    "csv": {
+      "bytes": 27406,
+      "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd/versions/cv_e27904efc4b379cf20c9bf798ee3ce31/data?format=csv",
+      "sha256": "335ad2647c5ea435bbc1c2b2979bd53198f3d3748d04906fe0862364c3e15ec1",
+      "state": "stored"
+    },
+    "frame": {
+      "bytes": 5594,
+      "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd/versions/cv_e27904efc4b379cf20c9bf798ee3ce31/data?format=frame",
+      "sha256": "5229c5236db3e626a5e5b55f3c1b48ac38951fdde1fcef1ad2e0c3d732302ffe",
+      "state": "stored"
+    },
+    "parquet": {
+      "bytes": 12130,
+      "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd/versions/cv_e27904efc4b379cf20c9bf798ee3ce31/data?format=parquet",
+      "sha256": "4ac8adb759c1fdd674c7b77631e5855ea78e2f2b754bfa0399956e561dd62978",
+      "state": "stored"
+    },
+    "xlsx": {
+      "href": "/v2/datasets/spec_0872fd83056ed373b6ae549fba8a8dfd/versions/cv_e27904efc4b379cf20c9bf798ee3ce31/data?format=xlsx",
+      "state": "stored"
+    }
+  },
+  "id": "cv_e27904efc4b379cf20c9bf798ee3ce31",
+  "inputs": {
+    "in0": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "party_totals_left_out": [],
+  "preview": [
+    {
+      "financingProvider": "African Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 10.692894412294848
+    },
+    {
+      "financingProvider": "African Development Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 12.571118779283273
+    },
+    {
+      "financingProvider": "African Development Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 12.62988035984056
+    },
+    {
+      "financingProvider": "DAC countries",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.012836787032207118
+    },
+    {
+      "financingProvider": "DAC EU members",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.5623393015426599
+    },
+    {
+      "financingProvider": "DAC EU members and EU institutions",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.35351228620742864
+    },
+    {
+      "financingProvider": "multilaterals (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.4251144763855491
+    },
+    {
+      "financingProvider": "non-DAC countries (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.7744390408672098
+    },
+    {
+      "financingProvider": "official donors (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.21775063923856017
+    },
+    {
+      "financingProvider": "other multilateral organisations (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.568514734973048
+    },
+    {
+      "financingProvider": "regional development banks (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 12.585562262711358
+    },
+    {
+      "financingProvider": "United Nations entities (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.7707176207744274
+    },
+    {
+      "financingProvider": "World Bank (DAC)",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.4902853267859908
+    },
+    {
+      "financingProvider": "European Union institutions",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.13045730300496383
+    },
+    {
+      "financingProvider": "Food and Agriculture Organization of the United Nations",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.26118157094003286
+    },
+    {
+      "financingProvider": "Global Environment Facility",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.521736694449
+    },
+    {
+      "financingProvider": "Global Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.5491000107745468
+    },
+    {
+      "financingProvider": "Group of Seven",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.0639233773533911
+    },
+    {
+      "financingProvider": "International Atomic Energy Agency",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.6775019359141135
+    },
+    {
+      "financingProvider": "International Centre for Genetic Engineering and Biotechnology",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.5909004136175628
+    },
+    {
+      "financingProvider": "International Development Association",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.4902853267859908
+    },
+    {
+      "financingProvider": "International Fund for Agricultural Development",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.21805897079359332
+    },
+    {
+      "financingProvider": "International Labour Organization",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.3301506456738809
+    },
+    {
+      "financingProvider": "International Trade Centre",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.8775982970197846
+    },
+    {
+      "financingProvider": "Islamic Development Bank",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 12.849844915928108
+    },
+    {
+      "financingProvider": "Joint SDG Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 3.560651180935971
+    },
+    {
+      "financingProvider": "Joint United Nations Programme on HIV/AIDS",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 3.639128222226122
+    },
+    {
+      "financingProvider": "United Nations Children's Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.1324013818590825
+    },
+    {
+      "financingProvider": "United Nations Development Coordination Office",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.13508259454671126
+    },
+    {
+      "financingProvider": "United Nations Development Programme",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.39879284990044755
+    },
+    {
+      "financingProvider": "Office of the United Nations High Commissioner for Refugees",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 4.80935500751169
+    },
+    {
+      "financingProvider": "United Nations Industrial Development Organization",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 2.0736151867550627
+    },
+    {
+      "financingProvider": "United Nations Peacebuilding Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.109607
+    },
+    {
+      "financingProvider": "United Nations Population Fund",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.08487505298745877
+    },
+    {
+      "financingProvider": "World Bank Group",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.4902853267859908
+    },
+    {
+      "financingProvider": "World Food Programme",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 5.4303934991361595
+    },
+    {
+      "financingProvider": "World Health Organization",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.15046883646016543
+    },
+    {
+      "financingProvider": "United Arab Emirates",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 11.78921651221567
+    },
+    {
+      "financingProvider": "Australia",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.02048475659698855
+    },
+    {
+      "financingProvider": "Austria",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.7620090793175355
+    },
+    {
+      "financingProvider": "Belgium",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.6819382119428236
+    },
+    {
+      "financingProvider": "Canada",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.2233649229345477
+    },
+    {
+      "financingProvider": "Switzerland",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.018774739734425797
+    },
+    {
+      "financingProvider": "Czech Republic",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.5752196047324662
+    },
+    {
+      "financingProvider": "Germany",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.0969780724922875
+    },
+    {
+      "financingProvider": "Denmark",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.24447564141608286
+    },
+    {
+      "financingProvider": "Estonia",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.42361738754030553
+    },
+    {
+      "financingProvider": "Finland",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 1.106115525468607
+    },
+    {
+      "financingProvider": "France",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": -0.38864385052025496
+    },
+    {
+      "financingProvider": "United Kingdom",
+      "financingRecipient": "Kenya",
+      "period": "2022/2025",
+      "value": 0.7875918272992756
+    }
+  ],
+  "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+  "resolved_periods": {
+    "left_out": [
+      {
+        "input": "in0",
+        "label": "AdaptationFund, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "ArabBankForEconomicDevelopmentInAfrica, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "CentralEmergencyResponseFund, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "ClimateInvestmentFunds, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "DACOtherMultilaterals, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "Gavi, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "GlobalGreenGrowthInstitute, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "InternationalBankForReconstructionAndDevelopment, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "OPECFundForInternationalDevelopment, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "PrivateInfrastructureDevelopmentGroup, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "UNWomen, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "UnitedNationsRegularProgrammeOfTechnicalAssistance, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "WHOStrategicPreparednessAndResponsePlan, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "country/RUS, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      },
+      {
+        "input": "in0",
+        "label": "country/THA, country/KEN, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+      }
+    ],
+    "period": "2025",
+    "rule": "half1"
+  },
+  "retention": "temporary",
+  "rows_sha256": "bf102c6b352697f473107500a5e67742a75dc442022df4391d8bf50260396bcb",
+  "series": [
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 10.692894412294848
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 10.692894412294848
+      },
+      "label": "African Development Bank, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 10.692894412294848
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 10.692894412294848
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 12.571118779283273
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 12.571118779283273
+      },
+      "label": "African Development Bank Group, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 12.571118779283273
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 12.571118779283273
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 12.62988035984056
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 12.62988035984056
+      },
+      "label": "African Development Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 12.62988035984056
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 12.62988035984056
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.012836787032207118
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.012836787032207118
+      },
+      "label": "DAC countries, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.012836787032207118
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.012836787032207118
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.5623393015426599
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.5623393015426599
+      },
+      "label": "DAC EU members, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.5623393015426599
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.5623393015426599
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.35351228620742864
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.35351228620742864
+      },
+      "label": "DAC EU members and EU institutions, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.35351228620742864
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.35351228620742864
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.4251144763855491
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.4251144763855491
+      },
+      "label": "multilaterals (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.4251144763855491
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.4251144763855491
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.7744390408672098
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.7744390408672098
+      },
+      "label": "non-DAC countries (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.7744390408672098
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.7744390408672098
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.21775063923856017
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.21775063923856017
+      },
+      "label": "official donors (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.21775063923856017
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.21775063923856017
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.568514734973048
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.568514734973048
+      },
+      "label": "other multilateral organisations (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.568514734973048
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.568514734973048
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 12.585562262711358
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 12.585562262711358
+      },
+      "label": "regional development banks (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 12.585562262711358
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 12.585562262711358
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.7707176207744274
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.7707176207744274
+      },
+      "label": "United Nations entities (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.7707176207744274
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.7707176207744274
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "label": "World Bank (DAC), Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.13045730300496383
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.13045730300496383
+      },
+      "label": "European Union institutions, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.13045730300496383
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.13045730300496383
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.26118157094003286
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.26118157094003286
+      },
+      "label": "Food and Agriculture Organization of the United Nations, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.26118157094003286
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.26118157094003286
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.521736694449
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.521736694449
+      },
+      "label": "Global Environment Facility, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.521736694449
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.521736694449
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.5491000107745468
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.5491000107745468
+      },
+      "label": "Global Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.5491000107745468
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.5491000107745468
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.0639233773533911
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.0639233773533911
+      },
+      "label": "Group of Seven, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.0639233773533911
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.0639233773533911
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.6775019359141135
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.6775019359141135
+      },
+      "label": "International Atomic Energy Agency, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.6775019359141135
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.6775019359141135
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.5909004136175628
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.5909004136175628
+      },
+      "label": "International Centre for Genetic Engineering and Biotechnology, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.5909004136175628
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.5909004136175628
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "label": "International Development Association, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.21805897079359332
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.21805897079359332
+      },
+      "label": "International Fund for Agricultural Development, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.21805897079359332
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.21805897079359332
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.3301506456738809
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.3301506456738809
+      },
+      "label": "International Labour Organization, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.3301506456738809
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.3301506456738809
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.8775982970197846
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.8775982970197846
+      },
+      "label": "International Trade Centre, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.8775982970197846
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.8775982970197846
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 12.849844915928108
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 12.849844915928108
+      },
+      "label": "Islamic Development Bank, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 12.849844915928108
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 12.849844915928108
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 3.560651180935971
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 3.560651180935971
+      },
+      "label": "Joint SDG Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 3.560651180935971
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 3.560651180935971
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 3.639128222226122
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 3.639128222226122
+      },
+      "label": "Joint United Nations Programme on HIV/AIDS, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 3.639128222226122
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 3.639128222226122
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.1324013818590825
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.1324013818590825
+      },
+      "label": "United Nations Children's Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.1324013818590825
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.1324013818590825
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.13508259454671126
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.13508259454671126
+      },
+      "label": "United Nations Development Coordination Office, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.13508259454671126
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.13508259454671126
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.39879284990044755
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.39879284990044755
+      },
+      "label": "United Nations Development Programme, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.39879284990044755
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.39879284990044755
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 4.80935500751169
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 4.80935500751169
+      },
+      "label": "Office of the United Nations High Commissioner for Refugees, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 4.80935500751169
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 4.80935500751169
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 2.0736151867550627
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 2.0736151867550627
+      },
+      "label": "United Nations Industrial Development Organization, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 2.0736151867550627
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 2.0736151867550627
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.109607
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.109607
+      },
+      "label": "United Nations Peacebuilding Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.109607
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.109607
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.08487505298745877
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.08487505298745877
+      },
+      "label": "United Nations Population Fund, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.08487505298745877
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.08487505298745877
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "label": "World Bank Group, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.4902853267859908
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 5.4303934991361595
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 5.4303934991361595
+      },
+      "label": "World Food Programme, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 5.4303934991361595
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 5.4303934991361595
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.15046883646016543
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.15046883646016543
+      },
+      "label": "World Health Organization, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.15046883646016543
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.15046883646016543
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 11.78921651221567
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 11.78921651221567
+      },
+      "label": "United Arab Emirates, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 11.78921651221567
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 11.78921651221567
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.02048475659698855
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.02048475659698855
+      },
+      "label": "Australia, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.02048475659698855
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.02048475659698855
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.7620090793175355
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.7620090793175355
+      },
+      "label": "Austria, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.7620090793175355
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.7620090793175355
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.6819382119428236
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.6819382119428236
+      },
+      "label": "Belgium, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.6819382119428236
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.6819382119428236
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.2233649229345477
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.2233649229345477
+      },
+      "label": "Canada, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.2233649229345477
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.2233649229345477
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.018774739734425797
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.018774739734425797
+      },
+      "label": "Switzerland, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.018774739734425797
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.018774739734425797
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.5752196047324662
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.5752196047324662
+      },
+      "label": "Czech Republic, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.5752196047324662
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.5752196047324662
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.0969780724922875
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.0969780724922875
+      },
+      "label": "Germany, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.0969780724922875
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.0969780724922875
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.24447564141608286
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.24447564141608286
+      },
+      "label": "Denmark, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.24447564141608286
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.24447564141608286
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.42361738754030553
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.42361738754030553
+      },
+      "label": "Estonia, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.42361738754030553
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.42361738754030553
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 1.106115525468607
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 1.106115525468607
+      },
+      "label": "Finland, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 1.106115525468607
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 1.106115525468607
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.38864385052025496
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.38864385052025496
+      },
+      "label": "France, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.38864385052025496
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.38864385052025496
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.7875918272992756
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.7875918272992756
+      },
+      "label": "United Kingdom, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.7875918272992756
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.7875918272992756
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.11184834123222749
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.11184834123222749
+      },
+      "label": "Greece, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.11184834123222749
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.11184834123222749
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.5883644242081509
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.5883644242081509
+      },
+      "label": "Hungary, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.5883644242081509
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.5883644242081509
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.3055001472780015
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.3055001472780015
+      },
+      "label": "Ireland, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.3055001472780015
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.3055001472780015
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.08327695846299553
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.08327695846299553
+      },
+      "label": "Iceland, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.08327695846299553
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.08327695846299553
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.1902408371901925
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.1902408371901925
+      },
+      "label": "Israel, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.1902408371901925
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.1902408371901925
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 6.853706720081513
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 6.853706720081513
+      },
+      "label": "Italy, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 6.853706720081513
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 6.853706720081513
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.6674993993634035
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.6674993993634035
+      },
+      "label": "Japan, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.6674993993634035
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.6674993993634035
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 1.4964758075912177
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 1.4964758075912177
+      },
+      "label": "South Korea, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 1.4964758075912177
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 1.4964758075912177
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 64.2450797596851
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 64.2450797596851
+      },
+      "label": "Lithuania, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 64.2450797596851
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 64.2450797596851
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 4.372408831009887
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 4.372408831009887
+      },
+      "label": "Luxembourg, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 4.372408831009887
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 4.372408831009887
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.7309802051037443
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.7309802051037443
+      },
+      "label": "Latvia, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.7309802051037443
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.7309802051037443
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 3.5815044081785783
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 3.5815044081785783
+      },
+      "label": "Malta, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 3.5815044081785783
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 3.5815044081785783
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.9238803266442712
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.9238803266442712
+      },
+      "label": "Netherlands, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.9238803266442712
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.9238803266442712
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 0.05217234811125568
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 0.05217234811125568
+      },
+      "label": "Norway, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 0.05217234811125568
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 0.05217234811125568
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.9735858017034219
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.9735858017034219
+      },
+      "label": "New Zealand, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.9735858017034219
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.9735858017034219
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.6374482682127086
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.6374482682127086
+      },
+      "label": "Poland, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.6374482682127086
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.6374482682127086
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.06945050518613004
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.06945050518613004
+      },
+      "label": "Portugal, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.06945050518613004
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.06945050518613004
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.25081230719981373
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.25081230719981373
+      },
+      "label": "Qatar, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.25081230719981373
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.25081230719981373
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 3.0657331248725446
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 3.0657331248725446
+      },
+      "label": "Romania, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 3.0657331248725446
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 3.0657331248725446
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.18211342600672897
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.18211342600672897
+      },
+      "label": "Slovakia, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.18211342600672897
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.18211342600672897
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.017560785881591646
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.017560785881591646
+      },
+      "label": "Sweden, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.017560785881591646
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.017560785881591646
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": 3.5564078495466744
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": 3.5564078495466744
+      },
+      "label": "Turkey, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": 3.5564078495466744
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": 3.5564078495466744
+      },
+      "unit": "Relative change"
+    },
+    {
+      "first": {
+        "period": "2022/2025",
+        "value": -0.22228972908188951
+      },
+      "highest": {
+        "period": "2022/2025",
+        "value": -0.22228972908188951
+      },
+      "label": "United States of America, Kenya",
+      "latest": {
+        "period": "2022/2025",
+        "value": -0.22228972908188951
+      },
+      "lowest": {
+        "period": "2022/2025",
+        "value": -0.22228972908188951
+      },
+      "unit": "Relative change"
+    }
+  ],
+  "series_total": 73,
+  "warnings": [
+    {
+      "code": "members_left_out",
+      "detail": "Arab Bank for Economic Development in Africa with Kenya, other multilaterals (DAC) with Kenya, Global Green Growth Institute with Kenya, Green Climate Fund with Kenya, IMF Concessional Trust Funds with Kenya, and 11 more are left out, because they have no figure for the first year.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "ArabBankForEconomicDevelopmentInAfrica",
+              "label": "Arab Bank for Economic Development in Africa"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "DACOtherMultilaterals",
+              "label": "other multilaterals (DAC)"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "GlobalGreenGrowthInstitute",
+              "label": "Global Green Growth Institute"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "GreenClimateFund",
+              "label": "Green Climate Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "IMFConcessionalTrustFunds",
+              "label": "IMF Concessional Trust Funds"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalBankForReconstructionAndDevelopment",
+              "label": "International Bank for Reconstruction and Development"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "InternationalMonetaryFund",
+              "label": "International Monetary Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsEnvironmentProgramme",
+              "label": "United Nations Environment Programme"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+              "label": "United Nations Regular Programme of Technical Assistance"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/AZE",
+              "label": "Azerbaijan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/CYP",
+              "label": "Republic of Cyprus"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/HRV",
+              "label": "Croatia"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/KAZ",
+              "label": "Kazakhstan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/RUS",
+              "label": "Russia"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/SVN",
+              "label": "Slovenia"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/TWN",
+              "label": "Taiwan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 16,
+        "input": "in0",
+        "kind": "first_year_missing",
+        "members": [
+          {
+            "id": "ArabBankForEconomicDevelopmentInAfrica",
+            "label": "Arab Bank for Economic Development in Africa"
+          },
+          {
+            "id": "DACOtherMultilaterals",
+            "label": "other multilaterals (DAC)"
+          },
+          {
+            "id": "GlobalGreenGrowthInstitute",
+            "label": "Global Green Growth Institute"
+          },
+          {
+            "id": "GreenClimateFund",
+            "label": "Green Climate Fund"
+          },
+          {
+            "id": "IMFConcessionalTrustFunds",
+            "label": "IMF Concessional Trust Funds"
+          },
+          {
+            "id": "InternationalBankForReconstructionAndDevelopment",
+            "label": "International Bank for Reconstruction and Development"
+          },
+          {
+            "id": "InternationalMonetaryFund",
+            "label": "International Monetary Fund"
+          },
+          {
+            "id": "UnitedNationsEnvironmentProgramme",
+            "label": "United Nations Environment Programme"
+          },
+          {
+            "id": "UnitedNationsRegularProgrammeOfTechnicalAssistance",
+            "label": "United Nations Regular Programme of Technical Assistance"
+          },
+          {
+            "id": "country/AZE",
+            "label": "Azerbaijan"
+          },
+          {
+            "id": "country/CYP",
+            "label": "Republic of Cyprus"
+          },
+          {
+            "id": "country/HRV",
+            "label": "Croatia"
+          },
+          {
+            "id": "country/KAZ",
+            "label": "Kazakhstan"
+          },
+          {
+            "id": "country/RUS",
+            "label": "Russia"
+          },
+          {
+            "id": "country/SVN",
+            "label": "Slovenia"
+          },
+          {
+            "id": "country/TWN",
+            "label": "Taiwan"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "members_left_out",
+      "detail": "Adaptation Fund with Kenya, Central Emergency Response Fund with Kenya, Climate Investment Funds with Kenya, Gavi, the Vaccine Alliance with Kenya, The OPEC Fund for International Development with Kenya, and 4 more are left out, because they have no figure for the last year.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "AdaptationFund",
+              "label": "Adaptation Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "CentralEmergencyResponseFund",
+              "label": "Central Emergency Response Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "ClimateInvestmentFunds",
+              "label": "Climate Investment Funds"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "Gavi",
+              "label": "Gavi, the Vaccine Alliance"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "OPECFundForInternationalDevelopment",
+              "label": "The OPEC Fund for International Development"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "PrivateInfrastructureDevelopmentGroup",
+              "label": "Private Infrastructure Development Group"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "UNWomen",
+              "label": "United Nations Entity for Gender Equality and the Empowerment of Women"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "WHOStrategicPreparednessAndResponsePlan",
+              "label": "WHO Strategic Preparedness and Response Plan"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/THA",
+              "label": "Thailand"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 9,
+        "input": "in0",
+        "kind": "last_year_missing",
+        "members": [
+          {
+            "id": "AdaptationFund",
+            "label": "Adaptation Fund"
+          },
+          {
+            "id": "CentralEmergencyResponseFund",
+            "label": "Central Emergency Response Fund"
+          },
+          {
+            "id": "ClimateInvestmentFunds",
+            "label": "Climate Investment Funds"
+          },
+          {
+            "id": "Gavi",
+            "label": "Gavi, the Vaccine Alliance"
+          },
+          {
+            "id": "OPECFundForInternationalDevelopment",
+            "label": "The OPEC Fund for International Development"
+          },
+          {
+            "id": "PrivateInfrastructureDevelopmentGroup",
+            "label": "Private Infrastructure Development Group"
+          },
+          {
+            "id": "UNWomen",
+            "label": "United Nations Entity for Gender Equality and the Empowerment of Women"
+          },
+          {
+            "id": "WHOStrategicPreparednessAndResponsePlan",
+            "label": "WHO Strategic Preparedness and Response Plan"
+          },
+          {
+            "id": "country/THA",
+            "label": "Thailand"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "members_left_out",
+      "detail": "Nordic Development Fund with Kenya, Spain with Kenya, and Kuwait with Kenya are left out, because no change can be stated for them, as where a figure is zero or the figures change sign.",
+      "params": {
+        "combinations": [
+          [
+            {
+              "id": "NordicDevelopmentFund",
+              "label": "Nordic Development Fund"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/ESP",
+              "label": "Spain"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ],
+          [
+            {
+              "id": "country/KWT",
+              "label": "Kuwait"
+            },
+            {
+              "id": "country/KEN",
+              "label": "Kenya"
+            }
+          ]
+        ],
+        "count": 3,
+        "input": "in0",
+        "kind": "no_rate",
+        "members": [
+          {
+            "id": "NordicDevelopmentFund",
+            "label": "Nordic Development Fund"
+          },
+          {
+            "id": "country/ESP",
+            "label": "Spain"
+          },
+          {
+            "id": "country/KWT",
+            "label": "Kuwait"
+          }
+        ],
+        "step": "step0"
+      },
+      "severity": "warn"
+    },
+    {
+      "code": "official_donors_read",
+      "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "inputs": [
+        "in0"
+      ],
+      "severity": "info"
+    }
+  ]
+}

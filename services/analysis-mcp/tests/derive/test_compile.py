@@ -20,6 +20,8 @@ from analysis_mcp.derive.compile import (
     API_GAPS,
     MAX_DEPTH,
     MAX_INPUTS,
+    MAX_STEPS,
+    Definition,
     Derive,
     DeriveRefusal,
     Reason,
@@ -28,6 +30,7 @@ from analysis_mcp.derive.compile import (
     compile_derive,
 )
 from analysis_mcp.derive.lines import Lines, base_lines, column_word, derived_lines
+from analysis_mcp.derive.sources import definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
@@ -1044,6 +1047,196 @@ def test_a_frame_too_deep_or_at_two_versions_is_refused(
     assert isinstance(refusal, DeriveRefusal)
     assert refusal.reason == (reason or Reason.SEVERAL_VERSIONS)
     assert ("Call get_data on" in refusal.detail) is (reason is None)
+
+
+# --- Frames that nest too deep ---------------------------------------------------------------
+
+_YEARLY = {"group_by": ["origin", "destination", "time_period"], "aggregation": "sum"}
+_ALL_DONORS = {"group_by": ["destination", "time_period"], "aggregation": "sum"}
+_HEALTH, _EDUCATION = _AID, _SECTOR
+_SECTORS_BY_DONOR = {
+    digit: _frame(digit, _lines("provider", "recipient", "crsPurpose", unit="CurrencyUSD"))
+    for digit in "af"
+}
+
+
+type _Made = dict[str, tuple[SourceFrame, Derive]]
+
+
+def _apart(*calls: Call, frames: Mapping[tuple[str, str], SourceFrame]) -> _Made:
+    """The frame and the definition of each of `calls` made on its own, as the tools make them: every result is a
+    dataset of its own, `spec_` and the call's index, that the later calls read."""
+    held, made = dict(frames), {}
+    for index, (op, arguments) in enumerate(calls):
+        ref = FrameRef(**_result(index))
+        step = VerbStep(
+            ref=ref, op_spec=op_spec_of(op, arguments), place_level=arguments.get("place_level")
+        )
+        derive = compile_derive([step], frames=held, result=ref)
+        assert isinstance(derive, Derive), derive
+        assert derive.depth <= MAX_DEPTH
+        assert len(derive.steps) <= MAX_STEPS
+        frame = SourceFrame(
+            dataset_id=f"spec_{index}",
+            version_id=f"cv_{index}",
+            lines=derive.lines,
+            depth=derive.depth,
+            definition=definition_at(derive.depth, inputs=derive.sources, steps=derive.steps),
+        )
+        held[ref.spec_id, ref.content_version] = frame
+        made[frame.dataset_id] = frame, derive
+    return made
+
+
+def _tree(derive: Derive, made: _Made, name: str | None = None) -> Any:
+    """What `derive` computes, every dataset of `made` in it replaced by its
+    own steps, down to the versions of base datasets."""
+    name = name or derive.steps[-1]["as"]
+    step = next((step for step in derive.steps if step["as"] == name), None)
+    if step is None:
+        frame = derive.sources[name]
+        if frame.dataset_id in made:
+            return _tree(made[frame.dataset_id][1], made)
+        return frame.dataset_id, frame.version_id
+    reads = {side: _tree(derive, made, step[side]) for side in ("input", "of") if side in step}
+    return {key: value for key, value in step.items() if key != "as"} | reads
+
+
+# Variables summed, donors summed, and health plus education, each a dataset of its own.
+_BOTH_SECTORS: list[Call] = [
+    ("aggregate", {"frame_ref": _HEALTH, **_YEARLY}),
+    ("aggregate", {"frame_ref": _EDUCATION, **_YEARLY}),
+    ("aggregate", {"frame_ref": _result(0), **_ALL_DONORS}),
+    ("aggregate", {"frame_ref": _result(1), **_ALL_DONORS}),
+    (
+        "sum_of",
+        {"frame_ref": _result(2), "right_frame_ref": _result(3), "on": ["destination"]},
+    ),
+    (
+        "sum_of",
+        {
+            "frame_ref": _result(0),
+            "right_frame_ref": _result(1),
+            "on": ["origin", "destination"],
+        },
+    ),
+]
+_NARROWED = {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 0}
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # A donor's share of health and education aid: one side at depth 2, the whole at 3.
+        [("share_of", {"frame_ref": _result(5), "denominator_frame_ref": _result(4)})],
+        # Both sides at depth 3, which share what they read.
+        [
+            ("filter", {"frame_ref": _result(5), "predicates": [_NARROWED]}),
+            ("share_of", {"frame_ref": _result(6), "denominator_frame_ref": _result(4)}),
+        ],
+        # One frame on both sides, and as the input of a longer chain.
+        [
+            (
+                "share_of",
+                {
+                    "frame_ref": _result(4),
+                    "denominator_frame_ref": _result(4),
+                    "numerator_entity": {"destination": "country/NPL"},
+                },
+            ),
+            ("filter", {"frame_ref": _result(6), "predicates": [_NARROWED]}),
+            ("aggregate", {"frame_ref": _result(7), "group_by": [], "aggregation": "mean"}),
+        ],
+    ],
+    ids=["one-deep-side", "two-deep-sides", "five-steps-over-one-deep-frame"],
+)
+def test_steps_made_one_at_a_time_compute_what_one_unit_of_them_does(calls: list[Call]) -> None:
+    calls = [*_BOTH_SECTORS, *calls]
+    frames = _frames(**_SECTORS_BY_DONOR)
+
+    made = _apart(*calls, frames=frames)
+
+    unit = _compiled(*calls, frames=frames)
+    assert isinstance(unit, Derive)
+    last, apart = made[f"spec_{len(calls) - 1}"]
+    assert _tree(apart, made) == _tree(unit, {})
+    assert last.lines == unit.lines
+    contents = [canonicalize({k: v for k, v in s.items() if k != "as"}) for s in apart.steps]
+    assert len(contents) == len(set(contents))
+
+
+def test_only_a_frame_too_deep_to_be_an_input_is_written_out() -> None:
+    """A shallower one keeps the definition that names it, and its build."""
+    frames = _frames(**_SECTORS_BY_DONOR)
+
+    made = _apart(*_BOTH_SECTORS, frames=frames)
+
+    assert [frame.depth for frame, _ in made.values()] == [1, 1, 2, 2, 3, 2]
+    assert made["spec_3"][0].definition is None
+    assert made["spec_4"][1].inputs == {"in0": "spec_2", "in1": "spec_3"}
+
+
+def _deep(digit: str, *steps: dict[str, Any], **versions: str) -> SourceFrame:
+    """The frame `digit` at `MAX_DEPTH`: `steps` over the dataset `spec_read` at each of
+    `versions`, by input name."""
+    inputs = {
+        name: SourceFrame(
+            dataset_id="spec_read",
+            version_id=version,
+            lines=_lines("provider", unbound={"recipient"}),
+            depth=MAX_DEPTH - 1,
+        )
+        for name, version in versions.items()
+    }
+    lines = derived_lines({"steps": steps}, {name: read.lines for name, read in inputs.items()})
+    definition = Definition(inputs=inputs, steps=steps)
+    return _frame(digit, lines, depth=MAX_DEPTH, definition=definition)
+
+
+_CUT = _filter("cut", "read", "provider", "country/DEU")
+
+
+def test_a_written_out_frame_states_every_version_it_was_built_from() -> None:
+    calls = "share_of", {"frame_ref": _AID, "denominator_frame_ref": _DEBT}
+    older, newer = _deep("a", _CUT, read="cv_1"), _deep("d", _CUT, read="cv_2")
+
+    alone = _compiled(calls, frames=_frames(a=older))
+    both = _compiled(calls, frames=_frames(a=older, d=newer))
+
+    assert isinstance(alone, Derive)
+    assert isinstance(both, Derive)
+    # Bare ids, which follow later data.
+    assert set(alone.inputs.values()) == {"spec_read", _DEBT["spec_id"]}
+    assert set(alone.versions["in0"]) == {"cv_1"}
+    assert (both.inputs, {*both.versions["in0"]}) == ({"in0": "spec_read"}, {"cv_1", "cv_2"})
+
+
+def test_a_role_a_written_out_frame_lacks_is_said_of_the_frame_the_call_names() -> None:
+    call = "aggregate", {"frame_ref": _AID, **_ALL_DONORS}
+
+    refusal = _compiled(call, frames=_frames(a=_deep("a", _CUT, read="cv_1")))
+
+    assert isinstance(refusal, DeriveRefusal)
+    assert (refusal.reason, refusal.dataset_id) == (Reason.ROLE_NOT_OPEN, _AID["spec_id"])
+
+
+def test_a_calculation_too_long_to_write_out_says_how_to_shorten_it() -> None:
+    floors = [
+        {"as": f"s{i}", "op": "filter", "input": f"s{i - 1}" if i else "read", "where": where}
+        for i in range(MAX_STEPS)
+        for where in [{"column": "value", "comparison": ">", "value": i}]
+    ]
+    call = "filter", {"frame_ref": _AID, "predicates": [{**_NARROWED, "value": 99}]}
+
+    within = _compiled(call, frames=_frames(a=_deep("a", *floors[1:], s0="cv_1")))
+    refusal = _compiled(call, frames=_frames(a=_deep("a", *floors, read="cv_1")))
+
+    assert isinstance(within, Derive)
+    assert isinstance(refusal, DeriveRefusal)
+    assert refusal.reason is Reason.TOO_MANY_STEPS
+    # A second call would bring the same steps again.
+    assert "two calls" not in refusal.detail
+    assert "get_data" in refusal.detail
 
 
 def _sums(count: int) -> tuple[list[Call], dict[tuple[str, str], SourceFrame]]:

@@ -15,6 +15,7 @@ class ToolErrorCode(StrEnum):
     ROLE_AMBIGUOUS = "role_ambiguous"
     OPERATION_UNCOVERED = "operation_uncovered"
     FRAME_TOO_LARGE = "frame_too_large"
+    CALCULATION_TOO_LONG = "calculation_too_long"
     UNIT_HETEROGENEOUS = "unit_heterogeneous"
     FACET_HETEROGENEOUS = "facet_heterogeneous"
     COVERAGE_INSUFFICIENT = "coverage_insufficient"
@@ -97,6 +98,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ROLE_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.OPERATION_UNCOVERED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.FRAME_TOO_LARGE: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.CALCULATION_TOO_LONG: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UNIT_HETEROGENEOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.FACET_HETEROGENEOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.COVERAGE_INSUFFICIENT: RetryMode.CORRECT_AND_RETRY,

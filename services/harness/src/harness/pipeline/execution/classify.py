@@ -251,6 +251,9 @@ STOP_CODES = frozenset(
         # analysis-mcp
         "stat_var_unresolved",
         "frame_too_large",
+        # The steps and inputs behind one figure pass what one derived dataset takes. A plan
+        # with fewer of them answers the question.
+        "calculation_too_long",
         "non_finite_result",
         "frame_not_held",
         "frame_expired",

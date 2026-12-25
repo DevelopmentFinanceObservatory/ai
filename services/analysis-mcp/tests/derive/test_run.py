@@ -12,9 +12,15 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp.derive import run
-from analysis_mcp.derive.compile import SourceFrame
-from analysis_mcp.derive.lines import Lines
-from analysis_mcp.derive.sources import DerivedApis, Source, derived_apis_holder, together
+from analysis_mcp.derive.compile import MAX_DEPTH, MAX_STEPS, Definition, SourceFrame
+from analysis_mcp.derive.lines import Lines, step_lines
+from analysis_mcp.derive.sources import (
+    DerivedApis,
+    Source,
+    derived_apis_holder,
+    read_source,
+    together,
+)
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
@@ -28,6 +34,7 @@ from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.meta_keys import LATEST_YEAR_META_KEY, RESULT_CAVEATS_META_KEY
 from common.moves.rules import frame_moves
 from common.reading.breakdown_labels import NODES_PATH
+from common.service.call_limit import CallDeadline
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from testkit.derives import APIS, RecordedDerives, recording
@@ -45,6 +52,7 @@ _POST = ("POST", "/v2/datasets")
 _VERSIONS = "/v2/datasets/{id}/versions"
 _VERSION = f"{_VERSIONS}/{{cv}}"
 _DATA = f"{_VERSION}/data"
+_TOTALS_PATH = f"/v2/datasets/{_TOTALS}/versions/{_READ[_TOTALS]}"
 
 type Verb = Callable[..., Awaitable[ToolResult]]
 _LABELS = {"country/DEU": "Germany", "country/JPN": "Japan", "country/USA": "United States"}
@@ -374,6 +382,138 @@ async def test_a_result_is_read_by_its_dataset_in_a_later_call(apis: RecordedDer
 
     assert grown["spec_id"] == recording("call_growth").dataset_id
     assert apis.routes()[before:] == ["POST /v2/datasets", f"POST {_VERSIONS}", f"GET {_DATA}"]
+
+
+_DEEP = {"spec_id": "spec_" + "8" * 32, "content_version": "cv_" + "8" * 32}
+
+
+async def _deep_filter(
+    store: InMemoryMaterialisationStore,
+    *,
+    read: str,
+    ref: Mapping[str, str] = _DEEP,
+    recipient: str = _GHANA,
+) -> None:
+    """Hold `ref`, a frame at the greatest depth: the rows of `_AID` to `recipient`, built from
+    its version `read`."""
+    await _put(store, ref)
+    apis = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    aid = await read_source(apis, _AID, _READ[_AID], deadline=deadline)
+    where = {"column": "recipient", "in": [recipient]}
+    steps = [{"as": "cut", "op": "filter", "input": "read", "where": where}]
+    below = replace(aid.frame, version_id=read, depth=MAX_DEPTH - 1)
+    frame = replace(
+        aid.frame,
+        dataset_id=ref["spec_id"],
+        version_id=ref["content_version"],
+        lines=step_lines(steps[0], {"read": aid.frame.lines}),
+        depth=MAX_DEPTH,
+        definition=Definition(inputs={"read": below}, steps=steps),
+    )
+    apis.keep(replace(aid, frame=frame))
+
+
+@pytest.mark.parametrize("read", [_READ[_AID], "cv_" + "1" * 32], ids=["same", "older"])
+async def test_a_frame_too_deep_to_be_an_input_is_calculated_from_what_it_read(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, read: str
+) -> None:
+    """The recorded build of the share over the frame's own steps answers the call, and says
+    when it read later data than the frame was built from."""
+    await _deep_filter(store, read=read)
+    before = len(apis.calls)
+    if read != _READ[_AID]:
+        older = _facts("sources", _VERSIONS.replace("{id}", _AID)) | {"id": read}
+        apis.answer_next("GET", _VERSION, _facts_reply(_facts("sources", _TOTALS_PATH)))
+        apis.answer_next("GET", _VERSION, _facts_reply(older))
+
+    result = await verbs.share_of(**{**_SHARE, "frame_ref": _DEEP, "numerator_entity": {}})
+
+    answer = _answered(result)
+    held = await store.get(FrameRef(**_pair(answer)))
+    assert held is not None
+    assert _figures(held[0]) == pytest.approx(_shares_of_ghana())
+    moved = [each["code"] for each in answer["warnings"] if each["code"] == DATASET_MOVED]
+    assert moved == ([] if read == _READ[_AID] else [DATASET_MOVED])
+    # Nothing is read of the deep frame: its steps are held with it.
+    assert not [call for call in apis.calls[before:] if _DEEP["spec_id"] in call.url.path]
+
+
+async def test_two_deep_frames_built_from_two_versions_say_that_the_data_changed(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    """One of them was built from the version the calculation reads, and the other was not."""
+    kenya = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
+    await _deep_filter(store, read="cv_" + "f" * 32)
+    await _deep_filter(store, read=_READ[_AID], ref=kenya, recipient=_KENYA)
+
+    result = await verbs.compare(frame_ref=_DEEP, right_frame_ref=kenya, on=[_PROVIDER])
+
+    answer = _answered(result)
+    held = await store.get(FrameRef(**_pair(answer)))
+    assert held is not None
+    assert _figures(held[0]) == pytest.approx(_kenya_less_ghana())
+    assert DATASET_MOVED in [each["code"] for each in answer["warnings"]]
+    # The next step over the result finds what it read, at the versions of its build.
+    source = derived_apis_holder.get().held(*_pair(answer).values())
+    assert source is not None
+    assert source.frame.definition is not None
+    inputs = source.frame.definition.inputs.values()
+    assert [(read.dataset_id, read.version_id) for read in inputs] == [(_AID, _READ[_AID])]
+
+
+async def test_a_deep_frame_of_another_process_costs_the_reads_of_its_inputs_alone(
+    apis: RecordedDerives,
+) -> None:
+    """One definition and one version for each dataset under it, as for any derived frame."""
+    replies = {
+        exchange["path"]: exchange["reply"]["body"]
+        for exchange in recording("sources").exchanges
+        if exchange["method"] == "GET"
+    }
+    dataset_body, facts = replies[f"/v2/datasets/{_TOTALS}"], replies[_TOTALS_PATH]
+    first, second = (
+        {"spec_id": "spec_" + digit * 32, "content_version": "cv_" + digit * 32} for digit in "67"
+    )
+    for made, source in ((second, first), (first, _TOTALS_FRAME)):
+        definition = {**dataset_body["definition"], "inputs": {"in0": source["spec_id"]}}
+        named = {"id": made["spec_id"], "href": f"/v2/datasets/{made['spec_id']}"}
+        body = dataset(made["spec_id"], definition=definition)
+        built = {
+            **facts,
+            "id": made["content_version"],
+            "dataset": named,
+            "inputs": {"in0": source["content_version"]},
+        }
+        apis.answer_next("GET", "/v2/datasets/{id}", httpx2.Response(200, json=body))
+        apis.answer_next("GET", _VERSION, _facts_reply(built))
+
+    held = await read_source(
+        derived_apis_holder.get(),
+        second["spec_id"],
+        second["content_version"],
+        deadline=CallDeadline.after(5.0),
+    )
+
+    assert held.frame.depth == MAX_DEPTH
+    assert held.frame.definition is not None
+    [read] = held.frame.definition.inputs.values()
+    assert (read.dataset_id, read.version_id) == tuple(first.values())
+    assert len(apis.calls) == 2 * 4
+
+
+async def test_a_calculation_past_the_bounds_is_refused_as_too_long(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    floors = [
+        {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": floor}
+        for floor in range(MAX_STEPS + 1)
+    ]
+
+    refused = _refused(await verbs.filter_verb(frame_ref=_AID_FRAME, predicates=floors))
+
+    assert refused["code"] == "calculation_too_long"
+    assert refused["fix"]["reason"] == "too_many_steps"
 
 
 _CLOSED = {"spec_id": "spec_" + "9" * 32, "content_version": _READ[_AID]}

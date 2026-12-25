@@ -1,0 +1,1396 @@
+{
+  "created_at": "2026-12-25T05:42:37Z",
+  "drawn_on": {
+    "expires_at": "2027-01-24T05:14:52Z",
+    "retention": "temporary",
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "id": "comp_01MANVJ03WB9AAQGS09Q40G7RQ",
+  "kind": "bar",
+  "links": {
+    "version_data": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_d9a8cdaf6687242d195ad02c1d5c33ea/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "chart": {
+      "catalog_version": "2026.12.6",
+      "fact_summary": {
+        "change": null,
+        "changed": [],
+        "defaults": [],
+        "order": {
+          "detail": null,
+          "direction": "descending",
+          "period": "2025"
+        },
+        "series": [
+          {
+            "coordinates": {
+              "financingProvider": "InternationalDevelopmentAssociation",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "4.79e+08",
+            "id": "s_d45223fe9346346a",
+            "label": "International Development Association",
+            "last_value": "4.79e+08",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/USA",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "4.59e+08",
+            "id": "s_5009f73eeb295e4e",
+            "label": "United States of America",
+            "last_value": "4.59e+08",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/ITA",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "1.69e+08",
+            "id": "s_87f10030a4387c7b",
+            "label": "Italy",
+            "last_value": "1.69e+08",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "EuropeanUnionInstitutions",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "1.09e+08",
+            "id": "s_c37b1b648fcd342f",
+            "label": "European Union institutions",
+            "last_value": "1.09e+08",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "GlobalFund",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "1.04e+08",
+            "id": "s_f3ff97c3c3292793",
+            "label": "Global Fund",
+            "last_value": "1.04e+08",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/GBR",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "9.9e+07",
+            "id": "s_fc7a1a1af029295f",
+            "label": "United Kingdom",
+            "last_value": "9.9e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/KOR",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "9.25e+07",
+            "id": "s_b793e9e62877eb8c",
+            "label": "South Korea",
+            "last_value": "9.25e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/DEU",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "8.22e+07",
+            "id": "s_74cb18b06a1f53c7",
+            "label": "Germany",
+            "last_value": "8.22e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/DNK",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "6.66e+07",
+            "id": "s_96c32f2ca067138a",
+            "label": "Denmark",
+            "last_value": "6.66e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/JPN",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "6.18e+07",
+            "id": "s_a6db2c20dd1588c4",
+            "label": "Japan",
+            "last_value": "6.18e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/CAN",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "4.82e+07",
+            "id": "s_8e99c587fdc6b704",
+            "label": "Canada",
+            "last_value": "4.82e+07",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/SWE",
+              "financingRecipient": "country/KEN",
+              "measurementMethod": null,
+              "provenance": "provenance/ONEDAC2aBilateral",
+              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "4.61e+07",
+            "id": "s_dda225598baba128",
+            "label": "Sweden",
+            "last_value": "4.61e+07",
+            "point_count": 1
+          }
+        ],
+        "series_cut": 12,
+        "source_refs": null,
+        "unit": "US Dollar",
+        "window": null
+      },
+      "latest_periods": null,
+      "period_end": "2025",
+      "period_grain": "year",
+      "period_mode": "fixed",
+      "period_start": "2025",
+      "resolved_payload": {
+        "catalog_version": "2026.12.6",
+        "component": {
+          "category_axis": {
+            "category_dimension": "financingProvider",
+            "mode": "entity",
+            "period": "2025"
+          },
+          "series": [
+            {
+              "id": "s_d45223fe9346346a",
+              "label": "International Development Association",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 478517658
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_5009f73eeb295e4e",
+              "label": "United States of America",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 459445020
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_87f10030a4387c7b",
+              "label": "Italy",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 168863632
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_c37b1b648fcd342f",
+              "label": "European Union institutions",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 109192872
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_f3ff97c3c3292793",
+              "label": "Global Fund",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 103780409
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_fc7a1a1af029295f",
+              "label": "United Kingdom",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 99011760
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_b793e9e62877eb8c",
+              "label": "South Korea",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 92501988
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 82223274
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_96c32f2ca067138a",
+              "label": "Denmark",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 66632006
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_a6db2c20dd1588c4",
+              "label": "Japan",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 61750501
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_8e99c587fdc6b704",
+              "label": "Canada",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 48223932
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_dda225598baba128",
+              "label": "Sweden",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 46123345
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_c2a1e4a923b1bbe3",
+              "label": "African Development Fund",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 45922747
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_c0c89def9a2c11d6",
+              "label": "Office of the United Nations High Commissioner for Refugees",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 34415200
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_d608499124840199",
+              "label": "International Fund for Agricultural Development",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 32832000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_dd0022ff525903ea",
+              "label": "United Nations Environment Programme",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 25673762
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_f1547146db804fbf",
+              "label": "France",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 25670720
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_edad7b90410b58c9",
+              "label": "Netherlands",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 17863629
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_83f5f0d7435f16fc",
+              "label": "Finland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 14152018
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_a472a45336d6b998",
+              "label": "Norway",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 12353585
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_850e47f6ea02e9fb",
+              "label": "Switzerland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 11068897
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_f78003412bce2a8c",
+              "label": "United Nations Children's Fund",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 10799000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_08d96cc9f3ac3c1f",
+              "label": "World Food Programme",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 9576650
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            },
+            {
+              "id": "s_2fbe4000350f3923",
+              "label": "Ireland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 8351276
+                }
+              ],
+              "source_ref": "src_provenance_oecddac2a_162f8071",
+              "unit": "US Dollar"
+            }
+          ],
+          "title": {
+            "authorship": "model",
+            "text": "Aid by donor"
+          },
+          "type": "bar_chart",
+          "value_axis": {
+            "label": "Official development assistance (net disbursements)",
+            "range": {
+              "max": null,
+              "min": null
+            },
+            "scale": "linear"
+          }
+        },
+        "component_id": "comp_01MANVJ03WB9AAQGS09Q40G7RQ",
+        "provenance": {
+          "citation": "OECD DAC2A (2026), via the Development Finance Observatory",
+          "execution_ref": null,
+          "freshness": {
+            "data_through": "2025",
+            "last_refreshed": null,
+            "next_expected": null,
+            "partial_period": false
+          },
+          "generated_at": "2026-12-25T05:39:53.793576Z",
+          "inputs": [
+            {
+              "content_version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea",
+              "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+            }
+          ],
+          "refreshed_from": null,
+          "sources": [
+            {
+              "data_commons": {
+                "id": "dfo",
+                "name": "Development Finance Observatory"
+              },
+              "id": "src_provenance_oecddac2a_162f8071",
+              "licence": "OECD Terms and Conditions",
+              "name": "OECD DAC2A",
+              "ref": "provenance/OECDDAC2A",
+              "retrieved": "2026-12-25",
+              "source": {
+                "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                "name": "Organisation for Economic Co-operation and Development (OECD)"
+              },
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+            }
+          ],
+          "warnings": [
+            {
+              "code": "official_donors_read",
+              "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+              "kind": "coverage_gap"
+            }
+          ]
+        },
+        "revision": 1,
+        "schema_version": 1
+      },
+      "stored_intent": {
+        "frame_ref": {
+          "content_version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea",
+          "spec_id": "spec_8c851d498d3e806d71b21abb3f785f47"
+        },
+        "order": {
+          "by": "value",
+          "direction": "descending"
+        },
+        "select": {
+          "financingProvider": [
+            "AfricanDevelopmentFund",
+            "EuropeanUnionInstitutions",
+            "GlobalFund",
+            "InternationalDevelopmentAssociation",
+            "InternationalFundForAgriculturalDevelopment",
+            "UnitedNationsChildrensFund",
+            "UnitedNationsEnvironmentProgramme",
+            "UnitedNationsHighCommissionerForRefugees",
+            "WorldFoodProgramme",
+            "country/CAN",
+            "country/CHE",
+            "country/DEU",
+            "country/DNK",
+            "country/FIN",
+            "country/FRA",
+            "country/GBR",
+            "country/IRL",
+            "country/ITA",
+            "country/JPN",
+            "country/KOR",
+            "country/NLD",
+            "country/NOR",
+            "country/SWE",
+            "country/USA"
+          ],
+          "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+        },
+        "title": "Aid by donor",
+        "type": "bar_chart",
+        "window": {
+          "end": "2025",
+          "start": "2025"
+        }
+      }
+    },
+    "rows": [
+      {
+        "financingProvider": "AfricanDevelopmentFund",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "African Development Fund",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 45922747
+      },
+      {
+        "financingProvider": "EuropeanUnionInstitutions",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "European Union institutions",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 109192872
+      },
+      {
+        "financingProvider": "GlobalFund",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "Global Fund",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 103780409
+      },
+      {
+        "financingProvider": "InternationalDevelopmentAssociation",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "International Development Association",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization,ProvisionalNode",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 478517658
+      },
+      {
+        "financingProvider": "InternationalFundForAgriculturalDevelopment",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "International Fund for Agricultural Development",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 32832000
+      },
+      {
+        "financingProvider": "UnitedNationsChildrensFund",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "United Nations Children's Fund",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 10799000
+      },
+      {
+        "financingProvider": "UnitedNationsEnvironmentProgramme",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "United Nations Environment Programme",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 25673762
+      },
+      {
+        "financingProvider": "UnitedNationsHighCommissionerForRefugees",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "Office of the United Nations High Commissioner for Refugees",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 34415200
+      },
+      {
+        "financingProvider": "WorldFoodProgramme",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "World Food Programme",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 9576650
+      },
+      {
+        "financingProvider": "country/CAN",
+        "financingProvider_code": "CAN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Canada",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 48223932
+      },
+      {
+        "financingProvider": "country/CHE",
+        "financingProvider_code": "CHE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Switzerland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 11068897
+      },
+      {
+        "financingProvider": "country/DEU",
+        "financingProvider_code": "DEU",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Germany",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 82223274
+      },
+      {
+        "financingProvider": "country/DNK",
+        "financingProvider_code": "DNK",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Denmark",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 66632006
+      },
+      {
+        "financingProvider": "country/FIN",
+        "financingProvider_code": "FIN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Finland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 14152018
+      },
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 25670720
+      },
+      {
+        "financingProvider": "country/GBR",
+        "financingProvider_code": "GBR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United Kingdom",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 99011760
+      },
+      {
+        "financingProvider": "country/IRL",
+        "financingProvider_code": "IRL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Ireland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 8351276
+      },
+      {
+        "financingProvider": "country/ITA",
+        "financingProvider_code": "ITA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Italy",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 168863632
+      },
+      {
+        "financingProvider": "country/JPN",
+        "financingProvider_code": "JPN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Japan",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 61750501
+      },
+      {
+        "financingProvider": "country/KOR",
+        "financingProvider_code": "KOR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "South Korea",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 92501988
+      },
+      {
+        "financingProvider": "country/NLD",
+        "financingProvider_code": "NLD",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Netherlands",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 17863629
+      },
+      {
+        "financingProvider": "country/NOR",
+        "financingProvider_code": "NOR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Norway",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 12353585
+      },
+      {
+        "financingProvider": "country/SWE",
+        "financingProvider_code": "SWE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Sweden",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 46123345
+      },
+      {
+        "financingProvider": "country/USA",
+        "financingProvider_code": "USA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United States of America",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country,Place",
+        "financingRecipient": "country/KEN",
+        "financingRecipient_code": "KEN",
+        "financingRecipient_code_system": "iso3166-1-alpha3",
+        "financingRecipient_label": "Kenya",
+        "financingRecipient_party_class": "official",
+        "financingRecipient_party_kind": "party",
+        "financingRecipient_party_whole": "false",
+        "financingRecipient_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/ONEDAC2aBilateral",
+        "provenance_label": null,
+        "stat_var": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+        "stat_var_label": "Official development assistance (net disbursements)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 459445020
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-25T05:42:37Z",
+      "revision": 1,
+      "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "InternationalDevelopmentAssociation",
+          "country/USA",
+          "country/ITA",
+          "EuropeanUnionInstitutions",
+          "GlobalFund",
+          "country/GBR",
+          "country/KOR",
+          "country/DEU",
+          "country/DNK",
+          "country/JPN",
+          "country/CAN",
+          "country/SWE",
+          "AfricanDevelopmentFund",
+          "UnitedNationsHighCommissionerForRefugees",
+          "InternationalFundForAgriculturalDevelopment",
+          "UnitedNationsEnvironmentProgramme",
+          "country/FRA",
+          "country/NLD",
+          "country/FIN",
+          "country/NOR",
+          "country/CHE",
+          "UnitedNationsChildrensFund",
+          "WorldFoodProgramme",
+          "country/IRL"
+        ],
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      },
+      "window": {
+        "end": "2025",
+        "start": "2025"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47",
+      "id": "spec_8c851d498d3e806d71b21abb3f785f47"
+    },
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "title": "Aid by donor",
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "severity": "info"
+    },
+    {
+      "code": "not_kept",
+      "detail": "This component does not keep its version.",
+      "params": {
+        "expires_at": "2027-01-24T05:14:52Z",
+        "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+      },
+      "severity": "warn"
+    }
+  ]
+}

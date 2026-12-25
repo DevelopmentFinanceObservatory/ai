@@ -301,6 +301,7 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # caller's own ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
+    "calculation_too_long": {"detail", "reason"},
     "derived_dataset_unavailable": {"content_version"},
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
@@ -1051,6 +1052,7 @@ _REPLACED = {
     ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),
     ("rank", "stock_added_over_years"): ("op_spec_invalid", _CALLERS),
     ("rank", "share_part_outside"): ("op_spec_invalid", _CALLERS),
+    ("rank", "calculation_too_long"): ("op_spec_invalid", _CALLERS),
     ("rank", "excluded_by_registry"): ("definition_not_servable", _CALLERS),
     ("rank", "members_not_held"): ("definition_not_servable", _CALLERS),
     ("rank", "snapshot_not_found"): ("frame_not_held", _CALLERS),

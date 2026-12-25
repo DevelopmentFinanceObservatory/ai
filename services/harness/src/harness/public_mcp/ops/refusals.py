@@ -385,6 +385,15 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The result of {name} is too large to store. Filter the frame first, or group by "
         "fewer columns."
     ),
+    "calculation_too_long": Row(
+        template=(
+            "The calculation of {name}, with the steps behind the frames it reads, is longer "
+            "than one result can hold. Start from data get_data returns already summed, for "
+            "the places and years needed, so that fewer steps stand behind each frame."
+        ),
+        sends="op_spec_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+    ),
     "unit_heterogeneous": Row(
         template=(
             "The frame holds several units. Pin one with unit, or filter the "

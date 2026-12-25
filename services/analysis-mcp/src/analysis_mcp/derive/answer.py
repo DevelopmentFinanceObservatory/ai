@@ -105,6 +105,8 @@ class DerivedAnswer:
     caveats: tuple[str, ...]
     moves: Mapping[Member, tuple[int, int]] = field(default_factory=dict)
     carried: tuple[str, ...] = ()
+    # The version of each dataset the call names, by the dataset's id.
+    read: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def ref(self) -> FrameRef:
@@ -121,9 +123,11 @@ class DerivedAnswer:
         return isinstance(self.op_spec, RankOpSpec) and self.op_spec.limit is not None
 
     def read_version(self, dataset_id: str) -> str | None:
-        """The version of the input `dataset_id` the result was built from."""
+        """The version of `dataset_id` the result was built from, or the one the call read of a
+        dataset whose steps the calculation holds."""
         return next(
-            (read.built for read in self.version.inputs if read.dataset_id == dataset_id), None
+            (read.built for read in self.version.inputs if read.dataset_id == dataset_id),
+            self.read.get(dataset_id),
         )
 
     def digest(self, labels: CellLabels = NO_LABELS) -> str:
@@ -323,6 +327,9 @@ def answer_of(
         carried=tuple(
             column for column in rows.keys if column_word(column) in lines.columns | lines.single
         ),
+        read={
+            source.frame.dataset_id: source.frame.version_id for source in words.sources.values()
+        },
         caveats=(*_unstated(version, words), *(each.message for each in for_model(warnings))),
     )
 
