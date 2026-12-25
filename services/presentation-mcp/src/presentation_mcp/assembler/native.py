@@ -269,7 +269,10 @@ def _caller_text(body: Mapping[str, Any], chart: Mapping[str, Any] | None) -> di
 def presentation_body(
     body: dict[str, Any], *, requested_id: str | None = None, required: bool = False
 ) -> dict[str, Any]:
-    """Keep the stored chart's renderer and metadata while carrying native handles."""
+    """Keep the stored chart's renderer and metadata while carrying native handles.
+
+    A drawn chart's `description` is carried as the platform gives it, and the member is
+    absent where the platform gives none."""
     component_id = body.get("id")
     revision = body.get("revision")
     if (
@@ -285,12 +288,14 @@ def presentation_body(
         raise invalid_response()
     caller_text = _caller_text(body, chart) or None
     if chart is not None:
+        description = body.get("description")
         return {
             **chart,
             "component_id": component_id,
             "revision": revision,
             "warnings": body.get("warnings"),
             "caller_text": caller_text,
+            **({} if description is None else {"description": description}),
         }
     return {
         "component_id": component_id,

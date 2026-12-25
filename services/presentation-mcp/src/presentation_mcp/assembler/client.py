@@ -1568,6 +1568,7 @@ class PlatformAssembler:
             caller_text=body.get("caller_text"),
             tokenless=body.get("tokenless"),
             native_component=body.get("native_component"),
+            description=body.get("description"),
             **period_members(body),
         )
 

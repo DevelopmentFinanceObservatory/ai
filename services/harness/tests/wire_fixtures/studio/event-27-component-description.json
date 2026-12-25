@@ -1,0 +1,222 @@
+{
+  "event": "component.created",
+  "seq": 4,
+  "component_id": "comp_01MAQ5CX9ZRSPVCEC00ZR2VQD7",
+  "revision": 1,
+  "type": "line_chart",
+  "catalog_version": "2026.10.0",
+  "min_catalog_version": "2026.10.0",
+  "payload": {
+    "schema_version": 1,
+    "component": {
+      "type": "line_chart",
+      "title": {
+        "text": "Aid to Kenya from three providers",
+        "authorship": "model"
+      }
+    }
+  },
+  "warnings": [
+    {
+      "code": "official_donors_read",
+      "detail": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "severity": "info"
+    }
+  ],
+  "description": {
+    "describes": {
+      "kind": "card_revision",
+      "component_id": "comp_01MAQ5CX9ZRSPVCEC00ZR2VQD7",
+      "revision": 1
+    },
+    "title": "Net disbursements to Kenya for official development assistance, 2018 to 2022",
+    "lead": "In 2022, Germany had the highest official development assistance (net disbursements), at US$75 million, and France the lowest, at US$42 million.",
+    "about": {
+      "measure": {
+        "label": "net disbursements",
+        "definition": "The amount released to recipients in a period, less any loan principal repaid or grants recovered in the same period."
+      },
+      "fixed": [
+        {
+          "property": {
+            "ref": "financingRecipient",
+            "label": "recipient"
+          },
+          "value": {
+            "ref": "country/KEN",
+            "label": "Kenya"
+          }
+        },
+        {
+          "property": {
+            "ref": "dac2aAidType",
+            "label": "aid type"
+          },
+          "value": {
+            "ref": "DAC2aAidType206",
+            "label": "official development assistance",
+            "definition": "Official development assistance disbursed to a recipient, measured gross or net of repayments, recoveries and offsetting entries for debt relief."
+          }
+        }
+      ],
+      "drawn": {
+        "dimensions": [
+          {
+            "property": {
+              "ref": "financingProvider",
+              "label": "provider"
+            },
+            "count": 3,
+            "of": 76,
+            "values": [
+              {
+                "ref": "country/DEU",
+                "label": "Germany"
+              },
+              {
+                "ref": "country/FRA",
+                "label": "France"
+              },
+              {
+                "ref": "country/GBR",
+                "label": "United Kingdom"
+              }
+            ]
+          }
+        ],
+        "series": 3,
+        "period": {
+          "start": "2018",
+          "end": "2022",
+          "grain": "year"
+        }
+      },
+      "unit": {
+        "ref": "CurrencyUSD",
+        "label": "Current US dollars"
+      }
+    },
+    "sources": [
+      {
+        "ref": "provenance/OECDDAC2A",
+        "label": "OECD DAC2A",
+        "publisher": "OECD",
+        "licence": "OECD Terms and Conditions",
+        "series": 3,
+        "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC2A"
+      }
+    ],
+    "freshness": {
+      "latest_period": "2022",
+      "series_reaching_it": 3,
+      "estimated_values": null,
+      "provisional_values": null,
+      "partial_periods": []
+    },
+    "steps": [
+      {
+        "id": "s1",
+        "op": "select",
+        "input": {
+          "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+          "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+          "label": "Net disbursements to Kenya for official development assistance"
+        },
+        "policy": "card_selection",
+        "params": {
+          "coordinates": {
+            "financingProvider": [
+              "country/DEU",
+              "country/FRA",
+              "country/GBR"
+            ],
+            "financingRecipient": [
+              "country/KEN"
+            ],
+            "stat_var": [
+              "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+            ]
+          },
+          "window": {
+            "end": "2022",
+            "start": "2018"
+          }
+        },
+        "kept": {
+          "series": 3
+        },
+        "text": "Drew 3 series of net disbursements to Kenya for official development assistance, 2018 to 2022."
+      }
+    ],
+    "caveats": [
+      {
+        "kind": "official_donors_read",
+        "text": "The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+      }
+    ],
+    "cite": {
+      "component_id": "comp_01MAQ5CX9ZRSPVCEC00ZR2VQD7",
+      "revision": 1,
+      "title": "Net disbursements to Kenya for official development assistance",
+      "text": "OECD DAC2A (2026), via the Development Finance Observatory",
+      "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+      "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+      "retrieved": "2026-12-25",
+      "data": "/v2/datasets/spec_af1bf0f39a1618acf66df456bf851d51/versions/cv_42590b0ff52950e64a65ada6e0beed8b"
+    },
+    "gaps": [
+      "steps.source_pipeline",
+      "freshness.estimated_values",
+      "freshness.provisional_values"
+    ],
+    "built_from": {
+      "facts_schema": 1,
+      "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+  },
+  "fact_summary": {
+    "component_id": "comp_01MAQ5CX9ZRSPVCEC00ZR2VQD7",
+    "revision": 1,
+    "series": [
+      {
+        "id": "series_1",
+        "label": "Aid to Kenya from three providers",
+        "point_count": 5
+      }
+    ],
+    "attribution": {
+      "label": "OECD DAC2A",
+      "source_count": 1,
+      "indicator_count": 1
+    }
+  },
+  "provenance": {
+    "inputs": [
+      {
+        "spec_id": "spec_77b1e4c9aa",
+        "content_version": "cv_2c9a01ff34"
+      }
+    ],
+    "execution_ref": "exec_5f13c8b0",
+    "sources": [
+      {
+        "id": "src_wb_ids",
+        "name": "World Bank International Debt Statistics",
+        "publisher": "World Bank",
+        "url": "https://www.worldbank.org/en/programs/debt-statistics/ids",
+        "licence": "CC BY 4.0",
+        "retrieved": "2026-06-30"
+      }
+    ],
+    "freshness": {
+      "data_through": "2024",
+      "last_refreshed": "2026-06-30",
+      "next_expected": "2026-12",
+      "partial_period": false
+    },
+    "warnings": [],
+    "generated_at": "2026-08-04T09:20:41Z",
+    "citation": "World Bank (2026) – International Debt Statistics. With major processing by Development Finance Observatory (DFO).",
+    "refreshed_from": null
+  }
+}
