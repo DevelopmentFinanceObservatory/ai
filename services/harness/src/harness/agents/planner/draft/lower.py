@@ -162,12 +162,7 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     draft = without_removed(draft)
     check(draft)
     draft, unpaired = with_paired_years(draft, readings)
-    steps = {step.id: step for step in draft.steps}
-    consumers: dict[str, list[Step]] = {}
-    for step in draft.steps:
-        for ref in dict.fromkeys(inputs(step)):
-            consumers.setdefault(ref, []).append(step)
-    state = Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
+    state = Lowering.of(draft, readings)
     state.problems += uncovered + unpaired
     state.newest = newest_years(state)
     for step in draft.steps:

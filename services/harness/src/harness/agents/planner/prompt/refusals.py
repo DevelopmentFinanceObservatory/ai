@@ -12,6 +12,8 @@ Refusals with a shape of their own carry their own text:
   read or one figure per member (`_scope_problems`);
 - a refusal whose `detail` lists validation errors gives one problem per error,
   with the requirement id, the field path and admission's own message;
+- a refusal of rolling years says what the draft can change for the rule it names
+  (`ROLLING_WORDS`), whole, with none of admission's message;
 - a `requirement_unmeetable` translation offers each candidate as a read;
 - a `requirement_needs_repair` translation says what the step can change for the
   compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
@@ -40,6 +42,7 @@ from harness.agents.planner.translate.repairs import IssueResolution, issue_reso
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
+from harness.plan.terms.records import RollingIssue
 from harness.plan.texts import ASK_USER_NAME
 
 # The longest a problem's `say` runs.
@@ -318,6 +321,37 @@ WORDS: Mapping[str, str] = {
 }
 
 
+# What a draft changes for each rule of rolling years a plan breaks (`detail.issue`), within
+# `SAY_CHARS`.
+ROLLING_WORDS: Mapping[RollingIssue, str] = {
+    RollingIssue.NEEDS_OPEN_PERIOD: (
+        "A step counts from the newest year, and a read under it cannot follow new data. State "
+        "from and to as numbers on every read and step there, with no last and no latest."
+    ),
+    RollingIssue.YEARS_DISAGREE: (
+        "Steps that count from one newest year rest on reads whose newest years differ. State "
+        "from and to as numbers on each of them, up to the last year every read holds, with no "
+        "last and no latest."
+    ),
+    RollingIssue.YEARS_RUN_OUT: (
+        "A step mixes years that move with new data and a fixed year. State last on every read "
+        "and no fixed year on any step, or from and to as numbers on every read and no last."
+    ),
+    RollingIssue.SIDE_UNANCHORED: (
+        "One side of a step over two results counts from the newest year and the other does not. "
+        "State the same last on the reads of both sides, or from and to as numbers on both."
+    ),
+    RollingIssue.EXCLUSION_ROLLS: (
+        "A filter takes a year out of years that move with new data. State from and to as "
+        "numbers on the read, with no last, or drop the filter on that year."
+    ),
+    RollingIssue.FRAME_TOO_LARGE: (
+        "Following new data reads the whole history of the reading, which is too many rows. "
+        "State from and to as numbers, with no last and no latest, or name fewer parties."
+    ),
+}
+
+
 def repairable_codes() -> frozenset[CompileIssueCode]:
     """The compile issue codes a `requirement_needs_repair` referral names."""
     return frozenset(
@@ -394,6 +428,8 @@ def admission_problems(
     # A refusal of rolling years names each requirement it covers, the first the one to change.
     named = detail.get("requirement_id") or next(iter(detail.get("requirement_ids") or ()), "")
     step = draft_step(str(named), ids)
+    if detail.get("issue") in set(RollingIssue):
+        return [problem(step, "", code, ROLLING_WORDS[RollingIssue(str(detail["issue"]))])]
     message = str(answer.get("message") or "") if code == ProblemCode.INVALID_PLAN else ""
     return [problem(step, "", code, _said(code, message, _listed(detail)))]
 
@@ -499,6 +535,7 @@ def tool_problem(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "KEPT_KINDS",
+    "ROLLING_WORDS",
     "SAY_CHARS",
     "UNMAPPED",
     "UNMAPPED_REPAIR",
