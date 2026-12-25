@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
+import httpx2
 import pytest
 from common.apis.edit import DatasetEdit
 from harness.cards.frames.provenance import (
@@ -28,6 +29,7 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.records.text import SearchReading, aligned_bases
 from harness.cards.units import card as card_unit
+from harness.cards.units.moves import UnitMove
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import (
     ConversionOutcome,
@@ -36,8 +38,9 @@ from harness.db.price_key_rewrite import (
     convert_conversation,
 )
 from harness.pipeline.surface.retrieved import parse_retrieved
+from harness.plan.search.dataset_definition import CURRENCY_OFFER_UNREAD
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
-from harness.studio.answers import _chip_label, canonical_request
+from harness.studio.answers import _chip_label, canonical_request, card_move
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store import convert as convert_module
@@ -60,6 +63,7 @@ from harness.turn.conversation.store.serialize import (
     apply_delta,
 )
 from harness.turn.conversation.store.store import StudioStore
+from harness.wire.cards import CompositionManifest
 from harness.wire.requests import TurnRequest
 from harness.wire.units import ApplyChoice
 from sqlalchemy import exc as sqlalchemy_exc
@@ -67,6 +71,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
+    ANSWER_PATH,
+    DATASETS_PATH,
     SearchStub,
     StubDataset,
     described_part,
@@ -76,9 +82,10 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
     v1_id,
 )
-from testkit.v2_contract import search_answer
+from testkit.v2_contract import problem_response, search_answer
 
 from ....support.pipeline.version_results import version_facts, version_result
+from ....support.studio.apply_unit import usd_currency
 from ....support.studio.store_clock import StoreClock
 from ....support.turn.version_1_scope import (
     V1_SCOPED,
@@ -88,6 +95,8 @@ from ....support.turn.version_1_scope import (
 )
 
 type _Json = dict[str, Any]
+type _Request = httpx2.Request
+type _Response = httpx2.Response
 
 _FIXTURES: Final = Path(__file__).parents[3] / "fixtures"
 # Imported by dfo-apis' recorded answer.
@@ -304,6 +313,150 @@ async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_rea
     assert _chip_label(conversation, request.apply_choice) == "bilateral flows only"
 
 
+def _unit_served() -> StubDataset:
+    """`_IMPORTED` served in current US dollars, its described part listing constant 2024
+    US dollars alone beside them, where route 7 lists every base year from 1960 to 2025."""
+    current = {"currency": "USD", "prices": "current"}
+    constant = {"currency": "USD", "prices": "constant", "base_year": 2024}
+    shared = {"relation": "scope", "axis": "unit", "available": True}
+    return replace(
+        _IMPORTED,
+        part={
+            **_IMPORTED.part,
+            "alternatives": [
+                {
+                    **shared,
+                    "label": "Current US dollars",
+                    "active": True,
+                    "params": {"unit": {**current, "noun": "US dollars"}},
+                },
+                {
+                    **shared,
+                    "label": "Constant 2024 US dollars",
+                    "active": False,
+                    "edit": {"base": _IMPORTED.id, "set": {"unit": constant}},
+                    "params": {"unit": {**constant, "noun": "US dollars"}},
+                },
+            ],
+        },
+        currencies=(usd_currency(_IMPORTED.id, (1960, 2025)),),
+    )
+
+
+def _unit_card_values(*records: _Json) -> StoredValues:
+    """`_values` of `records`, its card one whose unit can change."""
+    card = {"type": "line_chart", "unit_card": {"spec_id": _V1, "args": {}}}
+    return replace(_values(*records), components={"card_1": card})
+
+
+async def _moved_to_constant(values: StoredValues, base_year: int) -> object:
+    """The answer to a move of the card of `values`, a converted conversation, to
+    constant `base_year` US dollars: its `UnitMove`, or the HTTP refusal."""
+    conversation = ConversationState(conversation_id="c")
+    apply_delta(
+        conversation,
+        {
+            **values.turn_state,
+            **{f"{TURN_ITEM_PREFIX}{i}": record for i, record in enumerate(values.turns)},
+        },
+    )
+    conversation.components = {key: dict(entry) for key, entry in values.components.items()}
+    conversation.composition = CompositionManifest.model_validate(
+        {
+            "composition_id": "canvas",
+            "revision": 1,
+            "actor": "model",
+            "blocks": [
+                {"component_id": "card_1", "revision": 1, "type": "line_chart", "title": "Aid"}
+            ],
+            "counts": {"all": 1, "stats": 0, "charts": 1, "tables": 0, "notes": 0},
+        }
+    )
+    unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
+    body = TurnRequest.model_validate(
+        {
+            "schema_version": 1,
+            "kind": "turn.request",
+            "conversation_id": "c",
+            "apply_unit": {
+                "component_id": "card_1",
+                "spec_id": _IMPORTED.id,
+                "turn": 1,
+                "unit": unit,
+            },
+        }
+    )
+    return await card_move(conversation, body, places=None)
+
+
+class _MeetingStub(SearchStub):
+    """A `SearchStub` answering neither a describe nor a currencies read until it has
+    received both."""
+
+    def __init__(self, **held: Any) -> None:
+        super().__init__(**held)
+        self._both = asyncio.Barrier(2)
+
+    async def __call__(self, request: _Request) -> _Response:
+        if request.url.path in {ANSWER_PATH, f"{DATASETS_PATH}/{_IMPORTED.id}/options"}:
+            async with asyncio.timeout(5):
+                await self._both.wait()
+        return await super().__call__(request)
+
+
+async def test_a_converted_card_offers_every_unit_its_dataset_converts_to() -> None:
+    """The conversion reads the currencies of the imported dataset beside its describe, so
+    its card moves to a base year the described part does not list."""
+    search = _MeetingStub(imports={_V1: _unit_served()})
+    async with serving_apis(search):
+        conversion = await converted(_unit_card_values(_record(_DAC2A), _record(_DAC2A)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    assert search.options == [(_IMPORTED.id, "currency")]
+    assert ["currencies" in turn for turn in conversion.values.turns] == [False, True]
+    assert isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
+
+
+class _UnlistedStub(SearchStub):
+    """A `SearchStub` whose route 7 answers 503, or, `silent`, answers nothing."""
+
+    def __init__(self, *, silent: bool = False, **held: Any) -> None:
+        super().__init__(**held)
+        self._silent = silent
+
+    async def __call__(self, request: _Request) -> _Response:
+        if not request.url.path.endswith("/options"):
+            return await super().__call__(request)
+        if self._silent:
+            await asyncio.Event().wait()
+        return problem_response("upstream_unavailable")
+
+
+@pytest.mark.parametrize("silent", [False, True], ids=["refused", "silent"])
+async def test_a_conversation_converts_whole_without_its_currencies(
+    silent: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A currencies read that fails, or answers nothing within its deadline, is logged
+    and leaves the conversion whole: the card moves to the unit its described part lists,
+    and to no other."""
+    monkeypatch.setattr(convert_module, "CURRENCY_OFFER_DEADLINE_S", 0.05)
+    async with serving_apis(_UnlistedStub(silent=silent, imports={_V1: _unit_served()})):
+        with caplog.at_level(logging.WARNING):
+            conversion = await converted(_unit_card_values(_record(_DAC2A)))
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    (record,) = conversion.values.turns
+    assert _IMPORTED.id in record["specs"]
+    assert "currencies" not in record
+    assert [
+        entry.__dict__["dataset_id"]
+        for entry in caplog.records
+        if entry.__dict__.get("code") == CURRENCY_OFFER_UNREAD
+    ] == [_IMPORTED.id]
+    assert isinstance(await _moved_to_constant(conversion.values, 2024), UnitMove)
+    assert not isinstance(await _moved_to_constant(conversion.values, 2025), UnitMove)
+
+
 async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
     values = _values(_record(_DAC2A, _REFUSED))
     async with serving_apis(SearchStub()):
@@ -346,7 +499,7 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
     refusal: _Json, refused: str | None, transient: str | None, malformed: str | None
 ) -> None:
-    search = SearchStub(
+    search = _UnlistedStub(
         refuse={_IMPORTED.id: refusal},
         malformed={} if malformed is None else {_IMPORTED.id: malformed},
     )

@@ -4,8 +4,9 @@ A conversation stored before Studio read `/v2` holds version 1 spec blocks, iden
 and spec ids in its turn records, its open turn's draft and its cards. `converted`
 rewrites them once, durably, so every turn after it reads `/v2` parts only: for each
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
-dataset it imports the identity to (`import_definition`) and route 4 to describe that
-dataset (`described_answer`), once each per conversation, at most
+dataset it imports the identity to (`import_definition`), then route 4 to describe that
+dataset (`described_answer`) and, beside it, route 7 for the currencies it converts to
+(`read_currency_offer`), once each per conversation, at most
 `REMOTE_CONCURRENCY` calls in flight across the process and `CONVERSATION_CONCURRENCY`
 of them for one conversation, so a large history leaves the other permits to the
 conversations loading beside it.
@@ -15,6 +16,13 @@ runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has no
 stamped, within `harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`, and
 answers `conversation_converting` past it. `harness.db.conversion_restore` puts a
 converted conversation back for a rollback.
+
+The currencies are held on the newest turn's record (`currencies`), as a turn that read
+them holds them, so a converted card offers every unit dfo-apis converts its dataset to
+(`harness.turn.conversation.state.ConversationState.earlier_currencies`). Where route 7
+fails, or answers nothing within `CURRENCY_OFFER_DEADLINE_S`, the conversation converts
+without them: the failure is logged, the card offers the units its described part lists,
+and a later turn's search or plan that reads the dataset reads them again.
 
 The described part is the dataset as stored, which no words of the planner's chose: it
 has no word roles and marks no axis as the planner's, as a dataset handed over from
@@ -133,10 +141,14 @@ from harness.plan.search.alternatives import (
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import (
     APIS_UNAVAILABLE,
+    CURRENCY_OFFER_UNREAD,
     IMPORTER_REFUSALS,
+    CurrencyOption,
     DefinitionNotReadError,
+    currency_items,
     definition_role,
     import_definition,
+    read_currency_offer,
     stored_definition,
 )
 from harness.plan.search.dataset_edit import (
@@ -204,12 +216,14 @@ _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
 
 @dataclass(frozen=True)
 class _Imported:
-    """A version 1 dataset's import: the `/v2` dataset's id, its definition, and the
-    route 4 part describing it."""
+    """A version 1 dataset's import: the `/v2` dataset's id, its definition, the
+    route 4 part describing it, and the currencies route 7 lists for it, `None` where
+    they were not read."""
 
     dataset_id: str
     definition: Mapping[str, Any]
     part: Mapping[str, Any]
+    currencies: tuple[CurrencyOption, ...] | None
 
 
 @dataclass(frozen=True)
@@ -281,6 +295,16 @@ async def converted(values: StoredValues) -> Conversion:
             ConversionOutcome.TRANSIENT, values, aliases, refused, transient=cards.codes
         )
     components, copies = cards
+    offers = {
+        one.dataset_id: currency_items(one.currencies)
+        for one in imported.values()
+        if one.currencies is not None
+    }
+    if offers and turns:
+        turns[-1] = {
+            **turns[-1],
+            "currencies": {**(turns[-1].get("currencies") or {}), **offers},
+        }
     if copies and turns:
         newest = dict(turns[-1])
         newest["identities"] = {
@@ -517,14 +541,19 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
 
 
 # The most dfo-apis calls the conversions of one process have in flight at once: each
-# dataset's import and describe, and each card's route 5 copy and route 6 read, hold
-# one permit (`_remote_permits`), so a large history waits its turn within the load's
-# deadline rather than sending every import at once.
+# dataset's import, its describe and its currencies, and each card's route 5 copy and
+# route 6 read, each hold one permit (`_remote_permits`), so a large history waits its
+# turn within the load's deadline rather than sending every import at once.
 REMOTE_CONCURRENCY: Final = 8
 # The most of those permits one conversation holds at once. A large history then
 # leaves the rest to the conversations loading beside it, which convert within their
 # own deadlines while it runs.
 CONVERSATION_CONCURRENCY: Final = 2
+# The longest a conversion waits for route 7 to list one dataset's currencies, retries
+# included. The client's own deadlines outlast a load's
+# (`harness.turn.conversation.store.store.CONVERSION_DEADLINE_S`), and a conversation
+# converts without the currencies.
+CURRENCY_OFFER_DEADLINE_S: Final = 10.0
 _REMOTE_PERMITS: Final[weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]] = (
     weakref.WeakKeyDictionary()
 )
@@ -551,21 +580,31 @@ async def _permit(own: asyncio.Semaphore) -> AsyncGenerator[None]:
 async def _import(
     spec_id: str, identity: Mapping[str, Any], own: asyncio.Semaphore
 ) -> _Imported | _Refused | _Failed:
-    """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not,
-    asked under one of the conversation's permits `own` (`_permit`)."""
+    """The `/v2` dataset dfo-apis imports `spec_id` to, its describe and its currencies,
+    or why not. The describe and the currencies are read at once, each call under a
+    permit of its own (`_permit`)."""
     async with _permit(own):
-        return await _imported(spec_id, identity)
-
-
-async def _imported(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Refused | _Failed:
-    link = await import_definition(spec_id, identity)
+        link = await import_definition(spec_id, identity)
     if link is None:
         return _Failed(IMPORT_UNAVAILABLE)
     if isinstance(code := link.get("refused"), str):
         return _Refused(code)
-    dataset_id = str(link["dataset_id"])
+    dataset_id, definition = str(link["dataset_id"]), dict(link["definition"])
+    part, currencies = await asyncio.gather(
+        _described_part(spec_id, dataset_id, definition, own), _currency_offer(dataset_id, own)
+    )
+    if isinstance(part, _Refused | _Failed):
+        return part
+    return _Imported(dataset_id, definition, part, currencies)
+
+
+async def _described_part(
+    spec_id: str, dataset_id: str, definition: Mapping[str, Any], own: asyncio.Semaphore
+) -> dict[str, Any] | _Refused | _Failed:
+    """The route 4 part describing `dataset_id`, imported from `spec_id`, or why not."""
     try:
-        described = await described_answer(dataset_id, definition=link["definition"])
+        async with _permit(own):
+            described = await described_answer(dataset_id, definition=definition)
     except EditNotAppliedError as exc:
         logger.warning(
             "dfo-apis did not describe %s, imported from %s: %s", dataset_id, spec_id, exc
@@ -573,7 +612,28 @@ async def _imported(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _R
         if exc.code in DESCRIBE_REFUSALS:
             return _Refused(exc.code)
         return _Failed(exc.code)
-    return _Imported(dataset_id, dict(link["definition"]), dict(described.answer["parts"][0]))
+    return dict(described.answer["parts"][0])
+
+
+async def _currency_offer(
+    dataset_id: str, own: asyncio.Semaphore
+) -> tuple[CurrencyOption, ...] | None:
+    """The currencies route 7 lists for `dataset_id` (`read_currency_offer`), `None`
+    where they are not read within `CURRENCY_OFFER_DEADLINE_S`, logged as a failed read
+    is."""
+    async with _permit(own):
+        try:
+            async with asyncio.timeout(CURRENCY_OFFER_DEADLINE_S):
+                return await read_currency_offer(dataset_id)
+        except TimeoutError:
+            logger.warning(
+                "%s: dfo-apis did not list the currencies of %s within %s s",
+                CURRENCY_OFFER_UNREAD,
+                dataset_id,
+                CURRENCY_OFFER_DEADLINE_S,
+                extra={"code": CURRENCY_OFFER_UNREAD, "dataset_id": dataset_id},
+            )
+            return None
 
 
 def _is_frame_pair(value: Mapping[str, Any]) -> bool:
