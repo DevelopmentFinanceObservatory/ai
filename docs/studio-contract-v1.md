@@ -724,14 +724,14 @@ A page that sends a closed turn's `new_question` as the next turn sends it autom
 A unit is a currency, a price basis, and for constant prices a base year. Three shapes carry it.
 
 ```
-UnitCurrency  {code, name, prices[], base_year_min?, base_year_max?}
+UnitCurrency  {code, name, prices[], base_years?: [{from, to}]}
 UnitChoice    {currency, prices, base_year?}
 UnitOffer     {currencies[], presets[], start}
 UnitChange    {spec_id, offer}
 ApplyUnit     {component_id, spec_id, turn, unit}
 ```
 
-- `prices` is `"current"` or `"constant"`. `UnitCurrency.prices` lists the bases the currency serves (at least one); `name` is the noun to show ("US dollars"). `base_year_min` and `base_year_max` are both set or both absent, and only when `constant` is among `prices`.
+- `prices` is `"current"` or `"constant"`. `UnitCurrency.prices` lists the bases the currency serves (at least one); `name` is the noun to show ("US dollars"). `base_years` is set when `constant` is among `prices`, and only then: at least one span `{from, to}` of base years, both years included, earliest first, with no overlap. A year between two spans has no exchange rate or deflator, and an answer or a change that names it is refused with the nearest years that work.
 - `UnitChoice.base_year` is set when `prices` is `"constant"` and absent otherwise.
 - `UnitOffer.currencies` holds every offered currency (at least one). `presets` lists the codes shown before "Change to any currency". `start` is the unit the chips open on.
 
@@ -751,8 +751,7 @@ ApplyUnit     {component_id, spec_id, turn, unit}
         "code": "USD",
         "name": "US dollars",
         "prices": ["current", "constant"],
-        "base_year_min": 1970,
-        "base_year_max": 2024
+        "base_years": [{"from": 1970, "to": 2024}]
       },
       { "code": "KES", "name": "Kenyan shillings", "prices": ["current"] }
     ],

@@ -1287,15 +1287,19 @@ def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoic
                 "That unit is not offered for these figures.", code=_OPTION_UNAVAILABLE
             )
         picked = found
-    if offered_unit_refusal(offer, picked) is not None:
-        raise _unit_unavailable(picked, offer)
+    if (refusal := offered_unit_refusal(offer, picked)) is not None:
+        raise _unit_unavailable(picked, offer, refusal)
     return picked
 
 
-def _unit_unavailable(unit: UnitChoice, offer: UnitOffer) -> SwitchFailedError:
-    """The refusal of a switch to `unit`, which `offer` does not hold or no plan can state."""
+def _unit_unavailable(
+    unit: UnitChoice, offer: UnitOffer, refusal: str | None = None
+) -> SwitchFailedError:
+    """The refusal of a switch to `unit`, which `offer` does not hold, `refusal` saying why
+    (`offered_unit_refusal`), or no plan can state."""
+    why = f": {refusal}" if refusal is not None else ""
     return SwitchFailedError(
-        f"Search does not offer {unit_phrase(unit, offer)} for these figures.",
+        f"Search does not offer {unit_phrase(unit, offer)} for these figures{why}.",
         code=_OPTION_UNAVAILABLE,
     )
 

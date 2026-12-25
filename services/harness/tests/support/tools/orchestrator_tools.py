@@ -377,7 +377,7 @@ def _usd_currency(
         "current": basis(current),
         "constant": {
             **basis(constant),
-            "base_years": dict(_BASE_YEARS),
+            "base_years": [dict(_BASE_YEARS)],
             "base_year": _DEFAULT_BASE_YEAR,
         },
     }

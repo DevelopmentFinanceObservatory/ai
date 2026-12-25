@@ -309,17 +309,21 @@ def _with(raw: dict[str, Any], path: tuple[str, ...], value: Any) -> dict[str, A
         pytest.param(
             lambda q: _with(q, ("unit", "start", "prices"), "current"), id="current-with-year"
         ),
-        pytest.param(
-            lambda q: _with(q, ("unit", "currencies", 0, "base_year_max"), None),
-            id="bounds-not-together",
-        ),
-        pytest.param(
-            lambda q: _with(
-                _with(q, ("unit", "currencies", 2, "base_year_min"), 2000),
-                ("unit", "currencies", 2, "base_year_max"),
-                2020,
-            ),
-            id="bounds-on-current-only-currency",
+        *(
+            pytest.param(
+                lambda q, at=at, spans=spans: _with(
+                    q, ("unit", "currencies", at, "base_years"), spans
+                ),
+                id=name,
+            )
+            for name, at, spans in (
+                ("constant-without-base-years", 0, None),
+                ("base-years-with-no-span", 0, []),
+                ("base-years-on-a-current-only-currency", 2, [{"from": 2000, "to": 2020}]),
+                ("inverted-span", 0, [{"from": 2020, "to": 2000}]),
+                ("overlapping-spans", 0, [{"from": 2000, "to": 2020}, {"from": 2020, "to": 2025}]),
+                ("spans-out-of-order", 0, [{"from": 2025, "to": 2025}, {"from": 2000, "to": 2023}]),
+            )
         ),
     ],
 )

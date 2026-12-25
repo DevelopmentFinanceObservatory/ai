@@ -274,8 +274,7 @@ _USD_OFFER = {
             "code": "USD",
             "name": "US dollars",
             "prices": ["current", "constant"],
-            "base_year_min": 1960,
-            "base_year_max": 2025,
+            "base_years": [{"from": 1960, "to": 2025}],
         }
     ],
     "presets": ["USD"],

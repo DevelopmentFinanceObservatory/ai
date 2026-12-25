@@ -369,8 +369,8 @@ class LiveApisClient:
         page of it: each item is `{kind, id, label}`, of kind `currency`, the ISO 4217
         code and its plural noun, with `roles` naming the roles whose one bound entity
         has it as national currency, and `current` and `constant`, its conversion at each price basis
-        (`coverage`, at constant prices `base_years` and `base_year`, and the `edit`
-        stating it), where it converts. Empty for a dataset whose figures are withdrawn.
+        (`coverage`, at constant prices `base_years`, a list of `{from, to}` spans, and
+        `base_year`, and the `edit` stating it), where it converts. Empty for a dataset whose figures are withdrawn.
         An identity version 1 id the id map holds answers 308 to its version 2 dataset,
         which the call follows.
 
