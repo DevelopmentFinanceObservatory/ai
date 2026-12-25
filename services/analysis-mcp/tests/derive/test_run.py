@@ -457,16 +457,30 @@ async def test_a_side_the_dataset_leaves_unstated_is_said_to_be_covered_whole(
     assert "every provider" not in _text(result)
 
 
-async def test_a_side_an_earlier_calculation_added_up_is_searched_for_again(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize("held", [True, False], ids=["same-process", "another-process"])
+async def test_a_side_an_earlier_calculation_added_up_is_read_from_the_dataset_that_names_it(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, named: bool, held: bool
 ) -> None:
+    """A search with the side open would give every provider in place of the ones the
+    dataset names, so only a side it leaves unstated is searched for."""
+    base = _facts("sources", f"/v2/datasets/{_AID}")
+    if not named:
+        roles = {"recipient": base["definition"]["roles"]["recipient"]}
+        base = base | {"definition": base["definition"] | {"roles": roles}}
+    apis.answer_next("GET", "/v2/datasets/{id}", httpx2.Response(200, json=base))
     by_recipient = _pair(_answered(await verbs.aggregate(**_AGGREGATE)))
+    if not held:
+        kept = derived_apis_holder.get()._sources
+        kept.pop((by_recipient["spec_id"], by_recipient["content_version"]))
 
     refused = _refused(await verbs.rank(**{**_IN_2022, "frame_ref": by_recipient}))
 
     assert refused["fix"]["reason"] == "column_unknown"
     assert refused["fix"]["columns"] == [_PROVIDER]
-    assert refused["fix"]["open_roles"] == ["provider"]
+    assert refused["fix"].get("open_roles") == (None if named else ["provider"])
+    assert refused["fix"].get("spec_ids") == ([_AID] if named else None)
+    assert ("open_roles" in refused["message"]) is not named
     assert "get_data" in refused["message"]
 
 

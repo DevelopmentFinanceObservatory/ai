@@ -339,8 +339,8 @@ def refusal_of_failure(failure: Exception, *, words: CallWords | None = None) ->
 def refusal_of_compile(
     refused: DeriveRefusal, *, op_spec: OpSpecVariant, sources: Mapping[str, Source]
 ) -> ToolRefusal:
-    """The refusal of a call that has no derived definition, with the search that opens a role
-    or a unit it lacks."""
+    """The refusal of a call that has no derived definition, with what gives the role or the
+    unit it lacks: the dataset that states the role, else a search that opens it."""
     columns = columns_of(sources.values())
     if refused.reason is Reason.POSITIONS:
         detail = (
@@ -366,11 +366,23 @@ def refusal_of_compile(
         detail = f"{detail.rstrip('.')}. dfo-apis did not open it: {reason}"
         fix |= {"columns": [columns[role] for role in roles]}
     elif roles:
-        again = f"with open_roles naming {' and '.join(roles)}"
-        fix |= {"columns": [columns[role] for role in roles], "open_roles": roles}
+        fix |= {"columns": [columns[role] for role in roles]}
+        # Opening a side the dataset states would replace its members with every one.
+        unstated = [role for role in roles if behind is not None and role not in behind.named]
+        again = f"with open_roles naming {' and '.join(unstated)}" if unstated else None
+        if unstated:
+            fix |= {"open_roles": unstated}
         if refused.reason is Reason.COLUMN_UNKNOWN:
             sides = " and ".join(columns[role] for role in roles)
             detail = f"{detail.rstrip('.')}. Its figures add up the data over {sides}"
+        if not unstated and behind is not None:
+            read = sorted({behind.named[role] for role in roles})
+            fix |= {"spec_ids": read}
+            kept = " and ".join(columns[role] for role in roles)
+            detail = (
+                f"{detail.rstrip('.')}. Call get_data on {' or '.join(read)} and pass that "
+                f"frame_ref, or repeat the earlier calculation with {kept} kept as a column."
+            )
     elif refused.reason is Reason.UNIT_PIN:
         again = "with unit naming that unit, and leave the unit out of this call"
     else:

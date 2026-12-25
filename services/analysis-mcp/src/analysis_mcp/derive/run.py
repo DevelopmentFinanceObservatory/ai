@@ -60,6 +60,7 @@ from analysis_mcp.derive.sources import (
     Source,
     columns_by_word,
     columns_of,
+    named_of,
     opened,
     read_latest,
     read_source,
@@ -280,6 +281,7 @@ def _keep_source(
             ),
             columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
             reporters=reporters_of(words.sources.values()),
+            named=named_of(words.sources.values()),
             summed=sums_reporters(words.derive.steps, words.sources.values()),
         )
     )

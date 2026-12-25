@@ -47,7 +47,8 @@ class Source:
     """A version a call reads. `columns` names the frame column of each word its lines use,
     and of each one the data behind a derived version has, and `open_roles` the roles its definition opens, as the definition names them. `reporters`
     holds the warning of a total over it (`common.apis.derive.reporters_summed`), and `summed`
-    says that its own values are such totals. `edited` says that the dataset is an edit of the
+    says that its own values are such totals. `named` is, for each side of the flow that a base
+    dataset behind it states, bound or open, that dataset's id. `edited` says that the dataset is an edit of the
     one the call names (`opened`), and its frame's version is that one's."""
 
     frame: SourceFrame
@@ -55,6 +56,7 @@ class Source:
     open_roles: tuple[str, ...] = ()
     reporters: tuple[Mapping[str, str], ...] = ()
     summed: bool = False
+    named: Mapping[str, str] = field(default_factory=dict)
     edited: bool = False
 
 
@@ -149,13 +151,15 @@ def _base(
     columns = _role_columns(facts)
     # A conversion the definition states is the unit, whatever the source's own one is.
     unit = None if definition.get("unit") else _served_unit(facts)
+    lines = base_lines(definition, columns=columns, unit=unit)
     return Source(
         frame=SourceFrame(
             dataset_id=dataset_id,
             version_id=version_id,
-            lines=base_lines(definition, columns=columns, unit=unit),
+            lines=lines,
         ),
         columns=columns_by_word(columns),
+        named=dict.fromkeys(PARTIES & lines.names, dataset_id),
         open_roles=tuple(definition.get("open_roles") or ()),
         reporters=tuple(reporters_summed(definition)),
     )
@@ -203,6 +207,7 @@ async def opened(
         source,
         frame=replace(source.frame, dataset_id=dataset_id, lines=lines),
         open_roles=tuple(definition.get("open_roles") or ()),
+        named=dict.fromkeys(PARTIES & lines.names, dataset_id),
         edited=True,
     )
 
@@ -268,6 +273,7 @@ async def _derived(
         ),
         columns=columns_of(read),
         reporters=reporters_of(read),
+        named=named_of(read),
         summed=sums_reporters(definition["steps"], read),
     )
 
@@ -275,6 +281,14 @@ async def _derived(
 def columns_of(sources: Iterable[Source]) -> dict[str, str]:
     """The frame column of each word of `sources`."""
     return {word: name for source in sources for word, name in source.columns.items()}
+
+
+def named_of(sources: Iterable[Source]) -> dict[str, str]:
+    """The base dataset that states each side of the flow `sources` name, the first of several."""
+    named: dict[str, str] = {}
+    for source in sources:
+        named = {**source.named, **named}
+    return named
 
 
 def reporters_of(sources: Iterable[Source]) -> tuple[Mapping[str, str], ...]:
