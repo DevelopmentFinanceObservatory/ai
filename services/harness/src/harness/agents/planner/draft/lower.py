@@ -55,7 +55,10 @@ from harness.agents.planner.draft.model import (
     inputs,
     share_over,
 )
-from harness.agents.planner.draft.paired_years import with_paired_years
+from harness.agents.planner.draft.paired_years import (
+    with_own_newest_years,
+    with_paired_years,
+)
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.plan.checks.references import AnswerMode
@@ -93,7 +96,7 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     steps that answered only removed asks, with the steps only they read, are left out.
     """
     state = _lowering(draft, readings)
-    draft, consumers = state.draft, state.consumers
+    draft, consumers, copies = state.draft, state.consumers, state.copies
     if not state.problems:
         state.problems += _picks_not_used(state)
     if state.problems:
@@ -128,7 +131,11 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     )
     return Lowered(
         proposal=proposal,
-        sites=dict(state.sites),
+        # A choice on a copied step is made on the step of the program it stands for.
+        sites={
+            slot: Site(site.edit, tuple(dict.fromkeys(copies.get(s, s) for s in site.steps)))
+            for slot, site in state.sites.items()
+        },
         reasons={ask: reason for ask, (_, reason) in codes.items() if reason is not None},
     )
 
@@ -162,7 +169,9 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     draft = without_removed(draft)
     check(draft)
     draft, unpaired = with_paired_years(draft, readings)
+    draft, copies = with_own_newest_years(draft, readings)
     state = Lowering.of(draft, readings)
+    state.copies = copies
     state.problems += uncovered + unpaired
     state.newest = newest_years(state)
     for step in draft.steps:
@@ -214,7 +223,7 @@ def _picks_not_used(state: Lowering) -> list[Problem]:
     problems: list[Problem] = []
     for step in state.draft.steps:
         picked = step.picked
-        if picked is None:
+        if picked is None or step.id in state.copies:
             continue
         unused = [
             name
@@ -470,7 +479,8 @@ def _lower_compare(state: Lowering, step: Step) -> None:
         one_span_when_collapsed(state, step)
         return
     slot = f"{step.id}_combine"
-    picked = state.readings.picks.get(slot) or state.readings.picks.get("combine")
+    program_slot = f"{state.copies.get(step.id, step.id)}_combine"
+    picked = state.readings.picks.get(program_slot) or state.readings.picks.get("combine")
     if picked is not None and picked != COMBINE_OPTION:
         shown_apart(state, step)
     state.decisions.append(

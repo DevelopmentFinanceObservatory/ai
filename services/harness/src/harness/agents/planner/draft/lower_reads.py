@@ -174,11 +174,8 @@ def counted_last(step: Step, reading: Reading) -> int | None:
     return step.last or (1 if from_newest else None)
 
 
-def newest_years(state: Lowering) -> dict[str, int]:
-    """The newest year each read running to the newest data counts from. Reads one step
-    rests on count from one year, the earliest of their newest, since a run finds one newest
-    year for them all (`harness.plan.model.requirements.check_rolling_years_agree`); reads no
-    step brings together each count from their own."""
+def own_newest_years(state: Lowering) -> dict[str, int]:
+    """The newest year of each read running to the newest data, whatever it is read beside."""
     newest: dict[str, int] = {}
     for step in state.draft.steps:
         reading = state.readings.readings.get(str(step.spec)) if step.spec is not None else None
@@ -186,6 +183,15 @@ def newest_years(state: Lowering) -> dict[str, int]:
             window = reading.window or _stated_years(step)
             if window is not None:
                 newest[step.id] = window[1]
+    return newest
+
+
+def newest_years(state: Lowering) -> dict[str, int]:
+    """The newest year each read running to the newest data counts from. Reads one step
+    rests on count from one year, the earliest of their newest, since a run finds one newest
+    year for them all (`harness.plan.model.requirements.check_rolling_years_agree`); reads no
+    step brings together each count from their own."""
+    newest = own_newest_years(state)
     together = {read: {read} for read in newest}
     for step in state.draft.steps:
         reads = [read.id for read in state.reads_of(step.id) if read.id in newest]
