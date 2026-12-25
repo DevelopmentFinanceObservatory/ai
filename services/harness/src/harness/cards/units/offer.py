@@ -405,6 +405,32 @@ def _base_years(currency: UnitCurrency) -> list[int]:
     return [year for span in currency.base_years or () for year in range(span.first, span.last + 1)]
 
 
+def served_base_years(block: Mapping[str, Any], *, currencies: HeldCurrencies) -> str | None:
+    """The base years constant prices are offered at in the currency the part `block` keeps
+    is served in, in words: "base years 1960 to 2025", "base years 2006 to 2016 and 2018 to
+    2024", or "base year 2015".
+
+    Read from route 7's currencies `currencies` holds for the block's dataset
+    (`dataset_currencies`) alone: the units the part itself lists name one base year of
+    many. `None` where the conversation holds no list for the dataset or no readable entry
+    for the currency, and where the currency has no constant prices."""
+    unit = served_unit(block)
+    held = dataset_currencies(block, currencies)
+    if unit is None or held is None or unit.currency not in held:
+        return None
+    code = unit.currency
+    currency = _held_currencies({code: held[code]}).get(code)
+    years = _base_years(currency) if currency is not None else []
+    if not years:
+        return None
+    spans = [
+        str(span.first) if span.first == span.last else f"{span.first} to {span.last}"
+        for span in _spans(years)
+    ]
+    listed = " and ".join(filter(None, [", ".join(spans[:-1]), spans[-1]]))
+    return f"base {'year' if len(years) == 1 else 'years'} {listed}"
+
+
 def unserved_base_year(currency: str, asked: int, years: Collection[int]) -> str | None:
     """Why constant prices in `currency` cannot state the base year `asked`, of `years`, the
     ones it serves, naming the nearest on each side; `None` when it can."""

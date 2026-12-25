@@ -5,7 +5,8 @@ Sections, each opened by a one-line header:
 - the question, as the orchestrator's brief states it;
 - the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
   totals (`over`) and whether it is one figure across years;
-- the readings: one line each, by spec id, with what it holds, its open sides in
+- the readings: one line each, by spec id, with what it holds, the base years on offer
+  where it is served in constant prices and the conversation holds them, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
   down by sector), its years, why it has no figures if Search left them out, and its
   other warning codes; a part with no spec of its own lists its candidates with
@@ -196,6 +197,8 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
         refused = f": {reading.refusal_code}" if reading.refusal_code else ""
         return f"{quoted_value(str(reading.text), cap=False)}: {reading.status}{refused}"
     fields = [f"{reading.spec_id}: {reading.sentence or reading.text or ''}"]
+    if lowered is not None and lowered.base_years is not None:
+        fields.append(lowered.base_years)
     sides = list(lowered.across) if lowered is not None else []
     if lowered is not None and lowered.sector:
         sides.append("sector")

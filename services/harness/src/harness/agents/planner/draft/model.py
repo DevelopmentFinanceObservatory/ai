@@ -52,12 +52,14 @@ from harness.agents.planner.submit.held import held_units
 from harness.agents.planner.submit.pins import statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
+from harness.cards.units.offer import served_base_years, served_unit
 from harness.pipeline.contracts import chosen_part
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.alternatives import held_scope
+from harness.plan.search.dataset_definition import HeldCurrencies
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import (
@@ -76,8 +78,8 @@ from harness.plan.terms.records import MIN_ROLLING_OFFSET
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 from harness.turn.price_gate import DraftedRead, drafted_units
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
-from harness.turn.slots.units import definitions_on_record
-from harness.wire.units import UnitChoice
+from harness.turn.slots.units import definitions_on_record, held_currency_offers
+from harness.wire.units import UnitChoice, UnitPrices
 
 __all__ = [
     "PICKED_FIXES",
@@ -344,6 +346,9 @@ class Reading:
     # word of each of its role columns.
     source: SelectedSource | None = None
     words: Mapping[str, str] = field(default_factory=dict)
+    # The base years constant prices are offered at, in words, on a reading served in
+    # constant prices (`harness.cards.units.offer.served_base_years`).
+    base_years: str | None = None
 
 
 @dataclass(frozen=True)
@@ -567,13 +572,14 @@ class Readings:
         sources = pin_sources(session, held, named)
         earlier = held.blocks
         definitions = definitions_on_record(session)
+        currencies = held_currency_offers(session)
         found: dict[str, Reading] = {}
         blocks: dict[str, Mapping[str, Any]] = {}
         candidates: set[str] = set()
         for reading in parsed:
             if (spec_id := reading.spec_id) is not None:
                 block = sources[spec_id].spec_block(spec_id, earlier)
-                found[spec_id] = _reading(reading, block, definitions(spec_id))
+                found[spec_id] = _reading(reading, block, definitions(spec_id), currencies)
                 if block is not None:
                     blocks[spec_id] = block
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
@@ -583,7 +589,10 @@ class Readings:
             block = source.spec_block(spec_id, earlier) if source is not None else None
             if spec_id not in found and block is not None:
                 found[spec_id] = _reading(
-                    _picked_reading(spec_id, label, block), block, definitions(spec_id)
+                    _picked_reading(spec_id, label, block),
+                    block,
+                    definitions(spec_id),
+                    currencies,
                 )
                 blocks[spec_id] = block
         record = stated_scope_record(session)
@@ -622,21 +631,25 @@ def _reading(
     reading: SearchReading,
     block: Mapping[str, Any] | None,
     definition: Mapping[str, Any] | None,
+    currencies: HeldCurrencies,
 ) -> Reading:
     """What lowering reads of `reading`, its spec block and `definition`, the
     definition on record for its dataset
     (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
     for, the parties and sets the source the block keeps binds, read with the
     definition so it states the entity axes the part leaves open, the party words
-    the definition's slots call for (`_party_words`), and whether the part leaves the
-    CRS purpose open (`_sector_open`). A `/v2` part names no sector options, so a
-    reading leaves `sectors` unset."""
+    the definition's slots call for (`_party_words`), whether the part leaves the
+    CRS purpose open (`_sector_open`), and, for a part served in constant prices, the base
+    years `currencies`, the conversation's held map, offers them at. A `/v2` part names no
+    sector options, so a reading leaves `sectors` unset."""
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
     asked = identity_window(definition or {}) or {}
     words = _party_words(definition)
     source = readable_source(block, definition=definition)
+    unit = served_unit(block)
+    constant = unit is not None and unit.prices is UnitPrices.CONSTANT
     return Reading(
         spec_id=str(reading.spec_id),
         text=reading.text,
@@ -648,6 +661,7 @@ def _reading(
         sector=_sector_open(source),
         source=source,
         words=words,
+        base_years=served_base_years(block, currencies=currencies) if constant else None,
     )
 
 
