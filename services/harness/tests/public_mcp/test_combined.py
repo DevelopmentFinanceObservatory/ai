@@ -1880,11 +1880,11 @@ class _NativeComponents(_CardUnits):
                 payload={"chart": chart, "rows": []},
             )
         stored = self.minted[key][1]
-        headers = {"etag": '"0000000000000001"'}
-        if replayed:
-            return httpx2.Response(200, json=stored, headers=headers)
-        headers["location"] = f"/v2/components/{stored['id']}"
-        return httpx2.Response(201, json=stored, headers=headers)
+        headers = {
+            "etag": '"0000000000000001"',
+            "location": f"/v2/components/{stored['id']}",
+        }
+        return httpx2.Response(200 if replayed else 201, json=stored, headers=headers)
 
 
 @pytest.mark.parametrize(
