@@ -35,6 +35,7 @@ from evals.planner_entry import (
     house_policy,
     langfuse_store,
     minimal_entry,
+    plan_calculations,
     refresh,
     request_edits,
     run,
@@ -59,6 +60,7 @@ from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.search.alternatives import SWITCHED
 from harness.plan.search.answer import spec_block_view
+from harness.plan.state.held_plan import load_plan
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from pydantic import ValidationError
@@ -74,6 +76,10 @@ _SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
     "bound slots only and DAC2a aid and IDS debt are not shown disjoint",
 )
 
+_CALCULATIONS = {
+    plan["plan"]: plan for plan in json.loads(plan_calculations.CALCULATIONS.read_text())
+}
+
 
 @pytest.mark.parametrize(
     "task",
@@ -86,13 +92,29 @@ _SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
         for task in recordings_.load_tasks()
     ],
 )
-async def test_every_task_validates(task: recordings_.Task) -> None:
+async def test_every_task_validates(
+    task: recordings_.Task, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Each recorded plan has to compile, so a task dividing by `share_of` fails
     # where the share's denominator shows it does not hold a party its numerator
-    # names (`share_part_outside_whole`).
+    # names (`share_part_outside_whole`). The calculations data-mcp's tests compile are
+    # the reference plan's own: `just eval-planner-entry-calculations` writes them.
     entry.quiet_logs()
+    accepted_run, runs = validate.accepted_run, []
+
+    async def kept(*args: Any, **kwargs: Any) -> validate.Admitted:
+        runs.append(await accepted_run(*args, **kwargs))
+        return runs[-1]
+
+    monkeypatch.setattr(validate, "accepted_run", kept)
 
     assert await validate.check_task(task) == []
+
+    plan = load_plan(runs[0].state)
+    assert plan is not None
+    # As the file holds it, tuples as lists.
+    compiled = json.loads(json.dumps(plan_calculations.calculations(task.id, plan)))
+    assert compiled == _CALCULATIONS.get(task.id)
 
 
 def test_the_task_set_covers_every_kind() -> None:

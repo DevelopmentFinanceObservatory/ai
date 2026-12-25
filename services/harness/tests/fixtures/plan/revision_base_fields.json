@@ -244,6 +244,14 @@
     "copy_id",
     "origin_id"
   ],
+  "ShareCopy": [
+    "copy_id",
+    "origin_id"
+  ],
+  "MoneyShare": [
+    "requirement_id",
+    "in_current"
+  ],
   "RollingCopy": [
     "copy_id",
     "origin_id"
@@ -279,6 +287,11 @@
     "right"
   ],
   "Unit": [
+    "currency",
+    "prices",
+    "base_year"
+  ],
+  "SearchUnit": [
     "currency",
     "prices",
     "base_year"
@@ -434,5 +447,9 @@
     "currency",
     "prices",
     "base_year"
+  ],
+  "ServedYears": [
+    "ask",
+    "periods"
   ]
 }

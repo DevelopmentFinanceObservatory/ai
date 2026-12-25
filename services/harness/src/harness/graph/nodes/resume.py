@@ -58,6 +58,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from harness.agents.host.events import GraphEvent
+from harness.agents.planner.translate.asked_prices import share_prices
 from harness.cards.plan_card.display import change_inputs
 from harness.cards.plan_card.populations import share_wholes
 from harness.graph.answer import (
@@ -245,6 +246,8 @@ def run_resumer(
         # with the money shown last.
         money = plan_money(ctx.state, plan, ()) if plan is not None else []
         moved = moved_prices(ctx.state, money)
+        if plan is not None:
+            moved = (*moved, *share_prices(ctx.state, plan))
         show_money(ctx.state, money)
         keep_shown_defaults(ctx.state, money)
         hand_back = HandBack(

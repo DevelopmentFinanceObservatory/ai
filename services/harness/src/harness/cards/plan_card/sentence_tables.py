@@ -191,10 +191,6 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "it is not known whether the parts of a sum overlap, so adding them could count "
         "values twice"
     ),
-    CompileIssueCode.SUM_MEMBERS_UNSTATED: (
-        "the source does not list which countries a group or region in the sum holds, so "
-        "adding the parts could count some aid twice"
-    ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
     ),
@@ -1343,6 +1339,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         # The second is a series inside the first.
         filled_pair="Adding years of {one} counts the same money again",
     ),
+    "composed_unit_sum_unsupported": FailureText(
+        "The percentages or rates of several years do not add up to one",
+        "so ask for their average, or one figure for the whole period",
+    ),
     # The words of the compiler's own check, `SHARE_PART_OUTSIDE_WHOLE`, which has no names.
     "share_part_outside": FailureText(
         PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
@@ -1353,7 +1353,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The figures being compared share no period", "so name a period both cover"
     ),
     "binding_invalid": FailureText(
-        "The data behind this card does not hold a value it was asked to show",
+        "The data behind this card cannot be shown the way it was asked",
         filled="The data behind this card holds no figures for {fill}",
     ),
     ExecutorCode.ROLLING_WINDOW_OUTSIDE_DATASET: FailureText(

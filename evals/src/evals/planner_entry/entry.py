@@ -352,8 +352,11 @@ class RecordedResolver:
     context.
     """
 
-    def __init__(self, calls: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(self, calls: Sequence[Mapping[str, Any]], *, question: str | None = None) -> None:
+        """`question` is the user's message, which a digest reads the prices the user named
+        from, whether or not the recorded searches carried it."""
         self._calls = list(calls)
+        self._question = question
 
     async def __call__(
         self,
@@ -377,13 +380,17 @@ class RecordedResolver:
                 f"search {asked} was recorded as a version 1 envelope; record it again"
             )
         reads = RecordedSurface(call.get("apis") or {})
-        digest = await search_digest(
-            call["answer"],
-            skill_descriptions=call.get("skill_descriptions") or {},
-            request_parts=parts,
-            held=held,
-            reads=reads,
-        )
+        words = current_user_message.set(self._question or current_user_message.get())
+        try:
+            digest = await search_digest(
+                call["answer"],
+                skill_descriptions=call.get("skill_descriptions") or {},
+                request_parts=parts,
+                held=held,
+                reads=reads,
+            )
+        finally:
+            current_user_message.reset(words)
         if reads.misses:
             raise RecordingMismatchError(
                 f"search {asked} was recorded without its dataset read {reads.misses[0]}; "

@@ -417,6 +417,11 @@ eval-planner-entry arm *args: _check-env
 eval-planner-entry-validate *args:
     uv run --package evals python -m evals.planner_entry.validate "$@"
 
+# No model and no network. Run after a change to what a reference plan compiles to.
+# Write the reference plans' calculations that data-mcp's tests compile
+eval-planner-entry-calculations:
+    uv run --package evals python -m evals.planner_entry.plan_calculations
+
 # Needs apis at DFO_APIS_URL (`just apis-proxy`).
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis

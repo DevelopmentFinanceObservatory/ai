@@ -23,7 +23,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
-from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.asks import AskBreakdown, ServedYears
 from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
@@ -56,6 +56,7 @@ from harness.plan.model.plan import (
     split_of,
     unstated_result_scopes,
     with_authored_requirements,
+    with_share_copies,
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -80,6 +81,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     HistorySplit,
     JoinRequirement,
+    MoneyShare,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
@@ -96,6 +98,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import (
     CUT_MARKER,
+    MAX_HELD_REQUIREMENTS,
     MAX_PLAN_RECORD_CHARS,
     MAX_QUESTION_CHARS,
     authored_text,
@@ -7044,6 +7047,41 @@ def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
     assert Plan.model_validate_json(plan.model_dump_json()) == plan
 
 
+def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
+    decision: DecisionFactory,
+) -> None:
+    """One ask answered by `MAX_PLAN_REQUIREMENTS` results, each over its own years, and a
+    record of a period for every requirement a plan may hold, are kept whole and load again."""
+    series = [
+        DatasetRequirement(
+            id=f"series_{n}",
+            decision_ids=["measure"],
+            measure="aid",
+            entities=[Entity(name="Kenya", role="recipient")],
+            period=Period(start=1990 + n, end=2020),
+        )
+        for n in range(MAX_PLAN_REQUIREMENTS)
+    ]
+    plan = _plan(
+        decision(),
+        answer_mode=AnswerMode.SERIES,
+        evidence_requirements=series,
+        asks=["Aid to Kenya"],
+        answered=[AskAnswer(ask=0, outputs=[each.id for each in series])],
+    )
+
+    (served,) = plan.amend().first_served or ()
+
+    assert served.periods == tuple(each.period for each in series)
+    every = tuple(
+        Period(start=1950 + n % 70, end=2021 + n // 70) for n in range(MAX_HELD_REQUIREMENTS)
+    )
+    held = plan.amend().model_copy(
+        update={"first_served": (ServedYears(ask="Aid to Kenya", periods=every),)}
+    )
+    assert Plan.model_validate_json(held.model_dump_json()) == held
+
+
 def test_a_plan_at_the_requirement_limit_holds_the_sum_over_its_whole(
     decision: DecisionFactory,
 ) -> None:
@@ -7146,6 +7184,45 @@ def test_requirements_dropping_a_whole_drop_its_sum(decision: DecisionFactory) -
 
     assert rebuilt.whole_sums == ()
     assert rebuilt.evidence_requirements == tuple(restated)
+
+
+def test_a_share_copies_the_part_shown_beside_it_and_its_whole_follows_the_copy(
+    decision: DecisionFactory,
+) -> None:
+    """G7 aid to Africa by year, beside its share of G7 aid to every recipient. The whole is
+    read for the share alone, so it has no copy, and is the whole of the part's copy."""
+    shown = aggregate_of("by_year", "g7_africa_aid", GroupBy.PERIOD, decision_ids=())
+    plan = _plan(
+        decision(),
+        question="G7 aid to Africa, and its share of its total aid since the earliest year",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[*_g7_africa_share(whole=_G7_WHOLE), shown],
+    )
+
+    settled = MoneyShare(requirement_id="g7_africa_share", in_current=True)
+    split = with_share_copies(plan, ["g7_africa_aid"], [settled])
+
+    ((copy_id, origin_id),) = [(c.copy_id, c.origin_id) for c in split.share_copies]
+    assert origin_id == "g7_africa_aid"
+    share, whole = split.requirement("g7_africa_share"), split.requirement("g7_total_aid")
+    assert isinstance(share, ShareOfRequirement) and share.numerator.input_id == copy_id
+    assert isinstance(whole, DatasetRequirement) and whole.whole_of is not None
+    assert whole.whole_of.part == copy_id
+    assert split.requirement("by_year") == shown
+    # A stored plan loads as it is, and gives back the plan the model wrote.
+    assert Plan.model_validate(split.model_dump(mode="json")) == split
+    assert authored(split) == authored(plan)
+    assert with_authored_requirements(split, authored(split).evidence_requirements) == split
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"money_shares": [{"requirement_id": "by_year", "in_current": True}]}
+        )
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            split.model_dump()
+            | {"share_copies": [{"copy_id": copy_id, "origin_id": "g7_total_aid"}]}
+        )
 
 
 def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(

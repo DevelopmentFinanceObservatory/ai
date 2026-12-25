@@ -19,6 +19,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from common.reading.periods import span_words
+
 from harness.agents.planner.draft.lower_ops import Lowering, free_id
 from harness.agents.planner.draft.lower_reads import (
     collapses_years,
@@ -233,7 +235,7 @@ def _years_held(
         return "", ""
     start, end = reading.window
     start = year_of(step.from_ or "", latest=end) or start
-    held = f" ({start} to {year_of(step.to or '', latest=end) or end})"
+    held = f" ({span_words(start, year_of(step.to or '', latest=end) or end)})"
     widened = newest is not None and newest - last + 1 < start
     return held, f"; that adds years before {start}" if widened else ""
 

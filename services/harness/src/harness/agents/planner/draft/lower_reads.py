@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from typing import Any
 
 from common.reading.lists import joined
@@ -13,6 +13,7 @@ from harness.agents.planner.draft.lower_ops import (
     add,
     derived_breakdown,
     free_id,
+    input_id,
     keep_latest_years,
     latest_years,
     place_level,
@@ -76,7 +77,9 @@ def lower_read(state: Lowering, step: Step) -> None:
 
 def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
     """The dataset requirement a read no reading serves lowers to over `span`, before
-    any filter after it: its measure, parties, sides, series code, publisher and unit."""
+    any filter after it: its measure, parties, sides, series code, publisher and unit. A
+    unit the model chose is only the one to search in, and the plan settles the prices
+    (`harness.turn.price_gate.price_plan_reads`)."""
     body: dict[str, Any] = {
         "kind": "dataset",
         "id": step.id,
@@ -92,7 +95,8 @@ def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
     if step.source is not None:
         body["source"] = step.source
     if step.unit is not None:
-        body["unit"] = step.unit.model_dump(exclude_none=True)
+        name = "search_unit" if step.unit.model_chosen else "unit"
+        body[name] = step.unit.model_dump(exclude_none=True, exclude={"model_chosen"})
     return body
 
 
@@ -360,17 +364,21 @@ def _plain(words: str) -> str:
 def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     """Whether the plan is sure to read `step`, a read of a reading, in `unit`: pricing's own
     rule over the readings the draft reads (`Readings.plan_units`) settles it so. A unit in
-    constant prices with no base year is any in its currency. Reads a step combines with it
+    constant prices with no base year is any in its currency, and so is any on a read only
+    shares are worked out from, which is in current prices whatever it states. Reads a step
+    combines with it
     are in one unit where their words agree too, since constant prices differ where their words
     do, as donor prices do from recipient prices. A read of a measure with no reading may bring
     constant prices in, where it states another unit or covers several years."""
     drafted = [each for each in state.draft.steps if each.op is Op.READ]
     pinned = {each.id: each for each in drafted if each.spec is not None}
-    combined, divided = _operations(state)
-    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined, divided)
+    combined = _combined(state)
+    settled = state.readings.plan_units(_drafted(state, pinned.values()), combined, _tabled(state))
     if (own := settled.get(step.id)) is None:
         return False
     held = own[0]
+    if _only_for_shares(state, step, settled):
+        return unit.currency == held.currency
     if (unit.currency, unit.prices) != (held.currency, held.prices.value) or unit.base_year not in (
         None,
         held.base_year,
@@ -378,7 +386,8 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
         return False
     constant = unit.prices == "constant"
     if any(
-        each.unit not in (None, unit) or not (constant or _one_year(each))
+        not (each.unit in (None, unit) or each.unit.model_chosen)
+        or not (constant or _one_year(each))
         for each in drafted
         if each.id not in pinned
     ):
@@ -386,6 +395,61 @@ def _reads_in(state: Lowering, step: Step, unit: Unit) -> bool:
     beside = {read for group in combined if step.id in group for read in group}
     words = {settled[read][1] if read in settled else None for read in beside | {step.id}}
     return not constant or len(beside) < 2 or (len(words) == 1 and None not in words)
+
+
+def _shares_money(state: Lowering, step: Step, money: Container[str]) -> bool:
+    """Whether `step` is a share, or a ratio of two of the amounts `money`, in current prices as
+    a share is (`harness.turn.price_gate.price_plan_reads`)."""
+    if step.op not in _SHARES or step.how != "ratio":
+        return step.op in _SHARES
+    if step.of is None or step.per is None:
+        return False
+    top, bottom = (
+        {read.spec for read in state.reads_of(side) if read.id in money}
+        for side in (step.of, step.per)
+    )
+    return bool(top and bottom) and top != bottom
+
+
+def divides_money(state: Lowering, step: Step) -> bool:
+    """Whether `step` is a share, or a ratio of two amounts of money (`_shares_money`)."""
+    if step.op not in _SHARES or step.how != "ratio":
+        return step.op in _SHARES
+    pinned = [each for each in state.draft.steps if each.op is Op.READ and each.spec is not None]
+    money = state.readings.plan_units(_drafted(state, pinned), _combined(state), _tabled(state))
+    return _shares_money(state, step, money)
+
+
+def rests_on_yearly_share(state: Lowering, step: Step) -> bool:
+    """Whether the result of `step` is a share or a ratio of money (`divides_money`), or is
+    computed from one, over several years. Added over its years it is no share of them."""
+    span = state.periods.get(input_id(state, step.id)) or state.periods.get(step.id)
+    if span is None or span[0] == span[1]:
+        return False
+    return divides_money(state, step) or any(
+        rests_on_yearly_share(state, state.steps[ref]) for ref in inputs(step)
+    )
+
+
+def _only_for_shares(state: Lowering, step: Step, money: Container[str]) -> bool:
+    """Whether nothing but shares of the amounts `money` (`_shares_money`) reads `step`, and no
+    ask is answered with it."""
+    shares = {each.id for each in state.draft.steps if _shares_money(state, each, money)}
+    pending = [step]
+    seen: set[str] = set()
+    while pending:
+        read = pending.pop()
+        if read.id in seen:
+            continue
+        seen.add(read.id)
+        readers = [
+            each for each in state.draft.steps if read.id in inputs(each) and each.id not in shares
+        ]
+        shared = any(read.id in inputs(each) for each in state.draft.steps if each.id in shares)
+        if read.ask or not (readers or shared):
+            return False
+        pending += readers
+    return True
 
 
 def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
@@ -409,23 +473,34 @@ def _drafted(state: Lowering, steps: Iterable[Step]) -> list[DraftedRead]:
     return reads
 
 
-def _operations(
-    state: Lowering,
-) -> tuple[list[frozenset[str]], list[tuple[frozenset[str], frozenset[str]]]]:
-    """The reads each step of the draft holds to one unit, and those on each side of each
-    ratio, as the plan's operations do (`harness.pipeline.compilation.unit_pairs`)."""
-    combined: list[frozenset[str]] = []
-    divided: list[tuple[frozenset[str], frozenset[str]]] = []
-    for step in state.draft.steps:
-        other = step.with_ or step.per
-        if step.op not in (Op.COMPARE, Op.SHARE_OF) or step.of is None or other is None:
-            continue
-        sides = tuple(frozenset(r.id for r in state.reads_of(side)) for side in (step.of, other))
-        if step.op is Op.SHARE_OF and step.how == "ratio":
-            divided.append((sides[0], sides[1]))
-        else:
-            combined.append(sides[0] | sides[1])
-    return combined, divided
+def _combined(state: Lowering) -> list[frozenset[str]]:
+    """The reads each comparison of the draft holds to one unit, as the plan's operations do
+    (`harness.pipeline.compilation.unit_pairs`). The amounts of a share are in current prices,
+    apart from the plan's other money."""
+    return [
+        frozenset(read.id for side in (step.of, step.with_) for read in state.reads_of(side))
+        for step in state.draft.steps
+        if step.op is Op.COMPARE and step.of is not None and step.with_ is not None
+    ]
+
+
+def _tabled(state: Lowering) -> list[frozenset[str]]:
+    """The reads each join of the draft sets side by side, those under a share or a change left
+    out, whose figures are in no prices of their own."""
+
+    def shown(ref: str) -> set[str]:
+        step = state.steps[ref]
+        if step.op is Op.READ:
+            return {ref}
+        if step.op in (*_SHARES, Op.CHANGE_OVER):
+            return set()
+        return {read for each in inputs(step) for read in shown(each)}
+
+    return [
+        frozenset(shown(step.of) | shown(step.with_))
+        for step in state.draft.steps
+        if step.op is Op.JOIN and step.of is not None and step.with_ is not None
+    ]
 
 
 def _years(step: Step, reading: Reading) -> tuple[int, int] | None:

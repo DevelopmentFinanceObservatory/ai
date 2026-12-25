@@ -20,11 +20,11 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
-from data_mcp.upstream.errors import UpstreamError, UpstreamSurfaceUnavailable
 from data_mcp.upstream.graph_v2 import (
     MEMBERS,
     TYPED_NAMES,
@@ -37,6 +37,8 @@ from data_mcp.upstream.graph_v2 import (
 )
 from data_mcp.upstream.graph_wire import EntityRef, NodeRef, ResolveResponse, ResolveResult
 from data_mcp.upstream.holder import get_client
+
+logger = logging.getLogger(__name__)
 
 _RESOLVE_ROUTE = f"{GRAPH_PREFIX}/resolve"
 
@@ -226,41 +228,6 @@ async def _countries(client: UpstreamClient, node: str) -> list[RegionMember]:
             for member in map(LabelledNode.model_validate, page)
         )
     return members
-
-
-# How route 14 refuses a node with no list of members: 400 for one the membership policy
-# does not hold, 404 for one the graph does not hold.
-_NO_LIST = frozenset({400, 404})
-
-
-async def list_countries(nodes: Sequence[str]) -> dict[str, frozenset[str]]:
-    """The countries each group or region of `nodes` holds, by its graph node or its
-    membership registry id: those that belong to the United Nations today, so a territory
-    or a state outside it is listed nowhere. A node the door refuses, since it holds no
-    list for it or no such node, has an empty list beside the others' own. Empty with the
-    v2 graph off.
-
-    Raises:
-        UpstreamError: apis' graph door failed, timed out, or is unmounted.
-        ValueError: the listing repeated its cursor or ran past its page budget.
-    """
-    client = get_client()
-    if not client.v2_graph_enabled:
-        return {}
-    listed = await asyncio.gather(
-        *(_countries(client, node) for node in nodes), return_exceptions=True
-    )
-    held: dict[str, frozenset[str]] = {}
-    for node, members in zip(nodes, listed, strict=True):
-        if isinstance(members, UpstreamSurfaceUnavailable):
-            raise members
-        if isinstance(members, UpstreamError) and members.status in _NO_LIST:
-            held[node] = frozenset()
-            continue
-        if isinstance(members, BaseException):
-            raise members
-        held[node] = frozenset(member.dcid for member in members)
-    return held
 
 
 async def _v2_outcome(

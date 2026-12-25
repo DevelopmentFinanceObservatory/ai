@@ -18,13 +18,12 @@
                 "active": true,
                 "available": true,
                 "axis": "unit",
-                "label": "Constant 2024 US dollars",
+                "label": "Current US dollars",
                 "params": {
                   "unit": {
-                    "base_year": 2024,
                     "currency": "USD",
                     "noun": "US dollars",
-                    "prices": "constant"
+                    "prices": "current"
                   }
                 },
                 "relation": "scope",
@@ -35,67 +34,69 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
-                  "set": {
-                    "unit": {
-                      "currency": "USD",
-                      "prices": "current"
-                    }
-                  }
-                },
-                "label": "Current US dollars",
-                "params": {
-                  "unit": {
-                    "currency": "USD",
-                    "noun": "US dollars",
-                    "prices": "current"
-                  }
-                },
-                "relation": "scope"
-              },
-              {
-                "active": false,
-                "available": true,
-                "axis": "unit",
-                "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
-                  "set": {
-                    "unit": {
-                      "currency": "XOF",
-                      "prices": "current"
-                    }
-                  }
-                },
-                "label": "Current West African CFA francs",
-                "params": {
-                  "unit": {
-                    "currency": "XOF",
-                    "noun": "West African CFA francs",
-                    "prices": "current"
-                  }
-                },
-                "relation": "scope"
-              },
-              {
-                "active": false,
-                "available": true,
-                "axis": "unit",
-                "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
+                  "base": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
                   "set": {
                     "unit": {
                       "base_year": 2024,
-                      "currency": "XOF",
+                      "currency": "USD",
                       "prices": "constant"
                     }
                   }
                 },
-                "label": "Constant 2024 West African CFA francs",
+                "label": "Constant 2024 US dollars",
                 "params": {
                   "unit": {
                     "base_year": 2024,
-                    "currency": "XOF",
-                    "noun": "West African CFA francs",
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
+                  "set": {
+                    "unit": {
+                      "currency": "KES",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "KES",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
                     "prices": "constant"
                   }
                 },
@@ -105,8 +106,8 @@
                 "active": true,
                 "available": true,
                 "axis": "measure_basis",
-                "id": "measure_basis:gross",
-                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
                 "relation": "scope",
                 "settled_by": "held"
               },
@@ -115,13 +116,13 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
+                  "base": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
                   "options": [
-                    "measure_basis:net"
+                    "measure_basis:gross"
                   ]
                 },
-                "id": "measure_basis:net",
-                "label": "net disbursements, constant 2024 USD, donor prices",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
                 "relation": "scope"
               },
               {
@@ -129,7 +130,7 @@
                 "available": false,
                 "axis": "measure_basis",
                 "id": "measure_basis:grant_equivalent",
-                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "label": "grant equivalents, current USD",
                 "params": {
                   "dataset": "provenance/OECDDAC2A"
                 },
@@ -141,11 +142,46 @@
                 "available": false,
                 "axis": "measure_basis",
                 "id": "measure_basis:commitments",
-                "label": "commitments, constant 2024 USD, donor prices",
+                "label": "commitments, current USD",
                 "params": {
                   "dataset": "provenance/OECDDAC2A"
                 },
                 "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
+                "id": "provider:inclusive",
+                "label": "net bilateral plus imputed multilateral as published, by convention",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:contributions",
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "params": {
+                  "why": "destination_bilateral"
+                },
+                "reason": "provider_not_offered",
                 "relation": "scope"
               },
               {
@@ -161,8 +197,8 @@
                 "available": true,
                 "axis": "source",
                 "dataset": {
-                  "href": "/v2/datasets/spec_f4aa41abb3f95252421c8e6e25dc1032",
-                  "id": "spec_f4aa41abb3f95252421c8e6e25dc1032"
+                  "href": "/v2/datasets/spec_a49ce91065389d3b858230da5b5e182f",
+                  "id": "spec_a49ce91065389d3b858230da5b5e182f"
                 },
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
@@ -188,59 +224,37 @@
               },
               {
                 "active": false,
-                "available": true,
+                "available": false,
                 "axis": "source",
                 "caveats": [
                   "overlapping_reporters"
                 ],
-                "dataset": {
-                  "href": "/v2/datasets/spec_53ee944c88f98833b8f22c9352cd5fad",
-                  "id": "spec_53ee944c88f98833b8f22c9352cd5fad"
-                },
                 "label": "IATI",
                 "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
                 "relation": "scope"
               }
             ],
             "alternatives_truncated": false,
             "coverage": {
-              "from": 2016,
+              "from": 2015,
+              "gaps_known": true,
               "kind": "exact",
               "places": 1,
               "rows": 9,
               "rows_exact": false,
               "series": 1,
-              "to": 2024
+              "to": 2023,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [],
+                "to": 2025
+              }
             },
             "dataset": {
-              "href": "/v2/datasets/spec_73658046cc0fa72f3b424a7c97109278",
-              "id": "spec_73658046cc0fa72f3b424a7c97109278"
+              "href": "/v2/datasets/spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
+              "id": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2"
             },
-            "departures": [
-              {
-                "about": "origin:",
-                "code": "whole_total_read",
-                "detail": "This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'].",
-                "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
-                  "clear": [
-                    "roles.provider"
-                  ]
-                }
-              },
-              {
-                "about": "origin:",
-                "code": "official_donors_read",
-                "detail": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
-                "edit": {
-                  "base": "spec_73658046cc0fa72f3b424a7c97109278",
-                  "clear": [
-                    "roles.provider"
-                  ]
-                },
-                "served": "OECD DAC2a"
-              }
-            ],
             "guides": [
               "oda-dac2a"
             ],
@@ -251,31 +265,30 @@
             },
             "members": {
               "count": 1,
-              "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
               "exact": true,
               "served": 1
             },
             "names": [
               {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "United States of America",
+                "node": "country/USA",
+                "origin": "asked"
+              },
+              {
                 "kind": "measure",
-                "label": "Gross disbursements (bilateral flows)",
+                "label": "net disbursements (bilateral flows)",
                 "node": "amount",
                 "origin": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Togo",
-                "node": "country/TGO",
+                "label": "Kenya",
+                "node": "country/KEN",
                 "origin": "asked"
-              },
-              {
-                "about": "origin:",
-                "kind": "provider",
-                "label": "official donors (DAC)",
-                "node": "DACOfficialDonors",
-                "origin": "asked",
-                "total_of": "DACOfficialDonors"
               },
               {
                 "about": "how:dac2aAidType",
@@ -287,13 +300,13 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "label": "2016 to 2024",
+                "label": "2015 to 2023",
                 "origin": "asked"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
-                "label": "Constant 2024 US dollars, donor prices",
+                "label": "Current US dollars",
                 "node": "CurrencyUSD",
                 "origin": "asked"
               },
@@ -305,21 +318,34 @@
               }
             ],
             "preview": {
-              "label": "gross disbursements (bilateral flows)",
-              "period": "2024",
+              "label": "net disbursements (bilateral flows)",
+              "period": "2023",
               "unit": "US Dollar",
-              "value": 847535964.0
+              "value": 821621070.0
             },
-            "question": "spec_73658046cc0fa72f3b424a7c97109278",
-            "sentence": "Gross disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+            "question": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
+            "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a.",
             "status": "definite",
             "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/USA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "United States of America"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
               {
                 "kind": "measure",
                 "node": "amount",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "Gross disbursements (bilateral flows)"
+                "text": "net disbursements (bilateral flows)"
               },
               {
                 "kind": "text",
@@ -329,23 +355,10 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "node": "country/TGO",
+                "node": "country/KEN",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "Togo"
-              },
-              {
-                "kind": "text",
-                "segment": "heading",
-                "text": " from "
-              },
-              {
-                "about": "origin:",
-                "kind": "provider",
-                "node": "DACOfficialDonors",
-                "origin": "asked",
-                "segment": "heading",
-                "text": "official donors (DAC)"
+                "text": "Kenya"
               },
               {
                 "kind": "text",
@@ -370,7 +383,7 @@
                 "kind": "period",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "2016 to 2024"
+                "text": "2015 to 2023"
               },
               {
                 "kind": "text",
@@ -388,7 +401,7 @@
                 "node": "CurrencyUSD",
                 "origin": "asked",
                 "segment": "byline",
-                "text": "Constant 2024 US dollars, donor prices"
+                "text": "Current US dollars"
               },
               {
                 "kind": "text",
@@ -406,11 +419,6 @@
                 "kind": "text",
                 "segment": "byline",
                 "text": "."
-              },
-              {
-                "kind": "text",
-                "segment": "departure",
-                "text": " This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "warnings": [
@@ -421,18 +429,18 @@
             ]
           }
         ],
-        "question": "spec_73658046cc0fa72f3b424a7c97109278",
+        "question": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
         "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
-        "sentence": "Gross disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+        "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a.",
         "status": "definite"
       }
     },
     "structured_content": {
-      "sentence": "Gross disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
-      "spec_id": "spec_73658046cc0fa72f3b424a7c97109278",
+      "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2",
       "status": "definite"
     },
-    "text": "spec_73658046cc0fa72f3b424a7c97109278: Gross disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+    "text": "spec_646f3ff1e5579f0b7b62c3870cbb8fb2: United States of America's net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a."
   },
-  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_b0cc188dd1e38a14ba2a307945bc7a9a\"}"
+  "call": "resolve_definition {\"set\":{\"unit\":{\"currency\":\"USD\",\"prices\":\"current\"}},\"spec_id\":\"spec_721cd0a719d5d23913b64621edbe8427\"}"
 }

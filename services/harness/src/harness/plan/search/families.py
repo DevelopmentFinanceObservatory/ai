@@ -20,7 +20,6 @@ from harness.plan.search.groups import (
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import (
     ReadingSetBy,
-    ResolvedGroup,
     SelectedSource,
 )
 
@@ -36,73 +35,59 @@ def count(value: object) -> int | None:
 
 
 def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
-    """Whether the entities two sources bind keep their rows apart.
+    """Whether the parties two sources bind keep their figures apart.
 
-    They do when a role both sources bind names only countries on each side,
-    with no country in common: ODA to Kenya and ODA to Uganda bind
-    `destination` to two countries, so no row of one is a row of the other,
-    whatever StatVars they share. They do too when one side binds a set's
-    published total alone and the other only countries the graph shows are
-    outside that set (`ResolvedGroup.outside`): ODA to Africa and ODA to India.
-    A role only one side binds, one a side leaves open, and any other region
-    or group proves nothing.
+    They do when a role both sources bind names no party in common (`_parties_bound`):
+    ODA to Kenya and ODA to Uganda, or to Africa read as its published total, are two
+    figures, whatever StatVars they share. One party can still hold the other, as
+    Africa holds Kenya. dfo-apis builds such a sum and warns that it counts amounts
+    twice (`places_or_donors_overlap`), and refuses only one that reads one figure on
+    both sides. A side that leaves a role open reads its parties and no set's published
+    total, so it stands apart from one that binds such totals alone (`_binds_totals`):
+    ODA to every recipient and ODA to Africa. Any other role only one side binds proves
+    nothing.
     """
-    for role in {entity.role for entity in left.entities} & {
-        entity.role for entity in right.entities
-    }:
-        ours, theirs = (
-            {entity.ref for entity in source.entities if entity.role == role}
-            for source in (left, right)
+    return (
+        any(
+            _parties_bound(left, role).isdisjoint(_parties_bound(right, role))
+            for role in {entity.role for entity in left.entities}
+            & {entity.role for entity in right.entities}
         )
-        if (
-            countries_apart(ours, theirs)
-            or theirs <= countries_outside(left, role)
-            or ours <= countries_outside(right, role)
-        ):
-            return True
-    return False
-
-
-def bound_total(source: SelectedSource, role: str) -> ResolvedGroup | None:
-    """The named set whose published total is all `source` binds on `role`, by the total's
-    node or the set's own, `None` where it binds anything else there."""
-    bound = {entity.ref for entity in source.entities if entity.role == role}
-    return next(
-        (
-            group
-            for group in source.groups
-            if group.role == role
-            and group.total is not None
-            and bound
-            and bound <= {group.total, group.ref}
-        ),
-        None,
+        or _open_beside_totals(left, right)
+        or _open_beside_totals(right, left)
     )
 
 
-def unlisted_beside(left: SelectedSource, right: SelectedSource) -> str | None:
-    """The question nothing answers where one source binds a set's published total alone and
-    the other binds other parties on the same role: whether the set holds them. `None` where
-    no role is so, or the graph lists the set's countries and they hold one of the parties."""
-    for source, other in ((left, right), (right, left)):
-        for role in dict.fromkeys(entity.role for entity in source.entities):
-            group = bound_total(source, role)
-            beside = [entity for entity in other.entities if entity.role == role]
-            if group is None or not beside or group.inside:
-                continue
-            own = {group.ref, group.total}
-            if any(entity.ref in own for entity in beside):
-                continue
-            names = ", ".join(entity.label for entity in beside)
-            return f"{group.label} holds {names}"
-    return None
+def _open_beside_totals(opened: SelectedSource, bound: SelectedSource) -> bool:
+    """Whether `opened` leaves open a role on which `bound` binds sets' published totals alone."""
+    named = {entity.role for entity in opened.entities}
+    return any(
+        axis.column not in named and _binds_totals(bound, axis.column)
+        for axis in opened.open_entity_axes or ()
+    )
 
 
-def countries_outside(source: SelectedSource, role: str) -> frozenset[str]:
-    """The countries the graph shows are outside the total `source` binds on `role`
-    (`bound_total`), none where it binds no total alone."""
-    group = bound_total(source, role)
-    return frozenset(group.outside) if group is not None else frozenset()
+def _binds_totals(source: SelectedSource, role: str) -> bool:
+    """Whether every party `source` binds on `role`, one at least, is a set's published total."""
+    bound = {entity.ref for entity in source.entities if entity.role == role}
+    totals = {
+        name
+        for group in source.groups
+        if group.role == role and group.total is not None
+        for name in (group.ref, group.total)
+    }
+    return bool(bound) and bound <= totals
+
+
+def _parties_bound(source: SelectedSource, role: str) -> frozenset[str]:
+    """The refs of the parties `source` binds on `role`, a set's published total by both
+    its own node and the set's, since a source can bind it by either."""
+    bound = {entity.ref for entity in source.entities if entity.role == role}
+    for group in source.groups:
+        names = {group.ref, group.total} - {None}
+        if group.role == role and group.total is not None and names & bound:
+            bound.update(name for name in names if name is not None)
+    return frozenset(bound)
 
 
 def countries_apart(left: Collection[str], right: Collection[str]) -> bool:

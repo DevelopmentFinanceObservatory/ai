@@ -678,13 +678,14 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     assert fetched in state[ORCHESTRATOR_SPECS_KEY]
     assert fetched in [reading["spec_id"] for reading in state[ORCHESTRATOR_SEARCHES_KEY]]
     # The unit the part is served in after the pick is the user's decision
-    # on the part and the series fetched, which no fetch's default replaces.
+    # on the part and the series fetched, which no fetch's default replaces, held at
+    # its place among the user's words, so that later words naming prices replace it.
     # A unit Search refused decides nothing.
     kept = UnitChoice.model_validate(served).model_dump(mode="json", exclude_none=True)
     assert {spec: spec_price_decision(state, spec) for spec in {FK_GROSS, fetched}} == {
         spec: None
         if refusal is not None
-        else {"unit": kept, "route": None, "source": "user", "reason": None}
+        else {"unit": kept, "route": None, "source": "user", "reason": None, "after": [0, 0]}
         for spec in {FK_GROSS, fetched}
     }
 

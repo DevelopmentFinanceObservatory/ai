@@ -136,6 +136,15 @@ def note_model_usage(
 # out; `None` outside a Studio turn.
 current_user_message: ContextVar[str | None] = ContextVar("studio_user_message", default=None)
 
+# What opens each line the user added to a turn's words, as an amendment
+# (`harness.turn.conversation.state.ConversationState.add_to_turn`).
+ADDED_LINE = "\n(then: "
+
+# The user's words of the earlier turns, oldest first
+# (`harness.turn.conversation.state.ConversationState.earlier_user_words`), which can name the
+# prices a later turn's figures are read in (`harness.pipeline.evidence.named_prices`).
+current_earlier_words: ContextVar[tuple[str, ...]] = ContextVar("studio_earlier_words", default=())
+
 
 def current_conversation_caller() -> str | None:
     """The caller the harness names in its MCP calls: the current
@@ -183,6 +192,7 @@ def shared_work_context(*, surface: str = common_caller.STUDIO_SURFACE) -> Conte
 
 
 __all__ = [
+    "ADDED_LINE",
     "NO_CONVERSATION",
     "ModelCall",
     "ModelRole",
@@ -191,6 +201,7 @@ __all__ = [
     "current_conversation_caller",
     "current_conversation_id",
     "current_conversation_key",
+    "current_earlier_words",
     "current_history",
     "current_model_usage",
     "current_turn_id",

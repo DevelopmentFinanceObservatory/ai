@@ -118,10 +118,13 @@ _SIGN: Final = r"(?:u\.?s\.? ?)?[$\u20ac\u00a3]"
 # that do so before what they price, as "current" in "current dollars" and "real" in "real GDP".
 # "Current GDP" and "today's value" may ask for the newest figure, and aid can stay "constant",
 # so they name no prices.
-_NOT: Final = r"\b(?:not|non|no|without|never|before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
-_NOT_ADJUSTED: Final = (
+# "As before adjusted for inflation" asks for constant prices again.
+_NOT: Final = (
+    r"\b(?:not|non|no|without|never|(?<!as )before|\w+n['\u2019]t)[ -](?:be |been |being |any )?"
+)
+NOT_ADJUSTED: Final = (
     rf"(?:\bunadjusted|{_NOT}"
-    r"(?:adjust\w* for inflation|inflation[ -]adjust\w+|deflat\w+"
+    r"(?:adjust\w*(?: \w+){0,3}? for inflation|inflation[ -]adjust\w+|deflat\w+"
     r"|in (?:constant|real)(?: \w+)? (?:prices?|money|terms)))\b"
 )
 # "Switch to current" names prices where it is a request and nothing they could belong to
@@ -137,18 +140,18 @@ _TO_CURRENT: Final = (
     rf"(?:(?!{_NO_REQUEST})[^.;?!]){{0,40}}? (?:in)?to current"
     r"(?=\s*(?:$|[.,;?!]|(?:ones?|instead|please|and|again)\b))"
 )
-_CURRENT_ALONE: Final = rf"\bnominal\b|{_NOT_ADJUSTED}|{_TO_CURRENT}"
+_CURRENT_ALONE: Final = rf"\bnominal\b|{NOT_ADJUSTED}|{_TO_CURRENT}"
 _CURRENT_BEFORE: Final = (r"(?:current|today['\u2019]s)", r"prices?|money|terms")
 _CONSTANT_ALONE: Final = (
-    r"\b(?:deflat\w+|inflation[ -]adjusted|adjust\w* for inflation"
+    r"\b(?:deflat\w+|inflation[ -]adjusted|adjust\w*(?: \w+){0,3}? for inflation"
     r"|(?:without|net of|excluding) inflation)\b"
 )
 _CONSTANT_BEFORE: Final = (r"(?:constant|real)", r"prices?|money|terms|values?|gdp")
 # A base year, or several, as in "2015 dollars", "at 2015 or 2020 prices", "prices of 2015" and
 # "base year 2015". "Over 2000 dollars" is an amount, and "oil prices in 2022" names the year of
 # the figures.
-_YEAR: Final = r"(?:19|20)\d\d"
-_YEARS: Final = rf"({_YEAR}(?:(?:, {_YEAR})*,? (?:or|and) {_YEAR})?)"
+YEAR: Final = r"(?:19|20)\d\d"
+_YEARS: Final = rf"({YEAR}(?:(?:, {YEAR})*,? (?:or|and) {YEAR})?)"
 _YEAR_ALONE: Final = rf"\b(?:prices? (?:of|from)|base years?(?: of)?|deflat\w+ to) {_YEARS}\b"
 _YEAR_BEFORE: Final = (
     r"(?<!over )(?<!above )(?<!under )(?<!below )(?<!than )(?<!least )(?<!most )"
@@ -166,7 +169,7 @@ class PricesSaid(NamedTuple):
     years: frozenset[int]
 
 
-class _Prices(NamedTuple):
+class PricePhrases(NamedTuple):
     """The matches in a sentence that name current prices, constant ones and base years."""
 
     current: list[re.Match[str]]
@@ -174,7 +177,10 @@ class _Prices(NamedTuple):
     years: list[re.Match[str]]
 
 
-def _priced(message: str) -> _Prices:
+def priced(message: str) -> PricePhrases:
+    """Every phrase of `message` that names prices, by their kind. A denial that a figure is
+    adjusted (`NOT_ADJUSTED`) names current ones."""
+
     def said(alone: str, before: tuple[str, str], words: str = message) -> list[re.Match[str]]:
         basis, priced = before
         # One or two words may stand between, as in "current Canadian dollars", though
@@ -190,8 +196,8 @@ def _priced(message: str) -> _Prices:
         return [found for pattern in patterns for found in re.finditer(pattern, words)]
 
     # Blanked at their own length, so a match keeps its place in `message`.
-    adjusted = re.sub(f"(?i:{_NOT_ADJUSTED})", lambda found: " " * len(found[0]), message)
-    return _Prices(
+    adjusted = re.sub(f"(?i:{NOT_ADJUSTED})", lambda found: " " * len(found[0]), message)
+    return PricePhrases(
         current=said(_CURRENT_ALONE, _CURRENT_BEFORE),
         constant=said(_CONSTANT_ALONE, _CONSTANT_BEFORE, adjusted),
         years=said(_YEAR_ALONE, _YEAR_BEFORE),
@@ -202,11 +208,11 @@ def prices_said(message: str) -> PricesSaid:
     """The prices `message` names: current ones, as "in current U.S. dollars" does, constant
     ones, as "real GDP" does, and base years, as "in 2015 dollars" does. The currencies it can
     name are those of `dfo_spec_kit.units`."""
-    found = _priced(message)
+    found = priced(message)
     return PricesSaid(
         current=bool(found.current),
         constant=bool(found.constant),
-        years=frozenset(int(year) for each in found.years for year in re.findall(_YEAR, each[1])),
+        years=frozenset(int(year) for each in found.years for year in re.findall(YEAR, each[1])),
     )
 
 
@@ -227,8 +233,8 @@ _UNSETTLED: Final = re.compile(
     + r"))\b"
     r"|= ?100\b"
     rf"|\b(?:not|never|nor|neither|\w+n['\u2019]t|rather than|instead of)\b[^.;]*{_SETTLED}"
-    rf"|{_SETTLED}[ (]*(?:(?:of|from) )?{_YEAR}(?! ?(?:to|and|or|through|until|[-\u2013/,])(?:\W|\d))"
-    rf"|(?<!to )(?<!and )(?<![-\u2013]){_YEAR}[ -]?{_SETTLED}"
+    rf"|{_SETTLED}[ (]*(?:(?:of|from) )?{YEAR}(?! ?(?:to|and|or|through|until|[-\u2013/,])(?:\W|\d))"
+    rf"|(?<!to )(?<!and )(?<![-\u2013]){YEAR}[ -]?{_SETTLED}"
 )
 
 
@@ -243,7 +249,7 @@ class _Read(NamedTuple):
 
 def _read(message: str) -> _Read:
     currencies = list(_NAMED.finditer(message))
-    spans = [found.span() for each in _priced(message) for found in each]
+    spans = [found.span() for each in priced(message) for found in each]
     spans += [
         (start + len(whose) + 1 if whose and not whose.isdigit() else start, end)
         for match in currencies
@@ -279,9 +285,9 @@ def money_agrees(message: str, units: Collection[UnitReading]) -> bool:
 # --- Years --------------------------------------------------------------------
 
 # "2015-22" and "2015/16", "'15", and "the 2010s".
-_SHORT_RANGE: Final = re.compile(rf"\b({_YEAR})([-\u2013/])(\d\d)\b(?![-\u2013/]?\d)")
+_SHORT_RANGE: Final = re.compile(rf"\b({YEAR})([-\u2013/])(\d\d)\b(?![-\u2013/]?\d)")
 _SHORT_YEAR: Final = re.compile(r"(?<![\w'\u2019])['\u2018\u2019](\d\d)(?![\d'\u2019]|s\b)")
-_DECADE: Final = re.compile(rf"\b({_YEAR[:-2]})0['\u2019]?s\b")
+_DECADE: Final = re.compile(rf"\b({YEAR[:-2]})0['\u2019]?s\b")
 # The words that place years without naming both ends, as "since 2015", "FY15", "the noughties"
 # and "the last five years". "Years" does after any count, though not in "years of schooling".
 _OPEN_YEARS: Final = re.compile(
@@ -308,7 +314,7 @@ def years_agree(message: str, periods: Sequence[tuple[int, int]], *, edited: boo
     left = _SHORT_RANGE.sub(lambda m: f"{m[1]}{m[2]}{m[1][:2]}{m[3]}", left)
     left = _SHORT_YEAR.sub(lambda m: f"{19 if m[1] > '50' else 20}{m[1]}", left)
     left = _DECADE.sub(lambda m: f"{m[1]}0-{m[1]}9", left)
-    named = {int(year) for year in re.findall(rf"(?<!\d){_YEAR}(?!\d)", left)}
+    named = {int(year) for year in re.findall(rf"(?<!\d){YEAR}(?!\d)", left)}
     ends = {year for period in periods for year in period}
     inside = all(ends and min(ends) <= year <= max(ends) for year in named)
     if _OPEN_YEARS.search(left):

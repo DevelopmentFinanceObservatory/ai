@@ -175,7 +175,7 @@ def requirement_revision(requirement: DatasetRequirement) -> str:
     """Return the content hash identifying this dataset requirement's own searched content.
 
     Covers exactly what `search_part` sends to `search` -- `measure`,
-    `entities`, `period`, `unit`, the open role `across` asks for
+    `entities`, `period`, `unit` or `search_unit`, the open role `across` asks for
     (`requirement_open_roles`), the `source` the question names and the
     `source_code`, each stated only when there is one -- plus `source_spec_id`,
     the pin `selectable` honours. Never `decision_ids`, `coverage` or `id`, none of
@@ -192,6 +192,8 @@ def requirement_revision(requirement: DatasetRequirement) -> str:
     )
     if open_roles := requirement_open_roles(requirement):
         content["open_roles"] = open_roles
+    if requirement.search_unit is not None:
+        content["search_unit"] = requirement.search_unit.model_dump(mode="json")
     if requirement.source is not None:
         content["source"] = requirement.source
     if requirement.source_ref is not None:

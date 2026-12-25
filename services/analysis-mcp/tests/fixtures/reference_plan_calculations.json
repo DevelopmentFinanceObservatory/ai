@@ -127,7 +127,7 @@
  },
  {
   "datasets": {
-   "spec_ddb6cc498ac820f87a01dc594b5b8671": {
+   "spec_0759531712ed00fb62ea513f090c483d": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -153,6 +153,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -168,7 +173,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
+    "dataset": "spec_0759531712ed00fb62ea513f090c483d",
     "stat_vars": null
    }
   },
@@ -208,7 +213,7 @@
  },
  {
   "datasets": {
-   "spec_0e6c30f5c1f8845e76c79564dd5b707c": {
+   "spec_cfa3b64fc93182b9508828782d0ab726": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -235,6 +240,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -250,7 +260,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_0e6c30f5c1f8845e76c79564dd5b707c",
+    "dataset": "spec_cfa3b64fc93182b9508828782d0ab726",
     "stat_vars": null
    }
   },
@@ -440,7 +450,7 @@
  },
  {
   "datasets": {
-   "spec_3cc208204c984ea87585607fd1f7e9f4": {
+   "spec_dabf1571107cdfd7704338f0796b3213": {
     "definition": {
      "facets": {
       "provenance": "provenance/OECDCreditorReportingSystem"
@@ -471,7 +481,7 @@
       "stat_type": "measuredValue"
      },
      "unit": {
-      "base_year": 2023,
+      "base_year": 2024,
       "currency": "USD",
       "prices": "constant"
      },
@@ -491,7 +501,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_3cc208204c984ea87585607fd1f7e9f4",
+    "dataset": "spec_dabf1571107cdfd7704338f0796b3213",
     "stat_vars": "sum"
    }
   },
@@ -586,7 +596,7 @@
  },
  {
   "datasets": {
-   "spec_ade8f5be5bc8c529297628578d57490f": {
+   "spec_0513270cf02a4f215a67b5e9e771fcce": {
     "definition": {
      "facets": {
       "provenance": "provenance/OECDCreditorReportingSystem"
@@ -615,6 +625,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2018,
       "kind": "range",
@@ -631,7 +646,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_ade8f5be5bc8c529297628578d57490f",
+    "dataset": "spec_0513270cf02a4f215a67b5e9e771fcce",
     "stat_vars": "sum"
    },
    "split": {
@@ -644,7 +659,7 @@
      "origin",
      "stat_var_crsPurpose"
     ],
-    "dataset": "spec_ade8f5be5bc8c529297628578d57490f",
+    "dataset": "spec_0513270cf02a4f215a67b5e9e771fcce",
     "stat_vars": "separate"
    }
   },
@@ -700,7 +715,7 @@
  },
  {
   "datasets": {
-   "spec_5f5ebe8412f41146d222f1dea3335a79": {
+   "spec_60f3bbf5ac480d668bfbd7388f4c474f": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -726,6 +741,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2020,
       "kind": "range",
@@ -742,7 +762,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_5f5ebe8412f41146d222f1dea3335a79",
+    "dataset": "spec_60f3bbf5ac480d668bfbd7388f4c474f",
     "stat_vars": "sum"
    },
    "split": {
@@ -755,7 +775,7 @@
      "origin",
      "stat_var_crsPurpose"
     ],
-    "dataset": "spec_5f5ebe8412f41146d222f1dea3335a79",
+    "dataset": "spec_60f3bbf5ac480d668bfbd7388f4c474f",
     "stat_vars": "separate"
    }
   },
@@ -797,7 +817,7 @@
  },
  {
   "datasets": {
-   "spec_17c2883d817abe87bbb860619ac683dd": {
+   "spec_f914ef12c3c6b1f63cfc1a582df5d3c0": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -812,6 +832,11 @@
        "nettingBasis": "Gross"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 2000,
@@ -828,7 +853,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_17c2883d817abe87bbb860619ac683dd",
+    "dataset": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
     "stat_vars": "sum"
    }
   },
@@ -854,7 +879,7 @@
  },
  {
   "datasets": {
-   "spec_8920434f5f4440d12aaefce643ef2336": {
+   "spec_cedbe50642ee5fc117b9475659ff3ee0": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -880,6 +905,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1960,
       "kind": "range",
@@ -895,7 +925,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_8920434f5f4440d12aaefce643ef2336",
+    "dataset": "spec_cedbe50642ee5fc117b9475659ff3ee0",
     "stat_vars": null
    }
   },
@@ -921,7 +951,7 @@
  },
  {
   "datasets": {
-   "spec_8920434f5f4440d12aaefce643ef2336": {
+   "spec_cedbe50642ee5fc117b9475659ff3ee0": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -947,6 +977,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1960,
       "kind": "range",
@@ -962,7 +997,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_8920434f5f4440d12aaefce643ef2336",
+    "dataset": "spec_cedbe50642ee5fc117b9475659ff3ee0",
     "stat_vars": null
    }
   },
@@ -988,7 +1023,7 @@
  },
  {
   "datasets": {
-   "spec_f0faba53178f77a27243a3972405be35": {
+   "spec_f235738068c4ba3aa70660c180296384": {
     "definition": {
      "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -1009,6 +1044,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -1024,7 +1064,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_f0faba53178f77a27243a3972405be35",
+    "dataset": "spec_f235738068c4ba3aa70660c180296384",
     "stat_vars": null
    }
   },
@@ -1050,7 +1090,7 @@
  },
  {
   "datasets": {
-   "spec_a381d4207df127decf04a8c5bddbef96": {
+   "spec_7f04ae817504ad24abf29d875c25eae4": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -1075,6 +1115,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1990,
       "kind": "range",
@@ -1091,7 +1136,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_a381d4207df127decf04a8c5bddbef96",
+    "dataset": "spec_7f04ae817504ad24abf29d875c25eae4",
     "stat_vars": "sum"
    }
   },
@@ -1117,7 +1162,7 @@
  },
  {
   "datasets": {
-   "spec_a381d4207df127decf04a8c5bddbef96": {
+   "spec_7f04ae817504ad24abf29d875c25eae4": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -1142,6 +1187,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1990,
       "kind": "range",
@@ -1158,7 +1208,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_a381d4207df127decf04a8c5bddbef96",
+    "dataset": "spec_7f04ae817504ad24abf29d875c25eae4",
     "stat_vars": "sum"
    }
   },
@@ -1184,7 +1234,7 @@
  },
  {
   "datasets": {
-   "spec_ddb6cc498ac820f87a01dc594b5b8671": {
+   "spec_0759531712ed00fb62ea513f090c483d": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -1210,6 +1260,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -1225,7 +1280,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
+    "dataset": "spec_0759531712ed00fb62ea513f090c483d",
     "stat_vars": null
    }
   },
@@ -1251,7 +1306,7 @@
  },
  {
   "datasets": {
-   "spec_9935452f0a3bba0dadb492986e417200": {
+   "spec_e9b3ac9c0fd8b7f5b4d9d8070e87f7d6": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -1278,6 +1333,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -1294,7 +1354,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_9935452f0a3bba0dadb492986e417200",
+    "dataset": "spec_e9b3ac9c0fd8b7f5b4d9d8070e87f7d6",
     "stat_vars": null
    }
   },
@@ -1579,7 +1639,7 @@
  },
  {
   "datasets": {
-   "spec_f6b3e54a1a3ea71fd245392438b716c2": {
+   "spec_82c9f5861c9bec81a3b2dd3a31b0f5f1": {
     "definition": {
      "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
      "identity_version": 2,
@@ -1598,6 +1658,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2023,
       "kind": "range",
@@ -1613,7 +1678,7 @@
     "columns": [
      "origin"
     ],
-    "dataset": "spec_f6b3e54a1a3ea71fd245392438b716c2",
+    "dataset": "spec_82c9f5861c9bec81a3b2dd3a31b0f5f1",
     "stat_vars": null
    }
   },
@@ -1841,7 +1906,7 @@
  },
  {
   "datasets": {
-   "spec_1ca8549eaa6e03bae66fc32c4287e60f": {
+   "spec_e34bc9f818c6deb494783d42c48ec3a3": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -1867,6 +1932,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -1883,7 +1953,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_1ca8549eaa6e03bae66fc32c4287e60f",
+    "dataset": "spec_e34bc9f818c6deb494783d42c48ec3a3",
     "stat_vars": null
    }
   },
@@ -1911,7 +1981,7 @@
  },
  {
   "datasets": {
-   "spec_2791d7de0a63f4541aada91afbcbd9b3": {
+   "spec_9d86fdb5ed6f3b362c856ed76b2aef3b": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEOECDHeadlineODA"
@@ -1934,6 +2004,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2010,
       "kind": "range",
@@ -1949,7 +2024,7 @@
     "columns": [
      "origin"
     ],
-    "dataset": "spec_2791d7de0a63f4541aada91afbcbd9b3",
+    "dataset": "spec_9d86fdb5ed6f3b362c856ed76b2aef3b",
     "stat_vars": "sum"
    }
   },
@@ -2191,7 +2266,7 @@
  },
  {
   "datasets": {
-   "spec_0e6c30f5c1f8845e76c79564dd5b707c": {
+   "spec_cfa3b64fc93182b9508828782d0ab726": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -2218,6 +2293,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2233,7 +2313,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_0e6c30f5c1f8845e76c79564dd5b707c",
+    "dataset": "spec_cfa3b64fc93182b9508828782d0ab726",
     "stat_vars": null
    }
   },
@@ -2421,7 +2501,7 @@
  },
  {
   "datasets": {
-   "spec_9935452f0a3bba0dadb492986e417200": {
+   "spec_e9b3ac9c0fd8b7f5b4d9d8070e87f7d6": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -2448,6 +2528,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2464,7 +2549,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_9935452f0a3bba0dadb492986e417200",
+    "dataset": "spec_e9b3ac9c0fd8b7f5b4d9d8070e87f7d6",
     "stat_vars": null
    }
   },
@@ -2492,37 +2577,7 @@
  },
  {
   "datasets": {
-   "spec_cc0e9e1d7a0743b5c87e9b7d903697b0": {
-    "definition": {
-     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
-     "identity_version": 2,
-     "roles": {
-      "provider": [
-       "country/FRA"
-      ],
-      "recipient": [
-       "country/GTM"
-      ]
-     },
-     "shape": {
-      "measure": "attributedAmount",
-      "measurement_qualifier": "Nominal",
-      "population_type": "FinancialFlow",
-      "slots": {
-       "dac2aAidType": "DAC2aAidType106",
-       "financialFlowType": "Disbursement",
-       "nettingBasis": "Gross"
-      },
-      "stat_type": "measuredValue"
-     },
-     "window": {
-      "from": 2010,
-      "kind": "range"
-     }
-    },
-    "unit": "CurrencyUSD"
-   },
-   "spec_fd0417200cacd889da5932e689ba4665": {
+   "spec_59cfcc2f9bbd98ea3a9ca5f243c10ccc": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -2548,6 +2603,46 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 2010,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_8cfe15ce32ed2daf3b6b0cfdf4b5cebe": {
+    "definition": {
+     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "country/FRA"
+      ],
+      "recipient": [
+       "country/GTM"
+      ]
+     },
+     "shape": {
+      "measure": "attributedAmount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType106",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2010,
       "kind": "range"
@@ -2563,7 +2658,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_fd0417200cacd889da5932e689ba4665",
+    "dataset": "spec_59cfcc2f9bbd98ea3a9ca5f243c10ccc",
     "stat_vars": null
    },
    "imputed": {
@@ -2572,7 +2667,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_cc0e9e1d7a0743b5c87e9b7d903697b0",
+    "dataset": "spec_8cfe15ce32ed2daf3b6b0cfdf4b5cebe",
     "stat_vars": null
    }
   },
@@ -2582,10 +2677,7 @@
   ],
   "steps": [
    {
-    "arguments": {
-     "left_unit": "CurrencyUSD",
-     "right_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "yearly",
     "reads": {
      "frame_ref": "bilateral",
@@ -2608,7 +2700,7 @@
  },
  {
   "datasets": {
-   "spec_7352cacc25930a08e72110d6efd1b8f1": {
+   "spec_56e8b4278eb834cd40d9f5223ef58073": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -2634,6 +2726,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2642,7 +2739,7 @@
     },
     "unit": "CurrencyUSD"
    },
-   "spec_f1efe7edf9804f236d8194782e511455": {
+   "spec_e2e555728c1d0efc4687bff6b81375d4": {
     "definition": {
      "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -2665,6 +2762,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2681,7 +2783,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_7352cacc25930a08e72110d6efd1b8f1",
+    "dataset": "spec_56e8b4278eb834cd40d9f5223ef58073",
     "stat_vars": null
    },
    "imputed": {
@@ -2690,7 +2792,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_f1efe7edf9804f236d8194782e511455",
+    "dataset": "spec_e2e555728c1d0efc4687bff6b81375d4",
     "stat_vars": null
    }
   },
@@ -2700,10 +2802,7 @@
   ],
   "steps": [
    {
-    "arguments": {
-     "left_unit": "CurrencyUSD",
-     "right_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "total",
     "reads": {
      "frame_ref": "bilateral",
@@ -2877,7 +2976,7 @@
  },
  {
   "datasets": {
-   "spec_1b23846f59f79eafbcafd77097ca082f": {
+   "spec_031b34b908ec4cfdba6d7c8b2aca15c6": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -2903,6 +3002,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2911,7 +3015,7 @@
     },
     "unit": "CurrencyUSD"
    },
-   "spec_57e8910f35b96b2c786ce7d1291b9d1c": {
+   "spec_47f5ed29752a1a31653869f94effc620": {
     "definition": {
      "family": "provenance/OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -2934,6 +3038,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -2949,7 +3058,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
+    "dataset": "spec_031b34b908ec4cfdba6d7c8b2aca15c6",
     "stat_vars": null
    },
    "oof": {
@@ -2957,7 +3066,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_57e8910f35b96b2c786ce7d1291b9d1c",
+    "dataset": "spec_47f5ed29752a1a31653869f94effc620",
     "stat_vars": null
    }
   },
@@ -2967,10 +3076,7 @@
   ],
   "steps": [
    {
-    "arguments": {
-     "left_unit": "CurrencyUSD",
-     "right_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "total",
     "reads": {
      "frame_ref": "oda",
@@ -2982,12 +3088,9 @@
  },
  {
   "datasets": {
-   "spec_4bf14b7f5a4c8fdf3dab723c99f984d9": {
+   "spec_4c0a2d2ba494c6dd4ff3c5d308d77a06": {
     "definition": {
-     "facets": {
-      "provenance": "provenance/ONEDAC2aBilateral"
-     },
-     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
      "identity_version": 2,
      "roles": {
       "provider": [
@@ -2998,15 +3101,20 @@
       ]
      },
      "shape": {
-      "measure": "amount",
+      "measure": "attributedAmount",
       "measurement_qualifier": "Nominal",
       "population_type": "FinancialFlow",
       "slots": {
-       "dac2aAidType": "DAC2aAidType206",
+       "dac2aAidType": "DAC2aAidType106",
        "financialFlowType": "Disbursement",
-       "nettingBasis": "Net"
+       "nettingBasis": "Gross"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 2015,
@@ -3038,9 +3146,12 @@
     },
     "unit": null
    },
-   "spec_997e411db35f2d5329d0c6cc00760847": {
+   "spec_607a263229a947ae89be53a90baa16e4": {
     "definition": {
-     "family": "provenance/OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
      "roles": {
       "provider": [
@@ -3051,15 +3162,20 @@
       ]
      },
      "shape": {
-      "measure": "attributedAmount",
+      "measure": "amount",
       "measurement_qualifier": "Nominal",
       "population_type": "FinancialFlow",
       "slots": {
-       "dac2aAidType": "DAC2aAidType106",
+       "dac2aAidType": "DAC2aAidType206",
        "financialFlowType": "Disbursement",
-       "nettingBasis": "Gross"
+       "nettingBasis": "Net"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 2015,
@@ -3077,7 +3193,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_4bf14b7f5a4c8fdf3dab723c99f984d9",
+    "dataset": "spec_607a263229a947ae89be53a90baa16e4",
     "stat_vars": null
    },
    "imputed": {
@@ -3086,7 +3202,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_997e411db35f2d5329d0c6cc00760847",
+    "dataset": "spec_4c0a2d2ba494c6dd4ff3c5d308d77a06",
     "stat_vars": null
    },
    "population": {
@@ -3104,10 +3220,7 @@
   ],
   "steps": [
    {
-    "arguments": {
-     "left_unit": "CurrencyUSD",
-     "right_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "total",
     "reads": {
      "frame_ref": "bilateral",
@@ -3116,9 +3229,7 @@
     "verb": "sum_of"
    },
    {
-    "arguments": {
-     "numerator_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "per_head",
     "reads": {
      "denominator_frame_ref": "population",
@@ -3252,7 +3363,7 @@
  },
  {
   "datasets": {
-   "spec_485822e6e8113abb3dc7a1af1543db6c": {
+   "spec_bdf11c21485c4d90c2d7caef9d0a9bda": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -3310,6 +3421,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2019,
       "kind": "range",
@@ -3326,7 +3442,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_485822e6e8113abb3dc7a1af1543db6c",
+    "dataset": "spec_bdf11c21485c4d90c2d7caef9d0a9bda",
     "stat_vars": "sum"
    }
   },
@@ -3500,7 +3616,7 @@
  },
  {
   "datasets": {
-   "spec_af1bf0f39a1618acf66df456bf851d51": {
+   "spec_0ca8c5b3eb8a608fb31c374b0ea6d12b": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -3527,6 +3643,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2018,
       "kind": "range",
@@ -3543,7 +3664,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_af1bf0f39a1618acf66df456bf851d51",
+    "dataset": "spec_0ca8c5b3eb8a608fb31c374b0ea6d12b",
     "stat_vars": null
    }
   },
@@ -4157,7 +4278,7 @@
  },
  {
   "datasets": {
-   "spec_dbf53477d655ebe3b82aad9785b2a154": {
+   "spec_f818286382ac062b8bc7bc71868a7804": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -4176,6 +4297,11 @@
        "nettingBasis": "Gross"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 2015,
@@ -4197,7 +4323,7 @@
      "origin",
      "stat_var_crsPurpose"
     ],
-    "dataset": "spec_dbf53477d655ebe3b82aad9785b2a154",
+    "dataset": "spec_f818286382ac062b8bc7bc71868a7804",
     "stat_vars": "separate"
    }
   },
@@ -4548,7 +4674,7 @@
  },
  {
   "datasets": {
-   "spec_bd8b089a40becabb1baa973d421ec006": {
+   "spec_c111232b1a7c59860bcd79d8468ef262": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -4575,6 +4701,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1960,
       "kind": "range",
@@ -4591,7 +4722,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_bd8b089a40becabb1baa973d421ec006",
+    "dataset": "spec_c111232b1a7c59860bcd79d8468ef262",
     "stat_vars": null
    }
   },
@@ -4621,7 +4752,7 @@
  },
  {
   "datasets": {
-   "spec_bd8b089a40becabb1baa973d421ec006": {
+   "spec_c111232b1a7c59860bcd79d8468ef262": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -4648,6 +4779,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 1960,
       "kind": "range",
@@ -4664,7 +4800,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_bd8b089a40becabb1baa973d421ec006",
+    "dataset": "spec_c111232b1a7c59860bcd79d8468ef262",
     "stat_vars": null
    }
   },
@@ -5948,40 +6084,7 @@
  },
  {
   "datasets": {
-   "spec_086d02c8db9dfe770396f774ef532787": {
-    "definition": {
-     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-     "identity_version": 2,
-     "open_roles": [
-      "provider"
-     ],
-     "party_totals": "left_out",
-     "roles": {
-      "recipient": [
-       "country/NGA"
-      ]
-     },
-     "shape": {
-      "measure": "amount",
-      "measurement_qualifier": "Nominal",
-      "population_type": "FinancialFlow",
-      "slots": {
-       "crsPurpose": "CRSPurposeCode110",
-       "crsTypeOfFlow": "CRSTypeOfFlow10",
-       "financialFlowType": "Disbursement",
-       "nettingBasis": "Gross"
-      },
-      "stat_type": "measuredValue"
-     },
-     "window": {
-      "from": 2016,
-      "kind": "range",
-      "to": 2024
-     }
-    },
-    "unit": "CurrencyUSD"
-   },
-   "spec_9831c86857aa662f6557a531787b142d": {
+   "spec_42382180898aa7190479bff83a6d98b1": {
     "definition": {
      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -6012,14 +6115,47 @@
       "stat_type": "measuredValue"
      },
      "window": {
-      "from": 2016,
+      "from": 2015,
       "kind": "range",
       "to": 2024
      }
     },
     "unit": "CurrencyUSD"
    },
-   "spec_9dde16f178cdca089ffefb2da14098c5": {
+   "spec_4b1818bb8095eade73a5a026efc79784": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "open_roles": [
+      "provider"
+     ],
+     "party_totals": "left_out",
+     "roles": {
+      "recipient": [
+       "country/NGA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode110",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 2015,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_ae3548de4eace053fd1ae8add559f84a": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -6047,7 +6183,7 @@
       "stat_type": "measuredValue"
      },
      "window": {
-      "from": 2016,
+      "from": 2015,
       "kind": "range",
       "to": 2024
      }
@@ -6062,7 +6198,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_086d02c8db9dfe770396f774ef532787",
+    "dataset": "spec_4b1818bb8095eade73a5a026efc79784",
     "stat_vars": "sum"
    },
    "health_aid": {
@@ -6071,7 +6207,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_9831c86857aa662f6557a531787b142d",
+    "dataset": "spec_42382180898aa7190479bff83a6d98b1",
     "stat_vars": "sum"
    },
    "total_aid": {
@@ -6080,7 +6216,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_9dde16f178cdca089ffefb2da14098c5",
+    "dataset": "spec_ae3548de4eace053fd1ae8add559f84a",
     "stat_vars": null
    }
   },
@@ -7685,7 +7821,7 @@
  },
  {
   "datasets": {
-   "spec_1b23846f59f79eafbcafd77097ca082f": {
+   "spec_031b34b908ec4cfdba6d7c8b2aca15c6": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -7710,6 +7846,11 @@
        "nettingBasis": "Net"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 2015,
@@ -7748,7 +7889,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
+    "dataset": "spec_031b34b908ec4cfdba6d7c8b2aca15c6",
     "stat_vars": null
    },
    "population": {
@@ -7779,9 +7920,7 @@
     "verb": "aggregate"
    },
    {
-    "arguments": {
-     "numerator_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "per_person",
     "reads": {
      "denominator_frame_ref": "population",
@@ -7906,7 +8045,7 @@
  },
  {
   "datasets": {
-   "spec_88e3dc5eb686df87ef00e8b008b18d9c": {
+   "spec_c4cd699c0c169f161bf821b8565a9de6": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEOECDHeadlineODA"
@@ -7928,6 +8067,11 @@
        "nettingBasis": "Net"
       },
       "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
      },
      "window": {
       "from": 1960,
@@ -7966,7 +8110,7 @@
     "columns": [
      "origin"
     ],
-    "dataset": "spec_88e3dc5eb686df87ef00e8b008b18d9c",
+    "dataset": "spec_c4cd699c0c169f161bf821b8565a9de6",
     "stat_vars": "sum"
    },
    "population": {
@@ -7984,9 +8128,7 @@
   ],
   "steps": [
    {
-    "arguments": {
-     "numerator_unit": "CurrencyUSD"
-    },
+    "arguments": {},
     "id": "per_person",
     "reads": {
      "denominator_frame_ref": "population",
@@ -8207,6 +8349,40 @@
  },
  {
   "datasets": {
+   "spec_8aacd27f2ff0c42b8d8a3c460119e546": {
+    "definition": {
+     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/KEN"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "crsPurpose": "CRSPurposeCode120",
+       "crsTypeOfFlow": "CRSTypeOfFlow10",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 2003,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
    "spec_a738f2d39eb4edd6645a31e538e3146e": {
     "definition": {
      "family": "@undata/who/SERIES-MAL_DOM_EXP|value|measuredValue||",
@@ -8228,35 +8404,6 @@
      }
     },
     "unit": "undata/UNIT_MEASURE-CR_USD_K"
-   },
-   "spec_dc645aa509486bcb9c943cb5aba9d5d9": {
-    "definition": {
-     "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
-     "identity_version": 2,
-     "roles": {
-      "recipient": [
-       "country/KEN"
-      ]
-     },
-     "shape": {
-      "measure": "amount",
-      "measurement_qualifier": "Nominal",
-      "population_type": "FinancialFlow",
-      "slots": {
-       "crsPurpose": "CRSPurposeCode120",
-       "crsTypeOfFlow": "CRSTypeOfFlow10",
-       "financialFlowType": "Disbursement",
-       "nettingBasis": "Gross"
-      },
-      "stat_type": "measuredValue"
-     },
-     "window": {
-      "from": 2003,
-      "kind": "range",
-      "to": 2024
-     }
-    },
-    "unit": "CurrencyUSD"
    }
   },
   "frames": {
@@ -8266,7 +8413,7 @@
      "destination",
      "origin"
     ],
-    "dataset": "spec_dc645aa509486bcb9c943cb5aba9d5d9",
+    "dataset": "spec_8aacd27f2ff0c42b8d8a3c460119e546",
     "stat_vars": "sum"
    },
    "domestic": {
@@ -8318,7 +8465,7 @@
  },
  {
   "datasets": {
-   "spec_45f4f0c43456db7750b1bbfab9014ad1": {
+   "spec_2a318bc80a59e8c520f5a7e210cb9910": {
     "definition": {
      "facets": {
       "provenance": "provenance/ONEDAC2aBilateral"
@@ -8344,6 +8491,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -8352,7 +8504,7 @@
     },
     "unit": "CurrencyUSD"
    },
-   "spec_f0faba53178f77a27243a3972405be35": {
+   "spec_f235738068c4ba3aa70660c180296384": {
     "definition": {
      "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
      "identity_version": 2,
@@ -8373,6 +8525,11 @@
       },
       "stat_type": "measuredValue"
      },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
      "window": {
       "from": 2015,
       "kind": "range",
@@ -8388,7 +8545,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_f0faba53178f77a27243a3972405be35",
+    "dataset": "spec_f235738068c4ba3aa70660c180296384",
     "stat_vars": null
    },
    "oda": {
@@ -8396,7 +8553,7 @@
     "columns": [
      "destination"
     ],
-    "dataset": "spec_45f4f0c43456db7750b1bbfab9014ad1",
+    "dataset": "spec_2a318bc80a59e8c520f5a7e210cb9910",
     "stat_vars": null
    }
   },

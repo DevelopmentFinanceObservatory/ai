@@ -35,13 +35,13 @@ draft and the turn's readings: its decisions, each pin's parties and period, the
 unit of a pin whose prices the user chose, the place-level filter before a step
 over every country, and the like. Any other pin states no unit, and the plan reads
 all its money in one (`harness.turn.price_gate.price_plan_reads`): the unit the user
-chose, else the one the plan being edited reads, else the one the conversation holds data
+chose, else the prices their latest message naming any names, whichever turn it is of
+(`harness.pipeline.evidence.named_prices.named_prices`), where every amount offers them, else the one the plan being edited reads, else the one the conversation holds data
 of the plan in, else the one the last turn that showed money used, where every amount of
 the plan offers exactly it (`harness.turn.slots.units.last_money`), else constant prices
 over several years and current prices over one. Current prices that were only the default
-for a single year bind no later plan over several. The unit a ratio
-or a share took its amounts in stands in where a turn showed no money
-(`harness.turn.price_gate.plan_money`). An answer in other prices than the
+for a single year bind no later plan over several. The unit that one amount divided by itself, as in two years, took stands in where a turn
+showed no money (`harness.turn.price_gate.plan_money`). An answer in other prices than the
 last earlier turn that showed money says so, and so does one in current prices of
 data the conversation holds in constant ones by default. Either gives a reason only where
 the user chose the prices, or where a trend follows one year's default. One that this order keeps in the
@@ -51,15 +51,38 @@ the conversation once an answer has shown its figures (`harness.turn.slots.units
 A fetch outside a plan chooses in the same order (`harness.turn.price_gate._fetch_unit`),
 keeps the currency its data was searched in, as a plan reading that data alone does,
 and takes the unit another fetch of its turn chose. Words
-that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A division of
-money by money is read in current prices unless the user chose a unit or the conversation
-holds both amounts in one, and decides no prices for later reads. Amounts compared or added
-that cannot all be read in the plan's unit are read in current prices. An edit that moves
+that fix the prices of one dataset ("nominal GDP") fix that dataset's alone. A question about
+prices, a remark on the figures shown, and a denial that leaves no one kind choose none, and a
+denial of one kind chooses the other (`harness.pipeline.evidence.chosen_prices`). Amounts
+compared or added that cannot all be read in the plan's unit are read in current prices, and so
+are those a join sets side by side in one table, unless one of them has no
+current prices or is in constant ones the user chose (`harness.turn.price_gate._level_tables`). A
+share of money, or a ratio of two amounts of money such as aid over national income, is
+calculated in current prices, for one year, for each of several, and pooled over years,
+whatever prices the user, the conversation, or the plan gives its amounts: the constant prices
+of each donor use that donor's own price index, so a share of them differs. A share pooled
+over years divides the total of its part over those years by the total of its whole, and a
+program that adds yearly shares up is refused with that way on
+(`harness.agents.planner.draft.lower_reads.rests_on_yearly_share`). It decides no
+prices for later reads. An amount of money per person, or per any other count, keeps its
+prices, and so does one amount divided by itself, a change over time. An amount the plan
+also shows keeps its own prices, and the share reads a copy of it
+(`harness.plan.model.plan.Plan.share_copies`). The plan card and the answer say so
+(`harness.agents.planner.translate.asked_prices.share_prices`). Where an amount of the share
+has no current prices, the share follows the plan's rule for amounts it combines, and the
+answer says why (`harness.plan.model.plan.Plan.money_shares`). An edit that moves
 figures out of the prices they had says so in the answer (`PRICES_MOVED_SLOT`). A unit the
 user chose gives way to no other: the plan is refused with the reason and a way on, and the
-reader hears why. Prices the words of a search fix are the user's choice where the user's own
-message names those prices (`harness.turn.slots.units.prices_in_words`), and otherwise a default,
-which gives way to current prices. A read of a reading that states a unit, measure, code or
+reader hears why. The model writes the words of a search and the unit of a read, so prices they name count only
+where a message of the user names them too (`harness.pipeline.answer_digest.answer_digest`,
+`harness.turn.slots.units.prices_in_words`), and a base year only where it names that year. A pick
+and words are one order of the user's choices: the newest wins, each pick holding its place
+among the user's words (`harness.cards.units.price_decisions.decided`). Where an amount does not
+come in the prices named, the reader of a fetch hears which (`harness.turn.price_gate.lacked_prices`) and
+the figures follow the rest of this order. Prices
+only the model named find the data and are settled as if nobody named any: data found in constant
+prices takes the default base year over several years, in a fetch as in a plan, and a read with no
+reading is searched in its unit (`DatasetRequirement.search_unit`) and held to its currency alone. A read of a reading that states a unit, measure, code or
 source goes back only where it contradicts the reading (`harness.agents.planner.draft.lower_reads`).
 
 Every `plan` call lowers the draft and admits the plan as a `propose_plan` call,

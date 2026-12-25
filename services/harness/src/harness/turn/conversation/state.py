@@ -46,9 +46,11 @@ from harness.cards.units.price_decisions import (
     merged_decisions,
     merged_links,
     part_key,
+    placed,
     read_decision,
 )
 from harness.pipeline.execution.ledger import RunStatus
+from harness.pipeline.surface.context import ADDED_LINE
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
@@ -848,9 +850,10 @@ class ConversationState:
         `turn.user_words` too when the user wrote it (an amendment, an
         answer). A switch's line names an option's label, which Search would
         read as scope the user stated, so it goes in the record only."""
-        self.turn.user_message += f"\n(then: {line})"
+        added = f"{ADDED_LINE}{line})"
+        self.turn.user_message += added
         if user_words:
-            self.turn.user_words += f"\n(then: {line})"
+            self.turn.user_words += added
 
     def turn_cards_shown(self) -> list[dict[str, Any]]:
         """The cards the open turn made that the user still sees, once each, in
@@ -1259,13 +1262,16 @@ class ConversationState:
         (`harness.cards.units.price_decisions.merged_decisions`), and the
         links of each series a `fetch` or a card change served by default in
         them (`unit_defaults`). A turn record with no `price_decisions` holds
-        none, and marks the conversation (`prices_before_decisions`)."""
+        none, and marks the conversation (`prices_before_decisions`). A pick stored with no
+        place among the user's words comes after those of its turn (`placed`)."""
         decisions: dict[str, dict[str, Any]] = {}
         defaults: dict[str, list[dict[str, Any]]] = {}
+        spoken = 0
         for turn in self.turns:
+            spoken += bool(turn.get("user_words"))
             held = turn.get("price_decisions")
             if isinstance(held, Mapping):
-                decisions = merged_decisions(decisions, held)
+                decisions = merged_decisions(decisions, placed(held, after=(spoken, 0)))
             defaults = merged_links(defaults, turn.get("unit_defaults") or {})
         return decisions, defaults
 

@@ -24,7 +24,6 @@ from data_mcp.upstream.resolution import (
     NotHeld,
     ResolvedEntity,
     ResolvedRegion,
-    list_countries,
     resolve_entities,
 )
 from testkit.stub_transport import StubTransport, off_contract
@@ -233,67 +232,6 @@ async def test_v2_names_walk_groups_and_keep_near_matches_as_hints(
     assert found["party"]["Typo"] == NotFound(near_matches=[NearMatch(name="Kenya")])
     assert found["party"]["Later"] == NotFound(near_matches=[])
     assert found["party"]["Kosovo"] == NotHeld(name="Kosovo")
-
-
-async def test_the_countries_of_each_set_are_read_to_the_last_page(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    listings = {"africa": ["country/KEN", "country/NGA"], "groups/UN": ["country/IND"]}
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        params = request.url.params
-        assert request.url.path == "/v2/graph/node/members"
-        assert (params["relation"], params["projection"]) == ("includes", "countries")
-        members, at = listings[params["id"]], int(params.get("page_token", 0))
-        more = {"next_page_token": str(at + 1)} if at + 1 < len(members) else {}
-        items = [{"id": members[at], "label": members[at]}]
-        return httpx2.Response(200, json={"items": items, **more})
-
-    async with UpstreamClient(
-        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
-    ) as client:
-        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
-        listed = await list_countries(["africa", "groups/UN"])
-
-    assert listed == {node: frozenset(members) for node, members in listings.items()}
-
-
-@pytest.mark.parametrize(
-    ("code", "mounted", "raises"),
-    [
-        ("request_invalid", True, False),
-        ("not_found", True, False),
-        ("not_found", False, True),
-        ("internal_error", True, True),
-    ],
-    ids=["no-membership", "no-node", "no-graph", "failed"],
-)
-async def test_a_set_with_no_list_leaves_the_others_theirs(
-    monkeypatch: pytest.MonkeyPatch, code: str, mounted: bool, raises: bool
-) -> None:
-    """A total no membership is held for has an empty list. A door that failed has none."""
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/v2":
-            if not mounted:
-                return problem_response("not_found")
-            return httpx2.Response(200, json=service_document())
-        if request.url.params["id"] == "DACDevelopingCountries":
-            return problem_response(code)
-        return httpx2.Response(200, json={"items": [{"id": "country/KEN", "label": "Kenya"}]})
-
-    async with UpstreamClient(
-        settings=_TYPED, transport=StubTransport(reply, apis=_TYPED.dfo_apis_url)
-    ) as client:
-        monkeypatch.setattr("data_mcp.upstream.resolution.get_client", lambda: client)
-        asked = list_countries(["africa", "DACDevelopingCountries"])
-        if raises:
-            with pytest.raises(UpstreamError):
-                await asked
-            return
-        listed = await asked
-
-    assert listed == {"africa": {"country/KEN"}, "DACDevelopingCountries": frozenset()}
 
 
 async def test_typed_v2_preserves_the_membership_policy(monkeypatch: pytest.MonkeyPatch) -> None:

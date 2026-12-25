@@ -57,7 +57,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
-from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.asks import AskBreakdown, ServedYears
 from harness.plan.model.decisions import (
     MAX_REQUIREMENT_CAVEATS,
     Decision,
@@ -93,6 +93,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     HistorySplit,
     JoinRequirement,
+    MoneyShare,
     OneYearRead,
     PartyTotalsCopy,
     PeriodLicence,
@@ -101,6 +102,8 @@ from harness.plan.model.requirements import (
     RankRequirement,
     ResultScopeGap,
     RollingCopy,
+    SearchUnit,
+    ShareCopy,
     ShareOfRequirement,
     SumOfRequirement,
     UnsupportedOperation,
@@ -143,7 +146,10 @@ from harness.plan.model.requirements import (
     rolling_years,
     rolls,
     same,
+    share_amounts,
     share_of_shape,
+    share_split,
+    share_unsplit,
     side_dataset,
     side_entities,
     stated_newest,
@@ -153,6 +159,7 @@ from harness.plan.model.requirements import (
     whole_history_split,
     whole_on_source,
     whole_read,
+    whole_reading,
     whole_side,
     whole_sums_made,
     wholes_as_read,
@@ -163,10 +170,12 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import (
     COMBINED_PHRASES,
     MAX_ASK_CHARS,
+    MAX_FIRST_SERVED,
     MAX_HELD_REQUIREMENTS,
     MAX_NAMED_YEARS,
     MAX_PLAN_RECORD_CHARS,
     MAX_QUESTION_CHARS,
+    MAX_SHARE_COPIES,
     MODEL_AUTHORED,
     READER_PHRASES,
     Restatement,
@@ -665,6 +674,31 @@ def _check_requirement_graph(
         summed=summed,
         kept_open=kept_open,
     )
+
+
+def served_periods(plan: Plan, outputs: Iterable[str]) -> tuple[Period, ...]:
+    """The distinct periods the results `outputs` of `plan` cover, in order; a result no
+    dataset bounds has none."""
+    shapes = frame_shapes(plan)
+    covered = {period for output in outputs if (period := shapes[output].period) is not None}
+    return tuple(sorted(covered, key=lambda period: (period.start, period.end)))
+
+
+def _first_served(plan: Plan) -> tuple[ServedYears, ...] | None:
+    """`Plan.first_served` of an amendment of `plan`: what `plan` holds, and the years it covers
+    for each other ask it answers, translated or not. Asks that left the plan keep their record.
+    `None`, the years not known, where `plan` is an amendment holding none, or past
+    `MAX_FIRST_SERVED` records."""
+    if plan.first_served is None and plan.previous_version is not None:
+        return None
+    held = {years.ask: years for years in plan.first_served or ()}
+    outputs: dict[str, list[str]] = {}
+    for answer in plan.answered:
+        outputs.setdefault(plan.asks[answer.ask], []).extend(answer.outputs)
+    for ask, answering in outputs.items():
+        if ask not in held:
+            held[ask] = ServedYears(ask=ask, periods=served_periods(plan, answering))
+    return tuple(held.values()) if len(held) <= MAX_FIRST_SERVED else None
 
 
 def frame_shapes(plan: Plan) -> dict[str, FrameShape]:
@@ -1303,6 +1337,12 @@ class Plan(StrictModel):
         max_length=MAX_PLAN_ASKS,
         exclude_if=lambda dropped: not dropped,
     )
+    # The years the first version to answer each ask covered, which `Plan.amend` keeps under the
+    # ask's words. `None` on a first draft and where they are not known, as in an amended plan
+    # stored without them.
+    first_served: Annotated[tuple[ServedYears, ...] | None, HASHED_WHEN_SET] = Field(
+        default=None, max_length=MAX_FIRST_SERVED, exclude_if=lambda served: served is None
+    )
     # Parties each ask breaks its answer down by.
     ask_breakdowns: Annotated[tuple[AskBreakdown, ...], HASHED_WHEN_SET] = Field(
         default=(),
@@ -1332,6 +1372,22 @@ class Plan(StrictModel):
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
         exclude_if=lambda copies: not copies,
+    )
+    # Requirements added so a share is worked out in current prices while the amounts beside
+    # it keep theirs, each with the requirement it copies (`share_split`). Left out of every
+    # dump while empty, so a plan with none keeps its revision.
+    share_copies: Annotated[tuple[ShareCopy, ...], HASHED_WHEN_SET] = Field(
+        default=(),
+        max_length=MAX_SHARE_COPIES,
+        exclude_if=lambda copies: not copies,
+    )
+    # The shares of money and the ratios of two amounts of money, each with whether it is
+    # worked out in current prices. Left out of every dump while empty, as on a plan of an
+    # earlier release, whose shares are in the prices it was approved in.
+    money_shares: Annotated[tuple[MoneyShare, ...], HASHED_WHEN_SET] = Field(
+        default=(),
+        max_length=MAX_PLAN_REQUIREMENTS,
+        exclude_if=lambda shares: not shares,
     )
     # First year on record of each pinned dataset, for the steps rolling from their start.
     first_years: Annotated[tuple[FirstYear, ...], HASHED_WHEN_SET] = Field(
@@ -1515,7 +1571,11 @@ class Plan(StrictModel):
         # whole's part.
         copied = plan_origins(self)
         check_wholes_name_their_parts(
-            {r.id: reading(r, copied) for r in self.evidence_requirements if r.id not in copied}
+            {
+                r.id: whole_reading(reading(r, copied), copied)
+                for r in self.evidence_requirements
+                if r.id not in copied
+            }
         )
         _check_first_years(self)
         split = split_of(self)
@@ -1525,6 +1585,10 @@ class Plan(StrictModel):
             _check_copies_are_the_split(self)
         if self.party_copies:
             _check_party_copies_are_the_split(self)
+        if self.money_shares:
+            _check_money_shares(self)
+        if self.share_copies:
+            _check_share_copies_are_the_split(self)
         if self.whole_sums:
             _check_whole_sums(self)
         try:
@@ -1676,8 +1740,9 @@ class Plan(StrictModel):
         `projection_asked`, which `propose_plan` replaces with the licence the
         amending turn holds (`harness.pipeline.stated_scope.turn_licence`). The patch
         applies to the plan the model wrote (`authored`), so the amended plan
-        carries no `rolling_copies` or `party_copies`, and its validation and
-        `propose_plan` split it again.
+        carries no `rolling_copies`, `party_copies`, `share_copies` or `money_shares`, and its validation and
+        `propose_plan` split it again. It records in `first_served` the years this
+        plan covers for each ask it answers, unless an earlier version did.
 
         Args:
             decisions: The decisions this patch adds or replaces, keyed by
@@ -1746,6 +1811,8 @@ class Plan(StrictModel):
                 "evidence_requirements": requirements,
                 "rolling_copies": (),
                 "party_copies": (),
+                "share_copies": (),
+                "money_shares": (),
                 "whole_sums": (),
                 "first_years": tuple(first_years),
                 **_patched_accounts(
@@ -1756,6 +1823,7 @@ class Plan(StrictModel):
                     dropped=dropped,
                 ),
                 "asks": asks,
+                "first_served": _first_served(self),
                 "ask_breakdowns": breakdowns,
                 "asks_across_years": across_years,
                 "period_licences": (),
@@ -1880,10 +1948,21 @@ def plan_revision(plan: Plan) -> str:
 def plan_origins(plan: Plan) -> dict[str, str]:
     """Each copy's id in `plan` mapped to the id of the model's requirement it copies:
     a copy over a whole history (`rolling_copies`) to its origin, and a copy for the
-    readers across parties (`party_copies`) to its origin's origin."""
+    readers across parties (`party_copies`) or for a share (`share_copies`) to its origin's
+    origin."""
     rolling = copy_origins(plan.rolling_copies)
     return rolling | {
-        copy.copy_id: rolling.get(copy.origin_id, copy.origin_id) for copy in plan.party_copies
+        copy_id: rolling.get(origin_id, origin_id)
+        for copy_id, origin_id in _copied_reads(plan).items()
+    }
+
+
+def _copied_reads(plan: Plan) -> dict[str, str]:
+    """Each copy of `plan` for the readers across parties, or for a share, mapped to the
+    requirement it copies, itself no such copy."""
+    party = {copy.copy_id: copy.origin_id for copy in plan.party_copies}
+    return party | {
+        copy.copy_id: party.get(copy.origin_id, copy.origin_id) for copy in plan.share_copies
     }
 
 
@@ -1892,11 +1971,11 @@ def split_of(plan: Plan) -> HistorySplit:
 
     The split of its requirements under the results answering it and its
     `first_years`, continued from its `rolling_copies` (`whole_history_split`), each
-    of its `party_copies` read as its origin for a first year and named by it
+    of its `party_copies` and `share_copies` read as its origin for a first year and named by it
     (`HistorySplit.party`). On a plan already split it is the identity. It names each whole
     `plan.whole_sums` sums, and each copy of one (`HistorySplit.summed`).
     """
-    party = {copy.copy_id: copy.origin_id for copy in plan.party_copies}
+    party = _copied_reads(plan)
     split = whole_history_split(
         plan.evidence_requirements,
         answering=answering_results(plan),
@@ -1930,15 +2009,17 @@ def split_of(plan: Plan) -> HistorySplit:
 
 
 def unsplit(plan: Plan) -> Plan:
-    """`plan` without the copies `rolling_copies` and `party_copies` name and with the fields the splits write empty.
+    """`plan` without its `rolling_copies`, `party_copies` and `share_copies`, and with the
+    fields the splits and pricing write empty.
 
     Every input naming a copy names its origin again, and `rolling_copies`,
-    `party_copies` and `first_years` are empty. The aggregates `whole_sums` names stay. The
-    split of the result under `plan`'s `first_years` is `plan` again, and on
-    a plan with no copies this changes only `first_years`. The result is not
+    `party_copies`, `share_copies`, `money_shares` and `first_years` are empty. The aggregates `whole_sums`
+    names stay. The split of the result under `plan`'s `first_years` is `plan` again, and on
+    a plan with no copies this changes only `money_shares` and `first_years`. The result is not
     validated, since a rolling-start read in it needs the first years it no
     longer carries. `translation` and `workflow` are `plan`'s own.
     """
+    plan = without_share_copies(plan)
     origins = copy_origins(plan.rolling_copies)
     return plan.model_copy(
         update={
@@ -1951,9 +2032,85 @@ def unsplit(plan: Plan) -> Plan:
             ),
             "rolling_copies": (),
             "party_copies": (),
+            "money_shares": (),
             "first_years": (),
         }
     )
+
+
+def without_share_copies(plan: Plan) -> Plan:
+    """`plan` with each share reading the requirements its copies copy (`share_unsplit`)."""
+    if not plan.share_copies:
+        return plan
+    return plan.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                share_unsplit(plan.evidence_requirements, plan.share_copies)
+            ),
+            "share_copies": (),
+        }
+    )
+
+
+def share_ids(plan: Plan) -> frozenset[str]:
+    """The shares of `plan`, and those of its ratios that pricing found to divide money by
+    money (`Plan.money_shares`), which follow the rule of a share."""
+    return frozenset(
+        requirement.id
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, ShareOfRequirement)
+    ) | {share.requirement_id for share in plan.money_shares}
+
+
+def with_share_copies(
+    plan: Plan, datasets: Collection[str], money_shares: Sequence[MoneyShare] = ()
+) -> Plan:
+    """`plan` holding `money_shares`, with each dataset requirement of `datasets` that a share
+    (`share_ids`) and something else both read copied for the share (`share_split`)."""
+    plan = plan.model_copy(update={"money_shares": tuple(money_shares)})
+    requirements, copies = share_split(
+        plan.evidence_requirements,
+        datasets,
+        shares=share_ids(plan),
+        answering=answering_results(plan),
+    )
+    if not copies:
+        return plan
+    return Plan.model_validate(
+        {**plan.model_dump(), "evidence_requirements": requirements, "share_copies": copies}
+    )
+
+
+def read_by_shares(plan: Plan) -> frozenset[str]:
+    """The dataset requirements only the shares of `plan` (`share_ids`) are worked out from."""
+    return share_amounts(
+        plan.evidence_requirements, shares=share_ids(plan), answering=answering_results(plan)
+    )
+
+
+def requirements_as_read(plan: Plan) -> dict[str, EvidenceRequirement]:
+    """`plan`'s requirements by id, as their data is checked: one read only by shares that
+    pricing settled in current prices (`MoneyShare.in_current`) is held to the currency of the
+    unit it states and to no prices, whatever its amounts were asked in. Any other is held to
+    what it states, as on a plan of an earlier release, whose run keeps its submission."""
+    shares = share_amounts(
+        plan.evidence_requirements,
+        shares={share.requirement_id for share in plan.money_shares if share.in_current},
+        answering=answering_results(plan),
+    )
+    return {
+        requirement.id: requirement.model_copy(
+            update={
+                "unit": None,
+                "search_unit": SearchUnit.model_validate(requirement.unit.model_dump()),
+            }
+        )
+        if requirement.id in shares
+        and isinstance(requirement, DatasetRequirement)
+        and requirement.unit is not None
+        else requirement
+        for requirement in plan.evidence_requirements
+    }
 
 
 def authored(plan: Plan) -> Plan:
@@ -1985,8 +2142,8 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
     parts (`whole_sums_made`, `with_whole_sums`), and their
     split (`split_of`) in `evidence_requirements` and `rolling_copies`, then each of
     `plan.party_copies` whose origin it still states copied again
-    (`party_totals_split`), and a copy that copies the same origin in `plan` keeps
-    `plan`'s pin for it, its own windowed pin
+    (`party_totals_split`), and the shares split as in `plan` (`share_split`), and a copy that
+    copies the same origin in `plan` keeps `plan`'s pin for it, its own windowed pin
     (`harness.agents.planner.submit.chain._window_pins`).
 
     Raises:
@@ -2000,12 +2157,21 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
         if requirement.id in origins and isinstance(requirement, DatasetRequirement)
     }
     sums = whole_sums_made(requirements, plan.whole_sums)
+    stated_shares = {
+        requirement.id
+        for requirement in requirements
+        if isinstance(requirement, ShareOfRequirement | QuotientRequirement)
+    }
     stated = Plan.model_validate(
         {
             **plan.model_dump(),
             "evidence_requirements": tuple(with_whole_sums(requirements, sums)),
             "rolling_copies": (),
             "party_copies": (),
+            "share_copies": (),
+            "money_shares": tuple(
+                share for share in plan.money_shares if share.requirement_id in stated_shares
+            ),
             "whole_sums": sums,
         }
     )
@@ -2018,9 +2184,17 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
         split.requirements,
         [copy.origin_id for copy in plan.party_copies if copy.origin_id in stated_ids],
     )
-    if not split.copies and not party:
+    requirements_after, shares = share_split(
+        requirements_after,
+        [copy.origin_id for copy in plan.share_copies],
+        shares=share_ids(stated),
+        answering=answering_results(stated),
+    )
+    if not split.copies and not party and not shares:
         return stated
-    kept = rolling | {copy.copy_id: rolling.get(copy.origin_id, copy.origin_id) for copy in party}
+    named = {copy.copy_id: copy.origin_id for copy in party}
+    named |= {copy.copy_id: named.get(copy.origin_id, copy.origin_id) for copy in shares}
+    kept = rolling | {copy: rolling.get(origin, origin) for copy, origin in named.items()}
     return Plan.model_validate(
         {
             **stated.model_dump(),
@@ -2032,6 +2206,7 @@ def with_authored_requirements(plan: Plan, requirements: Sequence[EvidenceRequir
             ),
             "rolling_copies": split.copies,
             "party_copies": party,
+            "share_copies": shares,
         }
     )
 
@@ -2207,6 +2382,7 @@ def _check_copies_are_the_split(plan: Plan) -> None:
         copies=(),
     )
     copies = {copy.copy_id for copy in plan.rolling_copies}
+    plan = without_share_copies(plan)
     held = party_totals_unsplit(plan.evidence_requirements, plan.party_copies)
     if again.copies != plan.rolling_copies or _unpinned(again.requirements, copies) != _unpinned(
         held, copies
@@ -2237,6 +2413,7 @@ def _check_party_copies_are_the_split(plan: Plan) -> None:
     `harness.agents.planner.submit.chain._window_pins` moves to a copy leaving the
     group totals out.
     """
+    plan = without_share_copies(plan)
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     origins = [copy.origin_id for copy in plan.party_copies]
     reject_repeats(origins, what="party-totals copy origin")
@@ -2251,6 +2428,38 @@ def _check_party_copies_are_the_split(plan: Plan) -> None:
         raise ValueError(
             "the plan's party-totals copies are not the split of the requirements it states"
         )
+
+
+def _check_money_shares(plan: Plan) -> None:
+    """Reject `money_shares` naming a requirement twice, or one that divides nothing."""
+    named = [share.requirement_id for share in plan.money_shares]
+    reject_repeats(named, what="share of money")
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    if any(not isinstance(by_id.get(n), ShareOfRequirement | QuotientRequirement) for n in named):
+        raise ValueError("a share of money names no share or ratio of the plan")
+
+
+def _check_share_copies_are_the_split(plan: Plan) -> None:
+    """Reject `share_copies` other than the split of the plan less them over the dataset
+    requirements they copy (`share_split`), apart from each copy's `source_spec_id`, which
+    pricing moves to the series in the share's prices."""
+    held = without_share_copies(plan)
+    datasets = {
+        copy.origin_id
+        for copy in plan.share_copies
+        if isinstance(plan.requirement(copy.copy_id), DatasetRequirement)
+    }
+    again, made = share_split(
+        held.evidence_requirements,
+        datasets,
+        shares=share_ids(held),
+        answering=answering_results(held),
+    )
+    copies = {copy.copy_id for copy in plan.share_copies}
+    if made != plan.share_copies or _unpinned(again, copies) != _unpinned(
+        plan.evidence_requirements, copies
+    ):
+        raise ValueError("the plan's share copies are not the split of the requirements it states")
 
 
 def _check_whole_sums(plan: Plan) -> None:

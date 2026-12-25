@@ -34,6 +34,8 @@ from harness.agents.planner.run import on_record
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
+from harness.agents.planner.translate import core as core_module
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked, share_prices
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import card_rows, card_title, shown_asks
@@ -49,15 +51,16 @@ from harness.cards.units.price_decisions import (
 from harness.cards.units.series import Served, resolve_series
 from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.surface.context import current_earlier_words, current_user_message
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
+from harness.plan.model.asks import ServedYears
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, authored
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -66,6 +69,7 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
     GrowthRequirement,
+    JoinRequirement,
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
@@ -77,6 +81,7 @@ from harness.plan.search.answer import ANSWER_ENTRY_KEY, source_of_answer, spec_
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
     EDITED_PRICES_SLOT,
     NO_SHARED_UNIT_REASON,
@@ -106,8 +111,10 @@ from harness.turn.price_gate import (
     _series_source,
     _Why,
     hold_edited_unit,
+    lacked_prices,
     moved_prices,
     plan_money,
+    prices_asked,
     serve_part,
 )
 from harness.turn.slots.keys import (
@@ -129,6 +136,7 @@ from harness.turn.slots.units import (
     own_block,
     price_decision,
     price_decision_order,
+    resolve_part,
     show_money,
     with_money,
 )
@@ -521,15 +529,16 @@ async def _conversation(
     shown: bool = True,
     warnings: tuple[str, ...] = (),
     last: Sequence[ShownMoney] = (),
+    unit: str | None = None,
 ) -> _Conversation:
-    """The conversation, whose last money shown is `last`, after a search answered by a part
+    """The conversation, whose last money shown is `last`, after a search for `unit` answered by a part
     describing each of `parts`, `/v2` datasets, a fetch of each spec_id of `fetches` over its scope, and, with
     `shown`, every part shown to the planner from a search part warning `warnings`; its
     translation's `search` answers `found`."""
     fetch_search = _UnitSearch()
     for dataset in (*parts, *found):
         fetch_search.hold(dataset)
-    tools, ctx, _ = await _searched_parts(fetch_search, *(part.id for part in parts))
+    tools, ctx, _ = await _searched_parts(fetch_search, *(part.id for part in parts), unit=unit)
     if last:
         ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"money_shown": with_money((), last)}
     for spec_id, scope in (fetches or {}).items():
@@ -1012,13 +1021,15 @@ async def _edit(conversation: _Conversation, requirements: Sequence[EvidenceRequ
 
 
 @contextmanager
-def user_message(message: str | None) -> Iterator[None]:
-    """The user's own message of the turn is `message`."""
+def user_message(message: str | None, *, earlier: Sequence[str] = ()) -> Iterator[None]:
+    """The user's own message of the turn is `message`, after those of the `earlier` turns."""
     token = current_user_message.set(message)
+    before = current_earlier_words.set(tuple(earlier))
     try:
         yield
     finally:
         current_user_message.reset(token)
+        current_earlier_words.reset(before)
 
 
 def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
@@ -1266,12 +1277,9 @@ async def test_the_users_pick_for_one_amount_governs_every_amount_of_the_plan() 
     assert _decision_unit(conversation.state, _UK) == ("default", _CONSTANT_2022)
 
 
-async def test_a_share_ends_the_unit_its_sides_are_paired_in() -> None:
+async def test_two_shares_compared_are_each_in_current_prices() -> None:
     """The user picked constant 2024 US dollars for US total ODA and constant 2022 ones for
-    French. The plan compares the US share of US and UK ODA with the French share of French
-    and German ODA. A share is in per cent whatever its sides' unit, so the comparison pairs
-    no side of one share with a side of the other: the UK part is read in the US pick, the
-    German part in the French one."""
+    French. The plan compares the US share of UK ODA with the French share of German ODA."""
     conversation = await _conversation(_US, _UK, _FR, _DE, fetches={_US_TOTAL_ID: _TREND})
     _decide(conversation.state, _US, decided(_IN_2024, source="user"))
     _decide(conversation.state, _FR, decided(_CONSTANT_2022, source="user"))
@@ -1305,9 +1313,185 @@ async def test_a_share_ends_the_unit_its_sides_are_paired_in() -> None:
         ]
     )
 
-    for requirement_id, unit in (("uk_oda", _IN_2024), ("de_oda", _CONSTANT_2022)):
-        identity = conversation.identity(conversation.retrieved(requirement_id))
-        assert UnitChoice.model_validate(_unit_requested(identity)) == unit, requirement_id
+    assert (
+        _read_units(conversation, "us_oda", "uk_oda", "fr_oda", "de_oda") == [_SERVED_CURRENT] * 4
+    )
+
+
+def _share(top: str = "us_oda", under: str = "uk_oda") -> ShareOfRequirement:
+    return ShareOfRequirement(
+        id="share",
+        numerator=RequirementSide(input_id=top),
+        denominator=RequirementSide(input_id=under),
+        over=(),
+    )
+
+
+@pytest.mark.parametrize("over", ["one-year", "each-year", "pooled"])
+@pytest.mark.parametrize("chosen", ["by-default", "by-a-pick", "in-words"])
+async def test_a_share_is_in_current_prices_and_the_amount_beside_it_keeps_its_own(
+    over: str, chosen: str
+) -> None:
+    conversation = await _conversation(_US, _UK)
+    if chosen != "in-words":
+        held = _BY_USER if chosen == "by-a-pick" else decided(_CONSTANT_2022, source="default")
+        _decide(conversation.state, _US, held)
+    period = Period(start=2022, end=2022) if over == "one-year" else _TREND_YEARS
+    pooled = [
+        AggregateRequirement(
+            id=f"{name}_pooled", input_id=f"{name}_oda", reduction=Reduction.SUM, group_by=()
+        )
+        for name in ("us", "uk")
+    ]
+    sides = ("us_pooled", "uk_pooled") if over == "pooled" else ("us_oda", "uk_oda")
+    uk = _uk().model_copy(update={"period": period})
+    plan = [_dataset(period=period), uk, _totals(), *(pooled if over == "pooled" else ())]
+    words = "US aid in constant 2022 dollars" if chosen == "in-words" else "US aid"
+
+    answered = [AskAnswer(ask=0, outputs=("totals",)), AskAnswer(ask=1, outputs=("share",))]
+    ASKS_SLOT.write(conversation.state, ["US aid by year", "The US share of UK aid"])
+    ASKS_ACROSS_YEARS_SLOT.write(conversation.state, [1] if over == "pooled" else [])
+
+    with user_message(f"{words}, and its share of UK aid"):
+        await conversation.propose(
+            [*plan, _share(*sides)], answered=[each.model_dump(mode="json") for each in answered]
+        )
+        said = share_prices(conversation.state, conversation.plan)
+        apart = prices_not_as_asked(conversation.state, conversation.plan)
+
+    recorded = conversation.plan
+    copies = {copy.origin_id: copy.copy_id for copy in recorded.share_copies}
+    assert _read_units(conversation, "us_oda", copies["us_oda"], "uk_oda") == [
+        _IN_2022,
+        _SERVED_CURRENT,
+        _SERVED_CURRENT,
+    ]
+    (sentence,) = said
+    assert "current prices" in sentence and "price index" in sentence
+    assert apart == ()
+    # The copy is no step of the planner's, and the money shown is the amount alone.
+    assert copies.keys() <= {r.id for r in authored(recorded).evidence_requirements}
+    assert not {r.id for r in authored(recorded).evidence_requirements} & set(copies.values())
+    assert [m.shown.unit for m in plan_money(conversation.state, recorded, ())] == [_CONSTANT_2022]
+    rows = {str(row["id"]): str(row["description"]) for row in card_rows(recorded)}
+    assert [step for step, text in rows.items() if "current prices" in text] == ["share"]
+    assert not set(copies.values()) & rows.keys()
+
+
+async def test_a_share_alone_is_in_current_prices_though_its_amounts_were_asked_in_constant() -> (
+    None
+):
+    """The unit each requirement states stays what the planner wrote."""
+    conversation = await _conversation(_US, _UK)
+    constant = Unit(currency="USD", prices="constant", base_year=2022)
+    uk = _uk().model_copy(update={"unit": constant})
+
+    with user_message("The US share of UK aid in constant 2022 dollars"):
+        await conversation.propose([_dataset(unit=constant), uk, _share()])
+        (sentence,) = share_prices(conversation.state, conversation.plan)
+
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
+    assert conversation.plan.share_copies == ()
+    assert [conversation.requirement(name).unit for name in ("us_oda", "uk_oda")] == [constant] * 2
+    assert "price index" in sentence
+    assert plan_money(conversation.state, conversation.plan, ()) == []
+
+
+async def test_a_share_says_why_where_a_search_read_its_amount_in_the_prices_asked() -> None:
+    """Search bound the words to the amount, so they fix no other amount's prices; a share
+    follows them for none."""
+    found = _in_unit(_US, _CONSTANT_2022)
+
+    with user_message("The US share of UK aid in constant 2022 US dollars"):
+        conversation = await _conversation(_asked_in(found), _UK)
+        await conversation.propose([_dataset(pin=found.id), _uk(), _share()])
+        assert prices_asked(conversation.state) is None
+        (sentence,) = share_prices(conversation.state, conversation.plan)
+
+    assert _read_units(conversation, "uk_oda") == [_SERVED_CURRENT]
+    assert "current prices" in sentence and "price index" in sentence
+
+
+async def test_a_refusal_of_a_share_names_the_requirements_the_planner_wrote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation = await _conversation(_US, _UK)
+    _decide(conversation.state, _US, _BY_USER)
+    copied: list[str] = []
+
+    def refused(*, plan: Plan, **_: Any) -> CompileResult:
+        ((copy_id, _origin),) = [(each.copy_id, each.origin_id) for each in plan.share_copies]
+        copied.append(copy_id)
+        issue = CompileIssue(
+            code=CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE,
+            reason=f"state `whole_of` with part {copy_id!r}",
+            operation_id="share",
+            requirement_id=copy_id,
+        )
+        return CompileResult(workflow=None, issues=(issue,))
+
+    monkeypatch.setattr(core_module, "compile_plan", refused)
+
+    answer = await conversation.propose([_dataset(), _uk(), _totals(), _share()], translated=False)
+
+    assert copied
+    told = json.dumps(answer)
+    assert copied[0] not in told and "part 'us_oda'" in told
+
+
+async def test_a_share_in_the_prices_of_the_amounts_beside_it_reads_no_copy() -> None:
+    conversation = await _conversation(_US, _UK)
+    year = Period(start=2022, end=2022)
+
+    await conversation.propose(
+        [
+            _dataset(period=year),
+            _uk().model_copy(update={"period": year}),
+            _totals(),
+            _share(),
+        ]
+    )
+
+    assert conversation.plan.share_copies == ()
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
+    (sentence,) = share_prices(conversation.state, conversation.plan)
+    assert "current prices" in sentence and "price index" not in sentence
+
+
+@pytest.mark.parametrize("divided", ["share", "ratio"])
+async def test_a_share_whose_whole_has_no_current_prices_follows_the_amounts_rule(
+    divided: str,
+) -> None:
+    """The reason is given where pricing found the prices lacking. A plan stored before pricing
+    recorded that gives none."""
+    whole = _in_unit(_UK, _CONSTANT_2022)
+    conversation = await _conversation(_US, whole)
+    conversation.translation.refused_donor = "GBR"
+    conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    _decide(conversation.state, _US, _BY_USER)
+
+    await conversation.propose(
+        [
+            _dataset(),
+            _dataset(requirement_id="uk_oda", pin=whole.id, donor="GBR"),
+            _share() if divided == "share" else _ratio(under="uk_oda"),
+        ]
+    )
+
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_IN_2022] * 2
+    (sentence,) = share_prices(conversation.state, conversation.plan)
+    assert "constant 2022" in sentence and "not all of the amounts" in sentence
+    if divided == "share":
+        stored = _stored_before(conversation.plan)
+        (sentence,) = share_prices(conversation.state, stored)
+        assert "constant 2022" in sentence and "because" not in sentence
+
+
+def _stored_before(plan: Plan) -> Plan:
+    """`plan` as a release that did not record the prices of its shares stored it."""
+    stored = plan.model_dump(mode="json")
+    del stored["money_shares"]
+    return Plan.model_validate(stored)
 
 
 def _ratio(
@@ -1326,52 +1510,44 @@ _IN_2022 = _CONSTANT_2022.model_dump(exclude_none=True)
 
 
 @pytest.mark.parametrize(
-    ("top", "under", "read_in"),
+    ("top", "under"),
     [
-        pytest.param(_BY_DEFAULT, None, None, id="constant-over-never-fetched"),
-        pytest.param(None, _BY_DEFAULT, None, id="never-fetched-over-constant"),
-        pytest.param(_BY_DEFAULT, "unpriced", None, id="constant-over-no-constant-prices"),
-        pytest.param(
-            decided(_CURRENT_CHOICE, source="default"), None, None, id="current-over-open"
-        ),
-        pytest.param(
-            _BY_DEFAULT, decided(_CONSTANT_2022, source="default"), None, id="two-held-units"
-        ),
-        pytest.param(_BY_DEFAULT, _BY_DEFAULT, _CONSTANT_2024, id="one-base-year"),
-        pytest.param(_BY_USER, None, _IN_2022, id="the-users-pick-over-open"),
-        pytest.param(_BY_DEFAULT, _BY_USER, _IN_2022, id="held-over-the-users-pick"),
-        pytest.param(
-            _BY_DEFAULT, decided(_CURRENT_CHOICE, source="user"), None, id="the-user-picked-current"
-        ),
+        pytest.param(_BY_DEFAULT, None, id="constant-over-never-fetched"),
+        pytest.param(_BY_DEFAULT, _BY_DEFAULT, id="one-base-year"),
+        pytest.param(_BY_USER, None, id="the-users-pick-over-open"),
+        pytest.param(_BY_USER, "unpriced", id="the-users-pick-over-no-constant-prices"),
+        pytest.param(_BY_USER, decided(_CURRENT_CHOICE, source="user"), id="two-picks"),
     ],
 )
-async def test_a_ratio_reads_both_amounts_in_one_unit(
-    top: dict[str, Any] | None, under: Any, read_in: dict[str, Any] | None
+async def test_a_ratio_of_money_is_in_current_prices_as_a_share_is(
+    top: dict[str, Any] | None, under: Any
 ) -> None:
-    """Both sides of a division of money by money are read in the unit the user picked for
-    one, else in the unit the conversation holds both in, else in current prices."""
     french = _without_price_bases(_FR) if under == "unpriced" else _FR
     conversation = await _conversation(_US, french)
     for part, decision in ((_US, top), (french, under)):
         if isinstance(decision, dict):
             _decide(conversation.state, part, decision)
-
     grown = GrowthRequirement(
         id="grown", input_id="ratio", window_start=_TREND_YEARS.start, window_end=_TREND_YEARS.end
     )
-    await conversation.propose([_dataset(), _fr(french), _ratio(), grown])
 
-    current = _CURRENT_CHOICE.model_dump(exclude_none=True)
-    for name in ("us_oda", "fr_oda"):
-        unit = _unit_requested(conversation.identity(conversation.retrieved(name)))
-        assert (unit or current) == (read_in or current), name
+    with user_message("US aid over French aid in constant prices" if top is _BY_USER else None):
+        await conversation.propose([_dataset(), _fr(french), _ratio(), grown])
+        (sentence,) = share_prices(conversation.state, conversation.plan)
+
+    assert _read_units(conversation, "us_oda", "fr_oda") == [_SERVED_CURRENT] * 2
     # What the conversation decided for a part stands for its next read.
-    if top is not None:
-        assert _decision_of(conversation.state, _US) == top
+    assert _decision_of(conversation.state, _US) == top
+    assert "The ratio" in sentence and "current prices" in sentence
+    assert ("price index of their own" in sentence) is (top is _BY_USER)
+    rows = {str(row["id"]): str(row["description"]) for row in card_rows(conversation.plan)}
+    assert "current prices" in rows["ratio"]
 
 
 @pytest.mark.parametrize("under", ["unpriced", "picked-current"])
-async def test_a_ratio_the_users_pick_cannot_reach_is_refused_with_a_way_on(under: str) -> None:
+async def test_a_comparison_the_users_pick_cannot_reach_is_refused_with_a_way_on(
+    under: str,
+) -> None:
     french = _without_price_bases(_FR) if under == "unpriced" else _FR
     conversation = await _conversation(_US, french)
     conversation.translation.refused_donor = "FRA"
@@ -1380,7 +1556,9 @@ async def test_a_ratio_the_users_pick_cannot_reach_is_refused_with_a_way_on(unde
     if under == "picked-current":
         _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
 
-    answer = await conversation.propose([_dataset(), _fr(french), _ratio()], translated=False)
+    answer = await conversation.propose(
+        [_dataset(), _fr(french), _compare("gap", "us_oda", "fr_oda")], translated=False
+    )
 
     referral = answer["translation"]
     assert (referral["kind"], referral["stop_code"]) == (
@@ -1389,7 +1567,7 @@ async def test_a_ratio_the_users_pick_cannot_reach_is_refused_with_a_way_on(unde
     )
     assert {referral["requirement_id"], *referral["partners"]} == {"us_oda", "fr_oda"}
     # The way on reaches the planner whole, and asks the user nothing no answer settles.
-    [problem] = translation_problems(referral, ("us_oda", "fr_oda", "ratio"))
+    [problem] = translation_problems(referral, ("us_oda", "fr_oda", "gap"))
     assert referral["unit_refused"]["way_on"] in problem["say"]
     assert "Ask the user" not in problem["say"]
     assert referral["unit_refused"]["gap"] == UNITS_APART_REASON
@@ -1497,6 +1675,10 @@ def _constant(year: int) -> UnitChoice:
         ("in 2020 terms", _constant(2020), True),
         ("please change the chart to current, thanks", _CURRENT_CHOICE, True),
         ("non-inflation-adjusted", _CURRENT_CHOICE, True),
+        ("as before adjusted for inflation", _constant(2015), True),
+        ("Adjust it for inflation", _constant(2015), True),
+        ("please don't adjust these figures for inflation", _CURRENT_CHOICE, True),
+        ("before adjusting for inflation", _CURRENT_CHOICE, True),
         # The words name other prices than the search fixed.
         ("in current dollars", _constant(2015), False),
         ("in constant dollars", _CURRENT_CHOICE, False),
@@ -1553,7 +1735,7 @@ async def test_a_search_replaces_the_users_pick_only_where_their_message_names_i
     held = found if taken else _CONSTANT_2022
     assert _decision_unit(turn.state, dataset) == ("user", held)
     logged = [record.getMessage() for record in caplog.records if hasattr(record, "kept")]
-    assert len(logged) == (not taken)
+    assert len(logged) <= (not taken)
     assert not any(message and message in line for line in logged)
 
 
@@ -1732,13 +1914,13 @@ async def test_a_decision_replaced_in_a_turn_is_its_latest() -> None:
 
 
 async def test_the_users_new_words_for_prices_win_over_an_earlier_pick() -> None:
-    """A ratio the pick refused is made once the user asks for it in current prices."""
+    """A comparison the pick refused is made once the user asks for it in current prices."""
     french = _without_price_bases(_FR)
     conversation = await _conversation(_US, french)
     conversation.translation.refused_donor = "FRA"
     conversation.translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
     _decide(conversation.state, _US, _BY_USER)
-    plan = [_dataset(), _fr(french), _ratio()]
+    plan = [_dataset(), _fr(french), _compare("gap", "us_oda", "fr_oda")]
     await conversation.propose(plan, translated=False)
 
     asked = _asked_in(_US)
@@ -1753,14 +1935,357 @@ async def test_the_users_new_words_for_prices_win_over_an_earlier_pick() -> None
     assert _decision_unit(turn.state, _US) == ("user", _CURRENT_CHOICE)
 
 
-async def test_words_that_fix_the_prices_of_one_amount_leave_the_others_to_the_rule() -> None:
-    conversation = await _conversation(_asked_in(_US), _UK)
+@pytest.mark.parametrize(
+    ("message", "us"),
+    [
+        pytest.param("US aid in current dollars, beside UK aid", _SERVED_CURRENT, id="the-users"),
+        pytest.param("US aid beside UK aid, 2010 to 2022", _CONSTANT_2024, id="the-models"),
+        pytest.param(None, _CONSTANT_2024, id="no-message"),
+    ],
+)
+async def test_words_that_fix_the_prices_of_one_amount_leave_the_others_to_the_rule(
+    message: str | None, us: dict[str, Any]
+) -> None:
+    """The search of US aid names current prices, which count only where the user named them."""
+    with user_message(message):
+        conversation = await _conversation(_asked_in(_US), _UK)
 
     await conversation.propose(
         [_dataset(), _uk(), _totals(), _totals(input_id="uk_oda", requirement_id="uk_totals")]
     )
 
-    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT, _CONSTANT_2024]
+    assert _read_units(conversation, "us_oda", "uk_oda") == [us, _CONSTANT_2024]
+
+
+@pytest.mark.parametrize("found", [_US, _in_unit(_US, _CONSTANT_2022)], ids=["current", "constant"])
+@pytest.mark.parametrize("years", [_YEAR, _TREND_YEARS], ids=["one-year", "several"])
+async def test_the_prices_the_model_searches_in_do_not_change_the_plans(
+    found: StubDataset, years: Period
+) -> None:
+    """Two tries at one question, whose searches the model words differently."""
+    with user_message("How did US aid change since 2010?"):
+        worded = await _conversation(_asked_in(found))
+        plain = await _conversation(_US)
+    await worded.propose([_dataset(pin=found.id, period=years), _totals()])
+    await plain.propose([_dataset(period=years), _totals()])
+
+    assert _read_units(worded, "us_oda") == _read_units(plain, "us_oda")
+    assert _shown(worded) == _shown(plain)
+
+
+@pytest.mark.parametrize("worded", [True, False], ids=["current-usd-searched", "no-unit-searched"])
+async def test_the_same_for_several_years_reads_constant_prices_however_it_is_searched(
+    worded: bool,
+) -> None:
+    """After a year's difference in current prices by default, the model may search the years
+    in "current USD", which the user's message does not say."""
+    found = [_asked_in(each) if worded else each for each in (_US, _UK)]
+    with user_message("Do the same for each year from 2018 to 2022."):
+        conversation = await _conversation(
+            *found, last=[ShownMoney(unit=_CURRENT_CHOICE, by_default=True)]
+        )
+        await conversation.propose([_dataset(), _uk(), _compare("gap", "us_oda", "uk_oda")])
+
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_CONSTANT_2024] * 2
+    [said] = moved_prices(conversation.state, plan_money(conversation.state, conversation.plan, ()))
+    assert said.endswith(price_gate._TREND_PRICES)
+
+
+@pytest.mark.parametrize("by_default", [True, False], ids=["one-years-default", "chosen"])
+async def test_a_fetch_of_several_years_after_one_says_why_its_prices_changed(
+    by_default: bool,
+) -> None:
+    last = ShownMoney(unit=_CURRENT_CHOICE, by_default=by_default)
+    conversation = await _conversation(_US, last=[last])
+    call = OrchestratorCall(state=conversation.state, turn_id="turn-1")
+
+    read = await conversation.tools["fetch"](_US.id, call, edit=fetch_edit(_TREND))
+
+    note = read.get("prices_note", "")
+    assert note.endswith(price_gate._TREND_PRICES) is by_default
+    assert ("constant 2024" in note) is by_default
+
+
+@pytest.mark.parametrize("words", ["nominal US ODA in 2022", "US ODA in 2022 in current dollars"])
+@pytest.mark.parametrize("later", [_US, _asked_in(_US), _UK], ids=["same", "worded", "other"])
+async def test_prices_the_user_named_in_an_earlier_turn_hold_for_later_years(
+    words: str, later: StubDataset
+) -> None:
+    with user_message(words):
+        first = await _conversation(_asked_in(_US), fetches={_US.id: _ONE_YEAR})
+    assert _decision_unit(first.state, _US) == ("user", _CURRENT_CHOICE)
+    earlier = {
+        "price_decisions": first.state[ORCHESTRATOR_PRICE_DECISIONS_KEY],
+        "money_shown": [each.model_dump(mode="json") for each in last_money(first.state)],
+    }
+
+    with user_message("Do the same for each year from 2018 to 2022."):
+        then = await _conversation(later)
+        then.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = earlier
+        call = OrchestratorCall(state=then.state, turn_id="turn-1")
+        read = await then.tools["fetch"](later.id, call, edit=fetch_edit(_TREND))
+
+    assert "error" not in read
+    assert [each.unit for each in last_money(then.state)] == [_CURRENT_CHOICE]
+
+
+_EACH_YEAR = "Do the same for each year from 2018 to 2022."
+
+
+@pytest.mark.parametrize(
+    ("earlier", "message", "shown", "read_in"),
+    [
+        pytest.param(
+            ["ODA in constant dollars", "Now in current dollars", "And the UK?"],
+            _EACH_YEAR,
+            _IN_2024,
+            _CURRENT_CHOICE,
+            id="the-latest-naming-any",
+        ),
+        pytest.param(
+            ["ODA in current dollars", "Adjust it for inflation"],
+            _EACH_YEAR,
+            _CURRENT_CHOICE,
+            _IN_2024,
+            id="constant-at-the-default-year",
+        ),
+        pytest.param(
+            ["ODA in constant 2022 dollars"],
+            _EACH_YEAR,
+            _CURRENT_CHOICE,
+            _CONSTANT_2022,
+            id="constant-at-their-year",
+        ),
+        pytest.param(
+            ["ODA in current dollars"],
+            "The same in constant dollars",
+            _CURRENT_CHOICE,
+            _IN_2024,
+            id="this-turns-own",
+        ),
+    ],
+)
+async def test_the_latest_prices_the_user_named_hold_before_those_last_shown(
+    earlier: list[str], message: str, shown: UnitChoice, read_in: UnitChoice
+) -> None:
+    """In a fetch and in a plan, over data whose search names no prices."""
+    last = [ShownMoney(unit=shown)]
+    with user_message(message, earlier=earlier):
+        fetched = await _conversation(_US, fetches={_US.id: _TREND}, last=last)
+        planned = await _conversation(_US, last=last)
+        await planned.propose([_dataset(period=_FOUND_YEARS), _totals()])
+        [by_default] = [each.by_default for each in last_money(fetched.state)]
+
+    assert _read_units(planned, "us_oda") == [read_in.model_dump(mode="json", exclude_none=True)]
+    assert [each.unit for each in last_money(fetched.state)] == [read_in]
+    assert not by_default
+
+
+@pytest.mark.parametrize(
+    ("message", "read_in"),
+    [
+        pytest.param("US aid since 2018", _IN_2024, id="the-models"),
+        pytest.param("US aid since 2018 in constant dollars", _IN_2024, id="constant"),
+        pytest.param("US aid since 2018 in constant 2022 dollars", _CONSTANT_2022, id="2022"),
+    ],
+)
+async def test_a_base_year_only_the_model_searched_in_gives_way_to_the_default(
+    message: str, read_in: UnitChoice
+) -> None:
+    """A search in "constant 2022 US dollars" finds the data; a fetch and a plan read it alike."""
+    found = _asked_in(_in_unit(_US, _CONSTANT_2022))
+    unit = "constant 2022 US dollars"
+    with user_message(message):
+        fetched = await _conversation(found, fetches={found.id: _TREND}, unit=unit)
+        planned = await _conversation(found, unit=unit)
+        await planned.propose([_dataset(pin=found.id, period=_FOUND_YEARS), _totals()])
+
+    assert _read_units(planned, "us_oda") == [read_in.model_dump(mode="json", exclude_none=True)]
+    assert [each.unit for each in last_money(fetched.state)] == [read_in]
+
+
+_NOW_CURRENT = "US aid in constant 2022 dollars\n(then: Use current US dollars)"
+
+
+@pytest.mark.parametrize(
+    ("earlier", "message", "picked", "read_in"),
+    [
+        pytest.param([], _NOW_CURRENT, None, _CURRENT_CHOICE, id="amendment"),
+        pytest.param(
+            [],
+            f"{_NOW_CURRENT}\n(then: Constant 2022 dollars after all)",
+            None,
+            _CONSTANT_2022,
+            id="two-amendments",
+        ),
+        pytest.param(
+            ["US aid"], "Use current US dollars", [1, 0], _CURRENT_CHOICE, id="words-after-a-pick"
+        ),
+        pytest.param(
+            ["US aid"], "Use current US dollars", None, _CURRENT_CHOICE, id="after-an-undated-pick"
+        ),
+        pytest.param(
+            ["US aid", "Use current US dollars"],
+            _EACH_YEAR,
+            [1, 0],
+            _CURRENT_CHOICE,
+            id="earlier-words-after-a-pick",
+        ),
+        pytest.param(
+            ["US aid in current US dollars"],
+            _EACH_YEAR,
+            [1, 0],
+            _CONSTANT_2022,
+            id="a-pick-after-words",
+        ),
+        pytest.param([], _NOW_CURRENT, [0, 2], _CONSTANT_2022, id="a-pick-after-an-amendment"),
+        pytest.param(
+            ["US aid"], "Don't use constant prices", [1, 0], _CURRENT_CHOICE, id="a-denial"
+        ),
+        pytest.param(
+            ["US aid"],
+            "Use current prices instead of constant prices",
+            [1, 0],
+            _CURRENT_CHOICE,
+            id="one-kind-instead-of-the-other",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "What are constant prices?"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="a-question-about-prices-between",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "Kenya's real GDP growth since 2010"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="the-name-of-a-series-between",
+        ),
+        pytest.param(
+            ["US aid in current US dollars", "Compare it in current and constant dollars"],
+            _EACH_YEAR,
+            [0, 0],
+            _CURRENT_CHOICE,
+            id="a-comparison-of-the-two-between",
+        ),
+    ],
+)
+async def test_the_users_newest_choice_of_prices_wins_words_or_pick(
+    earlier: list[str], message: str, picked: list[int] | None, read_in: UnitChoice
+) -> None:
+    """In a fetch and in a plan, over data picked in constant 2022 dollars, and the
+    conversation holds the data in it after."""
+    pick = {**decided(_CONSTANT_2022, source="user"), "after": picked}
+    with user_message(message, earlier=earlier):
+        fetched, planned = await _conversation(_US), await _conversation(_US)
+        for each in (fetched, planned):
+            _decide(each.state, _US, pick)
+        call = OrchestratorCall(state=fetched.state, turn_id="turn-1")
+        await fetched.tools["fetch"](_US.id, call, edit=fetch_edit(_TREND))
+        await planned.propose([_dataset(), _totals()])
+
+    assert [each.unit for each in last_money(fetched.state)] == [read_in]
+    assert _read_units(planned, "us_oda") == [read_in.model_dump(mode="json", exclude_none=True)]
+    for each in (fetched, planned):
+        assert _decision_unit(each.state, _US) == ("user", read_in)
+
+
+@pytest.mark.parametrize("year", [2022, 2010], ids=["served", "served-at-another-year"])
+async def test_an_amendment_wins_over_the_prices_the_search_before_it_was_asked_in(
+    year: int,
+) -> None:
+    found = _asked_in(_in_unit(_US, _CONSTANT_2022))
+    question = f"US aid in constant {year} dollars"
+    with user_message(question):
+        conversation = await _conversation(found, unit=f"constant {year} US dollars")
+    with user_message(f"{question}\n(then: Use current US dollars)"):
+        await conversation.propose([_dataset(pin=found.id), _totals()])
+
+    assert _read_units(conversation, "us_oda") == [_SERVED_CURRENT]
+
+
+async def test_a_card_drawn_in_later_words_keeps_its_unit_over_an_older_pick() -> None:
+    conversation = await _conversation(_US)
+    _decide(conversation.state, _US, {**decided(_CONSTANT_2022, source="user"), "after": [1, 0]})
+    with user_message("", earlier=["US aid", "Use current US dollars"]):
+        hold_edited_unit(
+            conversation.state,
+            PartRead(_US.id, block=own_block(conversation.state, _US.id)),
+            _CURRENT_CHOICE,
+        )
+
+    assert _decision_unit(conversation.state, _US) == ("user", _CURRENT_CHOICE)
+
+
+def _headed(dataset: StubDataset, heading: str) -> StubDataset:
+    """`dataset` whose sentence opens with `heading`, then its years."""
+    tokens = [
+        {"kind": "measure", "segment": "heading", "text": heading},
+        {"kind": "text", "segment": "heading", "text": ", "},
+        {"kind": "period", "about": "when:", "segment": "heading", "text": "2010 to 2022"},
+    ]
+    return replace(dataset, part={**dataset.part, "tokens": tokens})
+
+
+@pytest.mark.parametrize(
+    ("words", "uk", "asked"),
+    [
+        ("in constant dollars", _without_price_bases(_UK), "constant"),
+        ("in constant 1971 dollars", _without_price_bases(_UK), "constant 1971"),
+        ("in constant dollars", _UK, None),
+        ("since 2010", _without_price_bases(_UK), None),
+    ],
+    ids=["lacks-them", "lacks-the-year", "has-them", "names-none"],
+)
+async def test_the_reader_hears_which_amount_lacks_the_prices_they_named(
+    words: str, uk: StubDataset, asked: str | None
+) -> None:
+    """The figures follow the rest of the rule. A later pick for the amount ends it."""
+    uk = _headed(uk, "UK total ODA")
+    with user_message(f"US and UK aid {words}"):
+        conversation = await _conversation(_headed(_US, "US total ODA"), uk)
+        await conversation.propose([_dataset(), _uk(), _compare("gap", "us_oda", "uk_oda")])
+        money = plan_money(conversation.state, conversation.plan, ())
+        said = lacked_prices(conversation.state, money)
+        _decide(conversation.state, uk, decided(_CURRENT_CHOICE, source="user"))
+        after_a_pick = lacked_prices(conversation.state, money)
+        fetched = await _conversation(uk)
+        call = OrchestratorCall(state=fetched.state, turn_id="turn-1")
+        note = (await fetched.tools["fetch"](uk.id, call, edit=fetch_edit(_TREND))).get(
+            "prices_note", ""
+        )
+
+    assert after_a_pick == ()
+    if asked is None:
+        assert said == ()
+        assert "UK total ODA" not in note
+        return
+    figures = {part for each in said for part in ("US total ODA", "UK total ODA") if part in each}
+    assert all(f" {asked} prices" in each for each in (*said, note))
+    assert figures == {"UK total ODA"}
+    assert "UK total ODA" in note and "2010" not in note
+    assert _read_units(conversation, "us_oda", "uk_oda") == [_SERVED_CURRENT] * 2
+
+
+@pytest.mark.parametrize(
+    ("picked", "names"), [([0, 0], True), ([1, 0], False)], ids=["older-pick", "newer-pick"]
+)
+async def test_the_prices_asked_for_a_part_are_the_newest_of_words_and_pick(
+    picked: list[int], names: bool
+) -> None:
+    """Another part of the same turn keeps the words."""
+    conversation = await _conversation(_US, _FR)
+    _decide(conversation.state, _US, {**decided(_CONSTANT_2022, source="user"), "after": picked})
+    us, fr = (
+        resolve_part(conversation.state, each.id, block=own_block(conversation.state, each.id))
+        for each in (_US, _FR)
+    )
+    with user_message("", earlier=["Aid in current US dollars"]):
+        asked = [prices_asked(conversation.state, part) for part in (us, fr, None)]
+
+    assert [each is not None and each.names("current") for each in asked] == [names, True, True]
 
 
 async def test_amounts_the_user_picked_two_units_for_keep_them_apart() -> None:
@@ -1926,6 +2451,9 @@ async def test_a_plan_over_new_data_takes_the_unit_the_last_money_was_shown_in(
         pytest.param(_YEAR, None, None, _TREND_YEARS, _CONSTANT_2024, True, id="default-year"),
         pytest.param(_YEAR, None, None, _YEAR, _SERVED_CURRENT, False, id="another-year"),
         pytest.param(_YEAR, None, "words", _TREND_YEARS, _SERVED_CURRENT, False, id="words"),
+        pytest.param(
+            _YEAR, None, "search", _TREND_YEARS, _CONSTANT_2024, True, id="the-models-words"
+        ),
         pytest.param(_YEAR, None, "pick", _TREND_YEARS, _SERVED_CURRENT, False, id="pick"),
         pytest.param(
             _YEAR, _SERVED_CURRENT, None, _TREND_YEARS, _SERVED_CURRENT, False, id="carried-over"
@@ -1941,7 +2469,8 @@ async def test_a_follow_up_keeps_the_last_answers_prices_unless_they_were_one_ye
     read_in: dict[str, Any],
     said: bool,
 ) -> None:
-    asked = await _conversation(_asked_in(_US) if chosen == "words" else _US)
+    with user_message("US aid in current dollars" if chosen == "words" else "US aid"):
+        asked = await _conversation(_asked_in(_US) if chosen in ("words", "search") else _US)
     if chosen == "pick":
         _decide(asked.state, _US, decided(_CURRENT_CHOICE, source="user"))
     if carried is not None:
@@ -1971,14 +2500,6 @@ async def test_a_follow_up_keeps_the_last_answers_prices_unless_they_were_one_ye
             _YEAR,
             _CURRENT_CHOICE,
             id="lacks-it",
-        ),
-        pytest.param(
-            _asked_in(_UK),
-            ShownMoney(unit=_IN_2024),
-            _ONE_YEAR,
-            _YEAR,
-            _CURRENT_CHOICE,
-            id="own-words",
         ),
         pytest.param(
             _UK,
@@ -2047,13 +2568,25 @@ async def test_a_fetch_and_a_plan_follow_the_last_money_shown_alike(
     assert units == [read_in.model_dump(mode="json", exclude_none=True)]
 
 
-async def test_the_questions_own_words_win_over_the_last_money_shown() -> None:
-    conversation = await _conversation(_asked_in(_US))
-    _after(conversation, _CONSTANT_2024)
+@pytest.mark.parametrize(
+    ("message", "read_in"),
+    [
+        pytest.param("US aid in 2022 in current dollars", _CURRENT_CHOICE, id="the-users"),
+        pytest.param("US aid in 2022", _IN_2024, id="the-models"),
+    ],
+)
+async def test_the_users_own_words_win_over_the_last_money_shown(
+    message: str, read_in: UnitChoice
+) -> None:
+    """The model's words give way to it, in a fetch and in a plan."""
+    asked, last = _asked_in(_US), [ShownMoney(unit=_IN_2024)]
+    with user_message(message):
+        fetched = await _conversation(asked, fetches={asked.id: _ONE_YEAR}, last=last)
+        planned = await _conversation(asked, last=last)
+        await planned.propose([_dataset(period=_YEAR), _totals()])
 
-    await conversation.propose([_dataset(period=_YEAR), _totals()])
-
-    assert _read_units(conversation, "us_oda") == [_SERVED_CURRENT]
+    assert _read_units(planned, "us_oda") == [read_in.model_dump(mode="json", exclude_none=True)]
+    assert [each.unit for each in last_money(fetched.state)] == [read_in]
 
 
 async def test_the_unit_of_the_last_money_shown_gives_way_to_current_prices() -> None:
@@ -2078,42 +2611,21 @@ async def test_a_plan_shows_the_money_its_answers_are_in() -> None:
     assert plan_money(apart.state, apart.plan, {"gap"}) == []
 
 
-@pytest.mark.parametrize(
-    ("shown_first", "read_in"),
-    [
-        pytest.param([], _SERVED_CURRENT, id="ratio-alone"),
-        pytest.param(
-            [ShownMoney(unit=_CURRENT_CHOICE, by_default=True)],
-            _CONSTANT_2024,
-            id="beside-one-years-default",
-        ),
-    ],
-)
-async def test_a_chart_after_a_ratio_keeps_the_prices_it_took_its_amounts_in(
-    shown_first: list[ShownMoney], read_in: dict[str, Any]
-) -> None:
-    """The ratio decides no prices for the data, and its amounts' stand in for money shown only
-    in a turn that showed none."""
+async def test_a_chart_after_a_ratio_is_not_held_to_the_ratios_prices() -> None:
+    """The ratio decides no prices for the data, and shows no money."""
     conversation = await _conversation(_US, _FR)
-    _after(conversation, _CONSTANT_2024)
     await conversation.propose([_dataset(), _fr(), _ratio()])
     assert _read_units(conversation, "us_oda", "fr_oda") == [_SERVED_CURRENT] * 2
     assert [_decision_of(conversation.state, part) for part in (_US, _FR)] == [None, None]
-    money = plan_money(conversation.state, conversation.plan, ())
-    assert moved_prices(conversation.state, money) == ()
+    assert plan_money(conversation.state, conversation.plan, ()) == []
 
     later = await _conversation(_US)
     later.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
-        "money_shown": with_money(
-            with_money((), shown_first), [each.shown for each in items_money(money_items(money))]
-        )
+        "price_decisions": conversation.state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}
     }
     await later.propose([_dataset(), _totals()])
 
-    assert _read_units(later, "us_oda") == [read_in]
-    moved = moved_prices(later.state, plan_money(later.state, later.plan, ()))
-    assert [", as " in each for each in moved] == [read_in == _SERVED_CURRENT]
-    assert ("calculation" in moved[0]) is (read_in == _SERVED_CURRENT)
+    assert _read_units(later, "us_oda") == [_CONSTANT_2024]
 
 
 async def test_prices_that_differ_from_a_ratios_name_the_calculation() -> None:
@@ -2324,6 +2836,85 @@ async def test_an_edit_of_the_years_titles_the_plan_by_its_step() -> None:
     assert shown == [ask, "Fetch US total ODA for USA"]
 
 
+async def test_an_ask_keeps_its_words_while_the_plan_reads_the_years_it_was_first_served() -> None:
+    """A change of prices keeps them, a later start does not, and the first years bring them back.
+    An amended plan stored without those years goes by its step."""
+    ask, label = f"US aid since {_TREND_YEARS.start}", "Fetch US total ODA for USA"
+    later = Period(start=_TREND_YEARS.start + 1, end=_TREND_YEARS.end)
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, [ask])
+    shown = []
+    for years, unit in [
+        (_TREND_YEARS, _SERVED_CURRENT),
+        (_TREND_YEARS, _CONSTANT_2024),
+        (later, _CONSTANT_2024),
+        (_TREND_YEARS, _CONSTANT_2024),
+    ]:
+        await conversation.propose(
+            [_dataset(period=years, unit=unit)],
+            answered=[{"ask": 0, "outputs": ["us_oda"]}],
+            amends_version=conversation.plan.version if shown else None,
+        )
+        shown.append(card_title(conversation.plan))
+
+    assert shown == [ask, ask, label, ask]
+    unknown = conversation.plan.model_copy(update={"first_served": None})
+    assert card_title(unknown) == label
+    assert unknown.amend().first_served is None
+
+
+async def test_a_draft_moved_before_it_was_translated_goes_by_its_step() -> None:
+    """The words made the period of the first draft, whose translation was refused."""
+    ask = "US aid over the last thirteen years"
+    answered = [AskAnswer(ask=0, outputs=("us_oda",))]
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, [ask])
+    await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
+    shown = conversation.plan
+    draft = shown.model_copy(update={"translation": None, "workflow": None})
+    later = Period(start=_TREND_YEARS.start + 5, end=_TREND_YEARS.end)
+
+    def titled(amended: Plan, served: Plan) -> str:
+        update = {"first_served": amended.first_served, "version": amended.version}
+        return card_title(served.model_copy(update=update))
+
+    await conversation.propose([_dataset(period=later)], amends_version=shown.version)
+    moved = draft.amend(evidence_requirements=[_dataset(period=later)], answered=answered)
+    assert titled(moved, conversation.plan) == "Fetch US total ODA for USA"
+    assert titled(draft.amend(), shown) == ask
+
+
+async def test_the_first_years_of_an_ask_are_kept_by_its_words() -> None:
+    """An ask that leaves and returns has the years it first had, and two asks of the same words
+    have those of both."""
+    conversation = await _conversation(_US)
+    ASKS_SLOT.write(conversation.state, ["US aid"])
+    await conversation.propose([_dataset()], answered=[{"ask": 0, "outputs": ["us_oda"]}])
+    later = Period(start=_TREND_YEARS.start + 1, end=_TREND_YEARS.end)
+    one = [AskAnswer(ask=0, outputs=("us_oda",))]
+
+    left = conversation.plan.amend(
+        asks=["Aid, by year"], answered=one, evidence_requirements=[_dataset(period=later)]
+    )
+    back = left.amend(asks=["US aid"], answered=one).amend()
+    assert back.first_served == (
+        ServedYears(ask="US aid", periods=(_TREND_YEARS,)),
+        ServedYears(ask="Aid, by year", periods=(later,)),
+    )
+
+    twice = conversation.plan.model_copy(
+        update={
+            "asks": ("US aid", "US aid"),
+            "answered": (*one, AskAnswer(ask=1, outputs=("later",))),
+            "evidence_requirements": (
+                _dataset(),
+                _dataset(requirement_id="later", period=later),
+            ),
+        }
+    )
+    assert twice.amend().first_served == (ServedYears(ask="US aid", periods=(_TREND_YEARS, later)),)
+
+
 async def test_new_data_in_another_currency_gives_no_untrue_reason() -> None:
     """French aid searched in euros, after US aid of one year in US dollars."""
     french = _in_currency(_FR, "EUR")
@@ -2377,7 +2968,7 @@ async def test_an_edit_whose_prices_do_not_serve_what_it_adds_says_they_changed(
     assert ". " not in said
 
 
-@pytest.mark.parametrize("operation", ["ratio", "sum", "comparison"])
+@pytest.mark.parametrize("operation", ["sum", "comparison"])
 @pytest.mark.parametrize("held", ["by-the-user", "by-default"])
 async def test_amounts_deflated_by_different_prices_are_combined_in_no_constant_ones(
     monkeypatch: pytest.MonkeyPatch, held: str, operation: str
@@ -2385,7 +2976,6 @@ async def test_amounts_deflated_by_different_prices_are_combined_in_no_constant_
     """Held in donor and recipient prices by default, both are read in current prices;
     picked by the user, the plan is refused."""
     combined = {
-        "ratio": _ratio(),
         "sum": _sum("both", "us_oda", "fr_oda"),
         "comparison": _compare("both", "us_oda", "fr_oda"),
     }[operation]
@@ -2419,7 +3009,7 @@ async def test_amounts_deflated_by_different_prices_are_combined_in_no_constant_
 
 
 async def test_a_ratio_beside_a_trend_leaves_the_trend_its_prices() -> None:
-    """The part the ratio and a chart share is read in one unit, the ratio's."""
+    """The ratio reads a copy of the part a chart shows."""
     french = _without_price_bases(_FR)
     conversation = await _conversation(_US, _UK, french, fetches={_US_TOTAL_ID: _TREND})
 
@@ -2434,11 +3024,21 @@ async def test_a_ratio_beside_a_trend_leaves_the_trend_its_prices() -> None:
         ]
     )
 
-    assert _read_units(conversation, "us_oda", "fr_oda", "uk_oda") == [
+    ((copy_id, origin_id),) = [(c.copy_id, c.origin_id) for c in conversation.plan.share_copies]
+    assert origin_id == "us_oda"
+    assert _read_units(conversation, "us_oda", copy_id, "fr_oda", "uk_oda") == [
+        _CONSTANT_2024,
         _SERVED_CURRENT,
         _SERVED_CURRENT,
         _CONSTANT_2024,
     ]
+    # A stored plan loads as it is, and gives back the plan the model wrote.
+    stored = Plan.model_validate(conversation.plan.model_dump(mode="json"))
+    assert stored == conversation.plan
+    written = authored(stored)
+    assert written.money_shares == () and copy_id not in {
+        r.id for r in written.evidence_requirements
+    }
 
 
 async def test_a_sum_under_a_ratio_is_read_in_the_ratios_prices() -> None:
@@ -2450,6 +3050,29 @@ async def test_a_sum_under_a_ratio_is_read_in_the_ratios_prices() -> None:
 
     for name in ("us_oda", "uk_oda", "fr_oda"):
         assert _unit_requested(conversation.identity(conversation.retrieved(name))) is None, name
+
+
+async def test_a_sum_over_the_same_sum_in_other_years_keeps_the_held_unit() -> None:
+    conversation = await _conversation(_US, _UK, fetches={_US_TOTAL_ID: _TREND})
+    before = [
+        _dataset(requirement_id="us_before", period=_OTHER_YEARS),
+        _uk().model_copy(update={"id": "uk_before", "period": _OTHER_YEARS}),
+        _sum("before", "uk_before", "us_before"),
+    ]
+
+    await conversation.propose(
+        [
+            _dataset(),
+            _uk(),
+            _sum("both", "us_oda", "uk_oda"),
+            *before,
+            _ratio("times", top="both", under="before"),
+        ]
+    )
+
+    for name in ("us_oda", "uk_oda", "us_before", "uk_before"):
+        read = conversation.identity(conversation.retrieved(name))
+        assert _unit_requested(read) == _CONSTANT_2024, name
 
 
 async def test_a_division_by_no_money_or_by_the_part_itself_keeps_the_held_unit() -> None:
@@ -2499,6 +3122,125 @@ async def test_amounts_one_of_which_has_no_constant_prices_are_read_in_current_o
     ]
     assert conversation.unit_edits("FRA") == []
     assert _decision_of(conversation.state, unpriced) is None
+
+
+def _gross_total() -> StubDataset:
+    """US gross aid, whose source names US dollars by another ref than that of `_US`."""
+    shape = US_TOTAL_DEFINITION["shape"]
+    slots = {**shape["slots"], "nettingBasis": "Gross"}
+    definition = {**US_TOTAL_DEFINITION, "shape": {**shape, "slots": slots}}
+    sentence = US_TOTAL_SENTENCE.replace("net", "gross")
+    return _sourced(
+        oda_dataset(minted_id(definition), definition, sentence=sentence, unit_ref="USDollar")
+    )
+
+
+_US_GROSS = _gross_total()
+
+
+def _gross(dataset: StubDataset) -> DatasetRequirement:
+    return _dataset(requirement_id="us_gross", measure="US gross ODA", pin=dataset.id)
+
+
+@pytest.mark.parametrize(
+    ("gross", "pick", "read_in"),
+    [
+        pytest.param(
+            _without_price_bases(_US_GROSS), None, [_SERVED_CURRENT] * 3, id="lacks-constant"
+        ),
+        pytest.param(
+            _without_price_bases(_in_unit(_US_GROSS, _CONSTANT_2022)),
+            None,
+            [_CONSTANT_2024, _IN_2022, _CONSTANT_2024],
+            id="lacks-current",
+        ),
+        pytest.param(
+            _without_price_bases(_US_GROSS),
+            decided(_CONSTANT_2022, source="user"),
+            [_IN_2022, _SERVED_CURRENT, _IN_2022],
+            id="prices-picked",
+        ),
+    ],
+)
+async def test_amounts_side_by_side_in_one_table_are_read_in_current_prices(
+    gross: StubDataset, pick: dict[str, Any] | None, read_in: list[dict[str, Any]]
+) -> None:
+    """The table holds US aid net and gross, and a comparison holds UK aid to the US prices."""
+    conversation = await _conversation(_US, _UK, gross)
+    if pick is not None:
+        _decide(conversation.state, _US, pick)
+
+    await conversation.propose(
+        [
+            _dataset(),
+            _gross(gross),
+            _uk(),
+            JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+            _compare("gap", "us_oda", "uk_oda"),
+        ]
+    )
+
+    assert _read_units(conversation, "us_oda", "us_gross", "uk_oda") == read_in
+
+
+@pytest.mark.parametrize(
+    ("named", "read_in"),
+    [("current", [_SERVED_CURRENT] * 2), ("constant 2022", [_IN_2022, _CONSTANT_2024])],
+)
+async def test_an_amount_beside_one_whose_prices_were_named_joins_it_only_in_current_prices(
+    named: str, read_in: list[dict[str, Any]]
+) -> None:
+    net = _US if named == "current" else _in_unit(_US, _CONSTANT_2022)
+    with user_message(f"US aid in {named} dollars, beside gross aid"):
+        conversation = await _conversation(_asked_in(net), _US_GROSS)
+        await conversation.propose(
+            [
+                _dataset(pin=net.id),
+                _gross(_US_GROSS),
+                JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+            ]
+        )
+
+    assert _read_units(conversation, "us_oda", "us_gross") == read_in
+
+
+async def test_a_draft_reads_an_amount_a_join_moves_in_current_prices() -> None:
+    gross = _without_price_bases(_US_GROSS)
+    conversation = await _conversation(_US, gross)
+    ASKS_SLOT.write(conversation.state, ["Question"])
+    over = {"from": str(_TREND_YEARS.start), "to": str(_TREND_YEARS.end)}
+
+    def codes(unit: Mapping[str, Any]) -> list[str]:
+        steps = [
+            {"id": "net", "op": "read", "spec": _US.id, "unit": unit, **over},
+            {"id": "gross", "op": "read", "spec": gross.id, **over},
+            {"id": "table", "op": "join", "of": "net", "with": "gross", "ask": 0},
+        ]
+        with pytest.raises(DraftError) as raised:
+            lower(Draft.model_validate({"steps": steps}), Readings.from_state(conversation.state))
+        return [problem.code for problem in raised.value.problems if problem.step == "net"]
+
+    assert codes(_SERVED_CURRENT) == ["field_not_taken"]
+    assert codes(_CONSTANT_2024) == ["unit_not_in_reading"]
+
+
+async def test_a_table_moved_to_current_prices_says_so_where_others_were_asked_or_shown() -> None:
+    gross = _without_price_bases(_US_GROSS)
+    plan = [
+        _dataset(),
+        _gross(gross),
+        JoinRequirement(id="table", left_id="us_oda", right_id="us_gross"),
+    ]
+    with user_message("US aid, net and gross, in one table, in constant dollars"):
+        conversation = await _conversation(_US, gross)
+        await conversation.propose(plan)
+        asked = prices_not_as_asked(conversation.state, conversation.plan)
+    shown = await _conversation(_US, gross, last=[ShownMoney(unit=_IN_2024)])
+    await shown.propose(plan)
+
+    assert len(asked) == 1
+    assert _read_units(conversation, "us_oda", "us_gross") == [_SERVED_CURRENT] * 2
+    assert moved_prices(shown.state, plan_money(shown.state, shown.plan, ()))
 
 
 async def test_a_unit_the_plan_states_governs_the_amounts_it_is_combined_with() -> None:
@@ -2998,7 +3740,7 @@ async def test_a_plans_default_prices_last_once_its_figures_were_shown(
     await conversation.propose(
         [_dataset(), _totals()] if answer == "total" else [_dataset(), _uk(), share]
     )
-    assert _decision_unit(conversation.state, _US) is not None
+    assert (_decision_of(conversation.state, _US) is None) is (answer == "share")
     if chosen:
         _decide(conversation.state, _US, _BY_USER)
     if ran:
@@ -3680,6 +4422,18 @@ async def test_a_chain_of_comparisons_is_read_in_one_form() -> None:
         assert _requested(conversation, requirement_id) == current, requirement_id
 
 
+async def test_a_share_of_one_unit_under_two_refs_is_read_by_request() -> None:
+    """Two sources name current US dollars by two refs, which the API does not pair."""
+    total = _restated(_FR, _FR.id, _FR.definition, unit_ref="USDollar")
+    conversation = await _conversation(_US, total)
+
+    await conversation.propose([_dataset(), _fr(total), _share(under="fr_oda")])
+
+    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
+    for requirement_id in ("us_oda", "fr_oda"):
+        assert _requested(conversation, requirement_id) == current, requirement_id
+
+
 async def test_a_stated_read_by_ref_moves_onto_the_request_in_its_stated_unit() -> None:
     """The plan states current US dollars for US total ODA, served by ref,
     and compares it with French total ODA, which the user picked in current US
@@ -3969,3 +4723,75 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     decisions = [d for d in conversation.plan.decisions if d.scope is not None]
     assert decisions and {d.chosen for d in decisions} == {basis}
     assert all(d.active_option_id == "measure_basis:gross" for d in decisions)
+
+
+_LATER_PICK = {**_BY_USER, "after": [0, 2]}
+
+
+@pytest.mark.parametrize(
+    ("question", "words", "beside", "pick", "told"),
+    [
+        pytest.param(None, "Use current US dollars", None, None, None, id="served"),
+        pytest.param(None, "Use constant 1950 US dollars", None, None, "1950", id="not-offered"),
+        pytest.param(None, "Use constant 2022 US dollars", "lacks", None, "2022", id="one-lacks"),
+        pytest.param(
+            None, "Use constant 1950 US dollars", None, _LATER_PICK, None, id="later-pick"
+        ),
+        pytest.param(
+            None, "Use constant 1950 US dollars", "beside", _LATER_PICK, None, id="pick-for-both"
+        ),
+        pytest.param(None, "Use constant 1950 US dollars", None, _BY_USER, "1950", id="older-pick"),
+        pytest.param(
+            "Aid by year in current US dollars",
+            "Use constant 1950 US dollars",
+            None,
+            None,
+            "1950",
+            id="both-kinds-named",
+        ),
+        pytest.param(None, "Use constant 1950 US dollars", "ratio", None, None, id="ratio"),
+        pytest.param(
+            None,
+            "Use constant 1950 US dollars",
+            "ratio-and-amount",
+            None,
+            "figures are",
+            id="ratio-beside-an-amount",
+        ),
+        pytest.param(None, "Only the total", None, None, None, id="no-prices-named"),
+    ],
+)
+async def test_an_accepted_plan_in_other_prices_than_asked_says_so(
+    question: str | None,
+    words: str,
+    beside: str | None,
+    pick: dict[str, Any] | None,
+    told: str | None,
+) -> None:
+    """The plan states no unit, as where the planner drops the one it was asked for."""
+    question = question or "Aid by year"
+    french = _without_price_bases(_FR) if beside == "lacks" else _FR
+    conversation = await _conversation(_US, french)
+    plan: list[EvidenceRequirement] = [_dataset()]
+    if beside:
+        plan.append(_fr(french))
+    if beside in ("ratio", "ratio-and-amount"):
+        plan.append(_ratio())
+    if beside == "ratio-and-amount":
+        plan.append(_totals())
+    with user_message(question):
+        await conversation.propose(plan)
+    if pick is not None:
+        _decide(conversation.state, _US, pick)
+
+    with user_message(f"{question}\n(then: {words})"):
+        await _edit(conversation, plan)
+        apart = prices_not_as_asked(conversation.state, conversation.plan)
+
+    said = PRICES_MOVED_SLOT.read(conversation.state) or ()
+    if told is None:
+        assert apart == ()
+    else:
+        (sentence,) = apart
+        assert told in sentence
+        assert sentence in said

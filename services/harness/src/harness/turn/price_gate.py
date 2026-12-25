@@ -62,6 +62,7 @@ from harness.pipeline.compilation.unit_pairs import (
     unit_groups,
 )
 from harness.pipeline.contracts import HarnessCode, settled_window
+from harness.pipeline.evidence.named_prices import NamedPrices, named_prices
 from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -71,11 +72,19 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
     unserved_cause,
 )
+from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import UnitRefused
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.model.decisions import Decision
-from harness.plan.model.plan import Plan, pins_moved
-from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.plan import (
+    Plan,
+    pins_moved,
+    read_by_shares,
+    share_ids,
+    with_share_copies,
+)
+from harness.plan.model.requirements import DatasetRequirement, MoneyShare, dataset_roots
+from harness.plan.model.text import authored_text, authored_words
 from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import (
@@ -83,7 +92,7 @@ from harness.plan.search.dataset_definition import (
     HeldCurrencies,
     read_dataset_definition,
 )
-from harness.plan.search.part_reads import prices_bound, unit_label
+from harness.plan.search.part_reads import heading, prices_bound, unit_label
 from harness.plan.state.held_plan import stored_source
 from harness.plan.state.plan_slots import (
     EDITED_PRICES_SLOT,
@@ -104,12 +113,13 @@ from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.licence import closed_range
-from harness.plan.terms.operations import RetrieveOperation, Translation
+from harness.plan.terms.operations import JoinOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.units import (
@@ -131,6 +141,7 @@ from harness.turn.slots.units import (
     resolve_part,
     spec_price_decision,
     unit_defaults,
+    user_prices,
 )
 from harness.wire.units import UnitChoice, UnitPrices
 
@@ -566,9 +577,12 @@ class _KeyUnit:
     and `rank`, its place among the conversation's in the order they were made;
     `verdict`, the first-read verdict over its unstated reads, the most
     restrictive (`_RESTRICTIVE`); `searched`, its searched unit (`_searched`).
-    `edited` is the unit the plan being edited reads the part in (`plan_prices`).
+    `edited` is the unit the plan being edited reads the part in (`plan_prices`). `on_record`
+    is the decision the conversation holds, which later words of the user's replace
+    (`_by_the_newest_words`).
     `unit` is the unit solved (`_solved`), `beside` the requirement the user chose it
-    on, if any, and `divided` whether a division of two amounts reads both in it."""
+    on, if any. `share` marks the reads only shares are worked out from (`_for_shares`), which
+    take current prices and decide none."""
 
     reads: list[_PlanRead]
     keys: tuple[str, ...]
@@ -579,7 +593,8 @@ class _KeyUnit:
     edited: UnitChoice | None = None
     unit: UnitChoice | None = None
     beside: str | None = None
-    divided: bool = False
+    on_record: dict[str, Any] | None = None
+    share: bool = False
 
     @property
     def unstated(self) -> list[_PlanRead]:
@@ -815,13 +830,14 @@ def plan_prices(state: SessionState, plan: Plan | None) -> dict[str, dict[str, A
     """The unit `plan`, one the user edits, reads each part of money in, by the part's key and
     each spec_id it is read under (`harness.plan.state.plan_slots.EDITED_PRICES_SLOT`): the
     unit a requirement states, else the one its compiled source is served in. None for a plan
-    that never compiled."""
+    that never compiled, or for what only a share reads (`read_by_shares`)."""
     if plan is None:
         return {}
+    shares = read_by_shares(plan)
     origins = windowed_origins(state)
     units: dict[str, dict[str, Any]] = {}
     for requirement in plan.evidence_requirements:
-        if not isinstance(requirement, DatasetRequirement):
+        if not isinstance(requirement, DatasetRequirement) or requirement.id in shares:
             continue
         source = stored_source(plan, requirement.id)
         if source is None:
@@ -841,13 +857,16 @@ def plan_money(state: SessionState, plan: Plan, stopped: Container[str]) -> list
     """The money the answers of `plan`, a plan that ran, are in
     (`harness.pipeline.compilation.unit_pairs.money_read`), less the steps `stopped`. Where
     they are in none, the money they were worked out from (`money_taken`), marked
-    `ShownMoney.taken`."""
+    `ShownMoney.taken`. What only a share reads (`read_by_shares`) is left out: its prices are
+    no choice for any other figure."""
     if plan.translation is None:
         return []
+    shares = read_by_shares(plan)
     units = {
         requirement.id: (requirement, source, unit)
         for requirement in plan.evidence_requirements
         if isinstance(requirement, DatasetRequirement)
+        and requirement.id not in shares
         and (source := stored_source(plan, requirement.id)) is not None
         and (unit := source_served_unit(source)) is not None
     }
@@ -956,13 +975,50 @@ def moved_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, 
     )
 
 
+def lacked_prices(state: SessionState, money: Sequence[PartMoney]) -> tuple[str, ...]:
+    """What the reader is told where some of `money` does not come in the prices the user named
+    last (`prices_asked`): which figures lack them. The prices of an earlier turn are told of
+    only where the figures are in others than the reader last saw."""
+    currencies = held_currency_offers(state)
+    seen = [each.unit for each in last_seen(state)]
+    lacking: dict[str, dict[str, None]] = {}
+    for each in money:
+        unit, block = each.shown.unit, each.part.block
+        named = prices_asked(state, each.part)
+        if named is None or each.shown.taken or not block or _named(named, unit):
+            continue
+        if not named.now and unit in seen:
+            continue
+        asked = _asked_units(named, unit.currency)
+        offer = unit_offer([block], currencies=currencies)
+        served = [
+            one
+            for one in asked
+            if one == served_unit(block)
+            or (offer is not None and offered_unit_refusal(offer, one) is None)
+        ]
+        if served or (
+            not asked
+            and constant_unit([block], currency=unit.currency, currencies=currencies) is not None
+        ):
+            continue
+        prices = f"{asked[0].prices.value} {asked[0].base_year or ''}".strip() if asked else None
+        lacking.setdefault(prices or "constant", {})[heading(block) or "this data"] = None
+    return tuple(
+        f"You asked for {prices} prices, which are not published for: {'; '.join(figures)}."
+        for prices, figures in lacking.items()
+    )
+
+
 def _by_rule(state: SessionState, money: PartMoney) -> bool:
     """Whether `money` is in its unit by the harness's rule: the user did not choose it, and
     neither the read, the search for it nor an edited plan named it."""
     unit, part = money.shown.unit, money.part
     held = price_decision(state, part.key, part.spec_id) or {}
+    named = prices_asked(state)
     return not (
         held.get("source") == "user"
+        or (named is not None and named.names(unit.prices.value))
         or money.stated
         or prices_bound(part.block)
         or _edited_unit(state, part.key) == unit
@@ -986,15 +1042,19 @@ def _why_moved(
     was a single year's default and nothing the conversation holds is in these prices.
     `None` wherever another rule of `_plan_basis` and `_solved` could have."""
     units = [each.shown.unit for each in moved]
+    named = prices_asked(state)
 
     def chosen(unit: UnitChoice) -> bool:
+        if named is not None and named.names(unit.prices.value):
+            return True
         of = [each.part for each in money if each.shown.unit == unit]
         held = [price_decision(state, part.key, part.spec_id) or {} for part in of]
         return any(each.get("source") == "user" and _unit(each) == unit for each in held)
 
     if all(chosen(unit) for unit in units):
         return _CHOSEN_PRICES
-    shown = [*last, *last_money(state)]
+    # A fetch counts among the money of its own turn before its figures are described.
+    shown = [*last, *(each for each in last_money(state) if each.unit not in units)]
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     this_turn = ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)
     held = [
@@ -1049,6 +1109,8 @@ def _shown_money(
         block=part.block, scope=scope, surface=_READABLE, currencies=held_currency_offers(state)
     )
     chosen = (spec_price_decision(state, spec_id) or {}).get("source") == "user"
+    named = prices_asked(state)
+    chosen = chosen or (named is not None and _named(named, unit))
     carried = any(each.unit == unit and not each.by_default for each in last_money(state))
     by_default = (
         unit.prices is UnitPrices.CURRENT
@@ -1072,12 +1134,47 @@ def _stated_unit(requirement: DatasetRequirement) -> UnitChoice | None:
     return UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
 
 
+def _for_shares(
+    reads: Sequence[_PlanRead], shares: Collection[str]
+) -> tuple[list[_PlanRead], dict[str, _KeyUnit]]:
+    """`reads` less those of the requirements `shares`, which only shares are worked out from,
+    and each part these read under a key of its own. Neither a decision on the part nor a unit
+    its requirement states holds there: a share is in current prices whatever its amounts are
+    asked in."""
+    amounts: list[_PlanRead] = []
+    by_key: dict[str, list[_PlanRead]] = {}
+    for read in reads:
+        if read.requirement.id in shares:
+            by_key.setdefault(f"{read.part.key}|share", []).append(replace(read, stated=None))
+        else:
+            amounts.append(read)
+    return amounts, {
+        key: _KeyUnit(
+            of_part,
+            (),
+            None,
+            0,
+            _most_restrictive([read.unit.verdict for read in of_part]),
+            _searched(of_part),
+            share=True,
+        )
+        for key, of_part in by_key.items()
+    }
+
+
 def _key_units(
-    state: SessionState, reads: Sequence[_PlanRead]
+    state: SessionState,
+    reads: Sequence[_PlanRead],
+    named: NamedPrices | None,
+    *,
+    shares: Collection[str] = (),
 ) -> dict[str, _KeyUnit] | UnitNotServed:
-    """The plan's reads by part key, each key's decision read once. A `user` or `default`
+    """The plan's reads by part key, each key's decision read once, a pick older than the
+    prices the user `named` replaced by them (`_by_the_newest_words`). The reads of the
+    requirements `shares` have keys of their own (`_for_shares`). A `user` or `default`
     decision whose unit cannot be read refuses the first unstated read, as `serve_part`
     refuses any read of such a part."""
+    reads, of_shares = _for_shares(reads, shares)
     by_key: dict[str, list[_PlanRead]] = {}
     for read in reads:
         by_key.setdefault(read.part.key, []).append(read)
@@ -1096,6 +1193,7 @@ def _key_units(
             _most_restrictive([read.unit.verdict for read in unstated]),
             _searched(of_part),
             next((unit for spec in keys if (unit := _edited_unit(state, spec))), None),
+            on_record=held[0] if held else None,
         )
         if entry.source in ("default", "user") and entry.held is None and unstated:
             requirement_id = unstated[0].requirement.id
@@ -1104,23 +1202,62 @@ def _key_units(
                 f"requirement {requirement_id!r} reads data the conversation decided to "
                 "read in a unit that cannot be read",
             )
-    return keyed
+    _by_the_newest_words(keyed.values(), named, held_currency_offers(state))
+    return keyed | of_shares
+
+
+def _by_the_newest_words(
+    entries: Iterable[_KeyUnit], named: NamedPrices | None, currencies: HeldCurrencies
+) -> None:
+    """Decide each of `entries` whose prices the user chose before they `named` others in the
+    prices named, where every amount without a later pick offers them. The choice is a pick
+    (`NamedPrices.replace`), or the words of a search of this turn (`_KeyUnit.worded`)."""
+    if named is None:
+        return
+    older: list[_KeyUnit] = []
+    free: list[_KeyUnit] = []
+    for entry in entries:
+        if not entry.unstated or entry.searched is None:
+            continue
+        worded = entry.worded
+        if entry.source == "user":
+            replaced = named.replace(entry.decision or {})
+        else:
+            replaced = named.now and worded is not None and not _named(named, worded)
+        if replaced:
+            older.append(entry)
+        if replaced or entry.source != "user":
+            free.append(entry)
+    units = {id(entry): _named_unit(named, [entry], currencies) for entry in free}
+    offered = {key: unit for key, unit in units.items() if unit is not None}
+    if len(offered) < len(units):
+        return
+    for entry in older:
+        entry.decision = decided(offered[id(entry)], source="user", after=named.at)
+
+
+def _named(named: NamedPrices, unit: UnitChoice) -> bool:
+    """Whether `named` names the prices of `unit`, and its base year where they give any."""
+    return named.names(unit.prices.value, unit.base_year if named.said.years else None)
 
 
 def _record(key: str, entry: _KeyUnit) -> dict[str, Any] | None:
     """The decision the plan records on `entry`'s part, so every later read of it takes the
     unit the plan read it in, `None` for none:
 
+    - on a part whose pick later words of the user's replaced: their choice;
     - on a part held by a `user` or `default` decision, or one nothing is known of: none;
-    - on one a division reads (`divided`): none, since current prices serve the ratio alone;
+    - on one only a share reads: none, since current prices serve that result alone;
     - on one read only in units the plan states: `default_refused`, in its one stated unit,
       where a first read of it would record;
     - on one read in its searched unit: `default` where its prices are open,
       `default_refused` where its first read decides it as searched, and none where no
       read chooses its prices;
     - on one read in another unit: `default` in it."""
-    if entry.source in ("default", "user") or entry.undecidable or entry.divided:
+    if entry.share:
         return None
+    if entry.source in ("default", "user") or entry.undecidable:
+        return entry.decision if entry.decision is not entry.on_record else None
     if not entry.unstated:
         return _stated_record(key, entry)
     if entry.unit is None:
@@ -1189,9 +1326,9 @@ def _most_restrictive(verdicts: Sequence[Verdict]) -> Verdict:
 def _groups(
     combined: Sequence[Container[str]], keyed: Mapping[str, _KeyUnit]
 ) -> list[list[tuple[str, _PlanRead]]]:
-    """The reads of each set of requirements an operation holds to one unit, `combined`
-    (`harness.pipeline.compilation.unit_pairs.unit_groups`), each with its key, in plan
-    order."""
+    """The reads of each set of requirements read in one unit, `combined`, those an operation
+    holds to one (`harness.pipeline.compilation.unit_pairs.unit_groups`) or a ratio of money
+    divides (`_money_ratios`), each with its key, in plan order."""
     by_requirement = {
         read.requirement.id: (key, read) for key, entry in keyed.items() for read in entry.reads
     }
@@ -1201,35 +1338,13 @@ def _groups(
 type _Members = list[tuple[str, _PlanRead]]
 
 
-def _divisions(
-    divided: Sequence[tuple[Container[str], Container[str]]], keyed: Mapping[str, _KeyUnit]
-) -> list[tuple[_Members, _Members]]:
-    """The reads of money on each side of each division of money by money, `divided` the
-    requirements on each side
-    (`harness.pipeline.compilation.unit_pairs.quotient_sides`), each with its key. A division
-    by a number that is no money has none, and neither has one of a part by itself, as
-    aid in one year over the same aid in another, whose sides already share the part's
-    one unit."""
-    of_money = {
-        read.requirement.id: (key, read)
-        for key, entry in keyed.items()
-        for read in entry.reads
-        if (read.stated or entry.searched) is not None
-    }
-    divisions = []
-    for sides in divided:
-        numerator, denominator = ([of_money[i] for i in of_money if i in side] for side in sides)
-        keys = {key for key, _ in (*numerator, *denominator)}
-        if numerator and denominator and len(keys) > 1:
-            divisions.append((numerator, denominator))
-    return divisions
-
-
 class _Basis(NamedTuple):
-    """The `unit` a plan reads its amounts of money in, and whether the user `chose` it."""
+    """The `unit` a plan reads its amounts of money in, whether the user `chose` it for data of
+    the plan, and whether a message of theirs `named` its prices."""
 
     unit: UnitChoice
     chosen: bool
+    named: bool = False
 
 
 def _prevailing(units: Sequence[tuple[int, UnitChoice]]) -> UnitChoice:
@@ -1264,20 +1379,90 @@ def _followed(last: Sequence[ShownMoney]) -> ShownMoney | None:
     return next(each for each in last if each.unit == unit)
 
 
-def _wanted(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
-    """The constant units a fetch chooses for the reads of `entries` over several years."""
+def prices_asked(state: SessionState, part: Part | None = None) -> NamedPrices | None:
+    """The prices the user's newest words name (`named_prices`) for the money of the turn, or
+    for `part` alone, whose later pick wins over them; `None` where they name none. This turn's
+    message names those of one amount where a search of the turn holds them for it
+    (`prices_bound`), and so gives none to the others."""
+    named = named_prices()
+    if named is None:
+        return None
+    held = (price_decision(state, part.key, part.spec_id) if part else None) or {}
+    if held.get("source") == "user" and not named.later_than(held):
+        return None
+    if not named.now:
+        return named
+    for reading in ORCHESTRATOR_SEARCHES_SLOT.read(state):
+        block = own_block(state, str(reading["spec_id"])) if reading.get("spec_id") else None
+        unit = served_unit(block) if block and prices_bound(block) else None
+        if unit is not None and _named(named, unit):
+            return None
+    return named
+
+
+def _asked_units(named: NamedPrices, currency: str) -> list[UnitChoice]:
+    """The units in `currency` the words of `named` settle whole: current prices, or constant
+    ones at each base year named, the latest first. None where they name both kinds."""
+    if not named.names("constant"):
+        return [UnitChoice(currency=currency, prices=UnitPrices.CURRENT)]
+    if named.said.current:
+        return []
     return [
-        read.unit.verdict.wanted.unit
-        for entry in entries
-        for read in entry.unstated
-        if isinstance(read.unit.verdict, Open)
+        UnitChoice(currency=currency, prices=UnitPrices.CONSTANT, base_year=year)
+        for year in sorted(named.said.years, reverse=True)
     ]
 
 
-def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
-    """The unit the first read of a part a fetch makes, `held`, is read in: as in a plan reading
-    it alone, the first of `_alone_in` the part offers, so that a part searched in another
-    currency than the last money shown keeps it; else its searched one."""
+def _named_unit(
+    named: NamedPrices | None, entries: Sequence[_KeyUnit], currencies: HeldCurrencies
+) -> UnitChoice | None:
+    """The unit of the prices the user named that every one of `entries` offers: current ones, or
+    constant ones at the latest base year named, else at the default one. `None` where they
+    named none or both, or where an amount lacks them."""
+    current = _current(entries)
+    free = [entry for entry in entries if entry.unstated]
+    if named is None or current is None or not free:
+        return None
+    units: list[UnitChoice | None] = [*_asked_units(named, current.currency)]
+    if named.names("constant") and not named.said.current:
+        blocks = [block for entry in free if (block := entry.unstated[0].block)]
+        units.append(constant_unit(blocks, currency=current.currency, currencies=currencies))
+    return next(
+        (
+            unit
+            for unit in units
+            if unit is not None and all(_offers(entry, unit, currencies) for entry in free)
+        ),
+        None,
+    )
+
+
+def _wanted(entries: Sequence[_KeyUnit]) -> list[UnitChoice]:
+    """The constant units the reads of `entries` over several years take by default: the one a
+    fetch chooses, or the one a search found the part in where nobody asked for it."""
+    return [
+        unit
+        for entry in entries
+        for read in entry.unstated
+        if (unit := _trend_unit(entry, read)) is not None
+    ]
+
+
+def _trend_unit(entry: _KeyUnit, read: _PlanRead) -> UnitChoice | None:
+    """The constant unit `read`, one of `entry`, takes by default; `None` for one year, or
+    where the part's prices are not the harness's to choose."""
+    if isinstance(read.unit.verdict, Open):
+        return read.unit.verdict.wanted.unit
+    # The reason given for one year comes before this one, so these are several.
+    closed = read.unit.wanted == NoPriceDefault("not_current_money")
+    found = entry.searched
+    constant = found is not None and found.prices is UnitPrices.CONSTANT
+    return found if closed and constant else None
+
+
+def _alone(state: SessionState, held: PartUnit, named: NamedPrices | None) -> _KeyUnit | None:
+    """The part of `held` as a plan reading it alone keys it (`_key_units`); `None` where its
+    decision names no readable unit."""
     spec_id = held.part.spec_id
     read = _PlanRead(
         DatasetRequirement.model_construct(id=spec_id, source_spec_id=spec_id, decision_ids=()),
@@ -1285,13 +1470,33 @@ def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
         held,
         None,
     )
-    keyed = _key_units(state, [read])
-    assert not isinstance(keyed, UnitNotServed), "an undecided part names no unreadable unit"
-    (entry,) = keyed.values()
+    keyed = _key_units(state, [read], named)
+    return None if isinstance(keyed, UnitNotServed) else next(iter(keyed.values()))
+
+
+def _take_the_newest_words(state: SessionState, held: PartUnit) -> bool:
+    """Whether the prices the user named replace the choice of theirs `held` holds, which the
+    conversation then holds the part in."""
+    entry = _alone(state, held, prices_asked(state))
+    if entry is None or entry.held is None or entry.decision is entry.on_record:
+        return False
+    user_prices(state, [held.part.spec_id], entry.held)
+    return True
+
+
+def _fetch_unit(
+    state: SessionState, held: PartUnit, named: NamedPrices | None
+) -> UnitChoice | None:
+    """The unit the first read of a part a fetch makes, `held`, is read in: as in a plan reading
+    it alone, with the prices the user `named`: the first of `_alone_in` the part offers, so that
+    a part searched in another currency than the last money shown keeps it; else its searched
+    one."""
+    entry = _alone(state, held, named)
+    assert entry is not None, "an undecided part names no unreadable unit"
     if entry.searched is None or entry.worded is not None:
         return entry.searched
     currencies = held_currency_offers(state)
-    basis = _plan_basis([entry], currencies, last_money(state))
+    basis = _plan_basis([entry], currencies, last_money(state), named)
     if basis is None:
         return entry.searched
     return next(
@@ -1307,15 +1512,20 @@ def _fetch_unit(state: SessionState, held: PartUnit) -> UnitChoice | None:
 def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> None:
     """Hold the part of `read` in `state`, the view of one card change, in the unit the
     change reads it in: as an edited plan starts from the plan's prices, the change starts from
-    `own`, the unit the card draws, and only the user's choice for the part comes before it
-    (`_fetch_unit`). A decision whose unit cannot be read is left as it is, and
-    `serve_part` refuses by it."""
+    `own`, the unit the card draws, and only the user's pick for the part comes before it
+    (`_fetch_unit`), since prices named for other figures leave the card's as they are. A pick
+    older than such words gives way to `own` too. A decision whose unit cannot be read is left
+    as it is, and `serve_part` refuses by it."""
     held = part_unit(state, read, None)
     source = (held.decision or {}).get("source")
+    if source == "user" and _unit(held.decision or {}) is not None:
+        named = named_prices()
+        if named is not None and named.replace(held.decision or {}):
+            user_prices(state, [held.part.spec_id], own)
     if source == "user" or (source == "default" and _unit(held.decision or {}) is None):
         return
     EDITED_PRICES_SLOT.write(state, {held.part.key: own.model_dump(mode="json")})
-    if (unit := _fetch_unit(state, held)) is not None:
+    if (unit := _fetch_unit(state, held, None)) is not None:
         ORCHESTRATOR_PRICE_DECISIONS_SLOT.write(
             state,
             {
@@ -1326,25 +1536,42 @@ def hold_edited_unit(state: SessionState, read: PartRead, own: UnitChoice) -> No
 
 
 def _plan_basis(
-    entries: Sequence[_KeyUnit], currencies: HeldCurrencies, last: Sequence[ShownMoney]
+    entries: Sequence[_KeyUnit],
+    currencies: HeldCurrencies,
+    last: Sequence[ShownMoney],
+    named: NamedPrices | None,
 ) -> _Basis | None:
-    """The one unit a plan, or a fetch of one part, reads its money, `entries`, in: the unit the user
-    chose for them (`governing`); else the unit the plan it edits reads one in; else the unit
-    the conversation holds one in; else the unit of `last`, those the last turn that showed
-    money used, where each of `entries` offers exactly it; else, as a fetch chooses, constant
-    prices where one with constant prices to offer is read over several years, and current
-    prices where none is. That fetch rule comes first where `last` was only the default for
-    one year and it chooses constant prices.
+    """The one unit a plan, or a fetch of one part, reads its money, `entries`, in: the unit the
+    user chose for them (`governing`); else the prices they `named` in their latest message
+    naming any, where every one of `entries` offers them (`_named_unit`); else the unit the plan
+    it edits reads one in; else the unit the conversation holds one in; else the unit of `last`,
+    those the last turn that showed money used, where each of `entries` offers exactly it; else,
+    as a fetch chooses, constant prices where one with constant prices to offer is read over
+    several years, and current prices where none is. That fetch rule comes first where `last`
+    was only the default for one year and it chooses constant prices.
     `None` for a plan reading no money."""
     if chosen := [(entry.rank, unit) for entry in entries for unit in entry.governing]:
         return _Basis(_prevailing(chosen), True)
     unworded = [entry for entry in entries if entry.worded is None]
+    if (unit := _named_unit(named, unworded, currencies)) is not None:
+        return _Basis(unit, False, named=True)
     for held in (
         [(entry.rank, entry.edited) for entry in unworded if entry.edited is not None],
         [(entry.rank, entry.held) for entry in unworded if entry.held is not None],
     ):
         if held:
             return _Basis(_prevailing(held), False)
+    return _open_basis(entries, unworded, currencies, last)
+
+
+def _open_basis(
+    entries: Sequence[_KeyUnit],
+    unworded: Sequence[_KeyUnit],
+    currencies: HeldCurrencies,
+    last: Sequence[ShownMoney],
+) -> _Basis | None:
+    """The unit of money nobody has decided yet: that of `last` where each of `unworded`, the
+    `entries` whose search names no prices, offers it, else the default (`_plan_basis`)."""
     current = _current(entries)
     if current is None:
         return None
@@ -1371,7 +1598,7 @@ def _alone_in(entry: _KeyUnit, basis: _Basis, currencies: HeldCurrencies) -> lis
     """The units a part no operation combines with another may be read in, best first: the
     one the plan being edited reads it in, the plan's, then its own. Without a choice of the
     user's, a part in another currency keeps it and takes the plan's prices in it."""
-    if entry.edited is not None and not basis.chosen:
+    if entry.edited is not None and not (basis.chosen or basis.named):
         return [entry.edited, *_alone_in(replace(entry, edited=None), basis, currencies)]
     own = entry.held or entry.searched
     if own is None:
@@ -1443,55 +1670,99 @@ def _joined_keys(sets: Sequence[set[str]]) -> list[set[str]]:
     return merged
 
 
+def _level_tables(
+    tables: Sequence[_Members],
+    grouped: Sequence[set[str]],
+    keyed: Mapping[str, _KeyUnit],
+    barred: _Barred,
+    currencies: HeldCurrencies,
+) -> None:
+    """Move to current prices, each in its own currency, the amounts of each of `tables`, those
+    one table shows side by side, that `_solved` left in different prices, with the amounts
+    `grouped` holds them to and those other tables show beside them. All of these move, or
+    none where one is not served in current prices, or is in constant ones that the user or
+    the plan chose."""
+    unit_of = {
+        key: unit
+        for key, entry in keyed.items()
+        if not entry.share and (unit := entry.unit or entry.searched) is not None
+    }
+    rows = [{key for key, _ in table if key in unit_of} for table in tables]
+    for keys in _joined_keys([*grouped, *(row for row in rows if row)]):
+        shown = [row for row in rows if row <= keys]
+        if all(len({(unit_of[k].prices, unit_of[k].base_year) for k in row}) < 2 for row in shown):
+            continue
+        moved = {
+            key: UnitChoice(currency=unit_of[key].currency, prices=UnitPrices.CURRENT)
+            for key in keys
+            if key in unit_of and unit_of[key].prices is not UnitPrices.CURRENT
+        }
+        if all(
+            not keyed[key].chosen
+            and keyed[key].worded is None
+            and (key, unit.model_dump_json()) not in barred
+            and _offers(keyed[key], unit, currencies)
+            for key, unit in moved.items()
+        ):
+            for key, unit in moved.items():
+                keyed[key].unit, keyed[key].beside = unit, None
+
+
 def _solved(
-    divisions: Sequence[tuple[_Members, _Members]],
     groups: Sequence[_Members],
     keyed: Mapping[str, _KeyUnit],
     barred: _Barred,
     *,
+    tables: Sequence[_Members] = (),
     choosing: bool,
     currencies: HeldCurrencies,
     last: Sequence[ShownMoney],
+    named: NamedPrices | None,
 ) -> UnitNotServed | None:
     """Settle the unit each part is read in, one for the plan (`_plan_basis`). Parts that
-    operations hold to one unit (`_groups`) or divide (`_divisions`) are read in one:
+    operations hold to one unit, or a ratio of money divides (`_groups`), are read in one:
 
     - the one unit the user chose for them, or a refusal;
     - the unit the words of a search fixed for one of them (`_in_words`), else as below;
-    - divided, the unit the conversation holds them all in already, else current prices.
-      Amounts of one year in current prices divide exactly, while constant prices of one
-      base year can come from different deflators, as aid's do from the provider's and debt
-      service's from the recipient's;
-    - combined, the plan's unit, else current prices, else the one unit the parts whose
+    - the plan's unit, else current prices, else the one unit the parts whose
       prices no read chooses are served in.
 
-    Any other part is read in the plan's unit, else its own, else current prices. `barred`
-    holds the units a part could not be read in. In a conversation whose parts take no default
-    (`choosing` unset) only the parts with a decision and those divided take a unit."""
+    Amounts only shares and ratios of money read (`_KeyUnit.share`) are read in current
+    prices, and leave the plan's unit to the other amounts: constant prices use a price index of
+    each provider's or country's own, so a share of them is another share.
+
+    Any other part is read in the plan's unit, else its own, else current prices. Amounts one
+    of `tables` shows side by side that come out in different prices are read in current ones
+    (`_level_tables`). `barred` holds the units a part could not be read in. In a conversation whose parts take no default
+    (`choosing` unset) only the parts with a decision and those a share reads take a unit."""
     priced = {
         key: entry
         for key, entry in keyed.items()
-        if entry.held is not None
-        or entry.chosen
-        or (entry.searched is not None and not entry.undecidable)
+        if not entry.share
+        and (
+            entry.held is not None
+            or entry.chosen
+            or (entry.searched is not None and not entry.undecidable)
+        )
     }
-    basis = _plan_basis(list(priced.values()), currencies, last)
-    linked = [{key for key, _ in (*top, *bottom)} for top, bottom in divisions]
+    basis = _plan_basis(list(priced.values()), currencies, last, named)
     grouped = [{key for key, _ in group} for group in groups]
-    for keys in _joined_keys([*linked, *grouped, *({key} for key in priced)]):
+    for keys in _joined_keys([*grouped, *({key} for key in keyed)]):
+        if shares := [keyed[key] for key in keyed if key in keys and keyed[key].share]:
+            unit = _current(shares)
+            for entry in shares:
+                entry.unit = unit
+            continue
         members = {key: entry for key, entry in priced.items() if key in keys}
         if not members or basis is None:
             continue
         entries = list(members.values())
-        divided = any(keys & sides for sides in linked)
-        if not choosing and not divided:
+        if not choosing:
             for entry in entries:
                 entry.unit = entry.held
             continue
         chosen = {unit.model_dump_json(): (unit, read) for e in entries for unit, read in e.chosen}
         if len(chosen) > 1:
-            if divided:
-                return _chosen_apart(list(chosen.values()))
             for entry in entries:
                 own = [entry] if entry.chosen else entries
                 entry.unit = entry.picked or _prevailing(
@@ -1507,81 +1778,53 @@ def _solved(
             ((unit, read),) = chosen.values()
             ladder, beside = [unit], read.requirement.id
         elif worded := _in_words(entries):
-            ladder = worded if divided else [*worded, basis.unit]
-        elif divided:
-            ladder = _shared([e.edited or e.held or _unopened(e) for e in entries])
+            ladder = [*worded, basis.unit]
         elif len(entries) > 1:
             ladder = [basis.unit]
         else:
             ladder = _alone_in(entries[0], basis, currencies)
-        if not chosen and (divided or len(entries) > 1):
+        if not chosen and len(entries) > 1:
             ladder += [current] if current is not None else []
-            if not divided:
-                ladder += _shared([e.searched for e in entries if isinstance(e.verdict, Fixed)])
+            ladder += _shared([e.searched for e in entries if isinstance(e.verdict, Fixed)])
         served = _first_served(ladder, members, barred, currencies)
         if isinstance(served, UnitNotServed) and not chosen and current is not None:
             served = _first_served([current], members, barred, currencies)
         if isinstance(served, UnitNotServed):
             return served
         for entry in entries:
-            entry.unit, entry.beside, entry.divided = served, beside, divided
+            entry.unit, entry.beside = served, beside
+    if choosing:
+        _level_tables(tables, grouped, keyed, barred, currencies)
     return _fixed_apart(groups, keyed)
-
-
-def _unopened(entry: _KeyUnit) -> UnitChoice | None:
-    """The searched unit of a part whose prices its first read leaves as searched."""
-    return None if isinstance(entry.verdict, Open) else entry.searched
-
-
-def _chosen_apart(chosen: Sequence[tuple[UnitChoice, _PlanRead]]) -> UnitNotServed:
-    """The refusal of a division whose amounts the user chose two units for, `chosen`."""
-    (first, one), (second, other) = chosen[:2]
-    return UnitNotServed(
-        one.requirement.id,
-        f"the plan divides {one.requirement.id!r}, which the user wants in "
-        f"{unit_phrase(first)}, and {other.requirement.id!r}, wanted in "
-        f"{unit_phrase(second)}, and a ratio needs both in one unit",
-        partners=(other.requirement.id,) if other.requirement.id != one.requirement.id else (),
-        told=_told_apart(
-            f"the user wants its two amounts in {unit_phrase(first)} and in {unit_phrase(second)}",
-            [first, second],
-            ratio=True,
-        ),
-    )
 
 
 # What the planner can do where amounts cannot be combined. No answer to a question of the
 # planner's is read as a choice of prices, so it asks none and the reader is told what to ask for.
-_LEFT_OUT = (
-    "Leave the ratio out and show the two amounts",
-    "Leave the calculation out and show the amounts apart",
-)
+_LEFT_OUT = "Leave the calculation out and show the amounts apart"
 _ASK_CURRENT = "or decline the ask; the reader is told that they can ask for current prices"
 _NO_CURRENT = "or decline the ask; the reader is told that current prices do not work either"
 _DECLINE = "Decline the ask; the reader is told why"
 
 
-def _told_apart(cause: str, units: Sequence[UnitChoice], *, ratio: bool) -> UnitRefused:
+def _told_apart(cause: str, units: Sequence[UnitChoice]) -> UnitRefused:
     """What the refusal of a calculation over amounts wanted in `units` tells, for `cause`:
     current prices are the reader's way on where any amount was wanted in constant ones, and
     none where they were what failed."""
     constant = any(unit.prices is UnitPrices.CONSTANT for unit in units)
-    left_out = _LEFT_OUT[0] if ratio else _LEFT_OUT[1]
     return UnitRefused(
         cause=cause,
-        way_on=f"{left_out}, {_ASK_CURRENT if constant else _NO_CURRENT}",
+        way_on=f"{_LEFT_OUT}, {_ASK_CURRENT if constant else _NO_CURRENT}",
         gap=UNITS_APART_REASON if constant else NO_SHARED_UNIT_REASON,
     )
 
 
 def _priced_apart(
-    divisions: Sequence[tuple[_Members, _Members]],
     groups: Sequence[_Members],
     keyed: Mapping[str, _KeyUnit],
     moves: _Moves,
 ) -> UnitNotServed | None:
     """The refusal of the first two amounts in constant prices of one base year that an
-    operation divides or combines and Search words in different ones, as "donor prices" on
+    operation combines or a ratio divides and Search words in different ones, as "donor prices" on
     one and "recipient prices" on the other: dfo-apis computes over no amounts deflated by
     different prices."""
 
@@ -1592,23 +1835,20 @@ def _priced_apart(
         words = unit_label(moves.blocks.get(read.requirement.id, read.block))
         return (unit, words) if words is not None else None
 
-    divided = [pair for top, bottom in divisions for pair in itertools.product(top, bottom)]
     combined = [pair for group in groups for pair in itertools.combinations(group, 2)]
-    for index, ((one_key, one), (other_key, other)) in enumerate([*divided, *combined]):
+    for (one_key, one), (other_key, other) in combined:
         first, second = read_in(one_key, one), read_in(other_key, other)
         if first is None or second is None or first[0] != second[0] or first[1] == second[1]:
             continue
-        ratio = index < len(divided)
         return UnitNotServed(
             one.requirement.id,
-            f"the plan {'divides' if ratio else 'combines'} {one.requirement.id!r}, in "
-            f"{first[1]}, {'by' if ratio else 'with'} {other.requirement.id!r}, in {second[1]}, "
-            f"and amounts deflated by different prices make no {'ratio' if ratio else 'total'}",
+            f"the plan combines {one.requirement.id!r}, in {first[1]}, with "
+            f"{other.requirement.id!r}, in {second[1]}, and amounts deflated by different prices "
+            "make no total or ratio",
             partners=(other.requirement.id,),
             told=_told_apart(
                 f"its amounts are in {first[1]} and in {second[1]}, deflated by different prices",
                 [first[0]],
-                ratio=ratio,
             ),
         )
     return None
@@ -1636,7 +1876,6 @@ def _fixed_apart(groups: Sequence[_Members], keyed: Mapping[str, _KeyUnit]) -> U
                     f"the user wants {read.requirement.id} in {unit_phrase(unit)} and "
                     f"{', '.join(names)} in another unit",
                     [each for _, each in units if each is not None],
-                    ratio=False,
                 ),
             )
     return None
@@ -1653,15 +1892,14 @@ class _Why:
     - `stated_elsewhere`: the plan states the unit on `beside`, another read
       of its part that no operation combines with it;
     - `plan`: the plan reads its amounts of money in the unit;
-    - `divided`: a division of two amounts reads both in the unit, `beside` the read
-      the user chose it for, if any;
+    - `share`: only shares and ratios of money read it, in current prices;
     - `form`: it is already in the unit, and moves only to be read by request.
 
     `form` names the member of its operations read by request whose form it
     takes, if any, and `combined` says whether an operation combines the read with another
     amount."""
 
-    unit: Literal["stated", "decided", "paired", "stated_elsewhere", "plan", "divided", "form"] = (
+    unit: Literal["stated", "decided", "paired", "stated_elsewhere", "plan", "share", "form"] = (
         "decided"
     )
     beside: str | None = None
@@ -1702,10 +1940,8 @@ def _not_served(
             why = "the plan states them for its data elsewhere"
         case "plan":
             why = f"the plan reads its amounts of money in {words}"
-        case "divided":
-            why = "a ratio needs both its amounts in one unit"
-            if beside is not None and beside != requirement_id:
-                why += f", and {beside!r} is wanted in {words}"
+        case "share":
+            why = "a share or a ratio of money is worked out in them"
         case "form":
             why = f"it is combined with {form!r}, read by request in {words}"
     if form is not None and because.unit != "form":
@@ -1715,10 +1951,10 @@ def _not_served(
         if by_request
         else ("no series serves its data in them")
     )
-    partners = (beside if because.unit in ("paired", "divided") else None, form)
+    partners = (beside if because.unit == "paired" else None, form)
     why_not = engine or f"no series serves its data in {words}"
     if because.combined:
-        told = _told_apart(why_not, [unit], ratio=because.unit == "divided")
+        told = _told_apart(why_not, [unit])
     else:
         gap = f"{UNIT_REFUSED_REASON}{engine}" if engine else Gap.UNIT_NOT_AVAILABLE.value
         told = UnitRefused(cause=why_not, way_on=_DECLINE, gap=gap)
@@ -1871,6 +2107,20 @@ class _Moves:
     found: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     blocks: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
+    def rename(self, names: Mapping[str, str | None]) -> None:
+        """Hold what each requirement of `names` moved to under the name it maps to, and drop it
+        where that is `None`."""
+
+        def renamed[T](held: Mapping[str, T]) -> dict[str, T]:
+            return {
+                new: value
+                for name, value in held.items()
+                if (new := names.get(name, name)) is not None
+            }
+
+        self.moved, self.pins = renamed(self.moved), renamed(self.pins)
+        self.blocks = renamed(self.blocks)
+
     def source_of(self, read: _PlanRead) -> SelectedSource:
         return self.moved.get(read.requirement.id, read.source)
 
@@ -2001,7 +2251,8 @@ class _Target:
 
 def _targets(
     state: SessionState,
-    groups: Sequence[Sequence[tuple[str, _PlanRead]]],
+    groups: Sequence[_Members],
+    divisions: Sequence[_Members],
     keyed: Mapping[str, _KeyUnit],
     *,
     choosing: bool,
@@ -2013,7 +2264,8 @@ def _targets(
     or whose own source's unit cannot be read (`_own_unit`), keeps its form
     and links no reads. In a component (`_components`) of two or more
     reads with a unit, holding one unit, every member is read in one form:
-    by ref where each is already in the unit by ref, so none moves;
+    by ref where each is already in the unit by one ref, so none moves (two sources can name
+    one unit by two refs, as `CurrencyUSD` and `USDollar`, which no operation pairs);
     otherwise by request, each not already read by request in the unit
     moving onto the series requesting it, a stated read included, into the
     unit it states. A component holding two units moves no read by form;
@@ -2033,7 +2285,7 @@ def _targets(
     operations read by request, else one moving in from another unit, else
     its nearest neighbour with a unit, which moves onto the request too."""
     neighbours: dict[str, list[str]] = {}
-    for group in groups:
+    for group in (*groups, *divisions):
         for _, read in group:
             near = neighbours.setdefault(read.requirement.id, [])
             near.extend(
@@ -2050,7 +2302,7 @@ def _targets(
                 unit_of[read.requirement.id] = (read, unit)
                 near = neighbours.get(read.requirement.id, ())
                 why = _Why("stated") if read.stated is not None else _key_why(entry, near)
-                why_of[read.requirement.id] = replace(why, combined=bool(near) or entry.divided)
+                why_of[read.requirement.id] = replace(why, combined=bool(near) or entry.share)
     own = {rid: _own_unit(state, read) for rid, (read, _) in unit_of.items()}
     # A read whose own source's unit cannot be read cannot be judged in or
     # out of its unit, so pricing settles no form for it or through it.
@@ -2075,7 +2327,9 @@ def _targets(
             for read, unit in held
         }
         formed.update(at)
-        if all(in_unit and not by_request for in_unit, by_request in at.values()):
+        refs = {read.source.unit_ref for read, _ in held}
+        by_ref = all(in_unit and not by_request for in_unit, by_request in at.values())
+        if by_ref and len(refs) == 1:
             continue
         # The members that make the component read by request: those read so,
         # then those moving in from another unit.
@@ -2110,12 +2364,12 @@ def _targets(
 
 def _key_why(entry: _KeyUnit, near: Sequence[str]) -> _Why:
     """Why an unstated read of `entry`'s part, combined by the plan's operations with the
-    requirements `near`, is read in the part's unit: a division reads both amounts in it;
+    requirements `near`, is read in the part's unit: only shares read it;
     the conversation holds the part in it; the plan states it on a read of the part
     elsewhere; an operation combines the read with another part's; or the plan reads its
     amounts of money in it (`_plan_basis`)."""
-    if entry.divided:
-        return _Why("divided", beside=entry.beside)
+    if entry.share:
+        return _Why("share")
     if entry.held == entry.unit:
         return _Why("decided")
     own = {read.requirement.id for read in entry.reads}
@@ -2133,38 +2387,56 @@ async def _read_in_units(
     surface: ToolSurface,
     *,
     choosing: bool,
+    ratios: Collection[str] = (),
+    shares: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, _KeyUnit], _Moves] | UnitNotServed:
     """Each key of `reads` with the unit it is read in (`_solved`) and the reads moved to
     the series serving them in it, or the refusal of the first that cannot be. Search alone
     knows whether it serves a part in a unit, or deflates two parts by the same prices
     (`_priced_apart`), so a unit refused for a part is barred for it and the plan is settled
-    again with the next one."""
+    again with the next one. `ratios` are the plan's ratios of money (`_money_ratios`), whose
+    amounts are read in one unit, and `shares` the requirements only shares and these read.
+    Where one of them has no current prices, it and those its share pairs it with are settled
+    as other amounts are."""
     currencies = held_currency_offers(state)
     operations = {operation.id: operation for operation in translation.operations}
-    combined, divided = unit_groups(operations), quotient_sides(operations)
+    combined = unit_groups(operations)
+    divided = [
+        top | bottom
+        for ratio, (top, bottom) in quotient_sides(operations).items()
+        if ratio in ratios
+    ]
+    money = {read.requirement.id for read in reads if _of_money(read)}
+    joined = [
+        money_read(operations, operation.id, money=money)
+        for operation in operations.values()
+        if isinstance(operation, JoinOperation)
+    ]
     origins = windowed_origins(state)
     pins = {read.requirement.source_spec_id for read in reads} - {None}
     stated = {origins.get(pin, pin) for pin in pins}
     barred: _Barred = {}
     while True:
-        keyed = _key_units(state, reads)
+        keyed = _key_units(state, reads, prices_asked(state), shares=shares)
         if isinstance(keyed, UnitNotServed):
             return keyed
-        groups, divisions = _groups(combined, keyed), _divisions(divided, keyed)
+        groups, divisions = _groups(combined, keyed), _groups(divided, keyed)
+        together = [*groups, *divisions]
         apart = _solved(
-            divisions,
-            groups,
+            together,
             keyed,
             barred,
+            tables=_groups(joined, keyed),
             choosing=choosing,
             currencies=currencies,
             last=last_money(state),
+            named=prices_asked(state),
         )
         if apart is not None:
             return apart
         moves = _Moves(stated)
-        refused = await _moved(state, groups, keyed, moves, surface, choosing=choosing)
-        refused = refused or _priced_apart(divisions, groups, keyed, moves)
+        refused = await _moved(state, groups, divisions, keyed, moves, surface, choosing=choosing)
+        refused = refused or _priced_apart(together, keyed, moves)
         if refused is None:
             return keyed, moves
         key, unit = next(
@@ -2175,6 +2447,11 @@ async def _read_in_units(
         )
         if refused.retryable or refused.not_issued or unit is None:
             return refused
+        if keyed[key].share:
+            grouped = [{k for k, _ in group} for group in together]
+            (keys,) = [each for each in _joined_keys([*grouped, {key}]) if key in each]
+            shares -= {read.requirement.id for each in keys for read in keyed[each].reads}
+            continue
         pair = (key, unit.model_dump_json())
         if pair in barred:
             return refused
@@ -2198,14 +2475,13 @@ def drafted_units(
     reads: Sequence[DraftedRead],
     *,
     combined: Sequence[Container[str]] = (),
-    divided: Sequence[tuple[Container[str], Container[str]]] = (),
+    tabled: Sequence[Container[str]] = (),
     editing: Plan | None = None,
 ) -> dict[str, tuple[UnitChoice, str | None]]:
     """The unit a plan over `reads` settles each in before Search is asked, by step id, as
     `price_plan_reads` settles them (`_solved`), with Search's words for it where the dataset is
     served in it, which name whose prices deflated it (`unit_label`). `combined` holds the
-    reads each operation holds to one unit, `divided` those on each side of a ratio, and
-    `editing` is the plan a draft edits. None for a read of no money, or for any where the
+    reads each operation holds to one unit, `tabled` those each join sets side by side, and `editing` is the plan a draft edits. None for a read of no money, or for any where the
     plan is refused."""
     held = {
         **cast("Mapping[str, Any]", state),
@@ -2232,17 +2508,18 @@ def drafted_units(
         drafted.append(
             _PlanRead(requirement, read.source, part_unit(view, part, _READABLE), read.picked)
         )
-    keyed = _key_units(view, drafted)
+    keyed = _key_units(view, drafted, prices_asked(view))
     if isinstance(keyed, UnitNotServed):
         return {}
     refused = _solved(
-        _divisions(divided, keyed),
         _groups(combined, keyed),
         keyed,
         {},
+        tables=_groups(tabled, keyed),
         choosing=may_record(view, decides=True),
         currencies=held_currency_offers(view),
         last=last_money(view),
+        named=prices_asked(view),
     )
     if refused is not None:
         return {}
@@ -2259,6 +2536,7 @@ def drafted_units(
 async def _moved(
     state: SessionState,
     groups: Sequence[_Members],
+    divisions: Sequence[_Members],
     keyed: Mapping[str, _KeyUnit],
     moves: _Moves,
     surface: ToolSurface,
@@ -2267,7 +2545,7 @@ async def _moved(
 ) -> UnitNotServed | None:
     """Move the reads of `keyed` to their units on `moves`, or the refusal of the first
     that cannot be."""
-    targets = _targets(state, groups, keyed, choosing=choosing)
+    targets = _targets(state, groups, divisions, keyed, choosing=choosing)
     for entry in keyed.values():
         for read in entry.reads:
             if (target := targets.get(read.requirement.id)) is None:
@@ -2276,6 +2554,96 @@ async def _moved(
             if isinstance(served, UnitNotServed):
                 return served
     return None
+
+
+def _of_money(read: _PlanRead) -> bool:
+    """Whether `read` is an amount of money, in a unit its requirement states or its own."""
+    return read.stated is not None or _searched([read]) is not None
+
+
+def _money_ratios(translation: Translation, reads: Sequence[_PlanRead]) -> frozenset[str]:
+    """The ratios of `translation` that divide money by money, which follow the rule of a
+    share. One of money per person, or per any other count, does not, and neither does one of the
+    same parts on both sides, as aid in one year over the same aid in another: that is a change
+    over time."""
+    parts = {read.requirement.id: read.part.key for read in reads if _of_money(read)}
+    operations = {operation.id: operation for operation in translation.operations}
+    ratios = set()
+    for ratio, sides in quotient_sides(operations).items():
+        top, bottom = ({parts[each] for each in side if each in parts} for side in sides)
+        if top and bottom and top != bottom:
+            ratios.add(ratio)
+    return frozenset(ratios)
+
+
+def _split_for_shares(plan: Plan, reads: Sequence[_PlanRead], ratios: Collection[str]) -> Plan:
+    """`plan` with each amount of money among `reads` that a share, or one of `ratios`, and
+    something else both read copied for the share (`with_share_copies`)."""
+    return with_share_copies(
+        plan,
+        [read.requirement.id for read in reads if _of_money(read)],
+        [MoneyShare(requirement_id=ratio, in_current=True) for ratio in sorted(ratios)],
+    )
+
+
+def _money_shares(
+    split: Plan, money: Collection[str], keyed: Mapping[str, _KeyUnit]
+) -> list[MoneyShare]:
+    """Each share and ratio of money in `split`, whose amounts are among `money`, with whether
+    `keyed` settled all of these in current prices for it."""
+    by_id = {requirement.id: requirement for requirement in split.evidence_requirements}
+    in_current = {
+        read.requirement.id for entry in keyed.values() if entry.share for read in entry.reads
+    }
+    return [
+        MoneyShare(requirement_id=share, in_current=amounts <= in_current)
+        for share in by_id
+        if share in share_ids(split) and (amounts := dataset_roots(by_id, share) & set(money))
+    ]
+
+
+def _translated(
+    plan: Plan, translation: Translation, discovered: Mapping[str, SelectedSource]
+) -> Translation:
+    """`translation`, or that of `plan` where it holds copies for its shares, each reading the
+    source `discovered` for the requirement it copies."""
+    if not plan.share_copies:
+        return translation
+    origins = {copy.copy_id: copy.origin_id for copy in plan.share_copies}
+    return build_translation(
+        plan,
+        {
+            requirement.id: discovered[origins.get(requirement.id, requirement.id)].spec_id
+            for requirement in plan.evidence_requirements
+            if isinstance(requirement, DatasetRequirement)
+        },
+    )
+
+
+def _named_by_origin(refused: UnitNotServed, copies: Mapping[str, str]) -> UnitNotServed:
+    """`refused` naming each of `copies` by the requirement it copies, the one the planner
+    wrote."""
+    partners = (copies.get(partner, partner) for partner in refused.partners)
+    requirement_id = copies.get(refused.requirement_id, refused.requirement_id)
+    told = refused.told
+    return replace(
+        refused,
+        requirement_id=requirement_id,
+        reason=authored_text(refused.reason, copies),
+        partners=tuple(dict.fromkeys(p for p in partners if p != requirement_id)),
+        told=told
+        and type(told).model_validate(authored_words(told.model_dump(mode="json"), copies)),
+    )
+
+
+def _priced_twice(keyed: Mapping[str, _KeyUnit], copies: Mapping[str, str]) -> set[str]:
+    """The requirements `copies` maps a copy to that are read in another unit than it."""
+    unit_of = {
+        read.requirement.id: read.stated or entry.unit or entry.searched
+        for entry in keyed.values()
+        for read in entry.reads
+    }
+    return {origin for copy, origin in copies.items() if unit_of[copy] != unit_of[origin]}
 
 
 async def price_plan_reads(
@@ -2296,12 +2664,19 @@ async def price_plan_reads(
     latest decided first; else the one the last turn that showed money used, where every
     amount offers it; else, as a fetch chooses, constant prices over several years and
     current prices over one. Three things leave it (`_solved`).
-    Money divided by money is read in the unit the user chose for either amount, else the
-    one the conversation holds both in where their deflators match, else current prices.
     Amounts compared or added that cannot all be read in the plan's unit are read in current
     prices. An amount nothing combines that cannot be read in it keeps its own, or is read in
-    current prices where that is not served either. A requirement stating a unit keeps it, and a unit the user chose for a part gives way to
+    current prices where that is not served either. Amounts a join shows side by side in one
+    table that would be in different prices are read in current prices too, where each is served
+    in them and the user chose constant prices for none. A requirement stating a unit keeps it, and a unit the user chose for a part gives way to
     no other: the plan is referred back where it cannot be served.
+
+    A share, or a ratio of two amounts of money (`_money_ratios`), is worked out in current
+    prices (`harness.plan.model.plan.Plan.money_shares`), whatever unit the user, the
+    conversation, or the
+    plan gives its amounts. An amount the plan also shows, or calculates from otherwise, is
+    copied for the share (`harness.plan.model.plan.Plan.share_copies`) where the two are read
+    in different units.
 
     Reads are grouped by part key, a part is read in one unit, and each part undecided
     before the plan records the unit it was read in (`_record`), so a later read of it shows
@@ -2328,10 +2703,39 @@ async def price_plan_reads(
         if isinstance(requirement, DatasetRequirement) and requirement.id in discovered
     ]
     choosing = may_record(state, decides=True)
-    settled = await _read_in_units(state, reads, translation, surface, choosing=choosing)
+    ratios = _money_ratios(translation, reads)
+    split = _split_for_shares(plan, reads, ratios)
+    by_id = {read.requirement.id: read for read in reads}
+    copies = {
+        copy.copy_id: copy.origin_id for copy in split.share_copies if copy.origin_id in by_id
+    }
+    reads += [
+        replace(by_id[origin], requirement=cast("DatasetRequirement", split.requirement(copy)))
+        for copy, origin in copies.items()
+    ]
+    money = {read.requirement.id for read in reads if _of_money(read)}
+    settled = await _read_in_units(
+        state,
+        reads,
+        _translated(split, translation, discovered),
+        surface,
+        choosing=choosing,
+        ratios=ratios,
+        shares=read_by_shares(split) & money,
+    )
     if isinstance(settled, UnitNotServed):
-        return settled
+        return _named_by_origin(settled, copies)
     keyed, moves = settled
+    plan = with_share_copies(plan, _priced_twice(keyed, copies), _money_shares(split, money, keyed))
+    if copies:
+        kept = {copy.origin_id: copy.copy_id for copy in plan.share_copies}
+        moves.rename({copy: kept.get(origin) for copy, origin in copies.items()})
+        translation = _translated(plan, translation, discovered)
+        discovered = {
+            **discovered,
+            **{copy: discovered[origin] for origin, copy in kept.items() if origin in by_id},
+        }
+    of_amounts = {key: entry for key, entry in keyed.items() if not entry.share}
     currencies = held_currency_offers(state)
     decisions: dict[str, dict[str, Any]] = {}
     for key, entry in keyed.items():
@@ -2354,8 +2758,11 @@ async def price_plan_reads(
         tuple(moves.series),
         moves.found,
         _repriced(keyed, currencies),
-        {key: (entry.keys, entry.decision) for key, entry in keyed.items()},
-        {key: tuple(read.requirement.id for read in entry.reads) for key, entry in keyed.items()},
+        {key: (entry.keys, entry.on_record) for key, entry in of_amounts.items()},
+        {
+            key: tuple(read.requirement.id for read in entry.reads)
+            for key, entry in of_amounts.items()
+        },
     )
 
 
@@ -2586,7 +2993,8 @@ async def serve_part(
     its key was resolved by, which may be one on record where the caller
     holds none.
 
-    - `user` or `default`: the unit decided, on every read of the part. A
+    - `user` or `default`: the unit decided, on every read of the part, a pick older than
+      other prices the user named replaced by those first (`_take_the_newest_words`). A
       block, or a scope naming the unit, in it is read as asked; another
       scope unit refuses `unit_not_served`; else the part is read through
       the series in that unit, or refused `unit_not_served` when none
@@ -2616,6 +3024,8 @@ async def serve_part(
     """
     scope = gate_scope(args)
     held = part_unit(state, PartRead(part, block=block, scope=scope), surface)
+    if decides and _take_the_newest_words(state, held):
+        held = part_unit(state, PartRead(part, block=block, scope=scope), surface)
     # The block the part's key and verdict were read by is the one it is read by.
     block = held.part.block
     identity = held.part.key
@@ -2779,7 +3189,7 @@ async def serve_part(
 
     async def first(verdict: AsSearched | Open) -> Gated:
         named = _names_unit(scope)
-        unit = None if named else _fetch_unit(state, held)
+        unit = None if named else _fetch_unit(state, held, prices_asked(state))
         if unit is None or not block or unit == served_unit(block):
             written = (
                 decided(unit, source="default")

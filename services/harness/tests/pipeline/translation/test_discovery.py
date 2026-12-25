@@ -93,6 +93,7 @@ from harness.plan.model.requirements import (
     Entity,
     EvidenceRequirement,
     FirstYear,
+    SearchUnit,
     ShareOfRequirement,
     Unit,
 )
@@ -135,6 +136,7 @@ from harness.plan.terms.workflow import (
     BoundEntity,
     OpenEntityAxis,
     ResolvedEntity,
+    ResolvedGroup,
     SelectedSource,
 )
 from testkit import identity_v2
@@ -269,6 +271,24 @@ async def test_a_named_source_reaches_search_as_an_included_source_and_moves_the
     (call,) = search_calls
     assert call["parts"][0]["sources"] == [{"text": "IDS"}]
     assert requirement_revision(named) != requirement_revision(requirement())
+
+
+async def test_a_unit_only_searched_in_goes_to_search_and_tells_its_search_apart(
+    surface: ParentSurface,
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    search_calls: list[dict[str, Any]],
+    context_holding: ContextHolding,
+) -> None:
+    searched = requirement(unit=None, search_unit=SearchUnit(currency="EUR", prices="current"))
+    context = context_holding(draft(evidence_requirements=[searched, derived_requirement()]))
+
+    await _discover(surface, context)
+
+    (call,) = search_calls
+    assert call["parts"][0]["unit"] == "current EUR"
+    assert requirement_revision(searched) != requirement_revision(requirement(unit=None))
 
 
 async def test_an_open_period_reaches_search_from_its_first_year_on(
@@ -4675,7 +4695,15 @@ def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
         ),
         labels={served: label},
     )
-    [reading] = answer.readings(Unit(currency="USD", prices="constant", base_year=2024))
+    requirement = DatasetRequirement(
+        id="oda",
+        decision_ids=["measure"],
+        measure="net ODA",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2015, end=2024),
+        unit=Unit(currency="USD", prices="constant", base_year=2024),
+    )
+    [reading] = answer.readings(requirement)
     assert reading["label"] == expected
 
 
@@ -4705,3 +4733,31 @@ def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
     recorded = log.recorded_definition(spec_id)
     assert recorded is not None and recorded.identity == definition
     assert log.recorded_definition(SPEC_OTHER) is None
+
+
+def test_a_stored_log_naming_the_places_a_total_holds_still_loads() -> None:
+    """A log can hold a record of tool `outsiders` and a set stating `inside` and
+    `outside`, which no call writes."""
+    source = SelectedSource(
+        spec_id="spec_" + "a" * 32,
+        sentence="ODA to Africa",
+        has_data=True,
+        groups=(
+            ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica"),
+        ),
+    )
+    record = DiscoveryRecord(
+        revision="r",
+        tool="search",
+        requirement_id="aid",
+        requirement_key="aid",
+        spec_ids=(source.spec_id,),
+    )
+    stored = DiscoveryLog().with_record(record, (source,)).model_dump(mode="json")
+    stored["records"][0]["tool"] = "outsiders"
+    stored["sources"]["aid"][source.spec_id]["groups"][0] |= {
+        "inside": ["country/KEN"],
+        "outside": ["country/IND"],
+    }
+
+    assert DiscoveryLog.model_validate(stored).model_dump(mode="json") == stored

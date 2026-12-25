@@ -67,6 +67,7 @@ from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin
 from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
@@ -232,6 +233,27 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
 
 
 # --- what migration keeps --------------------------------------------------------
+
+
+def test_a_stored_plan_submits_the_requirements_it_was_approved_with() -> None:
+    """A share is worked out in current prices, and one whose amounts were approved and read in
+    constant prices stays the work its run was admitted as."""
+    moved = []
+    for entry in _CORPUS:
+        plan = Plan.model_validate(entry["plan"])
+        approved = plan.approve(at=datetime(2026, 11, 30, tzinfo=UTC))
+        work = approved_work(approved, approver=_PRINCIPAL, conversation_id=_CONVERSATION)
+        assert isinstance(work, ApprovedWork)
+        stated = tuple(
+            requirement
+            for requirement in approved.evidence_requirements
+            if isinstance(requirement, DatasetRequirement)
+        )
+        if work.submission.requirements != stated:
+            moved.append(entry["id"])
+
+    assert _CORPUS
+    assert moved == []
 
 
 def test_a_captured_plan_keeps_its_legacy_revision() -> None:

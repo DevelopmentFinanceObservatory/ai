@@ -1293,10 +1293,11 @@ _ALONE = {"id": "alone", "op": "aggregate", "of": "all", "ask": [1]}
         ({}, [], "2015 to 2023"),
         ({"from": "2015", "to": "2022"}, [], "2015 to 2022"),
         ({"from": "2016", "to": "latest"}, [], "2016 to 2023"),
+        ({"from": "2022", "to": "2022"}, [], "(2022)"),
         ({"ask": [1]}, [], "2015 to 2023"),
         ({}, [_ALONE], "2015 to 2023"),
     ],
-    ids=["no-years", "own-years", "own-first-year", "answers-an-ask", "read-alone-too"],
+    ids=["no-years", "own-years", "own-first-year", "one-year", "answers-an-ask", "read-alone-too"],
 )
 def test_a_read_beside_one_of_the_latest_years_is_offered_their_count(
     years: dict[str, Any], extra: list[dict[str, Any]], held: str, opened: bool
@@ -2508,6 +2509,39 @@ def test_a_read_that_differs_in_several_fields_hears_of_each_at_once(
     assert [p["code"] for p in found] == [f"{name}_not_in_reading" for name in stated]
 
 
+@pytest.mark.parametrize("how", ["share", "ratio"])
+@pytest.mark.parametrize("shown", [False, True], ids=["for-the-share", "shown-beside-it"])
+def test_a_constant_unit_stated_on_a_read_only_a_share_uses_asks_for_no_other_series(
+    shown: bool, how: str
+) -> None:
+    readings = _named_oda_readings()
+    oda = readings.readings[_ODA["spec"]]
+    whole = dataclasses.replace(oda, spec_id=f"spec_{'1' * 32}")
+    current = (UnitChoice.model_validate(_CURRENT.model_dump(mode="json")), None)
+    readings = dataclasses.replace(
+        readings,
+        readings={r.spec_id: r for r in (oda, whole)},
+        plan_units=lambda *_: {_ODA["id"]: current, "whole": current},
+    )
+    steps = [
+        {**_ODA, "unit": _CONSTANT.model_dump(), **({"ask": [1]} if shown else {})},
+        {**_ODA, "id": "whole", "spec": whole.spec_id},
+        {
+            "id": "share",
+            "op": "share_of",
+            "of": _ODA["id"],
+            "per": "whole",
+            "how": how,
+            "ask": [0],
+        },
+    ]
+
+    found, settled, _ = lower_settling(Draft.model_validate({"steps": steps}), readings)
+
+    codes = [p["code"] for p in (found if isinstance(found, list) else settled)]
+    assert ("unit_not_in_reading" in codes) is shown, codes
+
+
 @pytest.mark.parametrize(
     ("other", "words", "taken"),
     [
@@ -3163,6 +3197,8 @@ _US, _UK = Party(name="United States", role="donor"), Party(name="United Kingdom
 _KENYA, _ETHIOPIA, _GHANA = (
     Party(name=name, role="recipient") for name in ("Kenya", "Ethiopia", "Ghana")
 )
+_TWO_OF_US = (_US, _KENYA, _ETHIOPIA)
+_TWO_PLACES = (Party(name="Kenya"), Party(name="Ethiopia"))
 
 
 @pytest.mark.parametrize(
@@ -3287,7 +3323,7 @@ def _two_sides(window: tuple[int, int], *asks: Ask, whole_across: tuple[str, ...
 @pytest.mark.parametrize(
     ("window", "across_years", "after", "axis"),
     [
-        ((2015, 2022), True, None, None),
+        ((2015, 2022), True, None, "recipient"),
         ((2015, 2022), True, {"op": "top_n", "by": "recipient", "n": 1}, None),
         ((2015, 2022), False, {"op": "top_n", "by": "recipient", "n": 1}, None),
         ((2022, 2022), False, {"op": "top_n", "by": "recipient", "n": 1}, "recipient"),
@@ -3296,7 +3332,7 @@ def _two_sides(window: tuple[int, int], *asks: Ask, whole_across: tuple[str, ...
         ((2022, 2022), True, None, "recipient"),
     ],
     ids=[
-        "years-added",
+        "totals-over-years",
         "ranked-over-marked-years",
         "ranked-over-years",
         "ranked-in-one-year",
@@ -3322,33 +3358,45 @@ def test_a_share_that_would_be_added_up_takes_no_key(
 
 
 @pytest.mark.parametrize(
-    "steps",
+    ("steps", "codes"),
     [
-        [
-            {"id": "total", "op": "aggregate", "of": "part"},
-            {"id": "whole", "op": "aggregate", "of": "all"},
-            {"id": "share", "op": "share_of", "of": "total", "per": "whole", "how": "share"}
-            | {"ask": [0]},
-        ],
-        [
-            {"id": "total", "op": "aggregate", "of": "part"},
-            {"id": "kept", "op": "filter", "of": "total", "keep": [">0"], "ask": [0]},
-        ],
-        [
-            {"id": "total", "op": "aggregate", "of": "part", "how": "mean"},
-            {"id": "whole", "op": "aggregate", "of": "all"},
-            {"id": "share", "op": "share_of", "of": "total", "per": "whole", "how": "share"},
-            {"id": "later", "op": "change_over", "of": "share", "ask": [0]},
-        ],
-        [
-            {"id": "share", "op": "share_of", "of": "part", "per": "all", "how": "share"},
-            {"id": "total", "op": "aggregate", "of": "share", "ask": [0]},
-        ],
+        (
+            [
+                {"id": "total", "op": "aggregate", "of": "part"},
+                {"id": "whole", "op": "aggregate", "of": "all"},
+                {"id": "share", "op": "share_of", "of": "total", "per": "whole", "how": "share"}
+                | {"ask": [0]},
+            ],
+            {"years_unknown"},
+        ),
+        (
+            [
+                {"id": "total", "op": "aggregate", "of": "part"},
+                {"id": "kept", "op": "filter", "of": "total", "keep": [">0"], "ask": [0]},
+            ],
+            {"years_unknown"},
+        ),
+        (
+            [
+                {"id": "total", "op": "aggregate", "of": "part", "how": "mean"},
+                {"id": "whole", "op": "aggregate", "of": "all"},
+                {"id": "share", "op": "share_of", "of": "total", "per": "whole", "how": "share"},
+                {"id": "later", "op": "change_over", "of": "share", "ask": [0]},
+            ],
+            {"years_unknown"},
+        ),
+        (
+            [
+                {"id": "share", "op": "share_of", "of": "part", "per": "all", "how": "share"},
+                {"id": "total", "op": "aggregate", "of": "share", "ask": [0]},
+            ],
+            {"years_unknown", "shares_not_summed"},
+        ),
     ],
     ids=["share-of-the-total", "filter-of-the-total", "share-of-an-average", "total-of-a-share"],
 )
 def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
-    steps: list[dict[str, Any]],
+    steps: list[dict[str, Any]], codes: set[str]
 ) -> None:
     """A total a change reads stays one figure where keeping its years would leave yearly
     shares to add up, a figure per year for an ask across them, or a share of an average,
@@ -3360,7 +3408,7 @@ def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
     with pytest.raises(DraftError) as raised:
         lower(draft, _two_sides((2015, 2022), *asks))
 
-    assert {p.code for p in raised.value.problems} == {"years_unknown"}
+    assert {p.code for p in raised.value.problems} == codes
 
 
 @pytest.mark.parametrize(
@@ -4394,6 +4442,287 @@ def test_the_note_on_summed_years_survives_a_plan_read_back(last: int | None) ->
 
     assert projected.steps == draft.steps
     assert lower(projected, readings) == lowered
+
+
+def _kenya_and_total() -> Readings:
+    """US aid to Kenya and US aid in total, for an ask put to one figure over the years."""
+    donor = Party(name="United States", role="donor")
+    kenya = Party(name="Kenya", role="recipient")
+    return Readings(
+        question="q",
+        asks=(Ask(text="Kenya's share of US aid", across_years=True),),
+        readings={
+            _SPEC: Reading(
+                spec_id=_SPEC, text="Aid to Kenya", window=(2018, 2022), parties=(donor, kenya)
+            ),
+            _WORLD_SPEC: Reading(
+                spec_id=_WORLD_SPEC, text="Aid", window=(2018, 2022), parties=(donor,)
+            ),
+        },
+    )
+
+
+_AID_TO_KENYA = {"id": "kenya", "op": "read", "spec": _SPEC}
+_ALL_AID = {"id": "all", "op": "read", "spec": _WORLD_SPEC}
+_OVER_YEARS = {"id": "summed", "op": "aggregate", "of": "kenya", "over": "years"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "whole_of"),
+    [
+        ([_AID_TO_KENYA, {"op": "share_of_total", "of": "kenya", "over": "recipient"}], True),
+        (
+            [
+                _AID_TO_KENYA | {"last": 3},
+                {"op": "share_of_total", "of": "kenya", "over": "recipient"},
+            ],
+            True,
+        ),
+        (
+            [
+                _AID_TO_KENYA,
+                _OVER_YEARS,
+                {"op": "share_of_total", "of": "summed", "over": "recipient"},
+            ],
+            True,
+        ),
+        (
+            [
+                _AID_TO_KENYA,
+                _ALL_AID,
+                {"op": "share_of", "of": "kenya", "per": "all", "how": "share"},
+            ],
+            False,
+        ),
+    ],
+    ids=["of-the-total", "latest-years", "of-a-summed-read", "of-another-read"],
+)
+def test_a_share_over_years_divides_the_totals_of_its_sides(
+    steps: list[dict[str, Any]], whole_of: bool
+) -> None:
+    """The whole of a part is Search's own total of it, over the same years. The plan reads back
+    as a draft that lowers to it again."""
+    readings = _kenya_and_total()
+    draft = Draft.model_validate({"steps": [*steps[:-1], steps[-1] | {"id": "share", "ask": [0]}]})
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    share = by_id["share"]
+    part, whole = (by_id[share[side]["input_id"]] for side in ("numerator", "denominator"))
+    assert [(r["kind"], r["reduction"], r["group_by"]) for r in (part, whole)] == [
+        ("aggregate", "sum", [])
+    ] * 2
+    read = by_id[whole["input_id"]]
+    while read["kind"] == "filter":
+        read = by_id[read["input_id"]]
+    assert read.get("whole_of") == ({"part": "kenya", "axis": "recipient"} if whole_of else None)
+    assert lowered.answered == ({"ask": 0, "outputs": ["share"]},)
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
+def _named_sides(part: tuple[Party, ...], whole: tuple[Party, ...]) -> Readings:
+    """An ask across years, with `_PART` and `_ALL` naming the parties of each side."""
+    return Readings(
+        question="q",
+        asks=(Ask(text="share", across_years=True),),
+        readings={
+            read["spec"]: Reading(
+                spec_id=read["spec"], text=read["id"], window=(2018, 2022), parties=parties
+            )
+            for read, parties in ((_PART, part), (_ALL, whole))
+        },
+    )
+
+
+def _share_draft(
+    share: dict[str, Any], *, per: bool, totalled: tuple[str, ...], over: dict[str, str]
+) -> Draft:
+    """`share` of `_PART`, and of `_ALL` where `per`, each side `totalled` by the draft first."""
+    sides = {"of": _PART, **({"per": _ALL} if per else {})}
+    totals = {
+        side: {"id": f"{read['id']}_sum", "op": "aggregate", "of": read["id"], **over}
+        for side, read in sides.items()
+        if side in totalled
+    }
+    reads = {side: step["id"] for side, step in (sides | totals).items()}
+    steps = [*sides.values(), *totals.values(), {"id": "share", **share, **reads, "ask": [0]}]
+    return Draft.model_validate({"steps": steps})
+
+
+@pytest.mark.parametrize(
+    ("totalled", "over"),
+    [
+        ((), {}),
+        (("of", "per"), {"over": "years"}),
+        (("of", "per"), {}),
+        (("per",), {"over": "years"}),
+    ],
+    ids=["by-the-server", "by-the-draft", "by-the-draft-unsaid", "whole-by-the-draft"],
+)
+@pytest.mark.parametrize(
+    ("share", "part", "whole", "scope"),
+    [
+        ({"op": "share_of_total", "over": "recipient"}, _TWO_OF_US, (), "pooled"),
+        ({"op": "share_of_total", "over": "donor"}, _TWO_OF_US, (), "per_axis"),
+        ({"op": "share_of", "how": "share"}, _TWO_OF_US, (_US,), "pooled"),
+        ({"op": "share_of", "how": "share", "over": "recipient"}, _TWO_OF_US, (_US,), "pooled"),
+        ({"op": "share_of", "how": "share"}, _TWO_OF_US, _TWO_OF_US[1:], "per_axis"),
+        ({"op": "share_of", "how": "share"}, _TWO_PLACES, _TWO_PLACES, "per_axis"),
+        ({"op": "share_of", "how": "share", "over": "recipient"}, *[_TWO_OF_US[1:]] * 2, None),
+    ],
+    ids=[
+        "of-one-whole",
+        "of-its-whole",
+        "of-one-read",
+        "of-one-read-over-them",
+        "of-its-read",
+        "of-its-read-in-no-role",
+        "together",
+    ],
+)
+def test_each_party_named_has_its_own_share_over_years(
+    share: dict[str, Any],
+    part: tuple[Party, ...],
+    whole: tuple[Party, ...],
+    scope: str | None,
+    totalled: tuple[str, ...],
+    over: dict[str, str],
+) -> None:
+    readings = _named_sides(part, whole)
+
+    lowered = lower(_share_draft(share, per=bool(whole), totalled=totalled, over=over), readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    made = by_id["share"]
+    groups = [by_id[made[side]["input_id"]]["group_by"] for side in ("numerator", "denominator")]
+    axis = scope and (part[-1].role or "country")
+    assert (made.get("axis"), made.get("denominator_scope")) == (axis, scope)
+    assert groups == [["entity"] if scope else [], ["entity"] if scope == "per_axis" else []]
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
+@pytest.mark.parametrize(
+    ("share", "whole"),
+    [({"op": "share_of_total", "over": "recipient"}, ()), ({"op": "share_of"}, (_US,))],
+    ids=["of-the-whole", "of-a-read"],
+)
+@pytest.mark.parametrize("over", [{"over": "years"}, {}], ids=["over-years", "years-unsaid"])
+def test_parties_added_by_no_side_have_one_share_together(
+    share: dict[str, Any], whole: tuple[Party, ...], over: dict[str, str]
+) -> None:
+    readings = _named_sides(_TWO_OF_US, whole)
+    how = {"how": "share"} if whole else {}
+    draft = _share_draft(share | how, per=bool(whole), totalled=("of",), over={"by": "none"} | over)
+
+    lowered = lower(draft, readings)
+
+    by_id = {r["id"]: r for r in lowered.evidence_requirements}
+    made = by_id["share"]
+    assert made.get("axis") is None
+    assert [by_id[made[side]["input_id"]]["group_by"] for side in ("numerator", "denominator")] == [
+        [],
+        [],
+    ]
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
+@pytest.mark.parametrize("totalled", [(), ("of", "per")], ids=["by-the-server", "by-the-draft"])
+@pytest.mark.parametrize(
+    ("part", "whole"),
+    [((_US, _UK, _KENYA, _ETHIOPIA), (_KENYA, _ETHIOPIA)), (_TWO_OF_US, _TWO_PLACES)],
+    ids=["two-donors-by-two-recipients", "places-in-another-role"],
+)
+def test_a_share_over_years_keeps_one_role_apart(
+    part: tuple[Party, ...], whole: tuple[Party, ...], totalled: tuple[str, ...]
+) -> None:
+    share = {"op": "share_of", "how": "share"}
+    draft = _share_draft(share, per=True, totalled=totalled, over={"over": "years"})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _named_sides(part, whole))
+
+    assert [(p.step, p.code) for p in raised.value.problems] == [("share", "shares_not_summed")]
+
+
+def test_a_share_of_the_whole_takes_no_total_by_sector() -> None:
+    total = {"id": "sectors", "op": "aggregate", "of": "kenya", "by": "sector", "over": "years"}
+    share = {"id": "share", "op": "share_of_total", "of": "sectors", "over": "recipient"}
+    draft = Draft.model_validate({"steps": [_AID_TO_KENYA, total, share | {"ask": [0]}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _kenya_and_total())
+
+    assert [(p.step, p.code) for p in raised.value.problems] == [("share", "whole_needs_read")]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        {"op": "aggregate", "of": "share", "over": "years"},
+        {"op": "filter", "of": "share", "keep": [">1"]},
+    ],
+    ids=["added", "summed-by-the-server"],
+)
+def test_yearly_shares_are_not_added_over_years(after: dict[str, Any]) -> None:
+    share = {"id": "share", "op": "share_of_total", "of": "kenya", "over": "recipient"}
+    draft = Draft.model_validate(
+        {"steps": [_AID_TO_KENYA, share, after | {"id": "sum", "ask": [0]}]}
+    )
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _kenya_and_total())
+
+    assert [(p.step, p.code) for p in raised.value.problems] == [("sum", "shares_not_summed")]
+
+
+@pytest.mark.parametrize("unit", ["Percent", "RelativeChange", "CurrencyUSD"])
+def test_yearly_rates_are_averaged_and_yearly_amounts_added(
+    source: Callable[..., SelectedSource], unit: str
+) -> None:
+    """A series published as a per cent, ranked, totalled, and put to one figure by the server."""
+    base = _across_years()
+    [spec] = base.readings
+    held = source(unit_ref=unit, unit_label=unit)
+    readings = dataclasses.replace(
+        base,
+        asks=base.asks * 3,
+        readings={spec: dataclasses.replace(base.readings[spec], source=held)},
+    )
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {**_DEBT, "spec": spec},
+                {"id": "total", "op": "aggregate", "of": "debt", "over": "years", "ask": [1]},
+                {"id": "top", "op": "top_n", "of": "debt", "by": "debtor", "ask": [2]},
+            ]
+        }
+    )
+
+    lowered = lower(draft, readings)
+
+    reductions = {r["id"]: r.get("reduction") for r in lowered.evidence_requirements}
+    how = "sum" if unit == "CurrencyUSD" else "mean"
+    assert reductions == {"debt": None, "total": how, "top": how, "debt_total": how}
+    again = lower(project(lowered, readings), readings)
+    assert again.evidence_requirements == lowered.evidence_requirements
+
+
+def test_a_ranking_of_yearly_shares_takes_their_mean() -> None:
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                _ODA,
+                {"id": "shares", "op": "share_of_total", "of": "oda", "over": "donor"},
+                {**_TOP, "of": "shares", "from": "2018", "to": "2022"},
+            ]
+        }
+    )
+
+    assert _requirement(lower(draft, _oda_readings()), "rank")["reduction"] == "mean"
 
 
 def test_a_country_filter_as_a_stored_plan_states_it_folds_into_its_read() -> None:

@@ -61,9 +61,10 @@ from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 from testkit.stub_transport import StubTransport, checked_body
-from testkit.v2_contract import dataset
+from testkit.v2_contract import check_body, dataset
 
 from ...support.pipeline.version_results import version_facts, version_result
+from ...support.years_with_data import contract_with_years_with_data, with_years_held
 
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
@@ -1193,14 +1194,40 @@ _FETCHED_2016_2024 = {"window": {"start": "2016", "end": "2024"}}
             {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2021"}},
             (2021, 2021, True),
         ),
+        (
+            {"type": "bar_chart", "select": {"stat_var": "dcid:Aid"}},
+            {"type": "bar_chart", "category_axis": {"mode": "entity", "period": "2021"}},
+            (2021, 2021, True),
+        ),
+        (
+            {"type": "bar_chart", "select": {"stat_var": "dcid:Aid"}},
+            {
+                "type": "bar_chart",
+                "category_axis": {"mode": "period", "window": {"start": "2016", "end": "2024"}},
+            },
+            (2016, 2024, None),
+        ),
         ({"type": "stat_card", "select": {"stat_var": "dcid:Aid"}}, {"type": "stat_card"}, None),
         (
             {"type": "line_chart", "select": {"stat_var": "dcid:Aid"}},
             {"type": "line_chart"},
             (2016, 2024, None),
         ),
+        (
+            {"type": "table", "select": {"destination": ["country/KEN", "country/UGA"]}},
+            {"type": "table"},
+            (2016, 2024, None),
+        ),
     ],
-    ids=["key-number", "bar-per-member", "key-number-period-unread", "line-chart"],
+    ids=[
+        "key-number",
+        "bar-per-listed-member",
+        "bar-per-unbound-member",
+        "bar-per-year",
+        "key-number-period-unread",
+        "line-chart",
+        "table",
+    ],
 )
 def test_a_card_showing_one_value_offers_the_year_it_draws(
     intent: dict[str, Any], drawn: dict[str, Any], window: tuple[int, int, bool | None] | None
@@ -1209,7 +1236,8 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
     one year, which its offer names as both bounds, read off the drawn
     payload, since the platform's fact summary states no window for it. One
     whose drawn year cannot be read offers no years. Other cards offer the
-    years their fact summary states."""
+    years their fact summary states. A change to a range is refused exactly
+    where the offer is of one year at a time."""
     block = _france_kenya_block()
     card = card_unit.encoded(
         card_unit.UnitCard(spec_id=block["spec_id"], args={}),
@@ -1225,6 +1253,182 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
     assert got == window
     if offered is not None and offered.single:
         assert offered.start_year == offered.end_year == card.drawn_year
+    if offer is not None:
+        change = WindowChange(kind="window", start_year=2016, end_year=2021)
+        moved = moves._window_move(card, None, offer, change)
+        one_year = ("change_not_offered", "This card shows one year at a time.")
+        assert (moved == one_year) is (offered is not None and offered.single is True)
+
+
+@pytest.mark.parametrize(
+    ("held", "intent", "window"),
+    [
+        pytest.param(
+            (2001, 2024, []), "line_chart", (2020, 2020, 2001, 2024, None, None), id="one-year-line"
+        ),
+        pytest.param(
+            (2001, 2024, []), "stat_card", (2020, 2020, 2001, 2024, None, True), id="key-number"
+        ),
+        pytest.param(
+            (2001, 2024, [2003, 2007]),
+            "line_chart",
+            (2020, 2020, 2001, 2024, [2003, 2007], None),
+            id="gap-years",
+        ),
+        pytest.param(
+            (2001, 2024, None),
+            "line_chart",
+            (2020, 2020, 2001, 2024, None, None),
+            id="gaps-unknown",
+        ),
+        pytest.param((2020, 2020, []), "line_chart", None, id="one-year-of-data"),
+        pytest.param(None, "line_chart", None, id="states-no-years-with-data"),
+    ],
+)
+def test_a_card_of_one_year_offers_the_years_its_series_hold(
+    held: tuple[int, int, list[int] | None] | None,
+    intent: str,
+    window: tuple[int, int, int, int, list[int] | None, bool | None] | None,
+) -> None:
+    """A part read over 2020 alone serves that year and states the years its series hold
+    data in, which are the ones its card can change to. One holding no other year, or
+    stating none, offers no years."""
+    part = described_part(_BASE, "Aid", years=(2020, 2020))
+    part["names"] = [_KENYA, _FRANCE]
+    if held is not None:
+        part = with_years_held(part, *held)
+    with contract_with_years_with_data():
+        check_body("Coverage", part["coverage"])
+    block = spec_block_view(part)
+    card = card_unit.encoded(
+        card_unit.UnitCard(spec_id=_BASE, args={}),
+        block,
+        intent={"type": intent, "select": {"stat_var": "dcid:Aid"}},
+        component={"payload": {"component": {"type": intent, "period": "2020"}}},
+    )
+
+    offer = changes.card_changes(
+        card, block, fact_summary={"window": {"start": "2020", "end": "2020"}}
+    )
+
+    offered = offer.window if offer is not None else None
+    assert (
+        offered
+        and (
+            offered.start_year,
+            offered.end_year,
+            offered.first_year,
+            offered.last_year,
+            offered.missing_years,
+            offered.single,
+        )
+    ) == window
+
+
+@pytest.mark.parametrize(
+    ("served", "last_held"),
+    [
+        pytest.param((1980, 2030), 2024, id="projections"),
+        pytest.param((1980, 2025), 2024, id="partial-last-year"),
+    ],
+)
+def test_a_narrowed_card_offers_the_years_its_dataset_serves_beyond_the_reported(
+    served: tuple[int, int], last_held: int
+) -> None:
+    """The years with data leave out the projected and partly reported ones, which the
+    dataset serves. A card of it narrowed to 2020 to 2024 offers them, and a change
+    outside the offer is refused with the span the offer names."""
+    part = with_years_held(described_part(_BASE, "Aid", years=served), 1980, last_held, [1988])
+    part["names"] = [_KENYA, _FRANCE]
+    block = spec_block_view(part)
+    card = card_unit.encoded(
+        card_unit.UnitCard(spec_id=_BASE, args={}),
+        block,
+        intent={"type": "line_chart", "select": {"stat_var": "dcid:Aid"}},
+        component={"payload": {"component": {"type": "line_chart"}}},
+    )
+    offer = changes.card_changes(
+        card, block, fact_summary={"window": {"start": "2020", "end": "2024"}}
+    )
+
+    assert offer is not None
+    assert offer.window is not None
+    assert (offer.window.first_year, offer.window.last_year) == served
+    assert offer.window.missing_years == [1988]
+
+    def moved(start: int, end: int) -> tuple[Any, str]:
+        change = WindowChange(kind="window", start_year=start, end_year=end)
+        return moves._window_move(card, None, offer, change)
+
+    edit, words = moved(2020, served[1])
+    assert isinstance(edit, DatasetEdit)
+    assert words == f"2020 to {served[1]}"
+    assert moved(1980, served[1] + 1) == (
+        "change_not_offered",
+        f"The data runs from {served[0]} to {served[1]}.",
+    )
+    assert moved(1988, 1988) == ("change_no_data", "The data holds no figures for 1988.")
+
+
+@pytest.mark.parametrize(
+    ("held", "served", "run", "years"),
+    [
+        pytest.param(
+            (1980, 2010, [1988]),
+            (2013, 2030),
+            None,
+            (1980, 2030, [1988, 2011, 2012]),
+            id="served-after-the-held",
+        ),
+        pytest.param(
+            (2013, 2024, []),
+            (2009, 2010),
+            None,
+            (2009, 2024, [2011, 2012]),
+            id="served-before-the-held",
+        ),
+        pytest.param((1980, 2010, []), (2011, 2030), None, (1980, 2030, []), id="touching"),
+        pytest.param(
+            (1980, 2024, [1988, 2022]),
+            (1980, 2024),
+            (2022, True),
+            (1980, 2024, [1988]),
+            id="partial-year-served",
+        ),
+        pytest.param(
+            (1980, 2024, [1988, 2022]),
+            (1980, 2024),
+            (2022, False),
+            (1980, 2024, [1988, 2022]),
+            id="partial-year-left-out",
+        ),
+    ],
+)
+def test_the_missing_years_are_those_neither_span_holds(
+    held: tuple[int, int, list[int]],
+    served: tuple[int, int],
+    run: tuple[int, bool] | None,
+    years: tuple[int, int, list[int]],
+) -> None:
+    """The years between two spans that do not touch hold nothing the part states. A
+    partly reported year is no year with data, so the gaps list it, and the part holds
+    figures for it where its read serves it."""
+    part = with_years_held(described_part(_BASE, "Aid", years=served), *held)
+    if run is not None:
+        partial, drawn = run
+        part["coverage"]["held_back_runs"] = [
+            {
+                "start_year": partial,
+                "end_year": partial,
+                "partial": True,
+                "served": drawn,
+                "source": "dc/base/Aid",
+            }
+        ]
+    with contract_with_years_with_data():
+        check_body("Coverage", part["coverage"])
+
+    assert changes.years_held(spec_block_view(part)) == years
 
 
 _PROJECTED = {"kind": "all", "include": ["projected"]}

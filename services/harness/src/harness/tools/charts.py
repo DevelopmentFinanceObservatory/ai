@@ -437,7 +437,8 @@ def _period_refusal(chart: Chart, view: Mapping[str, Any]) -> str | None:
         held = asked[1] >= start[0] and asked[0] <= end[1]
     if held:
         return None
-    return f"the frame holds {first} to {last}, and period is {chart.period}: name one it holds"
+    span = first if first == last else f"{first} to {last}"
+    return f"the frame holds {span}, and period is {chart.period}: name one it holds"
 
 
 def _card_identity(intent: Mapping[str, Any]) -> str:

@@ -92,9 +92,9 @@ class ResolvedGroup(StrictModel):
     role binds for a set read as its members, and for a bound total the parties it
     holds where Search lists them (DAC countries' total lists the DAC members), empty
     where it lists none.
-    `outside` and `inside` are the countries the graph shows a bound total does not hold
-    and holds, of those the plan's other sources name
-    (`harness.pipeline.translation.discovery.definitions.read_outsiders`).
+    `outside` and `inside` are on stored plans alone: the places a bound total does not
+    hold and holds, of those the plan's other sources name. Nothing fills or reads them,
+    and they stay declared so that such a plan loads and keeps its revision.
     For a set read as its members, `left_out` labels the residuals the set's
     published total counts that the members leave out ("Africa, unallocated
     by country (DAC)"). It is empty where Search names none, as for a set whose

@@ -17,7 +17,8 @@ members and currencies read them here, off the part, through the part's own read
 - route 7's currencies of its dataset, which the conversation holds by dataset id and
   no block holds (`dataset_currencies`);
 - the parties and places it serves (`served_places`), the years its coverage spans
-  (`served_span`), and the rows of its names the question's words bound
+  (`served_span`), the years its series hold data in whatever window it reads
+  (`years_with_data`), and the rows of its names the question's words bound
   (`asked_rows`).
 
 A block keeping no part reads as stating none of these.
@@ -42,7 +43,7 @@ from harness.plan.search.answer import (
     whole,
 )
 from harness.plan.search.dataset_definition import CurrencyOption, HeldCurrencies
-from harness.plan.search.groups import mapping, sequence
+from harness.plan.search.groups import mapping, sequence, sequence_of_any
 from harness.plan.terms.workflow import BoundEntity, MeasureAlternative, ResolvedEntity
 
 
@@ -152,6 +153,28 @@ def prices_bound(block: Mapping[str, Any] | None) -> bool:
     )
 
 
+def heading(block: Mapping[str, Any] | None) -> str | None:
+    """What the part `block` keeps measures and of whom, in Search's words, its years and unit
+    left out; `None` where it has none."""
+    words: list[str] = []
+    for token in sequence((answered_part(block) or {}).get("tokens")):
+        if token.get("segment") != "heading" or token.get("about") == "when:":
+            break
+        words.append(str(token.get("text") or ""))
+    return "".join(words).rstrip(" ,.") or None
+
+
+def prices_assumed(block: Mapping[str, Any] | None) -> bool:
+    """Whether the prices of the part `block` keeps are neither the user's nor an edit's: the
+    active option of its unit axis is `settled_by` `assumed`."""
+    return any(
+        alternative.get("axis") == "unit"
+        and alternative.get("active") is True
+        and alternative.get("settled_by") == "assumed"
+        for alternative in sequence((answered_part(block) or {}).get("alternatives"))
+    )
+
+
 def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]:
     """The parties and places the part `block` keeps says it serves, each by the
     column it fills, its node and its label, in the part's order, as
@@ -172,6 +195,21 @@ def served_span(block: Mapping[str, Any] | None) -> tuple[int, int] | None:
     part states no years between them it holds nothing for."""
     part = answered_part(block)
     return served_years(part) if part is not None else None
+
+
+def years_with_data(block: Mapping[str, Any] | None) -> tuple[int, int, list[int]] | None:
+    """The first and last years the series of the part `block` keeps hold data in, whatever
+    window the part reads, and the years between them with none, off its coverage's
+    `years_with_data`. A part that does not know its gaps states none, so none are listed.
+    `None` where the coverage states no such years, as a part stored before dfo-apis stated
+    them does."""
+    part = answered_part(block)
+    coverage = mapping(part.get("coverage")) if part is not None else {}
+    held = mapping(coverage.get("years_with_data"))
+    first, last = held.get("from"), held.get("to")
+    if not (whole(first) and whole(last)):
+        return None
+    return first, last, [year for year in sequence_of_any(held.get("gap_years")) if whole(year)]
 
 
 def asked_rows(

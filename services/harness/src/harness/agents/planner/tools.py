@@ -320,7 +320,11 @@ def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object
         return refusal
     referral = load_referral(state)
     plan = load_plan(state)
-    if referral is not None and plan is not None and (plan.rolling_copies or plan.party_copies):
+    if (
+        referral is not None
+        and plan is not None
+        and (plan.rolling_copies or plan.party_copies or plan.share_copies)
+    ):
         referral = Referral.model_validate(
             authored_answer(referral.model_dump(mode="json"), split_of(plan))
         )

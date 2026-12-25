@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -241,6 +241,7 @@ from ..support.tools.orchestrator_tools import (
     fetch_edit as _edit,
 )
 from ..support.turn.version_1_scope import scope_search, v1_scoped_values
+from ..support.years_with_data import contract_with_years_with_data, with_years_held
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -4351,6 +4352,24 @@ async def test_make_charts_refuses_a_period_it_cannot_draw(
 
     assert result["charts"][0]["code"] == HarnessCode.TOOL_ARGUMENTS_INVALID
     assert _writes(executor) == 0
+
+
+@pytest.mark.parametrize(
+    ("coverage", "held"), [(["2025", "2025"], "2025"), (["2023", "2025"], "2023 to 2025")]
+)
+async def test_make_charts_names_the_periods_a_frame_holds(
+    monkeypatch: pytest.MonkeyPatch, coverage: list[str], held: str
+) -> None:
+    """The refusal of a period outside the frame states one year held as that year."""
+    _, result = await _draw_wide(
+        monkeypatch,
+        RowFrames(TEN_PROVIDERS),
+        providers=10,
+        view={**TEN_VIEW, "coverage": coverage},
+        period="2026",
+    )
+
+    assert f"holds {held}, " in result["charts"][0]["error"]
 
 
 # One provider's aid to Kenya over three fixed years, and the frame described over them.
@@ -10945,13 +10964,20 @@ def _recorded_yearly_chart() -> dict[str, Any]:
 class _RecordedEdits(_UnitSearch):
     """`_UnitSearch` holding the recorded datasets of ODA to Ghana. An edit of one that the
     recording lacks stores the dataset described as the recording describes one in the same
-    prices, over the years and recipient the edit sets."""
+    prices, over the years and recipient the edit sets. With `held`, each dataset states
+    its series hold data over those years, whatever years it reads."""
 
-    def __init__(self, recorded: Mapping[str, Any]) -> None:
+    def __init__(self, recorded: Mapping[str, Any], *, held: tuple[int, int] | None = None) -> None:
         super().__init__()
+
+        def part(stored: dict[str, Any]) -> dict[str, Any]:
+            return stored if held is None else with_years_held(stored, *held)
+
         self.searched, self.priced, self.copied = (
-            self.hold(StubDataset(**{**held, "made_by": tuple(held["made_by"])}))
-            for held in recorded["datasets"]
+            self.hold(
+                StubDataset(**{**one, "made_by": tuple(one["made_by"]), "part": part(one["part"])})
+            )
+            for one in recorded["datasets"]
         )
 
     @override
@@ -10970,6 +10996,13 @@ class _RecordedEdits(_UnitSearch):
             if name["kind"] == "recipient":
                 name |= {"node": place, "label": place.removeprefix("country/")}
         return StubDataset(part=part, definition=definition, made_by=(dict(body),))
+
+
+@pytest.fixture
+def held_years_contract() -> Iterator[None]:
+    """The contract stating `years_with_data`, which the parts under test state."""
+    with contract_with_years_with_data():
+        yield
 
 
 _GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
@@ -11007,16 +11040,23 @@ _IN_CURRENT = {"currency": "USD", "prices": "current"}
         ),
     ],
 )
+@pytest.mark.parametrize("held", [None, (1990, 2023)], ids=["its-own-years", "years-held"])
 async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it_draws(
-    scope: dict[str, Any], unit: dict[str, Any], years: tuple[int, int], place: str
+    scope: dict[str, Any],
+    unit: dict[str, Any],
+    years: tuple[int, int],
+    place: str,
+    held: tuple[int, int] | None,
+    held_years_contract: None,
 ) -> None:
     """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
     reads route 5's copy, of the series in constant prices over several years. The card
     drawn on the copy offers currencies, years and places of that copy, in its prices, and
-    no search is said to have found it. A change of its years then reads an edit of the
-    copy, so it keeps the prices shown."""
+    no search is said to have found it. The years are every one its series hold where the
+    copy states them (`held`), else the copy's own. A change of its years then reads an edit
+    of the copy, so it keeps the prices shown."""
     recorded = _recorded_yearly_chart()
-    search = _RecordedEdits(recorded)
+    search = _RecordedEdits(recorded, held=held)
     tools, first, executor = await _searched_parts(search, search.searched)
     conversation = ConversationState(conversation_id="c1")
     ctx = _next_turn(conversation, first.state, 2)
@@ -11060,17 +11100,20 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
     assert [
         (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
     ] == [("destination", [place])]
-    if years[0] == years[1]:
+    if held is None and years[0] == years[1]:
         assert changes.window is None
         return
     assert changes.window is not None
     assert (changes.window.start_year, changes.window.end_year) == years
+    assert (changes.window.first_year, changes.window.last_year) == (held or years)
 
-    moved = await _years_changed(search, conversation, component, card, (2018, 2021))
+    start = 2018 if held is None else 2000
+    moved = await _years_changed(search, conversation, component, card, (start, 2021))
 
     assert moved["roles"]["recipient"] == [place]
-    assert moved["window"] == {"kind": "range", "from": 2018, "to": 2021}
-    assert moved["unit"] == unit
+    assert moved["window"] == {"kind": "range", "from": start, "to": 2021}
+    # The recorded dataset is served in current dollars, which its definition leaves unsaid.
+    assert moved.get("unit", _IN_CURRENT) == unit
 
 
 async def _years_changed(

@@ -204,6 +204,17 @@ def test_the_instruction_tells_the_agent_to_state_the_years_an_event_period_read
     assert "the reading search chose" not in text
 
 
+def test_the_instruction_keeps_a_share_of_the_same_parties_out_of_plan() -> None:
+    planning = INSTRUCTION.split("# Planning", 1)[1].split("\n# ", 1)[0]
+    rules = [
+        "nothing to divide when search answers both with one dataset over the same parties",
+        "Do not call plan for it",
+        "Do not give each party's share unless the user asked for it",
+    ]
+    text = " ".join(planning.split())
+    assert [rule for rule in rules if rule not in text] == []
+
+
 def test_the_limits_state_each_tool_budget() -> None:
     limits = " ".join(INSTRUCTION.split("# Limits", 1)[1].split("\n\n", 2)[1].split())
 

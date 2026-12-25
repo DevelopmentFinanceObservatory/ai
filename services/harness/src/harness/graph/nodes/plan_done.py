@@ -634,7 +634,7 @@ def authored_report(report: Any, plan: Plan) -> Any:
     the copy's ids, which the run's lineage and `_stop_causes` look steps
     up by.
     """
-    if not plan.rolling_copies and not plan.party_copies and not plan.whole_sums:
+    if not (plan.rolling_copies or plan.party_copies or plan.share_copies or plan.whole_sums):
         return report
     split = split_of(plan)
     return _authored(report, split.names(), split.summing())
@@ -672,7 +672,7 @@ def _stop_causes(plan: Plan, step_id: str | None) -> dict[str, str]:
         return {}
     steps = plan.workflow.steps if plan.workflow is not None else ()
     hidden: set[str] = set()
-    if plan.rolling_copies or plan.party_copies:
+    if plan.rolling_copies or plan.party_copies or plan.share_copies:
         shown = steps_.shown_plan(plan).workflow
         kept = {step.id for step in shown.steps} if shown is not None else set()
         hidden = {step.id for step in steps} - kept

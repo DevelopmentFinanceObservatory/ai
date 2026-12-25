@@ -35,7 +35,7 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
                   "set": {
                     "unit": {
                       "currency": "USD",
@@ -54,61 +54,41 @@
                 "relation": "scope"
               },
               {
-                "active": false,
-                "available": true,
-                "axis": "unit",
-                "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
-                  "set": {
-                    "unit": {
-                      "currency": "XOF",
-                      "prices": "current"
-                    }
-                  }
-                },
-                "label": "Current West African CFA francs",
-                "params": {
-                  "unit": {
-                    "currency": "XOF",
-                    "noun": "West African CFA francs",
-                    "prices": "current"
-                  }
-                },
-                "relation": "scope"
-              },
-              {
-                "active": false,
-                "available": true,
-                "axis": "unit",
-                "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
-                  "set": {
-                    "unit": {
-                      "base_year": 2024,
-                      "currency": "XOF",
-                      "prices": "constant"
-                    }
-                  }
-                },
-                "label": "Constant 2024 West African CFA francs",
-                "params": {
-                  "unit": {
-                    "base_year": 2024,
-                    "currency": "XOF",
-                    "noun": "West African CFA francs",
-                    "prices": "constant"
-                  }
-                },
-                "relation": "scope"
-              },
-              {
                 "active": true,
                 "available": true,
                 "axis": "sector",
-                "id": "sector:110",
-                "label": "education (CRS 110)",
+                "id": "sector:120+130",
+                "label": "health incl. population and reproductive health (CRS 120 + 130)",
                 "relation": "scope",
                 "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
+                  "options": [
+                    "sector:120"
+                  ]
+                },
+                "id": "sector:120",
+                "label": "health, CRS 120 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
+                  "options": [
+                    "sector:130"
+                  ]
+                },
+                "id": "sector:130",
+                "label": "population policy, programme, and reproductive health, CRS 130 alone",
+                "relation": "scope"
               },
               {
                 "active": true,
@@ -124,7 +104,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
                   "options": [
                     "measure_basis:net"
                   ]
@@ -138,7 +118,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
                   "options": [
                     "measure_basis:grant_equivalent"
                   ]
@@ -152,7 +132,7 @@
                 "available": true,
                 "axis": "measure_basis",
                 "edit": {
-                  "base": "spec_6e5114327bda44836ef96b908954dbba",
+                  "base": "spec_dabf1571107cdfd7704338f0796b3213",
                   "options": [
                     "measure_basis:commitments"
                   ]
@@ -225,8 +205,8 @@
                   "overlapping_reporters"
                 ],
                 "dataset": {
-                  "href": "/v2/datasets/spec_c486a0a89dfb123b8c3be90effac9d4e",
-                  "id": "spec_c486a0a89dfb123b8c3be90effac9d4e"
+                  "href": "/v2/datasets/spec_6f89bbc81a9f56ec0de7e6e13e722597",
+                  "id": "spec_6f89bbc81a9f56ec0de7e6e13e722597"
                 },
                 "label": "IATI",
                 "node": "dataset/InternationalAidTransparencyInitiative",
@@ -245,101 +225,140 @@
                 "code": "expanded_to_children",
                 "value": [
                   {
-                    "id": "CRSPurposeCode111",
-                    "label": "unspecified-level education"
+                    "id": "CRSPurposeCode121",
+                    "label": "general health"
                   },
                   {
-                    "id": "CRSPurposeCode112",
-                    "label": "basic education"
+                    "id": "CRSPurposeCode122",
+                    "label": "basic health"
                   },
                   {
-                    "id": "CRSPurposeCode113",
-                    "label": "upper secondary education"
+                    "id": "CRSPurposeCode123",
+                    "label": "noncommunicable disease"
                   },
                   {
-                    "id": "CRSPurposeCode114",
-                    "label": "post-secondary education"
+                    "id": "CRSPurposeCode12110",
+                    "label": "health policy and administrative management"
                   },
                   {
-                    "id": "CRSPurposeCode11110",
-                    "label": "education policy and administrative management"
+                    "id": "CRSPurposeCode12181",
+                    "label": "medical education and training"
                   },
                   {
-                    "id": "CRSPurposeCode11120",
-                    "label": "education facility and training"
+                    "id": "CRSPurposeCode12182",
+                    "label": "medical research"
                   },
                   {
-                    "id": "CRSPurposeCode11130",
-                    "label": "teacher training"
+                    "id": "CRSPurposeCode12191",
+                    "label": "medical service"
                   },
                   {
-                    "id": "CRSPurposeCode11182",
-                    "label": "educational research"
+                    "id": "CRSPurposeCode12220",
+                    "label": "basic health care"
                   },
                   {
-                    "id": "CRSPurposeCode11220",
-                    "label": "primary education"
+                    "id": "CRSPurposeCode12230",
+                    "label": "basic health infrastructure"
                   },
                   {
-                    "id": "CRSPurposeCode11230",
-                    "label": "basic life skills for adults"
+                    "id": "CRSPurposeCode12240",
+                    "label": "basic nutrition"
                   },
                   {
-                    "id": "CRSPurposeCode11231",
-                    "label": "basic life skills for youth"
+                    "id": "CRSPurposeCode12250",
+                    "label": "infectious disease control"
                   },
                   {
-                    "id": "CRSPurposeCode11232",
-                    "label": "primary education equivalent for adults"
+                    "id": "CRSPurposeCode12261",
+                    "label": "health education"
                   },
                   {
-                    "id": "CRSPurposeCode11240",
-                    "label": "early childhood education"
+                    "id": "CRSPurposeCode12262",
+                    "label": "malaria control"
                   },
                   {
-                    "id": "CRSPurposeCode11250",
-                    "label": "school feeding"
+                    "id": "CRSPurposeCode12263",
+                    "label": "tuberculosis control"
                   },
                   {
-                    "id": "CRSPurposeCode11260",
-                    "label": "lower secondary education"
+                    "id": "CRSPurposeCode12264",
+                    "label": "COVID-19 control"
                   },
                   {
-                    "id": "CRSPurposeCode11320",
-                    "label": "upper secondary schooling"
+                    "id": "CRSPurposeCode12281",
+                    "label": "health personnel development"
                   },
                   {
-                    "id": "CRSPurposeCode11330",
-                    "label": "vocational training"
+                    "id": "CRSPurposeCode12310",
+                    "label": "general noncommunicable disease control"
                   },
                   {
-                    "id": "CRSPurposeCode11420",
-                    "label": "higher education"
+                    "id": "CRSPurposeCode12320",
+                    "label": "tobacco use control"
                   },
                   {
-                    "id": "CRSPurposeCode11430",
-                    "label": "advanced technical and managerial training"
+                    "id": "CRSPurposeCode12330",
+                    "label": "control of harmful use of alcohol and drugs"
+                  },
+                  {
+                    "id": "CRSPurposeCode12340",
+                    "label": "mental health and well-being promotion"
+                  },
+                  {
+                    "id": "CRSPurposeCode12350",
+                    "label": "other noncommunicable disease prevention and treatment"
+                  },
+                  {
+                    "id": "CRSPurposeCode12382",
+                    "label": "research for noncommunicable disease prevention and control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12196",
+                    "label": "health statistics and data"
+                  },
+                  {
+                    "id": "CRSPurposeCode13010",
+                    "label": "population policy and administrative management"
+                  },
+                  {
+                    "id": "CRSPurposeCode13020",
+                    "label": "reproductive health care"
+                  },
+                  {
+                    "id": "CRSPurposeCode13030",
+                    "label": "family planning"
+                  },
+                  {
+                    "id": "CRSPurposeCode13040",
+                    "label": "sexually transmitted disease control"
+                  },
+                  {
+                    "id": "CRSPurposeCode13081",
+                    "label": "personnel development for population and reproductive health"
+                  },
+                  {
+                    "id": "CRSPurposeCode13096",
+                    "label": "population statistics and data"
                   }
                 ]
               }
             ],
             "coverage": {
-              "from": 2016,
+              "from": 2020,
               "gaps_known": true,
               "kind": "exact",
-              "places": 1,
-              "rows": 783,
+              "rows": 2118,
               "rows_exact": true,
-              "series": 213,
+              "series": 805,
               "to": 2024
             },
             "dataset": {
-              "href": "/v2/datasets/spec_6e5114327bda44836ef96b908954dbba",
-              "id": "spec_6e5114327bda44836ef96b908954dbba"
+              "href": "/v2/datasets/spec_dabf1571107cdfd7704338f0796b3213",
+              "id": "spec_dabf1571107cdfd7704338f0796b3213"
             },
             "entity_axes": [
               {
-                "members": 34,
+                "members": 53,
                 "role": "provider"
               }
             ],
@@ -352,10 +371,10 @@
               "url": "https://www.oecd.org/en/about/terms-conditions.html"
             },
             "members": {
-              "count": 71,
-              "digest": "5ca4e166bffa8c8cf0720c8d1792f3b5dac5a9655247378ded9a00abf4933f11",
+              "count": 139,
+              "digest": "14897c9899b9b4fca82337431f341c92abcf1632356e7e7a63ddf12e503e1431",
               "exact": true,
-              "served": 263
+              "served": 390
             },
             "names": [
               {
@@ -367,27 +386,26 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Togo",
-                "node": "country/TGO",
+                "label": "Ghana",
+                "node": "country/GHA",
                 "origin": "asked"
               },
               {
                 "about": "origin:",
                 "kind": "provider",
-                "label": "34 providers",
+                "label": "53 providers",
                 "origin": "assumed"
               },
               {
                 "about": "how:crsPurpose",
                 "kind": "slot",
-                "label": "education",
-                "node": "CRSPurposeCode110",
+                "label": "health and population policy, programme, and reproductive health",
                 "origin": "asked"
               },
               {
                 "about": "when:",
                 "kind": "period",
-                "label": "2016 to 2024",
+                "label": "2020 to 2024",
                 "origin": "asked"
               },
               {
@@ -398,125 +416,144 @@
                 "origin": "asked"
               },
               {
+                "about": "source:",
                 "kind": "source",
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
                 "origin": "provider_reported"
+              },
+              {
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "origin": "asked"
               }
             ],
             "open_axes": [
               {
                 "axis": "crsCooperationModality",
-                "distinct": 9,
+                "distinct": 13,
                 "summable": true,
                 "unstated": 0,
                 "values": [
                   {
-                    "count": 22,
+                    "count": 40,
                     "value": "CRSCooperationModalityC01"
                   },
                   {
-                    "count": 10,
-                    "value": "CRSCooperationModalityB01"
-                  },
-                  {
-                    "count": 9,
+                    "count": 21,
                     "value": "CRSCooperationModalityD02"
                   },
                   {
-                    "count": 8,
+                    "count": 17,
                     "value": "CRSCooperationModalityB03"
                   },
                   {
-                    "count": 8,
+                    "count": 16,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 13,
                     "value": "CRSCooperationModalityD01"
                   },
                   {
-                    "count": 6,
-                    "value": "CRSCooperationModalityE01"
-                  },
-                  {
-                    "count": 4,
-                    "value": "CRSCooperationModalityE02"
-                  },
-                  {
-                    "count": 3,
+                    "count": 9,
                     "value": "CRSCooperationModalityA02"
                   },
                   {
-                    "count": 1,
+                    "count": 8,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 5,
                     "value": "CRSCooperationModalityG01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityE01"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityB033"
                   }
                 ]
               },
               {
                 "axis": "crsTypeOfFinance",
-                "distinct": 2,
+                "distinct": 4,
                 "summable": true,
                 "unstated": 0,
                 "values": [
                   {
-                    "count": 60,
+                    "count": 118,
                     "value": "CRSTypeOfFinance110"
                   },
                   {
-                    "count": 11,
+                    "count": 17,
                     "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 3,
+                    "value": "CRSTypeOfFinance210"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSTypeOfFinance510"
                   }
                 ]
               },
               {
                 "axis": "crsPurpose",
                 "bound": true,
-                "distinct": 14,
+                "distinct": 24,
                 "summable": true,
                 "unstated": 0,
                 "values": [
                   {
+                    "count": 12,
+                    "value": "CRSPurposeCode12110"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode12250"
+                  },
+                  {
                     "count": 9,
-                    "value": "CRSPurposeCode11110"
+                    "value": "CRSPurposeCode12240"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode13040"
                   },
                   {
                     "count": 8,
-                    "value": "CRSPurposeCode11120"
+                    "value": "CRSPurposeCode12220"
                   },
                   {
                     "count": 8,
-                    "value": "CRSPurposeCode11420"
+                    "value": "CRSPurposeCode13010"
                   },
                   {
                     "count": 8,
-                    "value": "CRSPurposeCode11320"
+                    "value": "CRSPurposeCode13020"
                   },
                   {
                     "count": 7,
-                    "value": "CRSPurposeCode11220"
+                    "value": "CRSPurposeCode12264"
                   },
                   {
                     "count": 7,
-                    "value": "CRSPurposeCode11330"
+                    "value": "CRSPurposeCode12230"
                   },
                   {
-                    "count": 6,
-                    "value": "CRSPurposeCode11130"
-                  },
-                  {
-                    "count": 5,
-                    "value": "CRSPurposeCode11430"
-                  },
-                  {
-                    "count": 5,
-                    "value": "CRSPurposeCode11230"
-                  },
-                  {
-                    "count": 2,
-                    "value": "CRSPurposeCode11240"
+                    "count": 7,
+                    "value": "CRSPurposeCode13030"
                   }
                 ]
               }
             ],
-            "question": "spec_6e5114327bda44836ef96b908954dbba",
-            "sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+            "question": "spec_dabf1571107cdfd7704338f0796b3213",
+            "sentence": "Gross ODA disbursements to Ghana and Kenya from 53 providers for health and population policy, programme, and reproductive health, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
             "status": "definite",
             "tokens": [
               {
@@ -534,10 +571,10 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "node": "country/TGO",
+                "node": "country/GHA",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "Togo"
+                "text": "Ghana and Kenya"
               },
               {
                 "kind": "text",
@@ -549,7 +586,7 @@
                 "kind": "provider",
                 "origin": "assumed",
                 "segment": "heading",
-                "text": "34 providers"
+                "text": "53 providers"
               },
               {
                 "kind": "text",
@@ -559,10 +596,9 @@
               {
                 "about": "how:crsPurpose",
                 "kind": "slot",
-                "node": "CRSPurposeCode110",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "education"
+                "text": "health and population policy, programme, and reproductive health"
               },
               {
                 "kind": "text",
@@ -574,7 +610,7 @@
                 "kind": "period",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "2016 to 2024"
+                "text": "2020 to 2024"
               },
               {
                 "kind": "text",
@@ -600,6 +636,7 @@
                 "text": " \u00b7 "
               },
               {
+                "about": "source:",
                 "kind": "source",
                 "node": "provenance/OECDCreditorReportingSystem",
                 "origin": "provider_reported",
@@ -629,18 +666,18 @@
             ]
           }
         ],
-        "question": "spec_6e5114327bda44836ef96b908954dbba",
+        "question": "spec_dabf1571107cdfd7704338f0796b3213",
         "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
-        "sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+        "sentence": "Gross ODA disbursements to Ghana and Kenya from 53 providers for health and population policy, programme, and reproductive health, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
         "status": "definite"
       }
     },
     "structured_content": {
-      "sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
-      "spec_id": "spec_6e5114327bda44836ef96b908954dbba",
+      "sentence": "Gross ODA disbursements to Ghana and Kenya from 53 providers for health and population policy, programme, and reproductive health, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "spec_id": "spec_dabf1571107cdfd7704338f0796b3213",
       "status": "definite"
     },
-    "text": "spec_6e5114327bda44836ef96b908954dbba: Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
+    "text": "spec_dabf1571107cdfd7704338f0796b3213: Gross ODA disbursements to Ghana and Kenya from 53 providers for health and population policy, programme, and reproductive health, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
   },
-  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_cfe889b5731e95057286e0a96936987b\"}"
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_3cc208204c984ea87585607fd1f7e9f4\"}"
 }

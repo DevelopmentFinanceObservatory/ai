@@ -3,6 +3,7 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
+    "28754ebe0d286c52",
     "fd11d8d792c5a251",
     "fec498a56e819c65"
   ],
@@ -7169,7 +7170,9 @@
   ],
   "task": "aggregate-health-oda-kenya-ghana",
   "translation": {
-    "answers": [],
+    "answers": [
+      "9039b8afe0397496"
+    ],
     "resolved": {}
   }
 }

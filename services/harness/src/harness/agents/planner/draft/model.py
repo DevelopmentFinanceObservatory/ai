@@ -132,11 +132,14 @@ class Party(_Model):
 
 
 class Unit(_Model):
-    """The currency and price basis an unpinned read is stated in."""
+    """The currency and price basis an unpinned read is stated in. The server sets
+    `model_chosen` where the user named no such prices: the read is searched in them, and the
+    plan settles the prices it is read in."""
 
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     prices: str = Field(pattern=r"^(current|constant)$")
     base_year: int | None = None
+    model_chosen: bool = Field(default=False, exclude_if=lambda chosen: not chosen)
 
 
 class Picked(_Model):
@@ -494,13 +497,9 @@ def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> Searc
 
 # The unit a plan settles each drafted read in, with Search's words for it
 # (`harness.turn.price_gate.drafted_units`), over the reads, those an operation holds to one
-# unit, and those on each side of a ratio.
+# unit, and those a join sets side by side.
 type PlanUnits = Callable[
-    [
-        Sequence[DraftedRead],
-        Sequence[Container[str]],
-        Sequence[tuple[Container[str], Container[str]]],
-    ],
+    [Sequence[DraftedRead], Sequence[Container[str]], Sequence[Container[str]]],
     Mapping[str, tuple[UnitChoice, str | None]],
 ]
 
@@ -528,7 +527,7 @@ class Readings:
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     # The unit the plan would settle each read in, asked only for a read that states one.
-    plan_units: PlanUnits = lambda _reads, _combined, _divided: {}
+    plan_units: PlanUnits = lambda _reads, _combined, _tabled: {}
     # Why Search gave no series for a read, by each ask that rests on it
     # (`READ_GAPS_SLOT`), and the codes an `unsupported` answer earned in the entry.
     gaps: Mapping[int, str] = field(default_factory=dict)
@@ -606,8 +605,8 @@ class Readings:
             uncompiled=frozenset(stated_uncompiled(session)),
             candidates=frozenset(candidates - set(found)),
             units=user_units(state, plan),
-            plan_units=lambda reads, combined, divided: drafted_units(
-                session, reads, combined=combined, divided=divided, editing=plan
+            plan_units=lambda reads, combined, tabled: drafted_units(
+                session, reads, combined=combined, tabled=tabled, editing=plan
             ),
             gaps=READ_GAPS_SLOT.read(state),
             earned=UNSUPPORTED_SLOT.read(state),

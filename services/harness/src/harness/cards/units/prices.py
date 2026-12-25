@@ -8,7 +8,7 @@ from typing import Any, Literal, NamedTuple
 from harness.cards.units.offer import constant_unit, converts_both_bases, served_unit
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
-from harness.plan.search.part_reads import prices_bound
+from harness.plan.search.part_reads import prices_assumed, prices_bound
 from harness.wire.units import UnitChoice, UnitPrices
 
 type PricesForm = Literal["unit", "closed"]
@@ -99,8 +99,8 @@ def price_default(
     several years: constant prices at the latest base year.
 
     It fires when `window` spans more than one period and every part's prices
-    are open (`prices_form`): money in current prices at a price basis the question's
-    words left open, with the part listing both bases. A currency alone, as in "in
+    are open: money at a price basis the user's words left open, in current prices
+    (`prices_form`) or in constant ones nobody asked for, with the part listing both bases. A currency alone, as in "in
     euros", leaves the basis open. A part whose unit the user settled is the caller's to leave out, since a
     choice the user made replaces the default. The unit is constant prices in the
     currency the parts are served in (`harness.cards.units.offer.served_unit`), at
@@ -113,10 +113,12 @@ def price_default(
     its own prices.
     """
     for block in blocks:
-        if (closed := _prices_closed(block, window)) is not None:
+        closed = _prices_closed(block, window)
+        # Constant prices nobody asked for, as a search the model worded finds, take the default
+        # base year.
+        if closed is not None and (closed != "not_current_money" or not prices_assumed(block)):
             return NoPriceDefault(closed)
-    forms = [prices_form(block, window=window, currencies=currencies) for block in blocks]
-    if not forms or "closed" in forms:
+    if not blocks or not all(converts_both_bases(b, currencies=currencies) for b in blocks):
         return NoPriceDefault("constant_not_served")
     served = [served_unit(block) for block in blocks]
     served_in = {unit.currency for unit in served if unit is not None}

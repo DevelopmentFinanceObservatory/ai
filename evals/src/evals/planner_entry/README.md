@@ -137,6 +137,12 @@ The translation is production's own (`harness.agents.planner.translate.tool.buil
 just eval-planner-entry-validate
 ```
 
+`services/data-mcp/tests/get_data/test_reference_plans.py` compiles the calculations of these reference plans from `services/analysis-mcp/tests/fixtures/reference_plan_calculations.json`. The validation test in CI compares each plan with that file. After a change to what a reference plan compiles to, or to a recording, write it again, with no model call:
+
+```bash
+just eval-planner-entry-calculations
+```
+
 ## Recordings
 
 A case's `recording.json` holds what data-mcp answered for its task: each search's route 4 answer, and the answers to reading each skill its readings name, and `dfo-faq`, with every file and page, to each first-year read the planner can make, and to each call admission makes while it admits each of the task's payloads. Under `translation` it holds every call the translation of each of the task's payloads makes: each search `discover_source` sends, with its answer and warnings, each definition read, and each entity name resolved. Each tool answer, the translation's included, is stored in the case's `answers/`, named by a hash of the call and its answer, so an answer two tasks read is copied into both cases under one name and a skill that changes shows up as the same change in each. The recording names the answers it holds, under `answers` and `translation.answers`, and keeps the resolved names inline. The eval replays them, so a run does not depend on apis or its data on the day. A replay whose searches differ from the recorded ones is refused, and so is an answer whose content no longer matches its name. GitHub folds the recordings in diffs (`.gitattributes`), and codespell leaves them alone, since it would rewrite the ISO country codes it takes for misspelt words in the answers.

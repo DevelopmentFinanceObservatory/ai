@@ -197,6 +197,19 @@ class Unit(StrictModel):
         return self
 
 
+class SearchUnit(StrictModel):
+    """A unit in the words of a search, whose prices nobody chose."""
+
+    currency: str = Field(
+        pattern=r"^[A-Z]{3}$",
+    )
+    prices: Literal["current", "constant"]
+    # Unset where the words name constant prices of no year.
+    base_year: Year | None = Field(
+        default=None,
+    )
+
+
 class Coverage(StrictModel):
     """What an acceptable result does when its evidence cannot be confirmed."""
 
@@ -283,6 +296,12 @@ class DatasetRequirement(TaggedModel):
     # or price basis.
     unit: Unit | None = Field(
         default=None,
+    )
+    # The unit to search the data in where nobody chose its prices: with no `unit`, the plan
+    # settles them, and the data found has to be in this currency only.
+    search_unit: Annotated[SearchUnit | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        exclude_if=lambda unit: unit is None,
     )
     # Source the question names, in its own words.
     source: str | None = Field(
@@ -1116,6 +1135,28 @@ class PartyTotalsCopy(StrictModel):
     origin_id: Identifier
 
 
+class ShareCopy(StrictModel):
+    """A requirement `share_split` added, as a copy of one that a share is worked out from and
+    that is shown, or read, beside it.
+
+    Only pricing writes it (`Plan.share_copies`).
+    """
+
+    copy_id: Identifier
+    origin_id: Identifier
+
+
+class MoneyShare(StrictModel):
+    """A share of money, or a ratio of two amounts of money, as pricing settled it: worked out
+    `in_current` prices, or in others because not all of its amounts have current ones.
+
+    Only pricing writes it (`Plan.money_shares`).
+    """
+
+    requirement_id: Identifier
+    in_current: bool
+
+
 class FirstYear(StrictModel):
     """The first year on record of the dataset a dataset requirement pins, as `propose_plan` read it.
 
@@ -1890,8 +1931,8 @@ class HistorySplit(NamedTuple):
     of one included, `sums` those aggregates, and `kept_open` maps each such
     aggregate, a copy of one included, to the parties it keeps open, read off
     its whole's part (`whole_sum`, `split_of`). `party` maps each copy the plan made
-    for the readers across a requirement's parties to the requirement it copies
-    (`Plan.party_copies`).
+    for the readers across a requirement's parties, or for a share, to the requirement it
+    copies (`Plan.party_copies`, `Plan.share_copies`).
     """
 
     requirements: tuple[EvidenceRequirement, ...]
@@ -1905,8 +1946,8 @@ class HistorySplit(NamedTuple):
     party: Mapping[str, str] = {}
 
     def origins(self) -> dict[str, str]:
-        """Each clone's id mapped to its origin's, a copy for the readers across parties
-        (`party`) to its origin's origin."""
+        """Each clone's id mapped to its origin's, a copy for the readers across parties or
+        for a share (`party`) to its origin's origin."""
         rolling = copy_origins(self.copies)
         return rolling | {copy: rolling.get(origin, origin) for copy, origin in self.party.items()}
 
@@ -2266,6 +2307,121 @@ def party_totals_unsplit(
     origins = {copy.copy_id: copy.origin_id for copy in copies}
     return [
         reading(requirement, origins)
+        for requirement in requirements
+        if requirement.id not in origins
+    ]
+
+
+def _under_shares(
+    requirements_by_id: Mapping[str, EvidenceRequirement],
+    shares: Collection[str],
+    answering: Collection[str],
+) -> tuple[set[str], set[str]]:
+    """The steps `shares` are worked out from, and those of them that something
+    else reads or that answer the plan (`answering`), with every step these are worked out
+    from."""
+    under = {
+        step_id
+        for share in shares
+        for input_id in inputs_of(requirements_by_id[share])
+        for step_id in upstream(input_id, requirements_by_id)
+    } - set(shares)
+    beside = {step_id for step_id in under if step_id in answering} | {
+        input_id
+        for reader_id, reader in requirements_by_id.items()
+        if reader_id not in under and reader_id not in shares
+        for input_id in inputs_of(reader)
+        if input_id in under
+    }
+    amounts: set[str] = set()
+    pending = list(beside)
+    while pending:
+        step_id = pending.pop()
+        if step_id not in amounts and step_id not in shares:
+            amounts.add(step_id)
+            pending.extend(inputs_of(requirements_by_id[step_id]))
+    return under, amounts & under
+
+
+def share_amounts(
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    shares: Collection[str],
+    answering: Collection[str],
+) -> frozenset[str]:
+    """The dataset requirements only `shares` are worked out from: no other result of
+    `answering` shows them or an amount calculated from them."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    under, amounts = _under_shares(by_id, shares, answering)
+    return frozenset(
+        step_id for step_id in under - amounts if isinstance(by_id[step_id], DatasetRequirement)
+    )
+
+
+def share_split(
+    requirements: Sequence[EvidenceRequirement],
+    datasets: Collection[str],
+    *,
+    shares: Collection[str],
+    answering: Collection[str],
+) -> tuple[list[EvidenceRequirement], tuple[ShareCopy, ...]]:
+    """`requirements` with each dataset requirement of `datasets` that one of `shares` and
+    something else both read copied for the share, with the steps between them that something else reads.
+
+    So a share can be read in current prices while the amounts beside it keep theirs. A copy
+    takes the first free id of `{stem}_share`, `{stem}_share_2` and on, is placed after its
+    origin and states what it states. The whole of a part (`WholeOf`) that a share divides by
+    is the whole of the part's copy. The split of its own output less the copies
+    (`share_unsplit`) under the same `datasets` is that output again.
+    """
+    by_id = {requirement.id: requirement for requirement in requirements}
+    under, amounts = _under_shares(by_id, shares, answering)
+    copied = {
+        step_id
+        for step_id in amounts
+        if not upstream(step_id, by_id).isdisjoint(set(datasets) & amounts)
+    }
+    if not copied:
+        return list(requirements), ()
+    taken = set(by_id)
+    cloned = [
+        (step_id, _copy_id(step_id, taken, kind="share")) for step_id in by_id if step_id in copied
+    ]
+    for_shares = (under - amounts) | set(shares)
+    copies = {copy for _, copy in cloned}
+    split = [
+        whole_reading(requirement, dict(cloned))
+        if requirement.id in for_shares or requirement.id in copies
+        else requirement
+        for requirement in _with_copies(requirements, cloned, rerouted=for_shares)
+    ]
+    return split, tuple(ShareCopy(copy_id=copy, origin_id=origin) for origin, copy in cloned)
+
+
+def whole_reading(
+    requirement: EvidenceRequirement, renamed: Mapping[str, str]
+) -> EvidenceRequirement:
+    """`requirement`, a whole of a part `renamed` names being the whole of the one it maps to."""
+    if (
+        not isinstance(requirement, DatasetRequirement)
+        or requirement.whole_of is None
+        or requirement.whole_of.part not in renamed
+    ):
+        return requirement
+    part = renamed[requirement.whole_of.part]
+    return requirement.model_copy(
+        update={"whole_of": requirement.whole_of.model_copy(update={"part": part})}
+    )
+
+
+def share_unsplit(
+    requirements: Sequence[EvidenceRequirement], copies: Iterable[ShareCopy]
+) -> list[EvidenceRequirement]:
+    """`requirements` without the copies `copies` names, every read of one reading its origin
+    and every whole of one the whole of its origin."""
+    origins = {copy.copy_id: copy.origin_id for copy in copies}
+    return [
+        whole_reading(reading(requirement, origins), origins)
         for requirement in requirements
         if requirement.id not in origins
     ]

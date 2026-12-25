@@ -14,6 +14,7 @@ from common.mcp.search_gap import Gap
 from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.agents.planner.translate.repairs import (
     not_compiled,
     other_stale_pins,
@@ -38,14 +39,11 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.pipeline.translation.discovery.definitions import (
     DescribeNodes,
-    ListCountries,
     ResolveEntities,
     apply_definitions,
     fetch_code_paths,
-    graph_countries,
     graph_describe,
     graph_resolve,
-    read_outsiders,
     resolve_entity_refs,
 )
 from harness.pipeline.translation.discovery.describe import (
@@ -74,9 +72,9 @@ from harness.pipeline.translation.referral import (
 )
 from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.model.text import Restatement
+from harness.plan.model.text import Restatement, authored_words
 from harness.plan.state.held_plan import save_plan
-from harness.plan.state.plan_slots import discovery_time_left
+from harness.plan.state.plan_slots import PRICES_MOVED_SLOT, discovery_time_left
 from harness.plan.state.slot import SessionState, Slot, valid_entries
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.workflow import SelectedSource, Workflow
@@ -247,7 +245,6 @@ def build_translator_core(
     resolve_entities: ResolveEntities = graph_resolve,
     anchor_read: AnchorReader = read_within_entry,
     describe_nodes: DescribeNodes = graph_describe,
-    list_countries: ListCountries = graph_countries,
 ) -> TranslatorCore:
     """Build the translator's three core functions, for `build_translate` or a test to drive.
 
@@ -256,11 +253,10 @@ def build_translator_core(
     exercise `propose_operations`'s and `return_to_planner`'s own logic
     without going through `build_translate`. `resolve_entities` is the
     graph's resolve door `resolve_entity_refs` asks, `anchor_read` the
-    newest-year read of a workflow's rolling steps, `describe_nodes`
+    newest-year read of a workflow's rolling steps, and `describe_nodes`
     the graph's node door `fetch_code_paths` climbs a breakdown's named
-    codes through, and `list_countries` the graph's membership door
-    `read_outsiders` asks; the served translation takes the defaults, and
-    `evals.planner_entry` replays the first three.
+    codes through; the served translation takes the defaults, and
+    `evals.planner_entry` replays all three.
     """
 
     async def stated_from_the_data(
@@ -377,16 +373,6 @@ def build_translator_core(
         if resolved:
             log = await apply_definitions(state, resolved)
             discovered = settled(log)
-        outsiders = await read_outsiders(
-            revision=plan_revision(plan),
-            requirements=plan.evidence_requirements,
-            requirement_keys=requirement_keys,
-            sources=discovered,
-            list_countries=list_countries,
-        )
-        if outsiders:
-            log = await apply_definitions(state, outsiders)
-            discovered = settled(log)
         climbed = await fetch_code_paths(
             revision=plan_revision(plan),
             requirements=datasets,
@@ -434,8 +420,11 @@ def build_translator_core(
                 )
 
             result = compiled(plan, translation)
+            # The state holds the plan unpriced, so what is told of the priced one names a
+            # share's copies by the requirements they copy.
+            of_share = {copy.copy_id: copy.origin_id for copy in plan.share_copies}
             if result.workflow is None:
-                return not_compiled(result, translation, state)
+                return authored_words(not_compiled(result, translation, state), of_share)
             stated = await stated_from_the_data(
                 plan,
                 translation,
@@ -444,7 +433,7 @@ def build_translator_core(
                 state=state,
             )
             if isinstance(stated, dict):
-                return stated
+                return authored_words(stated, of_share)
             # Nothing awaits between this comparison and the record.
             if not (moved := priced.moved(state)):
                 break
@@ -464,6 +453,8 @@ def build_translator_core(
 
         plan = plan.with_translation(translation=translation, workflow=result.workflow)
         priced.keep(state, plan)
+        if apart := prices_not_as_asked(state, plan):
+            PRICES_MOVED_SLOT.write(state, [*PRICES_MOVED_SLOT.read(state), *apart])
         save_plan(state, plan)
         return ok(
             **_restated_answer(restated),

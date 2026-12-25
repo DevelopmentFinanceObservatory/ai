@@ -641,10 +641,16 @@ def strayed_facets(card: UnitCard, fact_summary: Mapping[str, Any] | None) -> li
     ]
 
 
-def one_value(intent: Mapping[str, Any] | None) -> bool:
-    """Whether a card drawn from `intent` shows one value per series: a stat
-    card, or a bar chart whose select lists one of its dimensions, which
-    `make_charts` draws at one period (`harness.cards.charts.intent.decide`)."""
+def one_value(intent: Mapping[str, Any] | None, component: Mapping[str, Any] | None = None) -> bool:
+    """Whether a card drawn from `intent` as `component`, the written card, shows
+    one value per series, so it draws one period: a stat card, or a bar chart drawn
+    one bar per member (`_bar_mode`), whether its select lists the members or leaves
+    their dimension unbound. A bar chart of one series draws a bar per period, and a
+    line chart and a table draw every period of any number of series. A bar chart
+    whose payload states no mode is read from its select, which draws a bar per
+    member where it lists a dimension."""
+    if (mode := _bar_mode(component)) is not None:
+        return mode == "entity"
     if not isinstance(intent, Mapping):
         return False
     select = intent.get("select")
@@ -743,25 +749,34 @@ def takes_several(
     return listed <= naming
 
 
+def _drawn_component(component: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """The platform's drawn payload of the written card `component`, empty for none."""
+    drawn = ((component or {}).get("payload") or {}).get("component")
+    return drawn if isinstance(drawn, Mapping) else {}
+
+
+def _bar_mode(component: Mapping[str, Any] | None) -> str | None:
+    """What each bar of the written bar chart `component` stands for
+    (`category_axis.mode`): `entity`, a member at one period, or `period`. `None` for
+    any other card."""
+    drawn = _drawn_component(component)
+    axis = drawn.get("category_axis")
+    if drawn.get("type") != "bar_chart" or not isinstance(axis, Mapping):
+        return None
+    mode = axis.get("mode")
+    return mode if isinstance(mode, str) else None
+
+
 def drawn_year(component: Mapping[str, Any] | None) -> int | None:
     """The one year a card showing one value per series draws, as the
     platform's drawn payload states it: a stat card's `period`, and the
     `period` of a bar chart drawn one bar per member (`category_axis.mode`
     `entity`). `None` for any other card, or a period that is no year. The
     card's fact summary states no window for such a card."""
-    drawn = ((component or {}).get("payload") or {}).get("component") or {}
-    if not isinstance(drawn, Mapping):
-        return None
+    drawn = _drawn_component(component)
     if drawn.get("type") == "stat_card":
         return year(drawn.get("period"))
-    axis = drawn.get("category_axis")
-    if (
-        drawn.get("type") == "bar_chart"
-        and isinstance(axis, Mapping)
-        and axis.get("mode") == "entity"
-    ):
-        return year(axis.get("period"))
-    return None
+    return year(drawn["category_axis"].get("period")) if _bar_mode(component) == "entity" else None
 
 
 def encoded(
@@ -810,7 +825,7 @@ def encoded(
         )
         for role in bound
     }
-    single = one_value(intent)
+    single = one_value(intent, component)
     year = (drawn_year(component) if component is not None else card.drawn_year) if single else None
     summary = (component or {}).get("fact_summary") or {}
     facets = {

@@ -1698,7 +1698,7 @@ def _authored_referral(view: SessionView, recorded: Plan | None) -> Referral | N
     if (
         referral is None
         or recorded is None
-        or not (recorded.rolling_copies or recorded.party_copies)
+        or not (recorded.rolling_copies or recorded.party_copies or recorded.share_copies)
     ):
         return referral
     return Referral.model_validate(

@@ -76,7 +76,7 @@ from harness.pipeline.execution.statistics import (
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision, requirements_as_read
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.workflow import Workflow
 
@@ -625,7 +625,7 @@ def approved_work(
         revision=plan_revision(running),
         workflow=running.workflow,
         requirements=tuple(
-            r for r in running.evidence_requirements if isinstance(r, DatasetRequirement)
+            r for r in requirements_as_read(running).values() if isinstance(r, DatasetRequirement)
         ),
     )
     try:

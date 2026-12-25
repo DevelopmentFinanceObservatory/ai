@@ -163,6 +163,7 @@ from ...support.studio.studio_app import (
     view_with,
 )
 from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, fetch_edit
+from ...support.years_with_data import contract_with_years_with_data, with_years_held
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:
@@ -2545,15 +2546,21 @@ async def test_a_change_of_years_or_places_drops_the_card_meta_that_may_name_the
         assert card["fact_summary"]["window"] == {"start": "2010", "end": "2024"}
 
 
-def _one_year_app(pg_engine: AsyncEngine, year: int) -> Any:
-    """A first turn drawing France's aid to Kenya in `year` alone, its search answered
-    as `_changes_app` answers it."""
+def _one_year_app(
+    pg_engine: AsyncEngine,
+    year: int,
+    *,
+    type_: str = "stat_card",
+    part: Mapping[str, Any] | None = None,
+) -> Any:
+    """A first turn drawing France's aid to Kenya in `year` alone as a `type_` card, its
+    search answered with `part`, by default as `_changes_app` answers it."""
     return build_app(
         search_call("aid from France to Kenya"),
         fetch_call(SPEC, stat_vars="sum"),
-        make_charts_call(chart(frame_id_for(REF), type_="stat_card", title=TITLE)),
+        make_charts_call(chart(frame_id_for(REF), type_=type_, title=TITLE)),
         text_part("Here is the card."),
-        resolver=Answers(),
+        resolver=Answers(answer(part)),
         executor=ScriptedExecutor(
             [
                 {"outcome": "ok", "frame_refs": [REF], "summary": "fetched"},
@@ -2618,6 +2625,46 @@ async def test_a_card_showing_one_year_moves_to_another_year(
     assert write["args"]["intent"]["title"] == "Aid to Kenya, 2020"
     window = frame_of(frames, "component.created")["card_changes"]["window"]
     assert (window["start_year"], window["end_year"]) == (2020, 2020)
+
+
+async def test_a_line_of_one_year_moves_to_a_span_as_a_line(pg_engine: AsyncEngine) -> None:
+    """A line chart of a dataset read over 2023 alone offers every year its series hold,
+    and a change to 2015 to 2022 fetches that range and draws a line over it, in the current
+    dollars the card showed. Constant prices are one unit change away, which keeps the span."""
+    part = spec_part()
+    part["coverage"] |= {"from": 2023, "to": 2023, "rows": 1}
+    app = _one_year_app(pg_engine, 2023, type_=TYPE, part=with_years_held(part, 1978, 2024, [1990]))
+    changer = Changer()
+    changer.title = "Aid to Kenya, 2023"
+    span = {"kind": "window", "start_year": 2015, "end_year": 2022}
+    with contract_with_years_with_data():
+        async with app_client(app) as client:
+            first = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+            )
+            app.state.studio.recorder._executor = changer
+            frames = await stream_frames(
+                client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, span)
+            )
+            widened = frame_of(frames, "component.created")
+            repriced = await stream_frames(client, "/api/studio/turn", _unit_step(widened))
+
+    assert frame_of(first, "component.created")["card_changes"]["window"] == {
+        "start_year": 2023,
+        "end_year": 2023,
+        "first_year": 1978,
+        "last_year": 2024,
+        "missing_years": [1990],
+    }
+    fetched, fetched_constant = changer.asked()
+    assert fetched["scope"] == {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
+    write = next(call for call in changer.calls if call["tool"] == "write_component")
+    assert write["args"]["intent"]["type"] == "line_chart"
+    window = widened["card_changes"]["window"]
+    assert (window["start_year"], window["end_year"]) == (2015, 2022)
+    assert widened["unit_change"]["offer"]["start"] == _CURRENT
+    assert fetched_constant["scope"]["window"] == fetched["scope"]["window"]
+    assert frame_of(repriced, "component.created")["unit_change"]["offer"]["start"] == CONSTANT_2023
 
 
 @pytest.mark.parametrize("rows", [12, 0], ids=["held", "no-figures"])
@@ -4987,7 +5034,13 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
 
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     conversation.begin_turn()
-    user = {"unit": _CURRENT, "route": None, "source": "user", "reason": None}
+    user = {
+        "unit": _CURRENT,
+        "route": None,
+        "source": "user",
+        "reason": None,
+        "after": [1, 0],
+    }
     assert [conversation.price_decision(spec) for spec in (series, SPEC)] == [user, user]
     assert (conversation.prior_ledger_state() or {})["money_shown"] == [
         {"unit": user["unit"], "by_default": False}
@@ -5240,7 +5293,7 @@ _ONE_PERIOD = "The card shows its value with no change: the data covers one peri
         (
             {"kind": "window", "start_year": 2020, "end_year": 2020},
             _fetched_view(["country/KEN"], 2020, 2020),
-            "2020 to 2020",
+            "2020",
             None,
             (2019, 2020),
         ),
@@ -5347,7 +5400,7 @@ def _moved_headline(
             (2019, 2020),
             {"derivation": "difference", "basis": ["2019", "2020"]},
             {"start": "2019", "end": "2020"},
-            "The card now shows 2020 to 2020.",
+            "The card now shows 2020.",
             None,
             id="years",
         ),
@@ -5357,7 +5410,7 @@ def _moved_headline(
             (2015, 2020),
             {"derivation": "difference", "basis": ["2015", "2020"]},
             {"start": "2015", "end": "2020"},
-            "The card now shows 2020 to 2020.",
+            "The card now shows 2020.",
             None,
             id="years-since-2015",
         ),
@@ -5367,7 +5420,7 @@ def _moved_headline(
             (2013, 2014),
             {"derivation": "difference", "basis": ["2013", "2014"]},
             {"start": "2013", "end": "2014"},
-            "The card now shows 2014 to 2014.",
+            "The card now shows 2014.",
             None,
             id="years-before-2015",
         ),
@@ -5407,7 +5460,7 @@ def _moved_headline(
             (2019, 2020),
             _FROM_THE_LATEST["change"],
             None,
-            "The card now shows 2020 to 2020.",
+            "The card now shows 2020.",
             None,
             id="years-from-the-latest",
         ),
@@ -5417,7 +5470,7 @@ def _moved_headline(
             (2016, 2020),
             _LAST_FIVE["change"],
             _LAST_FIVE["window"],
-            "The card now shows 2020 to 2020.",
+            "The card now shows 2020.",
             None,
             id="years-last-five",
         ),
@@ -5477,7 +5530,7 @@ async def test_a_headline_moved_fetches_the_periods_its_change_compares(
             (2019, 2020),
             None,
             False,
-            "The card now shows 2020 to 2020. The card shows its value with no change: the "
+            "The card now shows 2020. The card shows its value with no change: the "
             "data could not be read just now to check it.",
             id="years",
         ),

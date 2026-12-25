@@ -952,6 +952,8 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # The question stands, and a plan with a whole that includes the part answers it, as one
     # does for the compiler's `share_part_outside_whole`. dfo-apis checks that plan too.
     "share_part_outside": Remedy.REPLAN,
+    # The average of the rates, or the ratio of the two totals, is another plan.
+    "composed_unit_sum_unsupported": Remedy.REPLAN,
     # The executor's own stops on the data a plan read. Each holds for any plan
     # over the same data, and its refusal tells the user what to ask instead:
     # the latest year the series reach, a later start, or the family read apart.

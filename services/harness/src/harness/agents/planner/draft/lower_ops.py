@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from common.reading.figures import unit_reading
 from common.reading.lists import joined
 
 from harness.agents.planner.draft.model import (
@@ -306,6 +307,11 @@ def lower_top_n(state: Lowering, step: Step) -> None:
     elif not step.per_period and not marked and span is not None and span[0] != span[1]:
         start = end = latest
         bounds = ("latest", "latest")
+    years = (start, end) if start is not None else (span or (None, None))
+    summed = body.get("reduction") == "sum" and not step.per_period and years[0] != years[1]
+    if summed and holds_rates(state, body["input_id"]):
+        # Yearly shares and rates add up to none, so a ranking over years takes their mean too.
+        body["reduction"] = "mean"
     if start is not None and end is not None:
         body["window_start"], body["window_end"] = start, end
         if _rests_on_open_reads(state, step.of) and (rolling := _rolling(*bounds)) is not None:
@@ -472,8 +478,12 @@ def same_years(state: Lowering, step: Step, left: str, right: str) -> tuple[str,
 
 
 def one_span_when_collapsed(state: Lowering, step: Step) -> None:
-    """Mark `step` one span when either input's years were put to one figure."""
-    if any(ref not in state.periods for ref in inputs(step)):
+    """Mark `step` one span when either input's years were put to one figure, as the program
+    or as lowering wrote it."""
+    lowered = [
+        ref for r in state.requirements if r["id"] == step.id for ref in requirement_inputs(r)
+    ]
+    if any(ref not in state.periods for ref in (*inputs(step), *lowered)):
         one_span(state, step.id)
 
 
@@ -567,6 +577,30 @@ def scope_not_taken(state: Lowering, step: Step) -> None:
 
 def open_upstream(state: Lowering, step: Step, side: str) -> bool:
     return any(side in state.across.get(read.id, ()) for read in state.reads_of(step.id))
+
+
+def holds_rates(state: Lowering, requirement_id: str) -> bool:
+    """Whether lowered requirement `requirement_id` holds figures no sum over years keeps the
+    unit of: a share's, a quotient's (`_per_unit`), or those of a read whose reading is
+    published as a per cent or a rate, kept through each filter and aggregate."""
+    requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
+    if requirement is None:
+        return False
+    match requirement["kind"]:
+        case "share_of":
+            return True
+        case "dataset":
+            reading = state.readings.readings.get(str(requirement.get("source_spec_id")))
+            source = reading.source if reading is not None else None
+            return (
+                source is not None
+                and source.unit_ref is not None
+                and unit_reading(source.unit_ref, label=source.unit_label).kind
+                in ("percent", "rate", "relative_change")
+            )
+        case "filter" | "aggregate":
+            return holds_rates(state, requirement["input_id"])
+    return _per_unit(state, requirement_id)
 
 
 def _per_unit(state: Lowering, requirement_id: str) -> bool:
