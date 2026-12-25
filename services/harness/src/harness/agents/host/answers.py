@@ -132,6 +132,10 @@ class RevisionSession(CallSession):
         """The unit each unit row the switch moved is in now, by the row's slot."""
         return self.units
 
+    def revised_in_code(self) -> bool:
+        """Always: the server applies the switch, and no model answers a refusal."""
+        return True
+
     def user_spoke_since(self, version: int) -> bool:
         """Always: the revision answers the user's own switch."""
         del version

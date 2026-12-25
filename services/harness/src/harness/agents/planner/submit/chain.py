@@ -51,6 +51,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain
+from types import MappingProxyType
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.apis.identity_view import engine_view, is_version_2, same_window
@@ -112,6 +113,7 @@ from harness.agents.planner.submit.pins import (
     pinned_sources,
     repinned_decisions,
     sets_read_whole,
+    sides_held,
     statement,
     unrecordable,
     unwindowed_pins,
@@ -272,7 +274,13 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
-from harness.plan.terms.parties import COUNTRY, PARTY_ROLES, across_party, party_role
+from harness.plan.terms.parties import (
+    COUNTRY,
+    PARTY_ROLES,
+    BreakdownWord,
+    across_party,
+    party_role,
+)
 from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     Identifier,
@@ -797,9 +805,17 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     }
     answered = patch.answered or (previous.answered if previous is not None else ())
     # Read off the pins as stated: the source of an aligned one may not be on record.
-    breakdowns = breakdowns_to_keep(
-        ASK_BREAKDOWNS_SLOT.read(view.state), answered, requirements_after, sources
+    # A switch the server applies keeps the plan's own breakdowns, which leave out what an
+    # earlier read showed to be whole: the source it pins may state no names.
+    in_code = previous is not None and view.revised_in_code()
+    listed = (
+        previous.ask_breakdowns
+        if previous is not None and in_code
+        else ASK_BREAKDOWNS_SLOT.read(view.state)
     )
+    breakdowns = breakdowns_to_keep(listed, answered, requirements_after, sources)
+    whole = sets_read_whole(breakdowns, answered, requirements_after, sources)
+    as_stated = requirements_after
     evidence_requirements = _aligned_requirements(evidence_requirements, entries, on_record)
     requirements_after = _aligned_requirements(requirements_after, entries, on_record)
     try:
@@ -854,7 +870,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 "projection_asked": licence.projection,
             }
         )
-        whole = sets_read_whole(statement(stated, to_origin={}, alignments=entries), sources)
+        if in_code:
+            stated = _with_sets_declined(stated, whole)
         check_asks_keep_their_parties(stated, read_whole=whole)
         check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
@@ -908,6 +925,10 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         cause = _unsupported_cause(exc)
         if cause is not None:
             view.record_unsupported(cause.operation)
+        dropping = _role_dropped_cause(exc)
+        if dropping is not None:
+            held_sides = sides_held(dropping.dropped, breakdowns, answered, as_stated, whole, pins)
+            return _ask_role_dropped(dropping, held=held_sides)
         unknown = _first_year_unknown_cause(exc)
         if unknown is not None:
             exc = _first_year_refusal(
@@ -1297,12 +1318,43 @@ def _asks_unaccounted(exc: AsksUnaccountedError, proposer: Proposer) -> dict[str
     )
 
 
-def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
+def _with_sets_declined(plan: Plan, whole: Mapping[int, Collection[BreakdownWord]]) -> Plan:
+    """`plan` with a `BREAKDOWN_NOT_KEPT` decline for each ask whose answer reads a set `whole`
+    (`sets_read_whole`) and that declines none: a plan recorded without one takes it when a
+    card switch revises it, since the switch has no model to add it."""
+    exempt = {
+        decline.ask_ref
+        for decline in plan.declined
+        if decline.code is UnsupportedOperation.BREAKDOWN_NOT_KEPT
+    }
+    added = tuple(
+        Decline(ask=plan.asks[ask], code=UnsupportedOperation.BREAKDOWN_NOT_KEPT, ask_ref=ask)
+        for ask in sorted(whole)
+        if ask not in exempt and ask < len(plan.asks)
+    )
+    return plan.model_copy(update={"declined": (*plan.declined, *added)}) if added else plan
+
+
+def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:
+    """The `AskRoleDroppedError` a plan rule raised as `exc` or inside it, `None` for another."""
+    if isinstance(exc, AskRoleDroppedError):
+        return exc
+    if not isinstance(exc, ValidationError):
+        return None
+    causes = (error.get("ctx", {}).get("error") for error in exc.errors(include_url=False))
+    return next((cause for cause in causes if isinstance(cause, AskRoleDroppedError)), None)
+
+
+def _ask_role_dropped(
+    exc: AskRoleDroppedError, *, held: Mapping[int, Sequence[str]] = MappingProxyType({})
+) -> dict[str, object]:
     """Return the `ASK_ROLE_DROPPED` problem for a plan whose answer drops a party its ask breaks down by.
 
     `detail.dropped` holds each ask's number and the parties its answer
     drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several. A dropped `country` is kept by places
+    ask that breaks down by several, and as `held` those a read under the answer can keep
+    (`harness.agents.planner.submit.pins.sides_held`), which no decline of the breakdown
+    covers; an ask with none may decline it. A dropped `country` is kept by places
     named with no role, since no entity's `role` takes that word.
     """
     words = {word for roles in exc.dropped.values() for word in roles}
@@ -1332,6 +1384,7 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
             "dropped": [
                 {"ask": number, "by": list(roles)}
                 | ({"together": list(exc.together[number])} if number in exc.together else {})
+                | ({"held": list(held[number])} if held.get(number) else {})
                 for number, roles in exc.dropped.items()
             ]
         },

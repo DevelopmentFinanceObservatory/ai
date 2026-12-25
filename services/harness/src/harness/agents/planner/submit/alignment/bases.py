@@ -172,6 +172,11 @@ class SessionView(Protocol):
         outside such a revision."""
         ...
 
+    def revised_in_code(self) -> bool:
+        """Whether the proposal is a card switch the server applies, with no model to
+        answer a refusal."""
+        ...
+
     def decision_pick(self) -> DecisionPick | None:
         """The option the user picked on the plan card that this proposal's planner entry replans to hold, or `None`."""
         ...
