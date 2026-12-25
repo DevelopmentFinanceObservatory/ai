@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from common.apis import versions
+from common.apis.dcid import bare_dcid
 from common.apis.definition_roles import ROLE_WORDS, axis_of, kept_apart, word_of
 from common.apis.derive import (
     DerivedVersion,
@@ -162,8 +163,6 @@ async def read_asked(
             deadline=deadline,
         )
         notes = _opened_notes(base)
-        if code_note is not None:
-            notes.append(code_note)
         dataset_id = base.dataset_id if calculation is None else calculation.posted.dataset_id
         if starts_only:
             return await request_in_background(
@@ -176,8 +175,12 @@ async def read_asked(
             facts, frame = await read(calculation.posted.dataset_id, calculation)
         _check_bound(base, frame)
         if calculation is None:
-            return version_result(facts, frame, notes=notes, entity_labels=base.labels)
-        return _calculated(base, calculation, facts, frame, notes=notes)
+            return version_result(
+                facts, frame, notes=notes, breakdown_note=code_note, entity_labels=base.labels
+            )
+        if breakdown is not None:
+            code_note = _undivided(base, breakdown, frame)
+        return _calculated(base, calculation, facts, frame, notes=notes, breakdown_note=code_note)
 
     try:
         return await answered()
@@ -459,11 +462,30 @@ async def _one_group(
             f"this dataset holds {named}, which is only part of its group at level {asked}. "
             f"Use level {place.level}, or leave breakdown out",
         )
-    deeper = f" Level {place.level + 1} has the codes below it." if place.below else ""
+    deeper = (
+        f"The code system has codes below it, at level {place.level + 1}: break down at that level "
+        "to see whether this data has amounts on them."
+        if place.below
+        else "The code system has no codes below it."
+    )
     return (
-        f"Note: this dataset holds {named}, so the breakdown has that one group.{deeper} The rows are "
-        "the dataset's own: each series stands apart, not added up, and there is no "
+        f"Note: this dataset holds {named}, so the breakdown has that one group. {deeper} The rows "
+        "are the dataset's own: each series stands apart, not added up, and there is no "
         f"stat_var_{system} column."
+    )
+
+
+def _undivided(base: BaseDataset, breakdown: Breakdown, frame: RegisteredFrame) -> str | None:
+    """The note on a `breakdown` below the one code `base` holds, where every row of its `frame`
+    is on that code. The code system has codes below it (`_one_group`), and the data has none."""
+    code = _one_code(base.definition, breakdown)
+    held = frame.alone.get(f"stat_var_{breakdown.code_system}")
+    if code is None or held is None or bare_dcid(held) != code:
+        return None
+    return (
+        f"Note: every amount in the data asked for is recorded on {code} itself, so the breakdown "
+        "has that one group. The code system has codes below it, and this data has no amounts on "
+        "them."
     )
 
 
@@ -486,6 +508,7 @@ def _calculated(
     frame: RegisteredFrame,
     *,
     notes: Sequence[str],
+    breakdown_note: str | None,
 ) -> ToolResult:
     """The result of a calculation. Its version states no sentence, citation or dimensions, so
     the digest takes them from the version of the base it was built from. `derived.added_up`
@@ -529,6 +552,7 @@ def _calculated(
             *notes,
             *_unstated_notes(made_from, calculation.by, facts=facts),
         ],
+        breakdown_note=breakdown_note,
         entity_labels=base.labels,
         derived={
             **_derived(version, frame),

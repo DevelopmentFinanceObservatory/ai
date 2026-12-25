@@ -2304,6 +2304,32 @@ async def test_fetch_leaves_a_breakdown_beside_a_sum_for_get_data_to_judge():
     assert (sent["stat_vars"], sent["breakdown"]) == ("sum", breakdown)
 
 
+async def test_fetch_gives_the_note_on_a_breakdown_with_one_group_each_time():
+    note = "The code system has codes below it, and this data has no amounts on them."
+
+    class Noted(FakeExecutor):
+        async def __call__(self, *, tool: str, args: dict[str, Any], **kwargs: Any) -> Any:
+            if tool != "get_data":
+                return await super().__call__(tool=tool, args=args, **kwargs)
+            self.calls.append((tool, args))
+            return {
+                "outcome": "ok",
+                "frame_refs": [REF],
+                "summary": "9 observations",
+                "breakdown_note": note,
+            }
+
+    executor = Noted()
+    tools, ctx = _tools(executor=executor)
+    breakdown = {"code_system": "crsPurpose", "level": 3}
+
+    found = [await tools["fetch"](SPEC_AID, ctx, breakdown=breakdown) for _ in range(2)]
+
+    assert [result["breakdown_note"] for result in found] == [note, note]
+    assert found[1]["same_data_as"] == SPEC_AID
+    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
+
+
 @pytest.mark.parametrize(
     ("stated", "sent"),
     [

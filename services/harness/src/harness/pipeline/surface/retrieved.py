@@ -195,8 +195,9 @@ class RetrievedCalculation(_Read):
 class Retrieved(_Read):
     """A successful `get_data` result: the version it read, the pair its frame is held
     under, the frame's role keys and distinct StatVar count, the label of each place the
-    retrieval named (`entity_labels`, by ref), and the calculation the version was built by
-    (`derived`), `None` for a stored dataset read as it stands."""
+    retrieval named (`entity_labels`, by ref), the calculation the version was built by
+    (`derived`), `None` for a stored dataset read as it stands, and why a breakdown asked for
+    has one group (`breakdown_note`), `None` for any other result."""
 
     version: RetrievedVersion
     frame_ref: FrameRef
@@ -204,6 +205,7 @@ class Retrieved(_Read):
     stat_var_count: int
     entity_labels: Mapping[str, str] = Field(default_factory=dict)
     derived: RetrievedCalculation | None = None
+    breakdown_note: str | None = None
 
     @model_validator(mode="before")
     @classmethod

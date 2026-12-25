@@ -348,8 +348,8 @@ class CoverageChecks(BuildBase):
         if (code := leaf_code(requirement.breakdown.dimension, source)) is not None:
             issue = CompileIssueCode.SECTOR_UNDIVIDED
             detail = (
-                f"it holds one {requirement.breakdown.dimension.value}, {code}, which has none "
-                "below it"
+                f"it holds one {requirement.breakdown.dimension.value}, {code}, and the "
+                "code system has none below it"
             )
         elif not varies_along(source, code_system):
             detail = (

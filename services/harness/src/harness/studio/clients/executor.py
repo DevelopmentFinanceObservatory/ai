@@ -237,6 +237,7 @@ def _retrieved_outcome(
         "summary": retrieval_summary(manifest),
         "rows": retrieved.version.coverage.rows,
         "warnings": [dict(warning) for warning in retrieved.version.warnings],
+        **({"breakdown_note": note} if (note := retrieved.breakdown_note) is not None else {}),
     }
 
 
