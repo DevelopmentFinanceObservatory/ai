@@ -944,6 +944,13 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "rolling_anchor_unresolved": Remedy.USER,
     # A period that starts after the latest year of the data, for the user to move.
     "period_ends_before_it_starts": Remedy.USER,
+    # Amounts counted twice. The total or its parts, and one year or the change between
+    # years, are different figures, so the user says which.
+    "series_counted_twice": Remedy.USER,
+    "stock_added_over_years": Remedy.USER,
+    # The question stands, and a plan with a whole that includes the part answers it, as one
+    # does for the compiler's `share_part_outside_whole`. dfo-apis checks that plan too.
+    "share_part_outside": Remedy.REPLAN,
     # The executor's own stops on the data a plan read. Each holds for any plan
     # over the same data, and its refusal tells the user what to ask instead:
     # the latest year the series reach, a later start, or the family read apart.

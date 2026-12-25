@@ -13,7 +13,7 @@ from typing import get_args
 import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import SERIES_COUNTED_TWICE, RetryMode
 from common.mcp.search_gap import GAP_MENDS, Gap
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
@@ -65,7 +65,7 @@ from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.tools.build import TOOL_NAMES
 from harness.wire.base import ErrorCode
-from testkit.v2_contract import problem_codes
+from testkit.v2_contract import contract, problem_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 
@@ -444,6 +444,38 @@ def test_a_calculation_the_deployment_cannot_run_is_not_blamed_on_the_data() -> 
     """`derived_dataset_unavailable` refuses a sum of data that was fetched, so it reads
     apart from the codes whose data does not support the calculation."""
     assert failure_cause("derived_dataset_unavailable") != failure_cause("rollup_not_summable")
+
+
+def test_a_total_that_counts_twice_reads_alike_from_a_retrieval_and_a_calculation() -> None:
+    kind = {"kind": SERIES_COUNTED_TWICE}
+
+    assert failure_cause("rollup_not_summable", kind) == failure_cause(SERIES_COUNTED_TWICE)
+    assert failure_cause("rollup_not_summable", kind) != failure_cause("rollup_not_summable")
+
+
+def test_a_share_without_its_part_reads_as_the_compilers_check_of_it() -> None:
+    compiled = COMPILE_REASONS[CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE]
+
+    assert failure_cause("share_part_outside").casefold() == f"{compiled}.".casefold()
+
+
+def test_the_amounts_a_figure_counts_twice_are_named_without_their_fence() -> None:
+    fix = {"amounts": "«External debt»"}
+
+    said = failure_sentence("stock_added_over_years", RetryMode.CORRECT_AND_RETRY, fix)
+
+    assert "of External debt counts" in said
+
+
+@pytest.mark.parametrize("cause", contract()["x-problem-registry"]["derive_step_invalid"]["causes"])
+def test_each_cause_of_a_refused_calculation_has_words_of_its_kind(cause: str) -> None:
+    """A cause the contract gains is placed by the executor and told to the user, and none
+    reads as a service that did not answer."""
+    placed = METHOD_CHOICE_CODES | REDISCOVERY_CODES | COMPILER_PROVABLE_CODES | STOP_CODES
+
+    assert cause in placed
+    assert failure_cause(cause) != failure_cause(DataCode.UPSTREAM_ERROR)
+    assert FAILURE_CLASS[cause] not in (FailureClass.TRANSIENT, FailureClass.STEP_FAILED)
 
 
 def test_the_retry_mode_advises_where_the_text_does_not() -> None:

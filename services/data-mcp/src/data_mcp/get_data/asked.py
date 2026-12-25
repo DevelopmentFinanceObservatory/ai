@@ -36,7 +36,7 @@ from common.apis.derive import (
     reporters_summed,
 )
 from common.apis.v2_problem import V2Problem
-from common.mcp.refusal import fenced_detail
+from common.mcp.refusal import SERIES_COUNTED_TWICE, fenced_detail
 from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from dfo_analysis_engine.vocabulary.place_type import enrichment_role
@@ -707,7 +707,12 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
     )
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
         if (fault := _NO_TOTAL.get(problem.cause or "")) is None:
-            return ToolRefusal.rollup_not_summable(axes=[], detail=None, trace_id=problem.trace_id)
+            return ToolRefusal.rollup_not_summable(
+                axes=[],
+                detail=None,
+                counted_twice=problem.cause == SERIES_COUNTED_TWICE,
+                trace_id=problem.trace_id,
+            )
         at, reason, edit = fault
         return ToolRefusal.request_invalid(
             tool=_TOOL,

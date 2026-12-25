@@ -20,6 +20,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
+from common.mcp.refusal import SERIES_COUNTED_TWICE
 from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import background_outcome
 from dfo_frame_grammar import Frame, frame_sha256
@@ -783,6 +784,7 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
         ("mixed_time_grain", "stat_vars"),
         ("composed_unit_sum_unsupported", "stat_vars"),
         ("non_finite_result", None),
+        ("series_counted_twice", None),
     ],
 )
 async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
@@ -806,6 +808,8 @@ async def test_series_that_do_not_add_up_refuse_in_the_tools_own_words(
 
     assert content["code"] == ("rollup_not_summable" if field is None else "request_invalid")
     assert " step" not in json.dumps(content)
+    twice = cause == "series_counted_twice"
+    assert (content["fix"].get("kind") == SERIES_COUNTED_TWICE) is twice
     if field is not None:
         assert content["fix"]["problems"][0].startswith(f"{field}: ")
 

@@ -42,7 +42,12 @@ import logging
 import re
 from collections.abc import Mapping
 
-from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED, RetryMode
+from common.mcp.refusal import (
+    MINTED_FRAME,
+    SERIES_COUNTED_TWICE,
+    SPEC_NOT_REGISTERED,
+    RetryMode,
+)
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.cards.plan_card.sentence_tables import (
@@ -92,6 +97,8 @@ _FILL_KEYS: Mapping[str, str] = {
     ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN: "anchor",
     ExecutorCode.ROLLING_PAIR_UNMATCHED: "sides",
     ProblemCode.NOTHING_TO_PLAN: "because",
+    "series_counted_twice": "amounts",
+    "stock_added_over_years": "amounts",
 }
 
 # A fill-in the Activity log would cut the sentence at, or an identifier (a
@@ -201,6 +208,7 @@ KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
         "The stored copy of this data failed a check",
         "so ask about fewer places or a shorter period",
     ),
+    (ToolErrorCode.ROLLUP_NOT_SUMMABLE, SERIES_COUNTED_TWICE): CODE_SENTENCES[SERIES_COUNTED_TWICE],
 }
 
 
@@ -232,5 +240,6 @@ def _fill(code: str, fix: Mapping[str, object] | None) -> str | None:
     value = (fix or {}).get(_FILL_KEYS.get(code, ""))
     if isinstance(value, bool) or not isinstance(value, str | int):
         return None
-    said = str(value).strip()
+    # A name dfo-apis words crosses fenced (`common.mcp.refusal.fenced_detail`).
+    said = str(value).strip().strip("«»").strip()
     return said if said and not _UNSAYABLE_FILL.search(said) else None

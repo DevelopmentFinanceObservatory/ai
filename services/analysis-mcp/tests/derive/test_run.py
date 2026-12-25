@@ -970,6 +970,67 @@ async def test_each_cause_of_a_refused_step_is_answered_under_its_own_code(
     assert (refusal["code"], refusal["retry_mode"]) == (cause, "correct_and_retry")
 
 
+@pytest.mark.parametrize(
+    ("verb", "call", "cause", "detail", "amounts", "told", "untold"),
+    [
+        pytest.param(
+            "aggregate",
+            _AGGREGATE,
+            "series_counted_twice",
+            "ODA includes humanitarian aid, so adding the two counts the same amounts twice. Use "
+            'ODA alone, or send operation "difference" to compare them.',
+            "«ODA includes humanitarian aid»",
+            ["call compare", "ask the user"],
+            ["operation"],
+            id="series",
+        ),
+        pytest.param(
+            "aggregate",
+            _AGGREGATE,
+            "stock_added_over_years",
+            "External debt is an amount at one date, such as a debt owed at the end of a year, so "
+            "adding years counts the same money again. Use the latest year, or send operation "
+            '"mean".',
+            "«External debt»",
+            ['aggregation to "mean"', "growth", "ask the user"],
+            ["operation"],
+            id="stock",
+        ),
+        pytest.param(
+            "share_of",
+            _SHARE,
+            "share_part_outside",
+            "Aid to health is not part of aid to education, so it cannot be a share of that total. "
+            'To divide one by the other as a ratio, send operation "quotient".',
+            None,
+            ["denominator_frame_ref", 'operation "quotient"'],
+            ["ask the user"],
+            id="share",
+        ),
+    ],
+)
+async def test_a_figure_that_would_count_amounts_twice_says_which_and_what_to_change(
+    apis: RecordedDerives,
+    store: InMemoryMaterialisationStore,
+    verb: str,
+    call: dict[str, Any],
+    cause: str,
+    detail: str,
+    amounts: str | None,
+    told: list[str],
+    untold: list[str],
+) -> None:
+    apis.answer_next(
+        "POST", _VERSIONS, problem_response("derive_step_invalid", cause=cause, detail=detail)
+    )
+
+    refusal = _refused(await getattr(verbs, verb)(**call))
+
+    assert (refusal["code"], refusal["fix"].get("amounts")) == (cause, amounts)
+    assert all(each in refusal["message"] for each in told), refusal["message"]
+    assert not any(each in refusal["message"] for each in untold), refusal["message"]
+
+
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
