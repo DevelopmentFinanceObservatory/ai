@@ -215,6 +215,17 @@ class _WindowCopies(entry.RecordedSurface):
         super().__init__(results)
         self._recorded = results
         self._copies: dict[str, dict[str, Any]] = {}
+        # The recorded copy each stored copy was made from, by the copy's id.
+        self.made_from: dict[str, str] = {}
+
+    def define(self, copy_id: str, priced: str, defined: Mapping[str, Any], held: str) -> None:
+        """Answer route 6 for `priced`, the stored copy `copy_id` in other prices, with
+        `defined`, the recorded definition of `held`, over the copy's window."""
+        body = json.loads(json.dumps(defined["body"]).replace(held, priced))
+        copied = self._copies[entry.apis_key("GET", f"/v2/datasets/{copy_id}", None)]["body"]
+        body["definition"]["window"] = copied["definition"]["window"]
+        key = entry.apis_key("GET", f"/v2/datasets/{priced}", None)
+        self._copies[key] = {"status": 200, "body": body}
 
     async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
@@ -247,6 +258,7 @@ class _WindowCopies(entry.RecordedSurface):
                 continue
             recorded_id = answer["body"]["id"]
             copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
+            self.made_from[copy_id] = recorded_id
             stored = {**answer["body"]["definition"], "window": window}
 
             def moved(value: Any, recorded_id: str = recorded_id, copy_id: str = copy_id) -> Any:
@@ -269,6 +281,42 @@ class _WindowCopies(entry.RecordedSurface):
                 )
             return copies
         return {}
+
+
+class _CopyPrices(entry.TranslationCalls):
+    """The recorded translation, answering the edit that reads a copy `surface` stored in
+    other prices with the recorded answer to the same edit of the recorded copy it was
+    made from, under a dataset id of its own that `surface` then defines."""
+
+    def __init__(
+        self,
+        held: dict[str, Any],
+        *,
+        schemas: Any,
+        surface: _WindowCopies,
+        recorded: Mapping[str, Any],
+    ) -> None:
+        super().__init__(held, schemas=schemas)
+        self._held_calls = held.get("calls") or {}
+        self._surface = surface
+        self._recorded = recorded
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
+    ) -> ToolCallResult:
+        copy_id = str(arguments.get("spec_id"))
+        made_from = self._surface.made_from.get(copy_id)
+        key = entry.surface_key(op, {**arguments, "spec_id": made_from})
+        if made_from is None or key not in self._held_calls:
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        answer = json.dumps(self._held_calls[key])
+        [part] = json.loads(answer)["meta"][SEARCH_ANSWER_META_KEY]["parts"]
+        priced_from = part["dataset"]["id"]
+        priced = "spec_" + hashlib.sha256((copy_id + priced_from).encode()).hexdigest()[:32]
+        defined = self._recorded[entry.apis_key("GET", f"/v2/datasets/{priced_from}", None)]
+        self._surface.define(copy_id, priced, defined, priced_from)
+        moved = answer.replace(priced_from, priced).replace(made_from, copy_id)
+        return ToolCallResult.model_validate_json(moved)
 
 
 async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str, Any]:
@@ -396,10 +444,14 @@ async def _lowered_plan(
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
     held = dict(recording.get("translation") or {})
     held["resolved"] = _OFFICIAL_DONORS | held.get("resolved", {})
-    translation = entry.TranslationCalls(held, schemas=await validate.tool_schemas())
-    _, state = await compiled(
-        task, payload, translation, surface=surface(recording) if surface else None
+    schemas = await validate.tool_schemas()
+    reads = surface(recording) if surface else None
+    translation = (
+        _CopyPrices(held, schemas=schemas, surface=reads, recorded=recording["tools"])
+        if isinstance(reads, _WindowCopies)
+        else entry.TranslationCalls(held, schemas=schemas)
     )
+    _, state = await compiled(task, payload, translation, surface=reads)
     plan = load_plan(state)
     assert plan is not None and plan.workflow is not None
     return proposal, plan

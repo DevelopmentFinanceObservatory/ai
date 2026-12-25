@@ -1867,7 +1867,8 @@ async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> 
         recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
     task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
-    again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
+    async with entry.apis_installed(surface.tools):
+        again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
 
@@ -1925,7 +1926,8 @@ async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
         recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
     task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
-    again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
+    async with entry.apis_installed(surface.tools):
+        again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
 

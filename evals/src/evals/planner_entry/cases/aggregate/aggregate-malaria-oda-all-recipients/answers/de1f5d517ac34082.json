@@ -1,0 +1,485 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "sector",
+                "id": "sector:12262",
+                "label": "malaria control (CRS 12262)",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "params": {
+                  "why": "constant_prices"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "not_declared",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "not_declared",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "not_declared",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_c8e6fd2b7f08aa6bb9235fad633ccc72",
+                  "id": "spec_c8e6fd2b7f08aa6bb9235fad633ccc72"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "where:",
+                "code": "open_role",
+                "detail": "every recipient"
+              },
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every provider"
+              }
+            ],
+            "coverage": {
+              "from": 2000,
+              "gaps_known": true,
+              "kind": "breadth",
+              "rows": 5752,
+              "rows_exact": true,
+              "series": 1149,
+              "to": 2025
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+              "id": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0"
+            },
+            "entity_axes": [
+              {
+                "members": 40,
+                "role": "provider"
+              },
+              {
+                "members": 157,
+                "role": "recipient"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 13,
+              "digest": "9892890a8558746402d43c476cf6dc0620aca678081897eb4e49cf648a20e65a",
+              "exact": true,
+              "served": 13
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "140 recipients and 17 unallocated amounts",
+                "origin": "assumed"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "40 providers",
+                "origin": "assumed"
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "label": "malaria control",
+                "node": "CRSPurposeCode12262",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2000 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 2,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 11,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSTypeOfFinance421"
+                  }
+                ]
+              },
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 10,
+                "summable": true,
+                "unstated": 1,
+                "values": [
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB031"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityE01"
+                  }
+                ]
+              }
+            ],
+            "question": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+            "sentence": "Gross ODA disbursements to 140 recipients and 17 unallocated amounts from 40 providers for malaria control, 2000 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "140 recipients and 17 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "40 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "node": "CRSPurposeCode12262",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "malaria control"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2000 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every recipient; every provider."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 140 recipients and 17 unallocated amounts with data.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers every provider with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Gross ODA disbursements to 140 recipients and 17 unallocated amounts from 40 providers for malaria control, 2000 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 140 recipients and 17 unallocated amounts from 40 providers for malaria control, 2000 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+      "spec_id": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+      "status": "definite"
+    },
+    "text": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0: Gross ODA disbursements to 140 recipients and 17 unallocated amounts from 40 providers for malaria control, 2000 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_17c2883d817abe87bbb860619ac683dd\"}"
+}

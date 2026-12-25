@@ -1,0 +1,567 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-25",
+        "guides": [
+          "oda-dac1",
+          "oda-dataset-selection",
+          "oda-measures"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:contributions",
+                "label": "bilateral plus core contributions to multilaterals",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "options": [
+                    "provider:bilateral"
+                  ]
+                },
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "params": {
+                  "dataset": "provenance/OECDDAC1"
+                },
+                "reason": "contributions_counted",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_14540c000ece19668164b114f65e6fa8",
+                  "options": [
+                    "provider:multilateral"
+                  ]
+                },
+                "id": "provider:multilateral",
+                "label": "core contributions to multilaterals",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_d1e280e65f7bc56cea47c74b0423a491",
+                  "id": "spec_d1e280e65f7bc56cea47c74b0423a491"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2024,
+              "gaps_known": true,
+              "kind": "exact",
+              "rows": 64,
+              "rows_exact": true,
+              "series": 32,
+              "to": 2025
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_14540c000ece19668164b114f65e6fa8",
+              "id": "spec_14540c000ece19668164b114f65e6fa8"
+            },
+            "guides": [
+              "oda-dataset-selection",
+              "oda-measures",
+              "oda-dac1"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Grant equivalents",
+                "node": "grantEquivalent",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Australia",
+                "node": "country/AUS",
+                "origin": "asked"
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC1AidType1010",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2024 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "provider",
+                "label": "Austria",
+                "node": "country/AUT",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Belgium",
+                "node": "country/BEL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Canada",
+                "node": "country/CAN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Switzerland",
+                "node": "country/CHE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Czech Republic",
+                "node": "country/CZE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Germany",
+                "node": "country/DEU",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Denmark",
+                "node": "country/DNK",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Spain",
+                "node": "country/ESP",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Estonia",
+                "node": "country/EST",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Finland",
+                "node": "country/FIN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "France",
+                "node": "country/FRA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United Kingdom",
+                "node": "country/GBR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Greece",
+                "node": "country/GRC",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Hungary",
+                "node": "country/HUN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Ireland",
+                "node": "country/IRL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Iceland",
+                "node": "country/ISL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Italy",
+                "node": "country/ITA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Japan",
+                "node": "country/JPN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "South Korea",
+                "node": "country/KOR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Lithuania",
+                "node": "country/LTU",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Luxembourg",
+                "node": "country/LUX",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Latvia",
+                "node": "country/LVA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Netherlands",
+                "node": "country/NLD",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Norway",
+                "node": "country/NOR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "New Zealand",
+                "node": "country/NZL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Poland",
+                "node": "country/POL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Portugal",
+                "node": "country/PRT",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovakia",
+                "node": "country/SVK",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovenia",
+                "node": "country/SVN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Sweden",
+                "node": "country/SWE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United States of America",
+                "node": "country/USA",
+                "origin": "asked"
+              }
+            ],
+            "question": "spec_14540c000ece19668164b114f65e6fa8",
+            "sentence": "Grant equivalents from 32 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "grantEquivalent",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Grant equivalents"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/AUS",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "32 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "node": "DAC1AidType1010",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2024 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDDAC1",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC1"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "spec_14540c000ece19668164b114f65e6fa8",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Grant equivalents from 32 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Grant equivalents from 32 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1.",
+      "spec_id": "spec_14540c000ece19668164b114f65e6fa8",
+      "status": "definite"
+    },
+    "text": "spec_14540c000ece19668164b114f65e6fa8: Grant equivalents from 32 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_069d6eac0b6cee6c07c5d7db5fcf5052\"}"
+}

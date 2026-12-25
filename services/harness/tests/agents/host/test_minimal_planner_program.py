@@ -466,9 +466,10 @@ async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> 
     assert "both" in outcome.revision["removed_evidence_requirements"]
     assert outcome.revision["hold_pick"] is False
     assert turn.adapter is not None
-    revised = await turn.adapter.revise(
-        ctx=turn.ctx, prior_plan=before.model_dump(mode="json"), inherits={}, **outcome.revision
-    )
+    async with turn._conversation():
+        revised = await turn.adapter.revise(
+            ctx=turn.ctx, prior_plan=before.model_dump(mode="json"), inherits={}, **outcome.revision
+        )
     assert "plan" in revised, revised
     after = Plan.model_validate(revised["plan"])
     assert not [r for r in after.evidence_requirements if r.kind == "sum_of"]
@@ -1429,7 +1430,8 @@ async def test_every_switch_the_card_offers_on_a_stored_program_is_applied(fixtu
     assert isinstance(drafted, Next) and drafted.label == "ok", drafted
     assert turn.adapter is not None
 
-    _, offered, met = await _revised_options(turn.adapter, turn.ctx, turn.state, _plan(turn))
+    async with turn._conversation():
+        _, offered, met = await _revised_options(turn.adapter, turn.ctx, turn.state, _plan(turn))
 
     if fixture == "france-shares":
         assert (offered, met) == (0, [])

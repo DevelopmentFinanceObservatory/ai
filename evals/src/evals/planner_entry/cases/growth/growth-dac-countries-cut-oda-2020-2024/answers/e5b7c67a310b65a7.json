@@ -1,0 +1,75 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/AUS",
+            "country/AUT",
+            "country/BEL",
+            "country/CAN",
+            "country/CHE",
+            "country/CZE",
+            "country/DEU",
+            "country/DNK",
+            "country/ESP",
+            "country/EST",
+            "country/FIN",
+            "country/FRA",
+            "country/GBR",
+            "country/GRC",
+            "country/HUN",
+            "country/IRL",
+            "country/ISL",
+            "country/ITA",
+            "country/JPN",
+            "country/KOR",
+            "country/LTU",
+            "country/LUX",
+            "country/LVA",
+            "country/NLD",
+            "country/NOR",
+            "country/NZL",
+            "country/POL",
+            "country/PRT",
+            "country/SVK",
+            "country/SVN",
+            "country/SWE",
+            "country/USA"
+          ]
+        },
+        "shape": {
+          "measure": "grantEquivalent",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2020,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_692ee05cde0d5a58d9707ef492e1fb3a",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_692ee05cde0d5a58d9707ef492e1fb3a/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_692ee05cde0d5a58d9707ef492e1fb3a {\"body\":null}"
+}
