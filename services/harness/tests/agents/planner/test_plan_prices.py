@@ -34,6 +34,7 @@ from harness.agents.planner.run import on_record
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.agents.planner.translate.repairs import unit_not_served
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import card_rows, card_title, shown_asks
@@ -4223,3 +4224,38 @@ async def test_a_drafted_plan_reads_each_part_in_the_unit_the_conversation_holds
     decisions = [d for d in conversation.plan.decisions if d.scope is not None]
     assert decisions and {d.chosen for d in decisions} == {basis}
     assert all(d.active_option_id == "measure_basis:gross" for d in decisions)
+
+
+@pytest.mark.parametrize(
+    ("words", "beside", "picked", "told"),
+    [
+        pytest.param("Use current US dollars", False, False, None, id="served"),
+        pytest.param("Use constant 1950 US dollars", False, False, "1950", id="year-not-offered"),
+        pytest.param("Use constant 2022 US dollars", True, False, "2022", id="one-amount-lacks-it"),
+        pytest.param("Use constant 1950 US dollars", False, True, None, id="picked"),
+        pytest.param("Only the total", False, False, None, id="no-prices-named"),
+    ],
+)
+async def test_an_accepted_plan_in_other_prices_than_asked_says_so(
+    words: str, beside: bool, picked: bool, told: str | None
+) -> None:
+    """The plan states no unit, as where the planner drops the one it was asked for."""
+    french = _without_price_bases(_FR)
+    conversation = await _conversation(_US, french)
+    plan = [_dataset(), *([_fr(french)] if beside else [])]
+    with user_message("Aid by year"):
+        await conversation.propose(plan)
+    if picked:
+        _decide(conversation.state, _US, _BY_USER)
+
+    with user_message(f"Aid by year\n(then: {words})"):
+        await _edit(conversation, plan)
+        apart = prices_not_as_asked(conversation.state, conversation.plan)
+
+    said = PRICES_MOVED_SLOT.read(conversation.state) or ()
+    if told is None:
+        assert apart == ()
+    else:
+        (sentence,) = apart
+        assert told in sentence
+        assert sentence in said

@@ -14,6 +14,7 @@ from common.mcp.search_gap import Gap
 from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
+from harness.agents.planner.translate.asked_prices import prices_not_as_asked
 from harness.agents.planner.translate.repairs import (
     not_compiled,
     other_stale_pins,
@@ -76,7 +77,7 @@ from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.model.text import Restatement
 from harness.plan.state.held_plan import save_plan
-from harness.plan.state.plan_slots import discovery_time_left
+from harness.plan.state.plan_slots import PRICES_MOVED_SLOT, discovery_time_left
 from harness.plan.state.slot import SessionState, Slot, valid_entries
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.workflow import SelectedSource, Workflow
@@ -464,6 +465,8 @@ def build_translator_core(
 
         plan = plan.with_translation(translation=translation, workflow=result.workflow)
         priced.keep(state, plan)
+        if apart := prices_not_as_asked(state, plan):
+            PRICES_MOVED_SLOT.write(state, [*PRICES_MOVED_SLOT.read(state), *apart])
         save_plan(state, plan)
         return ok(
             **_restated_answer(restated),

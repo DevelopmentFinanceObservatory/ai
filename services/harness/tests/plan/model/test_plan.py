@@ -23,7 +23,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
-from harness.plan.model.asks import AskBreakdown
+from harness.plan.model.asks import AskBreakdown, ServedYears
 from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
@@ -96,6 +96,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import (
     CUT_MARKER,
+    MAX_HELD_REQUIREMENTS,
     MAX_PLAN_RECORD_CHARS,
     MAX_QUESTION_CHARS,
     authored_text,
@@ -7042,6 +7043,39 @@ def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
     ]
     assert authored(plan).evidence_requirements == tuple(written)
     assert Plan.model_validate_json(plan.model_dump_json()) == plan
+
+
+def test_a_change_keeps_the_years_of_every_result_a_plan_can_hold(
+    decision: DecisionFactory,
+) -> None:
+    """One ask answered by `MAX_PLAN_REQUIREMENTS` results, each over its own years, and a
+    record of a period for every requirement a plan may hold, are kept whole and load again."""
+    series = [
+        DatasetRequirement(
+            id=f"series_{n}",
+            decision_ids=["measure"],
+            measure="aid",
+            entities=[Entity(name="Kenya", role="recipient")],
+            period=Period(start=1990 + n, end=2020),
+        )
+        for n in range(MAX_PLAN_REQUIREMENTS)
+    ]
+    plan = _plan(
+        decision(),
+        answer_mode=AnswerMode.SERIES,
+        evidence_requirements=series,
+        asks=["Aid to Kenya"],
+        answered=[AskAnswer(ask=0, outputs=[each.id for each in series])],
+    )
+
+    (served,) = plan.amend().first_served or ()
+
+    assert served.periods == tuple(each.period for each in series)
+    every = tuple(Period(start=1950 + n, end=2021) for n in range(MAX_HELD_REQUIREMENTS))
+    held = plan.amend().model_copy(
+        update={"first_served": (ServedYears(ask="Aid to Kenya", periods=every),)}
+    )
+    assert Plan.model_validate_json(held.model_dump_json()) == held
 
 
 def test_a_plan_at_the_requirement_limit_holds_the_sum_over_its_whole(
