@@ -252,6 +252,9 @@
             },
             {
               "$ref": "#/$defs/CodeSelection"
+            },
+            {
+              "$ref": "#/$defs/PlaceLevelSelection"
             }
           ],
           "title": "Where"
@@ -486,6 +489,42 @@
         "level"
       ],
       "title": "Level",
+      "type": "object"
+    },
+    "PlaceLevelSelection": {
+      "additionalProperties": false,
+      "description": "The rows whose place or party in `column` sits at one level of place, by the types that the\ngraph gives it when the version is built. An aggregate such as the euro area sits at none. With\n`strict`, a place whose level is not known refuses the build. Without it, that place is left\nout, and a `members_left_out` warning names it.",
+      "properties": {
+        "column": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "place_level": {
+          "enum": [
+            "Country",
+            "Continent",
+            "AdministrativeArea1",
+            "AdministrativeArea2",
+            "City",
+            "EurostatNUTS1",
+            "EurostatNUTS2",
+            "EurostatNUTS3"
+          ],
+          "title": "Place Level",
+          "type": "string"
+        },
+        "strict": {
+          "title": "Strict",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "column",
+        "place_level"
+      ],
+      "title": "PlaceLevelSelection",
       "type": "object"
     },
     "Rank": {

@@ -72,5 +72,5 @@ dev = [
 
 [tool.uv.sources]
 testkit = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b9a9bfa10224960029bae9d6a5c74efe650584d1", subdirectory = "packages/frame-grammar" }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b9a9bfa10224960029bae9d6a5c74efe650584d1", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b620e34c0116f1f2156a01842c08b9d97015245f", subdirectory = "packages/dfo-analysis-engine" }
