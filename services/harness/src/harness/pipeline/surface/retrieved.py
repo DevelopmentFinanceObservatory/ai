@@ -10,7 +10,10 @@ retrieval reads it through `parse_retrieved`:
 - the dataset the version belongs to is `version.dataset.id`, which the evidence check
   compares with the approved dataset id;
 - the date the data was retrieved is `version.built_at`;
-- the citation is `version.citation`, and the sources behind it are `version.trace.sources`.
+- the citation is `version.citation`, and the sources behind it are `version.trace.sources`;
+- the calculation the version was built by, where it is one, is `derived`. A derived version's
+  facts state no citation or dimensions, so the result's `derived` states them, from the
+  version of the dataset it was made from, and `Retrieved` reads them as the version's own.
 
 A body of any other shape is not a `Retrieved`, and `parse_retrieved` refuses it. A card's
 stored lineage holds version results once its conversation loads: the load converts each
@@ -28,7 +31,7 @@ from typing import Any
 
 from common.apis.held_back import held_back_runs_of
 from common.materialisation.frame_ref import FrameRef
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 class RetrievedError(ValueError):
@@ -113,16 +116,94 @@ class RetrievedVersion(_Read):
     warnings: tuple[Mapping[str, Any], ...] = ()
 
 
+# The members of the `aggregate` step that `get_data` posts for a sum or a breakdown. Any other member changes what
+# the step computes.
+_SUM_MEMBERS = frozenset({"as", "op", "operation", "input", "by", "allow_sparse"})
+
+
+class RetrievedInput(_Read):
+    """One dataset a calculation reads (`derived.inputs[]`)."""
+
+    dataset_id: str
+
+
+class SummedDataset(_Read):
+    """A dataset added up by one step: its id, the roles the sum keeps apart (`by`), and
+    each code system it is broken down by with the level its codes roll up to
+    (`breakdowns`). A sum that keeps nothing apart names `period` in `by`."""
+
+    spec_id: str
+    by: frozenset[str]
+    breakdowns: frozenset[tuple[str, int]] = frozenset()
+
+
+class RetrievedCalculation(_Read):
+    """The calculation a version was built by (`derived`): the datasets it reads, and the
+    steps its stored definition states. A result that states no steps shows no operation."""
+
+    inputs: tuple[RetrievedInput, ...] = ()
+    steps: tuple[Mapping[str, Any], ...] = ()
+
+    @property
+    def summed(self) -> SummedDataset | None:
+        """The one dataset this calculation adds up, whole or within each code of a
+        breakdown, as `get_data` asks for a sum and for a `breakdown`. `None` for any other
+        calculation: one with several inputs or steps, another operation, or a step with a
+        member neither states, such as a filter or a period."""
+        if len(self.inputs) != 1 or len(self.steps) != 1:
+            return None
+        (source,), (step,) = self.inputs, self.steps
+        by = step.get("by")
+        if (
+            (step.get("op"), step.get("operation")) != ("aggregate", "sum")
+            or not step.keys() <= _SUM_MEMBERS
+            or not isinstance(by, list | tuple)
+        ):
+            return None
+        roles: set[str] = set()
+        breakdowns: set[tuple[str, int]] = set()
+        for column in by:
+            match column:
+                case str():
+                    roles.add(column)
+                case {"role": str(system), "level": int(level), **rest} if not rest:
+                    breakdowns.add((system, level))
+                case _:
+                    return None
+        return SummedDataset(
+            spec_id=source.dataset_id, by=frozenset(roles), breakdowns=frozenset(breakdowns)
+        )
+
+
 class Retrieved(_Read):
     """A successful `get_data` result: the version it read, the pair its frame is held
-    under, the frame's role keys and distinct StatVar count, and the label of each place
-    the retrieval named (`entity_labels`, by ref)."""
+    under, the frame's role keys and distinct StatVar count, the label of each place the
+    retrieval named (`entity_labels`, by ref), and the calculation the version was built by
+    (`derived`), `None` for a stored dataset read as it stands."""
 
     version: RetrievedVersion
     frame_ref: FrameRef
     role_keys: tuple[str, ...]
     stat_var_count: int
     entity_labels: Mapping[str, str] = Field(default_factory=dict)
+    derived: RetrievedCalculation | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _described_by_its_source(cls, body: Any) -> Any:
+        """`body` with the citation and dimensions its `derived` states on its version,
+        where the version's facts state none."""
+        if not isinstance(body, Mapping):
+            return body
+        version, derived = body.get("version"), body.get("derived")
+        if not isinstance(version, Mapping) or not isinstance(derived, Mapping):
+            return body
+        stated = {
+            key: derived[key]
+            for key in ("citation", "dimensions")
+            if derived.get(key) and not version.get(key)
+        }
+        return {**body, "version": {**version, **stated}}
 
     @property
     def version_ref(self) -> FrameRef:

@@ -405,7 +405,7 @@ class SelectedSource(StrictModel):
     length less one is the code's level.
     `harness.pipeline.translation.discovery.definitions.fetch_code_paths` reads them from the
     graph's `specializationOf` parents for a requirement stating a breakdown, and
-    `harness.pipeline.compilation.shapes.breakdown_level` sets the level the breakdown reads from
+    `harness.plan.search.breakdowns.breakdown_level` sets the level the breakdown reads from
     them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
     the codes the same read found nothing below (the node states no `children` link): a leaf
     keeps its own level when named alone. A named code missing from it has

@@ -10,9 +10,7 @@ from harness.pipeline.compilation.issues import (
     unusable_findings,
 )
 from harness.pipeline.compilation.shapes import (
-    BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
-    breakdown_level,
     operation_inputs,
     shapes_for,
     sum_unstated,
@@ -27,6 +25,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     opened_role,
 )
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS, breakdown_level
 from harness.plan.search.families import UnreadSlotBindingError, bound_codes, stat_var_reading
 from harness.plan.search.groups import open_side_column
 from harness.plan.terms.operations import (
@@ -327,7 +326,7 @@ class CoverageChecks(BuildBase):
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
         to break its total down by. The level read is set by the codes the
-        source names (`harness.pipeline.compilation.shapes.breakdown_level`), so a named code
+        source names (`harness.plan.search.breakdowns.breakdown_level`), so a named code
         the graph holds no path to, or a definition binding a slot in a form no reader
         reads, leaves no level to retrieve at. A read
         of the hierarchy that failed never reaches compile:

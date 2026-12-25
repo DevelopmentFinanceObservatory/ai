@@ -199,11 +199,13 @@ class DerivedRows:
 
 @dataclass(frozen=True, kw_only=True)
 class PostedDerive:
-    """A stored calculation: its dataset, and the dataset each of its inputs names in the
-    stored definition, where dfo-apis has mapped a version 1 id to its own."""
+    """A stored calculation: its dataset, the dataset each of its inputs names in the
+    stored definition, where dfo-apis has mapped a version 1 id to its own, and the steps
+    that definition states, empty where it states none."""
 
     dataset_id: str
     inputs: Mapping[str, str]
+    steps: tuple[Mapping[str, Any], ...] = ()
 
 
 def reporters_summed(definition: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -341,9 +343,11 @@ async def post_derived(
     datasets = {name: text(bound) for name, bound in stated.items()}
     if datasets.keys() != derive["inputs"].keys() or None in datasets.values():
         raise AnswerUnusable("the stored calculation has other inputs than the one posted")
+    steps = definition.get("steps")
     return PostedDerive(
         dataset_id=dataset_id,
         inputs={name: bound for name, bound in datasets.items() if bound is not None},
+        steps=tuple(steps) if isinstance(steps, list) else (),
     )
 
 

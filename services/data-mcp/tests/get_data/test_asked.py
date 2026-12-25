@@ -525,6 +525,8 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     derived = content["derived"]
     assert (derived["dataset_id"], derived["version_id"]) == (_DERIVED, _SUMMED)
     assert derived["keys"] == list(_FLOW)
+    # The harness reads which calculation this is from the steps dfo-apis stored.
+    assert derived["steps"] == [step]
     assert derived["unit"] == "CurrencyUSD"
     assert set(derived["columns"]) == set(held[0].columns)
     assert "Aid from France to Kenya for two sectors" in text_of(result)

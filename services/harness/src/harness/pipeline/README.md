@@ -69,7 +69,7 @@ same issues it failed with before in the session is referred again marked
 A requirement stating a breakdown reads its source's named codes up the code
 hierarchy, through the graph's node door
 (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), immediately before compiling. The
-paths set the level the breakdown reads (`harness.pipeline.compilation.shapes.breakdown_level`):
+paths set the level the breakdown reads (`harness.plan.search.breakdowns.breakdown_level`):
 health (120) and population (130) share social infrastructure (100) at level
 0, so a breakdown of the two reads level 1, and health alone reads level 2,
 its subsectors. A node door that does not answer ends the proposal as

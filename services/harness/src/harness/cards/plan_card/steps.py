@@ -11,7 +11,6 @@ from types import MappingProxyType
 from common.mcp.echoed_text import quoted_value
 
 from harness.cards.plan_card.sentence_tables import decline_reason
-from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
 from harness.plan.model.phrasing import (
@@ -52,6 +51,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
 )
 from harness.plan.model.text import authored_text
+from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.families import stat_var_count
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
 from harness.plan.terms.parties import across_party, flow_side, singular
@@ -548,7 +548,7 @@ def _breakdown_clause(breakdown: Breakdown, source: SelectedSource | None) -> st
     """How a retrieval breaks its total down, in words, at the level it reads.
 
     With a selected source that is the level the codes it names set
-    (`harness.pipeline.compilation.shapes.breakdown_level`); before compile, or with a named
+    (`harness.plan.search.breakdowns.breakdown_level`); before compile, or with a named
     code's path unread, the plan's own.
     """
     read = None if source is None else breakdown_level(breakdown, source)

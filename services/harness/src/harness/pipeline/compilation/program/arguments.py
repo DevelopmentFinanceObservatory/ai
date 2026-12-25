@@ -13,9 +13,7 @@ from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import Arguments, axis_column, keyed_axes
 from harness.pipeline.compilation.rolling import rolling_ref, window_overlay
 from harness.pipeline.compilation.shapes import (
-    BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
-    breakdown_level,
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
@@ -23,6 +21,7 @@ from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.breakdowns import breakdown_read
 from harness.plan.shapes.roles import level_roles
 from harness.plan.shapes.rules import join_key_pairs, role_named
 from harness.plan.terms.operations import (
@@ -81,7 +80,7 @@ class ArgumentWriter(BuildBase):
         re-mints nothing.
 
         `breakdown` is the requirement's code system at the level
-        `harness.pipeline.compilation.shapes.breakdown_level` sets from the codes the source
+        `harness.plan.search.breakdowns.breakdown_level` sets from the codes the source
         names: apis sums the family within each code rolled up to that level,
         so the frame carries one series per code under the family's own ref.
 
@@ -115,12 +114,8 @@ class ArgumentWriter(BuildBase):
             args["stat_vars"] = source.stat_var_reading.value
         requirement = self.requirements.get(operation.requirement_id)
         if isinstance(requirement, DatasetRequirement) and requirement.breakdown is not None:
-            # `_check_breakdown` refuses a source whose level is unknown.
-            level = breakdown_level(requirement.breakdown, source)
-            args["breakdown"] = {
-                "code_system": BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension],
-                "level": requirement.breakdown.level if level is None else level,
-            }
+            code_system, level = breakdown_read(requirement.breakdown, source)
+            args["breakdown"] = {"code_system": code_system, "level": level}
         if self._read_by_level_filter(operation.id):
             args["place_types"] = True
         return args, {}

@@ -1,0 +1,359 @@
+{
+  "definition": {
+    "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+      "recipient": [
+        "country/KEN"
+      ]
+    },
+    "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+        "crsTypeOfFlow": "CRSTypeOfFlow10",
+        "financialFlowType": "Disbursement",
+        "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+    },
+    "window": {
+      "from": 2022,
+      "kind": "range",
+      "to": 2022
+    }
+  },
+  "result": {
+    "version": {
+      "id": "cv_3b425c95dfbb537f598cafacad19f7c6",
+      "dataset": {
+        "id": "spec_2167b8a6bc4143136a011c52c6e98291",
+        "href": "/v2/datasets/spec_2167b8a6bc4143136a011c52c6e98291"
+      },
+      "built_at": "2026-12-25T01:02:29Z",
+      "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+      "series": [
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 1760001666.0,
+            "period": "2022"
+          },
+          "label": "Kenya, social infrastructure and services (CRS Purpose)",
+          "latest": {
+            "value": 1760001666.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 1760001666.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 1760001666.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 585161223.0,
+            "period": "2022"
+          },
+          "label": "Kenya, economic infrastructure and services (CRS Purpose)",
+          "latest": {
+            "value": 585161223.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 585161223.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 585161223.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 275275453.0,
+            "period": "2022"
+          },
+          "label": "Kenya, productive sector (CRS Purpose)",
+          "latest": {
+            "value": 275275453.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 275275453.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 275275453.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 159192832.0,
+            "period": "2022"
+          },
+          "label": "Kenya, multisector (CRS Purpose)",
+          "latest": {
+            "value": 159192832.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 159192832.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 159192832.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 22326822.0,
+            "period": "2022"
+          },
+          "label": "Kenya, commodity aid and general programme assistance (CRS Purpose)",
+          "latest": {
+            "value": 22326822.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 22326822.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 22326822.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 0.0,
+            "period": "2022"
+          },
+          "label": "Kenya, action relating to debt (CRS Purpose)",
+          "latest": {
+            "value": 0.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 0.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 0.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 268787001.0,
+            "period": "2022"
+          },
+          "label": "Kenya, humanitarian aid (CRS Purpose)",
+          "latest": {
+            "value": 268787001.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 268787001.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 268787001.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 41157846.0,
+            "period": "2022"
+          },
+          "label": "Kenya, administrative costs of donors (CRS Purpose)",
+          "latest": {
+            "value": 41157846.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 41157846.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 41157846.0,
+            "period": "2022"
+          }
+        },
+        {
+          "unit": "US dollars",
+          "first": {
+            "value": 76727165.0,
+            "period": "2022"
+          },
+          "label": "Kenya, unallocated and unspecified (CRS Purpose)",
+          "latest": {
+            "value": 76727165.0,
+            "period": "2022"
+          },
+          "lowest": {
+            "value": 76727165.0,
+            "period": "2022"
+          },
+          "highest": {
+            "value": 76727165.0,
+            "period": "2022"
+          }
+        }
+      ],
+      "preview": [
+        {
+          "value": 1760001666.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "social infrastructure and services (CRS Purpose)"
+        },
+        {
+          "value": 585161223.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "economic infrastructure and services (CRS Purpose)"
+        },
+        {
+          "value": 275275453.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "productive sector (CRS Purpose)"
+        },
+        {
+          "value": 159192832.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "multisector (CRS Purpose)"
+        },
+        {
+          "value": 22326822.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "commodity aid and general programme assistance (CRS Purpose)"
+        },
+        {
+          "value": 0.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "action relating to debt (CRS Purpose)"
+        },
+        {
+          "value": 268787001.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "humanitarian aid (CRS Purpose)"
+        },
+        {
+          "value": 41157846.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "administrative costs of donors (CRS Purpose)"
+        },
+        {
+          "value": 76727165.0,
+          "period": "2022",
+          "financingRecipient": "Kenya",
+          "stat_var_crsPurpose": "unallocated and unspecified (CRS Purpose)"
+        }
+      ],
+      "coverage": {
+        "to": 2022,
+        "from": 2022,
+        "rows": 9,
+        "series": 9
+      },
+      "rows_sha256": "2e18a469e092e76572382b9a545d46d3e423ebeefadb5df3e8f14c950afdf799",
+      "facts_format": 1,
+      "series_total": 9,
+      "party_totals_left_out": [],
+      "inputs": {
+        "data": "cv_abebe039cea9dc7814d2b3b0e1fdc7b5"
+      },
+      "retention": "temporary",
+      "expires_at": "2027-01-24T00:37:29Z"
+    },
+    "frame_ref": {
+      "spec_id": "spec_2167b8a6bc4143136a011c52c6e98291",
+      "content_version": "cv_3b425c95dfbb537f598cafacad19f7c6"
+    },
+    "role_keys": [
+      "financingRecipient",
+      "stat_var_crsPurpose"
+    ],
+    "stat_var_count": 1,
+    "entity_labels": {},
+    "derived": {
+      "dataset_id": "spec_2167b8a6bc4143136a011c52c6e98291",
+      "version_id": "cv_3b425c95dfbb537f598cafacad19f7c6",
+      "inputs": [
+        {
+          "name": "data",
+          "dataset_id": "spec_aae4062ed5a008d3d95f9ec99d68c7cc",
+          "built": "cv_abebe039cea9dc7814d2b3b0e1fdc7b5",
+          "read": null,
+          "moved": false
+        }
+      ],
+      "steps": [
+        {
+          "allow_sparse": true,
+          "as": "total",
+          "by": [
+            {
+              "level": 0,
+              "role": "crsPurpose"
+            },
+            "recipient"
+          ],
+          "input": "data",
+          "op": "aggregate",
+          "operation": "sum"
+        }
+      ],
+      "citation": [
+        {
+          "url": "https://data-explorer.oecd.org/vis?tm=crs&pg=0&snb=30&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_CRS%40DF_CRS&df[ag]=OECD.DCD.FSD&df[vs]=1.6&isAvailabilityDisabled=false&page=0",
+          "source": "OECD Creditor Reporting System (CRS)",
+          "licence": "OECD Terms and Conditions"
+        }
+      ],
+      "dimensions": [
+        {
+          "axis": "destination",
+          "name": "financingRecipient",
+          "noun": {
+            "plural": "recipients",
+            "singular": "recipient"
+          },
+          "count": 1
+        }
+      ]
+    }
+  },
+  "codes": [
+    "CRSPurposeCode100",
+    "CRSPurposeCode200",
+    "CRSPurposeCode300",
+    "CRSPurposeCode400",
+    "CRSPurposeCode500",
+    "CRSPurposeCode600",
+    "CRSPurposeCode700",
+    "CRSPurposeCode910",
+    "CRSPurposeCode998"
+  ]
+}

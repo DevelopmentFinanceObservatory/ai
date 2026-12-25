@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from common.apis import versions
+from common.apis.definition_roles import ROLE_WORDS, axis_of, kept_apart, word_of
 from common.apis.derive import (
     DerivedVersion,
     InputVersion,
@@ -45,15 +46,11 @@ from fastmcp.tools import ToolResult
 from data_mcp.get_data.code_levels import code_level
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.get_data.scope import (
-    ROLE_WORDS,
     WINDOWS,
     BaseDataset,
-    axis_of,
     base_dataset,
     invalid,
     sets_a_member,
-    stated_roles,
-    word_of,
 )
 from data_mcp.get_data.version_path import (
     Refused,
@@ -278,7 +275,7 @@ async def _calculate(
 
     The rows are the dataset's own, added up by code, so parties and years with no figure refuse
     nothing: the step states `allow_sparse`, and dfo-apis warns how many have one."""
-    words = tuple(sorted({word_of(role) for role in stated_roles(base.definition)}))
+    words = kept_apart(base.definition)
     argument = "stat_vars" if breakdown is None else "breakdown"
     if made_from is None and base.latest is not None:
         with suppress(Refused, UpstreamError):
@@ -527,6 +524,7 @@ def _calculated(
         entity_labels=base.labels,
         derived={
             **_derived(version, frame),
+            "steps": [dict(step) for step in calculation.posted.steps],
             "sentence": told["sentence"],
             "citation": told["citation"],
             "dimensions": kept,

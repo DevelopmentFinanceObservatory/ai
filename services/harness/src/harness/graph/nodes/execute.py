@@ -69,6 +69,7 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.state.plan_slots import DECLINE_REASONS_SLOT, windowed_origins
+from harness.plan.terms.records import Severity
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_SLOT,
@@ -321,6 +322,28 @@ def _kept_asks(
                 "reason": row["reason"],
             }
     return kept
+
+
+def _log_stop(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> None:
+    """Log the step `outcome` stopped at and the codes that say why: its kind, the code of the
+    tool's refusal, and those of the evidence findings that refused it. The words of either can
+    quote the user, so the line leaves them out."""
+    codes: list[str]
+    if isinstance(outcome, Refused):
+        payload = outcome.payload
+        codes = [
+            outcome.refusal.value,
+            *([payload.code] if payload is not None else []),
+            *(issue.code.value for issue in outcome.issues if issue.severity is Severity.ERROR),
+        ]
+    else:
+        codes = [outcome.kind, str(failed_step(outcome)["code"])]
+    logger.warning(
+        "execute: run %s stopped at step %s with %s",
+        outcome.run_id,
+        outcome.step_id,
+        ", ".join(dict.fromkeys(codes)),
+    )
 
 
 def _failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
@@ -646,6 +669,7 @@ def execute_node(
                 "the approve node let a plan reach execute that execute_approved_plan refused "
                 f"as {outcome.refusal.value}: {outcome.detail}"
             )
+        _log_stop(outcome)
         # A dead end: a tool's STOP refusal or a family that moved since
         # approval, for every stop in the wave. No replan in this turn can fix
         # it, so none is spent, and the planner's re-proposal (which would

@@ -1238,16 +1238,24 @@ def test_an_open_period_under_rolling_steps_ends_at_their_anchor(
     assert _short_series_sentences(outcome, plan=plan, terminals=["last_five"]) == stated
 
 
+@pytest.mark.parametrize("read", [SPEC_DEBT_HISTORY, "spec_" + "9" * 32], ids=["itself", "its-sum"])
 def test_an_anchor_after_the_stated_end_holds_a_series_to_it(
-    decision: Callable[..., Decision],
+    decision: Callable[..., Decision], read: str
 ) -> None:
     """Most series reach 2025, past the 2024 `debt` states, so `last_five`
-    ends in 2025, and Kenya's series, ending in 2024, falls short of it."""
+    ends in 2025, and Kenya's series, ending in 2024, falls short of it. A
+    retrieval that read the sum of the approved dataset records the sum's own
+    id, and the anchor's population names the approved one."""
     plan = stored_split_plan(decision)
     _surface, outcome = _run(plan, summed={}, role_keys={})
     gap = _short("Kenya", reach=(FIRST_YEAR, 2024), asked=(2015, 2025))
     outcome = _with_gaps(outcome, "debt_history", gap, window=Period(start=FIRST_YEAR, end=2025))
     outcome = _anchored(outcome, 2025)
+    evidence = tuple(
+        record.model_copy(update={"spec_id": read}) if record.step_id == "debt_history" else record
+        for record in outcome.evidence
+    )
+    outcome = outcome.model_copy(update={"evidence": evidence})
 
     assert _short_series_sentences(outcome, plan=plan, terminals=["last_five"]) == [
         "Kenya's series ends in 2024."

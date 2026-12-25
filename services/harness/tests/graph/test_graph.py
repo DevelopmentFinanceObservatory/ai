@@ -44,6 +44,7 @@ from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes.execute import (
     _failed_step,
+    _log_stop,
     _planner_refusal,
     _replan_refusal,
 )
@@ -2602,6 +2603,33 @@ def test_a_rediscovery_stop_names_the_spec_it_read_whatever_the_origins() -> Non
     payload = _replan_refusal(rediscovery, origins={SPEC_A: SPEC_B})
 
     assert payload["spec_id"] == SPEC_A
+
+
+def test_a_stop_is_logged_by_its_step_and_codes_alone(caplog: pytest.LogCaptureFixture) -> None:
+    issues = tuple(
+        EvidenceIssue(
+            code=code, severity=severity, requirement_id="aid", detail="words of the user"
+        )
+        for code, severity in (
+            (EvidenceIssueCode.SOURCE_DRIFT, Severity.ERROR),
+            (EvidenceIssueCode.COVERAGE_GAPS, Severity.WARNING),
+        )
+    )
+    with caplog.at_level("WARNING", logger="harness.graph.nodes.execute"):
+        _log_stop(
+            Refused(
+                revision="rev1",
+                run_id="run_1",
+                refusal=RefusalKind.REQUIREMENT_UNMET,
+                detail="words of the user",
+                step_id="r1",
+                issues=issues,
+            )
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "execute: run run_1 stopped at step r1 with requirement_unmet, source_drift"
+    ]
 
 
 def test_the_replan_refusal_and_failed_step_maps_cover_every_outcome_kind() -> None:
