@@ -1372,6 +1372,10 @@ async def test_a_permanently_unreadable_recipe_never_makes_the_card_fixed(
         await RollingCards().frame(_DERIVED)
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
 
+    with pytest.raises(WindowUnread) as window:
+        await RollingCards().window(_DERIVED)
+    assert window.value.code == code
+
 
 @pytest.mark.parametrize(
     "body",

@@ -3503,6 +3503,8 @@ async def test_the_external_call_budget_ends_its_deadline_before_the_servers_cal
         ("artifact_expired", "artifact_expired", RetryMode.CORRECT_AND_RETRY),
         ("recipe_frozen", "recipe_frozen", RetryMode.CORRECT_AND_RETRY),
         ("upstream_error", "service_unavailable", RetryMode.RETRY_AFTER_DELAY),
+        ("not_found", "internal_error", RetryMode.DO_NOT_RETRY),
+        ("forbidden", "internal_error", RetryMode.DO_NOT_RETRY),
         ("something_new", "internal_error", RetryMode.DO_NOT_RETRY),
     ],
 )

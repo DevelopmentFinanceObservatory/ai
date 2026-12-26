@@ -88,7 +88,6 @@ repeat, for a store or dfo-apis that could not be read or a read past
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -476,11 +475,18 @@ class WindowUnread(CardWithheld):
     down. `frame` is the frame pair whose read failed, when the reader had it. The
     `message` is the log's; each surface words the refusal its own way."""
 
-    def __init__(self, code: str, detail: str, *, frame: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        detail: str,
+        *,
+        frame: Mapping[str, Any] | None = None,
+        refusal: dict[str, Any] | None = None,
+    ) -> None:
         retryable = code == _UNAVAILABLE
         mode = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.CORRECT_AND_RETRY
         super().__init__(
-            harness_refusal(code=code, message=detail, retry_mode=mode),
+            refusal or harness_refusal(code=code, message=detail, retry_mode=mode),
             held_for_s=WINDOW_RETRY_S if retryable else 0.0,
         )
         self.code = code
@@ -933,8 +939,27 @@ class RollingCards:
                 # The same read may succeed shortly, so whether the frame rolls is
                 # unknown, and a card written now would be fixed or refused wrongly.
                 raise recipe_pending(frame.spec_id) from exc
-            if exc.code not in {_RECIPE_NOT_FOUND, "snapshot_not_found", "spec_not_found"}:
-                raise _refused_frame() from exc
+            # A missing or expired stored frame has no live recipe to replay. Its
+            # explicit years remain usable, but relative years require a window.
+            if exc.code not in {
+                _RECIPE_NOT_FOUND,
+                "snapshot_not_found",
+                "spec_not_found",
+                "artifact_expired",
+            }:
+                # Keep the upstream reason for window readers. Only recognised codes
+                # can be passed through directly to a writer.
+                code = _UNAVAILABLE if exc.code == "upstream_error" else exc.code
+                raise WindowUnread(
+                    code,
+                    f"dfo-apis did not serve {frame.spec_id}: {exc.code}",
+                    frame=frame.model_dump(),
+                    refusal=(
+                        None
+                        if code in _VERSION_UNHELD or code in {_UNAVAILABLE, "recipe_frozen"}
+                        else _refused_frame().refusal
+                    ),
+                ) from exc
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             # An empty recipe records that dfo-apis holds none (`recipe_not_found`), so the
@@ -1069,18 +1094,21 @@ class RollingCards:
         # is read here: a rolling one, or one no card has asked about.
         recipe = self.fixed_recipe(ref)
         if recipe is None:
-            with contextlib.suppress(CardWithheld):
+            try:
                 if (rolling := await self.frame(ref)) is not None and rolling.recipe is not None:
                     return self._roots(spec_id, rolling.recipe)
+            except WindowUnread:
+                raise
+            except CardWithheld:
+                # A withheld drawing may still have readable roots.
+                pass
             recipe = self.fixed_recipe(ref)
         if recipe is None:
             raise WindowUnread(_UNAVAILABLE, f"no recipe of {spec_id} was read")
         if not recipe:
             raise WindowUnread(_RECIPE_NOT_FOUND, f"dfo-apis holds no recipe of {spec_id}")
         if unread := recipe.get("unread"):
-            # `upstream_error` is a fault of the deployment, which a repeat may mend.
-            code = _UNAVAILABLE if unread == "upstream_error" else str(unread)
-            raise WindowUnread(code, f"dfo-apis did not serve {spec_id}: {unread}")
+            raise WindowUnread(str(unread), f"dfo-apis did not serve {spec_id}: {unread}")
         return self._roots(spec_id, recipe)
 
     @staticmethod
