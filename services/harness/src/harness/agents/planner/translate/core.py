@@ -73,6 +73,7 @@ from harness.pipeline.translation.referral import (
 from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import (
     DatasetRequirement,
+    FilterRequirement,
     left_out_beneath,
     members_beneath,
     members_named,
@@ -632,9 +633,15 @@ def build_translator_core(
             # holds those of every sum, so the user is asked about them all at once.
             revision = plan_revision(plan)
             names = {EntityKey(name=one.name, role=one.role) for one in left_out}
+            kept = {
+                EntityKey(name=one.name, role=one.role)
+                for step in plan.evidence_requirements
+                if isinstance(step, FilterRequirement)
+                for one in members_named(step)
+            }
             ambiguous_entities = tuple(
                 {
-                    reading.entity: reading
+                    reading.entity: reading if reading.entity in kept else reading.with_all()
                     for record in load_log(state).records
                     if record.revision == revision and record.tool == "left_out"
                     for reading in record.ambiguous_entities

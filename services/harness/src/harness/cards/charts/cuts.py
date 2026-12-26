@@ -57,9 +57,30 @@ class Cut:
         return f" ({self.drawn} {among}, {ANOTHER_MEASURE})"
 
 
+def shortened_subject(subject: str, room: int) -> str:
+    """`subject` cut to at most `room` characters: at a word, and before a bracket the cut
+    would leave open. A first word longer than `room` is cut itself."""
+    room = max(room, 0)
+    if len(subject) <= room:
+        return subject
+    cut = subject[: room + 1].rsplit(" ", 1)[0]
+    if len(cut) > room:
+        return subject[:room]
+    opened: list[int] = []
+    for at, character in enumerate(cut):
+        if character in "([":
+            opened.append(at)
+        elif character in ")]" and opened:
+            opened.pop()
+    if opened:
+        cut = cut[: opened[0]].strip() or cut[1:]
+    return cut.rstrip(" ,;:")
+
+
 def fitted_title(subject: str, ending: str) -> str:
-    """`subject` then the whole of `ending`, the subject shortened to fit `TITLE_CHARS`."""
-    return f"{subject[: max(0, TITLE_CHARS - len(ending))]}{ending}"
+    """`subject` then the whole of `ending`, the subject shortened to fit `TITLE_CHARS`
+    (`shortened_subject`)."""
+    return f"{shortened_subject(subject, TITLE_CHARS - len(ending))}{ending}"
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -106,6 +106,7 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
 )
 from harness.plan.search.families import pinned_stat_var
+from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources
 from harness.plan.state.plan_slots import (
@@ -4040,10 +4041,10 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
             if dcid in held
         }
 
-    async def resolved(name: LeftOut) -> Any:
+    async def resolved(*names: LeftOut) -> Any:
         ((record, sources),) = await resolve_left_out(
             revision="rev",
-            left_out={"oda": (name,)},
+            left_out={"oda": names},
             requirement_keys={"oda": "key"},
             sources={"oda": _g7_members_source()},
             resolve_entities=entities,
@@ -4069,6 +4070,19 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
     node = left_out_node(picked, updated)
     assert node is not None
     assert (node.ref, node.group) == (candidates[-1][0], candidates[-1][2] == "group")
+
+    if len(candidates) == 1:
+        return
+    # Every node picked together is held, under the label it was offered by.
+    names = tuple(LeftOut(name="it", role="donor", dcid=dcid) for dcid, _, _ in candidates)
+    _, (together,) = await resolved(*names)
+    held = [left_out_node(name, together) for name in names]
+    assert [(one.ref, one.label) for one in held if one is not None] == [
+        (candidate.ref, candidate.label) for candidate in reading.candidates
+    ]
+    # A whole viewed with its part's names holds each of them too.
+    whole = named_by_part(_g7_members_source(), together, opened=None)
+    assert whole.left_out_nodes == together.left_out_nodes
 
 
 async def test_a_name_pinned_to_its_node_is_not_resolved_again(

@@ -42,7 +42,7 @@ from harness.plan.terms.records import (
     EntityKey,
     LeftOut,
 )
-from harness.plan.terms.workflow import LeftOutNode, SelectedSource
+from harness.plan.terms.workflow import LeftOutNode, SelectedSource, nodes_held
 
 logger = logging.getLogger(__name__)
 
@@ -441,21 +441,24 @@ async def resolve_left_out(
     failure: str | None = None
     outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]] = {}
     readings: Mapping[LeftOut, AmbiguousEntityReading | None] = {}
+    labels: Mapping[LeftOut, str] = {}
     try:
         outcomes = await resolve_entities({key: list(names) for key, names in scope.items()})
         readings = await _readings(asked, outcomes, describe_nodes or graph_describe)
+        labels = await _picked_labels(asked, outcomes, describe_nodes or graph_describe)
     except (UpstreamError, KeyError, TypeError, ValueError) as exc:
         failure = f"{type(exc).__name__}: {exc}"
         logger.warning("the names steps leave out or keep, %s, are unresolved: %s", scope, failure)
     pairs: list[DescribedPair] = []
     for requirement_id, key, source, names in pending:
-        nodes = {(node.name, node.role): node for node in source.left_out_nodes}
+        nodes = source.left_out_nodes
         if failure is None:
-            nodes |= {
-                (one.name, one.role): _left_out_node(one, _outcome(one, outcomes), source)
+            found = (
+                _left_out_node(one, _outcome(one, outcomes), source, label=labels.get(one))
                 for one in names
                 if readings.get(one) is None
-            }
+            )
+            nodes = nodes_held(nodes, found)
         record = DiscoveryRecord(
             revision=revision,
             tool="left_out",
@@ -468,7 +471,7 @@ async def resolve_left_out(
             ),
             transport_failed=failure is not None,
         )
-        updated = source.model_copy(update={"left_out_nodes": tuple(nodes.values())})
+        updated = source.model_copy(update={"left_out_nodes": nodes})
         pairs.append((record, (updated,) if updated != source else ()))
     return tuple(pairs)
 
@@ -485,10 +488,15 @@ _KIND_WORDS: Mapping[str, str] = {
 
 
 def _left_out_node(
-    left_out: LeftOut, outcome: resolution.ResolutionOutcome | None, source: SelectedSource
+    left_out: LeftOut,
+    outcome: resolution.ResolutionOutcome | None,
+    source: SelectedSource,
+    *,
+    label: str | None = None,
 ) -> LeftOutNode:
     """The node `outcome`, the graph's answer for the name of `left_out`, gives it: the one
-    the user picked, the one it resolved to, or the group `source` reads by that name."""
+    the user picked, the one it resolved to, or the group `source` reads by that name.
+    `label` is the graph's name for it (`_picked_labels`)."""
 
     def node(ref: str, kind: str | None = None, members: Iterable[str] = ()) -> LeftOutNode:
         return LeftOutNode(
@@ -497,6 +505,7 @@ def _left_out_node(
             ref=ref,
             group=kind in _GROUP_KINDS,
             members=tuple(members),
+            label=label,
         )
 
     match outcome:
@@ -543,12 +552,34 @@ async def _readings(
             else AmbiguousEntityReading(
                 text=one.name,
                 entity=EntityKey(name=one.name, role=one.role),
+                member=True,
                 candidates=tuple(
                     EntityCandidate(ref=candidate.dcid, label=label)
                     for candidate, label in zip(candidates, labels, strict=True)
                 ),
             )
         )
+    return found
+
+
+async def _picked_labels(
+    asked: Collection[LeftOut],
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
+    describe_nodes: DescribeNodes,
+) -> dict[LeftOut, str]:
+    """The label of each node of `asked` the user picked together with others its name fits,
+    as the ask offered it (`_labels`)."""
+    picked = Counter((one.name, one.role) for one in asked if one.dcid is not None)
+    found: dict[LeftOut, str] = {}
+    for name, role in (key for key, number in picked.items() if number > 1):
+        outcome = _outcome(LeftOut(name=name, role=role), outcomes)
+        if not isinstance(outcome, resolution.Ambiguous):
+            continue
+        labels = await _labels(outcome.candidates, describe_nodes) or ()
+        found |= {
+            LeftOut(name=name, role=role, dcid=candidate.dcid): label
+            for candidate, label in zip(outcome.candidates, labels, strict=False)
+        }
     return found
 
 

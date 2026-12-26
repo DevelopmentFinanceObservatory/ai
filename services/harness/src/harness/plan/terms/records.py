@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, NamedTuple, override
 
+from common.reading.lists import joined
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import (
     BaseModel,
@@ -571,7 +572,8 @@ class LeftOut(StrictModel):
     `name` is the question's own name for it and `role` the side it is on: a party role,
     `country` for the places a measure is about, or a breakdown's dimension such as
     `sector`. A group stands for its current members, in every year. `dcid` is the graph
-    node the user picked where the name fits several.
+    node the user picked where the name fits several. A sum leaving out several of the nodes
+    one name fits holds one of these for each.
     """
 
     name: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
@@ -835,6 +837,9 @@ class EntityCandidate(StrictModel):
     requirement and the reading as well as the candidate (`entity_pick`). The
     referral holding the reading fills it (`AmbiguousEntityReading.picked_under`),
     and it is left out of a dump while unset.
+
+    The candidate that is all of a reading's others at once
+    (`AmbiguousEntityReading.with_all`) has every one of their nodes as its `ref`.
     """
 
     ref: str
@@ -850,6 +855,10 @@ class EntityKey(StrictModel):
     role: str | None = None
 
 
+# What parts the fields of an `entity_pick` id, and the nodes of one that names several.
+_PICK_SEPARATOR = "|"
+
+
 def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
     """The id an ask offers a candidate under for the reading about `entity` in `requirement_id`.
 
@@ -860,25 +869,27 @@ def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
     "flows|donor|Congo|country/COD" and "flows|recipient|Congo|country/COD"
     are two different answers, and a later referral about the same
     requirement offers the same ids for the same readings. An entity with no
-    role leaves its field empty.
+    role leaves its field empty. A choice of several nodes at once
+    (`AmbiguousEntityReading.with_all`) names each in a field of its own.
     """
-    return f"{requirement_id}|{entity.role or ''}|{entity.name}|{choice}"
+    return _PICK_SEPARATOR.join((requirement_id, entity.role or "", entity.name, choice))
 
 
 class PickedEntity(NamedTuple):
-    """What an id of `entity_pick` names."""
+    """What an id of `entity_pick` names. `choices` holds several nodes where the user
+    picked all of them."""
 
     requirement_id: str
     entity: EntityKey
-    choice: str
+    choices: tuple[str, ...]
 
 
 def picked_entity(pick: str) -> PickedEntity | None:
     """What `pick` names where `entity_pick` built it, `None` for any other id."""
-    match pick.split("|"):
-        case [requirement_id, role, name, choice]:
+    match pick.split(_PICK_SEPARATOR):
+        case [requirement_id, role, name, choice, *more]:
             entity = EntityKey(name=name, role=role or None)
-            return PickedEntity(requirement_id=requirement_id, entity=entity, choice=choice)
+            return PickedEntity(requirement_id, entity, (choice, *more))
     return None
 
 
@@ -889,11 +900,29 @@ class AmbiguousEntityReading(StrictModel):
     Each reading is one decision. Discovery sends rows by text alone, so rows
     written alike share one identity and one Search group: "aid from Congo to
     Congo" is one group, read as two readings, one per end.
+
+    `member` marks a name a sum leaves out or a filter keeps, whose picked nodes the server
+    writes on it. It is left out of a dump while unset.
     """
 
     text: str
     candidates: tuple[EntityCandidate, ...]
     entity: EntityKey
+    member: bool = Field(default=False, exclude_if=lambda member: not member)
+
+    def with_all(self) -> AmbiguousEntityReading:
+        """This reading with one more candidate, all of its others at once, where it has
+        several. Only a name a sum leaves out takes it, since a read's party and a member a
+        filter keeps are one node a name."""
+        if len(self.candidates) < 2:
+            return self
+        number = len(self.candidates)
+        every = EntityCandidate(
+            ref=_PICK_SEPARATOR.join(candidate.ref for candidate in self.candidates),
+            label=f"{'Both' if number == 2 else f'All {number}'}: "
+            f"{joined([candidate.label for candidate in self.candidates], oxford=False)}",
+        )
+        return self.model_copy(update={"candidates": (*self.candidates, every)})
 
     def picked_under(self, requirement_id: str) -> AmbiguousEntityReading:
         """This reading with each candidate's `pick` naming it within `requirement_id` (`entity_pick`)."""
