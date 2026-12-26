@@ -773,13 +773,7 @@ async def _stored_dataset_window(
     if client is None:
         return _UNAVAILABLE if require_mapping else None
     try:
-        if require_mapping:
-            mapped = await client.read_dataset(dataset_id=dataset_id)
-            definition = mapped.get("definition")
-            if not _BARE_SPEC_ID.fullmatch(mapped["id"]) or not isinstance(definition, Mapping):
-                return _INTEGRITY_FAILED
-        else:
-            definition = await client.read_dataset_definition(dataset_id=dataset_id)
+        definition = await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
         if not require_mapping and (exc.status, exc.code) in _DATASET_UNHELD:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)

@@ -73,7 +73,7 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
     absent_route_group,
 )
-from common.apis.frame_reference import read_saved_frame, redirected_dataset
+from common.apis.frame_reference import OPS_ID, read_saved_frame, redirected_dataset
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
     PlaceListing,
@@ -270,8 +270,9 @@ class LiveApisClient:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
         `"identity_version": 2`. An identity version 1 id the id map holds answers 308
-        to its version 2 dataset, which the call follows. The route reads the stored
-        dataset alone, so the call starts no work on apis.
+        to its version 2 dataset, which the call follows. A bare `ops_` id must redirect
+        to a canonical `spec_` id. The route reads the stored dataset alone, so the call
+        starts no work on apis.
 
         Raises:
             LiveApisError: apis refused the call, `dataset_unknown`, `not_found` or
@@ -289,7 +290,7 @@ class LiveApisClient:
             dataset_id = canonical
             path = _DATASET_PATH.format(dataset_id=canonical)
             response = await self._send("GET", path)
-        if response.status_code != httpx2.codes.OK:
+        if response.status_code != httpx2.codes.OK or OPS_ID.fullmatch(dataset_id):
             raise invalid(response, "dataset")
         dataset = stored_dataset(response)
         if dataset["id"] != dataset_id:

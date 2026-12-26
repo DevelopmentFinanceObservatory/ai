@@ -4,10 +4,12 @@ numbers or scaled money), and the series line and count a long frame must carry.
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import sys
 from pathlib import Path
 
+import httpx2
 import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "release_pair_check.py"
@@ -16,6 +18,80 @@ assert _spec is not None and _spec.loader is not None
 pair_check = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = pair_check
 _spec.loader.exec_module(pair_check)
+
+_APIS_COMMIT = "abc123" + "0" * 34
+
+
+@pytest.mark.parametrize(
+    ("v2_presentation", "status", "headers", "expected_commit", "error"),
+    [
+        (False, 200, {"x-dfo-commit": _APIS_COMMIT}, "abc", "the control failed"),
+        (True, 200, {"x-dfo-commit": _APIS_COMMIT}, "abc", "the control failed"),
+        (True, 200, {"x-dfo-commit": _APIS_COMMIT}, "def", "the expected apis def"),
+        (True, 200, {}, None, "missing x-dfo-commit"),
+        (False, 200, {"x-dfo-commit": "unknown"}, None, "invalid x-dfo-commit"),
+        (False, 200, {"x-dfo-commit": "abc123"}, "abc", "invalid x-dfo-commit"),
+        (False, 200, {"x-dfo-commit": "z" * 40}, None, "invalid x-dfo-commit"),
+        (True, 503, {"x-dfo-commit": _APIS_COMMIT}, None, "HTTP 503"),
+        (True, 308, {"Location": "/api/presentation/release"}, None, "HTTP 308"),
+    ],
+    ids=[
+        "legacy",
+        "v2",
+        "wrong-commit",
+        "missing-commit",
+        "unknown-commit",
+        "truncated-commit",
+        "non-hex-commit",
+        "unavailable",
+        "redirect-to-legacy",
+    ],
+)
+def test_dev_control_checks_the_selected_probe_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    v2_presentation: bool,
+    status: int,
+    headers: dict[str, str],
+    expected_commit: str | None,
+    error: str,
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("MCP_API_TOKEN=test\n")
+    apis_url = "http://dev-apis.invalid"
+    expected_probe = "/v2" if v2_presentation else "/api/presentation/release"
+    requests: list[str] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(str(request.url))
+        return httpx2.Response(status, headers=headers)
+
+    def start_proxy(*_args: object, probe_path: str) -> tuple[None, str]:
+        assert probe_path == expected_probe
+        return None, apis_url
+
+    async def run_control(label: str, url: str, _token: str, *, transcript: Path) -> object:
+        return pair_check.FlowResult(label, url)
+
+    monkeypatch.setattr(pair_check, "_main_checkout", lambda: tmp_path)
+    monkeypatch.setattr(pair_check, "resolve_ai_under_test", lambda _ref: "ai123")
+    monkeypatch.setattr(pair_check, "resolve_commit", lambda ref: ref)
+    monkeypatch.setattr(pair_check, "start_apis_proxy", start_proxy)
+    monkeypatch.setattr(pair_check, "_control_url", lambda: "https://dev-ai.invalid/mcp/")
+    monkeypatch.setattr(pair_check, "run_flow", run_control)
+    arguments = argparse.Namespace(
+        env_file=env_file,
+        ai_ref=None,
+        v2_presentation=v2_presentation,
+        expect_apis=expected_commit,
+    )
+
+    with httpx2.Client(transport=httpx2.MockTransport(respond)) as client:
+        monkeypatch.setattr(pair_check.httpx2, "get", client.get)
+        with pytest.raises(pair_check.SetupError, match=error):
+            pair_check.check(arguments)
+    assert requests == [f"{apis_url}{expected_probe}"]
+
 
 # (verb, digest text, figure lines the digest states). The text is the digest as the
 # 7-tool surface returned it, trimmed to the lines the matcher reads and their neighbours.

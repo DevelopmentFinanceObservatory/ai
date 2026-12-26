@@ -23,6 +23,7 @@ import pytest
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
@@ -468,6 +469,28 @@ async def test_a_bare_ops_alias_is_judged_on_the_mapped_datasets_window(
         if case in {"closed", "open"}:
             expected += [canonical_path, f"/v2/datasets/{_AID}"]
         assert datasets.asked == expected
+
+
+async def test_a_direct_200_cannot_certify_a_bare_ops_alias() -> None:
+    alias = "ops_" + "a" * 32
+    asked: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        canonical = dataset_document(_GROWTH, kind="derived", definition=_derived(_GROW)[0])
+        return off_contract(
+            httpx2.Response(200, json={**canonical, "id": alias}),
+            reason="route 6 cannot return an ops_ dataset id",
+        )
+
+    origin = "http://apis.test"
+    async with LiveApisClient(
+        base_url=origin, transport=StubTransport(answer, apis=origin)
+    ) as client:
+        with pytest.raises(LiveApisError) as refused:
+            await client.read_dataset_definition(dataset_id=alias)
+    assert refused.value.code == "response_invalid"
+    assert asked == [f"/v2/datasets/{alias}"]
 
 
 @pytest.mark.parametrize("code", ["dataset_unknown", "dataset_not_carried_over"])
