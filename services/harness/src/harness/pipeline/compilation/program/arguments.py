@@ -88,7 +88,9 @@ class ArgumentWriter(BuildBase):
 
         `place_types` is written for a retrieval a place-level filter reads
         (`_read_by_level_filter`): it adds the type column for the role that
-        filter keeps at one level. A flow rendering includes both parties'
+        filter keeps at one level. So it is for one a sum over it leaves a place out of
+        (`_places_left_out`), since dfo-apis tells a place from the regions whose figures
+        hold it by that column. A flow rendering includes both parties'
         type columns and their kinds. Rendering only, so it re-mints nothing
         either.
 
@@ -124,7 +126,7 @@ class ArgumentWriter(BuildBase):
                 "code_system": BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension],
                 "level": requirement.breakdown.level if level is None else level,
             }
-        if self._read_by_level_filter(operation.id):
+        if self._read_by_level_filter(operation.id) or self._places_left_out(operation):
             args["place_types"] = True
         if cuts_party_totals(source):
             args["without_party_totals"] = True
@@ -139,6 +141,17 @@ class ArgumentWriter(BuildBase):
             for operation in self.operations.values()
         )
 
+    def _places_left_out(self, retrieve: RetrieveOperation) -> bool:
+        """Whether a sum over `retrieve`, directly or through other steps, leaves out a
+        member of the places its measure is about."""
+        resolved = self.shapes.get(retrieve.id)
+        roles = [
+            role_named(resolved.columns, one.role)
+            for one in self.left_out.get(retrieve.requirement_id, ())
+            if resolved is not None
+        ]
+        return any(role is not None and role.place for role in roles)
+
     def _through_filters(self, op_id: str) -> str:
         """The operation `op_id` reads through filters alone: `op_id` itself when it is no filter."""
         seen = set[str]()
@@ -152,7 +165,7 @@ class ArgumentWriter(BuildBase):
         each open column the aggregate summing a whole's open side keeps apart
         (`harness.plan.model.requirements.HistorySplit.kept_open`) among them, and its
         `leave_out`, the refs of the members it leaves out by the column they sit on
-        (`_left_out_refs`)."""
+        (`_left_out_nodes`)."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
@@ -167,11 +180,12 @@ class ArgumentWriter(BuildBase):
             "group_by": list(group_by),
         }
         if operation.without:
-            left_out = self._left_out_refs(operation)
+            left_out = self._left_out_nodes(operation)
             if left_out is None:
                 return None
             args["leave_out"] = [
-                {"column": column, "values": list(refs)} for column, refs in left_out.items()
+                {"column": column, "values": [node.ref for node in nodes]}
+                for column, nodes in left_out.items()
             ]
         return args, {"frame_ref": _frame_from(operation.input)}
 

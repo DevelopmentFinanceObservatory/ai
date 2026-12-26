@@ -28,6 +28,7 @@ from dfo_analysis_engine.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
     binds_unnamed,
+    left_out_node,
     named_by_column,
     named_members,
     open_axes_for,
@@ -98,13 +99,23 @@ def breakdown_column(breakdown: Breakdown) -> str:
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
 
 
+def breakdown_system(column: str) -> str | None:
+    """The code system `column` holds codes of (`breakdown_column`), `None` for any other column."""
+    return next(
+        (system for system in BREAKDOWN_CODE_SYSTEMS.values() if column == f"stat_var_{system}"),
+        None,
+    )
+
+
 def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
     """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
     dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
     return tuple(
         ref
         for one in left_out
-        if one.role in dimensions and (ref := source.entity_refs.get(one.name.casefold()))
+        if one.role in dimensions
+        and (node := left_out_node(one, source)) is not None
+        and (ref := node.ref) is not None
     )
 
 

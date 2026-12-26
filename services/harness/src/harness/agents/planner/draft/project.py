@@ -32,6 +32,7 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
+    Without,
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
@@ -647,7 +648,10 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
-                without=tuple(Party(**one) for one in requirement.get("without") or ()),
+                without=tuple(
+                    Without(name=one["name"], role=one["role"])
+                    for one in requirement.get("without") or ()
+                ),
             )
         case "rank":
             if requirement.get("among") not in (None, "population"):

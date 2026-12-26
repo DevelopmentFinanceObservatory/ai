@@ -94,6 +94,7 @@ from harness.agents.planner.submit.held import (
 from harness.agents.planner.submit.pins import (
     ask_list,
     entity_refs,
+    left_out_unasked,
     pinned_sources,
     repinned_decisions,
     statement,
@@ -1440,7 +1441,8 @@ def _referral_unanswered(
 
     A patch replaces a requirement whole, and a proposal clears the referral, so a
     plan proposed over an `unsupported_ask` or `requirement_unmeetable`
-    referral would drop what the referral names and go on to translate. Every
+    referral would drop what the referral names and go on to translate. Which node a
+    name a sum leaves out means is the user's too (`left_out_unasked`). Every
     other kind is the planner's to settle, so the call goes through. The
     refusal points at the tool that asks the user, since `propose_plan` is
     what it stops. `referral` is the pending one as the planner reads it
@@ -1449,7 +1451,7 @@ def _referral_unanswered(
     if (
         existing is None
         or referral is None
-        or referral.kind not in USER_DECIDES
+        or not (referral.kind in USER_DECIDES or left_out_unasked(existing, referral, view))
         or view.answers_since_referral().answered
     ):
         return None

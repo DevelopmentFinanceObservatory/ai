@@ -472,12 +472,14 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "still include it. Fetch the frame member by member on that column, or drop the name."
         ),
         data=("member", "column"),
+        arguments=("leave_out",),
     ),
     "left_out_group_without_members": Row(
         template=(
             "leave_out names a group whose members are not known. Name each member to leave out."
         ),
         data=("member", "column", "group"),
+        arguments=("leave_out",),
     ),
     "left_out_member_held": Row(
         template=(
@@ -485,6 +487,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "would stay in the sum. Leave out what holds it, or fetch a finer breakdown."
         ),
         data=("member", "column", "held_by", "held_by_count"),
+        arguments=("leave_out",),
     ),
     "caller_over_share": ("Too many of this caller's requests are running. {retry}"),
     "several_members": (
@@ -607,8 +610,9 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
 
 # The row an op of `OP_ARGUMENTS` answers a code with when the child's row names an
 # argument the op does not take (`row_of`): the child's data less those arguments, and a
-# message naming none of them. A macro's message names the verb to call directly for
-# what the macro cannot express (`_instead`), the one its refusal's `fix.verb` holds.
+# message naming none of them. A macro's message names the verb its refusal's `fix.verb`
+# holds: the one to call directly for what the macro cannot express (`_instead`), or the
+# one that meets the same refusal (`_same`).
 _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
     "unit_heterogeneous": (
         "The frame holds several units. Filter it to one unit first{instead}.",
@@ -654,6 +658,26 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
         "The two frames passed to {name} are in different units. Filter both to one unit{instead}.",
         ("left", "right", "numerator", "denominator"),
     ),
+    # dfo-apis computes a derived frame again from its recipe, so a sum with members left
+    # out that made the frame can refuse under any op that reads it.
+    "left_out_member_absent": (
+        "The frame passed to {name} comes from a sum that left a member out, and the data that "
+        "sum reads has no row for that member alone, so a total there may still include it. Make "
+        "that sum again from a frame with a row for each member, or keep the member in "
+        "it.{same}",
+        ("member", "column"),
+    ),
+    "left_out_group_without_members": (
+        "The frame passed to {name} comes from a sum that left a group out, and the members of "
+        "that group are not known. Make that sum again, naming each member to leave out.{same}",
+        ("member", "column", "group"),
+    ),
+    "left_out_member_held": (
+        "The frame passed to {name} comes from a sum that left a member out, and another row "
+        "that sum reads may include the member's figures. Make that sum again leaving out what "
+        "holds the member too, or from a finer breakdown.{same}",
+        ("member", "column", "held_by", "held_by_count"),
+    ),
 }
 
 
@@ -673,6 +697,11 @@ def _instead(op: str) -> str:
     return f", or call {DIRECT_VERBS[op]} directly" if op in MACROS else ""
 
 
+def _same(op: str) -> str:
+    """That the macro `op`'s verb refuses the same frame too, for a fault of the frame."""
+    return f" Calling {DIRECT_VERBS[op]} on this frame is refused too." if op in MACROS else ""
+
+
 # The ops whose own row of a code words it in their own arguments.
 _OP_OVERRIDES: dict[tuple[str, str], str] = {
     ("chart", "growth_gap_year"): (
@@ -688,7 +717,10 @@ _OP_OVERRIDES: dict[tuple[str, str], str] = {
 OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
         (op, code): Row(
-            template=_OP_OVERRIDES.get((op, code), message.replace("{instead}", _instead(op))),
+            template=_OP_OVERRIDES.get(
+                (op, code),
+                message.replace("{instead}", _instead(op)).replace("{same}", _same(op)),
+            ),
             data=data,
         )
         for op in OP_ARGUMENTS

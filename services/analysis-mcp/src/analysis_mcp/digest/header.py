@@ -21,7 +21,6 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
-    ORIGIN_ROLES,
     cell_label,
     cell_name,
     counted,
@@ -295,8 +294,8 @@ def _render_verb_digest(summary: VerbSummary) -> str:
 
 
 def _left_out_sentence(summary: VerbSummary) -> str | None:
-    """The members a sum left out on request (`AggregateOpSpec.leave_out`), and what that
-    leaves in, `None` for a call that left none out."""
+    """The members a sum left out on request (`AggregateOpSpec.leave_out`), `None` for a
+    call that left none out."""
     entries = [LeftOutParameter(**one) for one in summary.parameters.get("leave_out", ())]
     if not entries:
         return None
@@ -304,8 +303,6 @@ def _left_out_sentence(summary: VerbSummary) -> str | None:
     said = f"The sum leaves out {listed(named)}."
     if any(coverage.group for entry in entries for coverage in entry.covered.values()):
         said += " A group goes by its current members in every period."
-    if any(entry.column in {"origin", *ORIGIN_ROLES} for entry in entries):
-        said += " Core contributions to multilaterals stay in the multilaterals' figures."
     return said
 
 

@@ -521,7 +521,10 @@ def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -
         )
     )
     listed = ", ".join(repr(name) for name in names)
-    reason = f"{step} leaves out {listed}: write in its place one name it could be."
+    reason = (
+        f"{step} leaves out {listed}: only the user settles which, so ask, then send {step} "
+        "again unchanged."
+    )
     return problem(
         ProblemCode.COMPILE_FAILED,
         f"This translation leaves out a name that fits several nodes: {listed}.",

@@ -48,6 +48,7 @@ from harness.plan.model.requirements import (
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
+    LeftOut,
     PlaceLevel,
     PlaceType,
     Severity,
@@ -158,6 +159,8 @@ def test_the_recorded_plans_hold_every_field_added_since_the_base_format() -> No
     walk(ShareOfRequirement(id="share", numerator=part, denominator=whole))
     walk(QuotientRequirement(id="quotient", numerator=part, denominator=whole))
     walk(SumOfRequirement(id="sum", left=part, right=whole))
+    # Nor any sum leaving a member out: exercise one.
+    walk(LeftOut(name="France", role="donor"))
     # Nor any scope decision: exercise one.
     walk(DecisionScope(choice_id="spec_choice:sector", axis="sector", options=()))
     # Nor any plan card's scope words: exercise them.
@@ -280,7 +283,13 @@ def test_the_members_a_sum_leaves_out_enter_the_revision_once_named() -> None:
         whole.model_dump(mode="json") | {"without": named}
     )
 
+    picked = [named[0] | {"dcid": "country/USA"}]
+    settled = AggregateRequirement.model_validate(
+        whole.model_dump(mode="json") | {"without": picked}
+    )
+
     assert revision_content(without)["without"] == named
+    assert revision_content(settled)["without"] == picked
     assert "without" not in revision_content(whole)
     assert "without" not in whole.model_dump(mode="json")
 

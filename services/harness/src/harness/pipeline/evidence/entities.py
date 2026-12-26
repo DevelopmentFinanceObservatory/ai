@@ -20,6 +20,7 @@ from harness.plan.terms.parties import (
     place_qualified_party,
 )
 from harness.plan.terms.records import (
+    BreakdownDimension,
     EvidenceIssue,
     EvidenceIssueCode,
     LeftOut,
@@ -31,6 +32,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import (
     BoundEntity,
+    LeftOutNode,
     OpenEntityAxis,
     ResolvedEntity,
     ResolvedGroup,
@@ -357,16 +359,25 @@ def named_members(
     return () if resolved is None else (resolved,)
 
 
-def left_out_refs(left_out: LeftOut, source: SelectedSource | RetrievalEvidence) -> tuple[str, ...]:
-    """The refs of the member a sum over `source` leaves out: those of the entities it
-    names there (`named_members`), else the one the graph resolved its name to
-    (`SelectedSource.entity_refs`); empty when neither holds one."""
+def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | None:
+    """The graph node of the member a sum over `source` leaves out: the one resolved for
+    its name and side (`SelectedSource.left_out_nodes`), else the one party `source` binds
+    under that name; `None` where it holds neither. A group the source reads by its members
+    has no such party, since the source holds no ref of the group's alone."""
+    for node in source.left_out_nodes:
+        if (node.name, node.role) == (left_out.name, left_out.role) and (
+            left_out.dcid is None or left_out.dcid == node.ref
+        ):
+            return node
     role = next((role for role in PARTY_ROLES if role == left_out.role), None)
-    members = named_members(Entity(name=left_out.name, role=role), source)
-    if members:
-        return tuple(member.ref for member in members)
-    ref = source.entity_refs.get(left_out.name.casefold())
-    return () if ref is None else (ref,)
+    entity = Entity(name=left_out.name, role=role, dcid=left_out.dcid)
+    sector = left_out.role == BreakdownDimension.SECTOR
+    if sector or resolve_group(entity, source) is not None:
+        return None
+    party = resolve_name(entity, source)
+    if party is None:
+        return None
+    return LeftOutNode(name=left_out.name, role=left_out.role, ref=party.ref)
 
 
 def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:

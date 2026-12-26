@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import functools
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, NamedTuple, cast
@@ -88,7 +88,13 @@ from harness.plan.terms.parties import (
     party_among,
     party_role,
 )
-from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey, GroupBy
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    EntityCandidate,
+    EntityKey,
+    GroupBy,
+    picked_entity,
+)
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
@@ -938,6 +944,66 @@ def _kept_entities(
     return {(e.name, e.role, e.dcid) for e in old.entities}
 
 
+def stated_nodes(plan: Plan | None) -> dict[EntityKey, str]:
+    """The graph node `plan` states for each name a sum of it leaves out, where it states one."""
+    names = _left_out_names(plan) if plan is not None else ()
+    return {key: dcid for key, dcid in names if dcid is not None}
+
+
+def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, str]:
+    """The graph node the user last picked for each name a sum leaves out, read off the ids
+    their answers name (`harness.plan.terms.records.entity_pick`), so an answer about one name
+    stands while they are asked about the next. A pick for a party a read of `plan` is about
+    is not one of them."""
+    reads = {
+        step.id
+        for step in (plan.evidence_requirements if plan is not None else ())
+        if isinstance(step, DatasetRequirement)
+    }
+    picked = map(picked_entity, view.answers_since_referral().picked_ever)
+    return {one.entity: one.choice for one in picked if one and one.requirement_id not in reads}
+
+
+def _left_out_dcid_unpicked(
+    plan: Plan, view: SessionView, previous: Plan | None
+) -> dict[str, object] | None:
+    """The node a sum's left-out name means is the one the user picked for it, or the one the
+    previous plan states. A name the user picked no node for states none, and the resolve
+    of it refers it to them (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+    """
+    picks = left_out_picks(view, plan)
+    kept = stated_nodes(previous)
+    for key, dcid in _left_out_names(plan):
+        allowed = (picks[key],) if key in picks else (None, kept.get(key))
+        if dcid not in allowed:
+            return invalid_plan(
+                f"The user has not picked {dcid!r} for {key.name!r} (role {key.role!r}), which a "
+                "sum leaves out. State its dcid only as the user picked it."
+            )
+    return None
+
+
+def left_out_unasked(existing: Plan, referral: Referral, view: SessionView) -> bool:
+    """Whether `referral` asks which node a name that a sum of `existing` leaves out means, and
+    the user has said nothing since."""
+    return (
+        referral.kind is ReferralKind.ENTITY_NAME_AMBIGUOUS
+        and any(
+            isinstance(step, AggregateRequirement) and step.id == referral.requirement_id
+            for step in existing.evidence_requirements
+        )
+        and not view.user_spoke_since(existing.version)
+    )
+
+
+def _left_out_names(plan: Plan) -> Iterator[tuple[EntityKey, str | None]]:
+    """Each name a sum of `plan` leaves out, with the node it states."""
+    for step in plan.evidence_requirements:
+        if isinstance(step, AggregateRequirement):
+            for one in step.without:
+                yield EntityKey(name=one.name, role=one.role), one.dcid
+
+
 def _entity_dcid_unoffered(
     plan: Plan, referral: Referral | None, previous: Plan | None
 ) -> dict[str, object] | None:
@@ -1104,7 +1170,8 @@ def unrecordable(
     does not name, so the amended plan is checked whole for a source
     reference the user did not pick (`_source_ref_unpicked`), an entity
     node no referral offered (`_entity_dcid_unoffered`) or other than the one
-    the user picked for it (`_entity_dcid_unpicked`), each against
+    the user picked for it (`_entity_dcid_unpicked`), as for a name a sum leaves
+    out (`_left_out_dcid_unpicked`), each against
     `stated`, the plan before its split and `_window_pins`, and a pin a
     pending source choice did not offer (`_choice_not_offered`, against
     `statement`, since the planner states the pin and alignment moves it), with
@@ -1142,6 +1209,7 @@ def unrecordable(
         _source_ref_unpicked(stated, referral, view, previous)
         or _entity_dcid_unoffered(stated, referral, previous)
         or _entity_dcid_unpicked(stated, referral, view, previous)
+        or _left_out_dcid_unpicked(stated, view, previous)
         or _choice_not_offered(statement, referral, view)
         or _combination_unasked(statement, view, previous=previous, sources=sources)
         or _decline_unearned(plan, previous, view)

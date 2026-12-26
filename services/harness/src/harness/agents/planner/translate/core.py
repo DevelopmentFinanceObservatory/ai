@@ -400,8 +400,8 @@ def build_translator_core(
             discovered = settled(log)
         left_out = left_out_beneath(plan.evidence_requirements)
         named = await resolve_left_out(
-            log,
             resolve_entities=resolve_entities,
+            describe_nodes=describe_nodes,
             revision=plan_revision(plan),
             left_out=left_out,
             requirement_keys=requirement_keys,
@@ -570,7 +570,13 @@ def build_translator_core(
                     detail={"known": known},
                 )
             requirement = found if isinstance(found, DatasetRequirement) else None
-            left_out = found.without if isinstance(found, AggregateRequirement) else ()
+            if isinstance(found, AggregateRequirement) and found.without:
+                left_out = tuple(
+                    one
+                    for each in plan.evidence_requirements
+                    if isinstance(each, AggregateRequirement)
+                    for one in each.without
+                )
         candidates: tuple[SelectedSource, ...] = ()
         stale_pins: tuple[StalePin, ...] = ()
         withheld: tuple[WithheldSource, ...] = ()
@@ -625,14 +631,15 @@ def build_translator_core(
             elif matching:
                 ambiguous_entities = matching[-1].ambiguous_entities
         elif kind is ReferralKind.ENTITY_NAME_AMBIGUOUS and left_out:
-            # A sum's left-out names are resolved under the reads it adds up.
+            # A sum's left-out names are resolved under the reads it adds up. The referral
+            # holds those of every sum, so the user is asked about them all at once.
             revision = plan_revision(plan)
             names = {EntityKey(name=one.name, role=one.role) for one in left_out}
             ambiguous_entities = tuple(
                 {
                     reading.entity: reading
                     for record in load_log(state).records
-                    if record.revision == revision and record.tool == "resolve"
+                    if record.revision == revision and record.tool == "left_out"
                     for reading in record.ambiguous_entities
                     if reading.entity in names
                 }.values()

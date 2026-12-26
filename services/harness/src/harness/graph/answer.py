@@ -66,7 +66,13 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     copy_origins,
 )
-from harness.plan.search.groups import MembersAnswer, members_reading, total_reading
+from harness.plan.search.groups import (
+    MembersAnswer,
+    mapping,
+    members_reading,
+    sequence_of_any,
+    total_reading,
+)
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
@@ -741,10 +747,50 @@ def _group_reading_sentences(
                         memo=memo,
                     )
                 )
-                sentence = total_reading(group, labels) or members_reading(group, answer=answer)
+                without = (
+                    ()
+                    if column is None or answer is MembersAnswer.EACH
+                    else _names_left_out(
+                        {column, group.role},
+                        source,
+                        [
+                            steps_by_id[step_id]
+                            for step_id in _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+                            if retrieval_id
+                            in _upstream_retrievals(
+                                step_id,
+                                steps_by_id=steps_by_id,
+                                retrieval_step_ids=retrieval_step_ids,
+                                memo=memo,
+                            )
+                        ],
+                    )
+                )
+                sentence = total_reading(group, labels) or members_reading(
+                    group, answer=answer, without=without
+                )
                 if sentence is not None and sentence not in sentences:
                     sentences.append(sentence)
     return sentences
+
+
+def _names_left_out(
+    columns: Collection[str], source: SelectedSource, steps: Iterable[WorkflowStep]
+) -> tuple[str, ...]:
+    """Who the sums among `steps`, all over the retrieval of `source`, leave out of the
+    side `columns` name, by the names the plan gives them."""
+    names = {node.ref: node.name for node in source.left_out_nodes}
+    names |= {entity.ref: entity.label for entity in source.entities if entity.ref not in names}
+    entries = [
+        mapping(entry) for step in steps for entry in sequence_of_any(step.args.get("leave_out"))
+    ]
+    refs = [
+        str(ref)
+        for entry in entries
+        if entry.get("column") in columns
+        for ref in sequence_of_any(entry.get("values"))
+    ]
+    return tuple(dict.fromkeys(names.get(ref, ref) for ref in refs))
 
 
 def _members_answer(

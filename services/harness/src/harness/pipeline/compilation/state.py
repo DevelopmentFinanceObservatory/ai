@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, canonical_key
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
-from harness.pipeline.evidence.entities import left_out_refs, named_members
+from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan, entities_named, split_of
@@ -38,7 +38,7 @@ from harness.plan.terms.records import (
     GroupBy,
     Reduction,
 )
-from harness.plan.terms.workflow import SelectedSource, ToolId, WorkflowStep
+from harness.plan.terms.workflow import LeftOutNode, SelectedSource, ToolId, WorkflowStep
 
 
 def _wholes_and_parts(
@@ -365,41 +365,56 @@ class BuildBase:
             kept["without"] = without
         return tuple(sorted((column, tuple(sorted(names))) for column, names in kept.items()))
 
-    def _left_out_refs(
+    def _left_out_nodes(
         self, operation: AggregateOperation, *, report: bool = False
-    ) -> dict[str, tuple[str, ...]] | None:
-        """The refs of the members `operation` leaves out, by the column of its input they
-        sit on, or `None` where one has no column there or no ref. With `report`, each of
-        those is an issue: `MEMBERS_NOT_READ` for a side the source does not hold member by
-        member, `UNKNOWN_ENTITY` for a name the graph resolves to no one member."""
+    ) -> dict[str, tuple[LeftOutNode, ...]] | None:
+        """The graph nodes of the members `operation` leaves out, by the column of its input
+        they sit on, or `None` where one has no column there or no node. With `report`, each
+        of those is an issue: `MEMBERS_NOT_READ` for a side the sources do not hold member by
+        member, `UNKNOWN_ENTITY` for a name the graph ties to no one member."""
         resolved = self.shapes.get(operation.input)
-        source = self._source_upstream(operation.input)
-        if resolved is None or source is None:
-            return None
-        found: dict[str, tuple[str, ...]] = {}
+        sources = [
+            source
+            for requirement_id in self._root_requirement_ids(operation.input)
+            if (source := self._source_of(requirement_id)) is not None
+        ]
+        found: dict[str, dict[str, LeftOutNode]] = {}
         faults: list[tuple[CompileIssueCode, str]] = []
         for one in operation.without:
-            role = role_named(resolved.columns, one.role)
-            refs = left_out_refs(one, source)
-            if role is None:
+            role = role_named(resolved.columns, one.role) if resolved is not None else None
+            nodes = [node for source in sources if (node := left_out_node(one, source)) is not None]
+            node = next((node for node in nodes if node.ref is not None), None)
+            if resolved is None or not sources:
+                # What the sum reads did not compile. Its own issue, where it has one, says why.
+                if not self.issues:
+                    faults.append(
+                        (
+                            CompileIssueCode.MEMBERS_NOT_READ,
+                            f"cannot leave out {one.name!r}: {operation.input!r}, which it "
+                            "sums, has no source",
+                        )
+                    )
+            elif role is None:
+                read = ", ".join(source.spec_id for source in sources)
                 faults.append(
                     (
                         CompileIssueCode.MEMBERS_NOT_READ,
-                        f"cannot leave out {one.name!r}: source {source.spec_id} does not hold "
+                        f"cannot leave out {one.name!r}: source {read} does not hold "
                         f"each {one.role} apart; read that side member by member",
                     )
                 )
-            elif not refs:
+            elif node is None or node.ref is None:
+                near = list(dict.fromkeys(name for node in nodes for name in node.near))
+                close = f"; close names it holds: {', '.join(map(repr, near))}" if near else ""
                 faults.append(
                     (
                         CompileIssueCode.UNKNOWN_ENTITY,
                         f"cannot leave out {one.name!r}: it names no one {one.role} the graph "
-                        "holds; write its full name, or each member's",
+                        f"holds{close}",
                     )
                 )
             else:
-                held = found.get(role.column, ())
-                found[role.column] = tuple(dict.fromkeys((*held, *refs)))
+                found.setdefault(role.column, {}).setdefault(node.ref, node)
         if report:
             for code, fault in faults:
                 self._issue(
@@ -408,7 +423,9 @@ class BuildBase:
                     operation_id=operation.id,
                     requirement_id=operation.requirement_id,
                 )
-        return None if faults else found
+        if faults or resolved is None or not sources:
+            return None
+        return {column: tuple(nodes.values()) for column, nodes in found.items()}
 
     def _topological_order(self) -> list[str]:
         """Order operations so every input precedes its reader, reporting any cycle once.

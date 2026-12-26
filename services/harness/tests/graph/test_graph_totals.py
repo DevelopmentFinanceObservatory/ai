@@ -95,6 +95,7 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
     Period,
     PeriodThreshold,
     RankAmong,
@@ -660,6 +661,42 @@ async def test_a_retrieval_that_summed_nothing_states_nothing(
 
 
 _G7_MEMBERS = (("country/FRA", "France"), ("country/JPN", "Japan"))
+
+
+async def test_a_sum_of_a_group_without_a_member_says_who_it_leaves_out(
+    schemas: dict[str, ToolSchema],
+) -> None:
+    source = _single("c", "Oda").model_copy(
+        update={
+            "entities": (
+                *(ResolvedEntity(role="origin", ref=ref, label=name) for ref, name in _G7_MEMBERS),
+                ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),
+            ),
+            "groups": (ResolvedGroup(role="origin", label="G7", sum_differs=True),),
+        }
+    )
+    oda = _dataset(
+        "oda",
+        [Entity(name="G7", role="donor", members=True), Entity(name="Kenya", role="recipient")],
+        Period(start=2015, end=2024),
+    )
+    without = (LeftOut(name="France", role="donor"),)
+    yearly, yearly_op = _yearly_total("oda", "oda_op")
+    plan = _compiled(
+        schemas,
+        [oda, yearly.model_copy(update={"without": without})],
+        [
+            RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id),
+            yearly_op.model_copy(update={"without": without}),
+        ],
+        terminal=["yearly_total"],
+        discovered={"oda": source},
+    )
+    surface, outcome = _run(plan, summed={}, role_keys={"yearly_total": ()})
+
+    assert answer_notes(surface, outcome, plan=plan) == [
+        "The figure for G7 without France adds up its other members' figures."
+    ]
 
 
 @pytest.mark.parametrize(

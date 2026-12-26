@@ -499,8 +499,9 @@ class Referral(StrictModel):
         elif self.ambiguous_sources:
             raise ValueError("only a source_name_ambiguous referral carries ambiguous_sources")
         if self.kind is ReferralKind.ENTITY_NAME_AMBIGUOUS:
+            # A name can fit one node loosely, which the user confirms.
             if not self.ambiguous_entities or any(
-                len(reading.candidates) < 2 for reading in self.ambiguous_entities
+                not reading.candidates for reading in self.ambiguous_entities
             ):
                 raise ValueError(
                     "an entity_name_ambiguous referral carries the offered graph nodes"

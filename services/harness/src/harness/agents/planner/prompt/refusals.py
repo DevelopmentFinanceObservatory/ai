@@ -70,6 +70,9 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "share_of divides a result holding several members by a total: use "
         "share_of_total over the side, or filter the result to one member first"
     ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
+        "divide by a total that holds the part, or use share_of with how=ratio"
+    ),
     CompileIssueCode.SHARE_KEY_UNKNOWN: "share_of_total over a side both results hold",
     CompileIssueCode.RANK_AXIS_REQUIRED: "set top_n's by to the side it ranks",
     CompileIssueCode.RANK_REDUCTION_REQUIRED: (
@@ -129,7 +132,9 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.PLAN_NOT_DRAFT: _SERVER_SIDE,
     ProblemCode.WORKFLOW_MISSING: _SERVER_SIDE,
     ProblemCode.PLAN_REJECTED: _SERVER_SIDE,
-    ProblemCode.REFERRAL_PENDING: _SERVER_SIDE,
+    ProblemCode.REFERRAL_PENDING: (
+        f"What the last answer handed back is the user's to settle: call {ASK_USER_NAME} first."
+    ),
     ProblemCode.TRANSITION_REFUSED: _SERVER_SIDE,
     ProblemCode.APPROVAL_DECLINED: _SERVER_SIDE,
     ProblemCode.REQUIREMENT_UNKNOWN: "A step reads a step the program does not hold.",
@@ -277,7 +282,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
     ),
     ReferralKind.ENTITY_NAME_AMBIGUOUS: (
         f"A party's name fits several places. Name it as the question settles it, or "
-        f"call {ASK_USER_NAME} with the places as options."
+        f"call {ASK_USER_NAME} with the places as options, each with its spec_id."
     ),
     ReferralKind.NO_DATA: (
         "Search finds no data for this read. Read a listed reading, or decline the ask."
@@ -557,7 +562,10 @@ def translation_problems(
         candidates = [
             {
                 "name": _mapping(reading.get("entity")).get("name"),
-                "could_be": [c["label"] for c in reading.get("candidates") or ()],
+                "could_be": [
+                    {"spec_id": c["pick"], "label": c["label"]}
+                    for c in reading.get("candidates") or ()
+                ],
             }
             for reading in translation.get("ambiguous_entities") or ()
         ]

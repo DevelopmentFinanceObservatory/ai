@@ -429,5 +429,13 @@
   "LeftOut": [
     "name",
     "role"
+  ],
+  "LeftOutNode": [
+    "name",
+    "role",
+    "ref",
+    "group",
+    "members",
+    "near"
   ]
 }

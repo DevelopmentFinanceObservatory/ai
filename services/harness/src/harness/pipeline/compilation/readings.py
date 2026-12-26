@@ -43,12 +43,10 @@ class Parties(NamedTuple):
     `sources` is the source of each dataset requirement the frame rests on, by its
     id. `kept` holds, for each such requirement and donor or recipient column its
     source resolves entities on, the refs of those entities still on the frame.
-    `without` holds the column and ref of each member a sum left out of the frame.
     """
 
     sources: Mapping[str, SelectedSource]
     kept: Mapping[tuple[str, str], frozenset[str]]
-    without: frozenset[tuple[str, str]] = frozenset()
 
 
 class Ratio(Enum):
