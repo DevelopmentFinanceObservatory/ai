@@ -23,6 +23,7 @@ from harness.pipeline.stated_scope import (
     STATED_SCOPE_STATE_KEY,
     StatedScopeRecord,
 )
+from harness.plan.state.plan_slots import PLANNED_SPECS_SLOT, PLANNED_SPECS_STATE_KEY
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.conversation.store.serialize import (
     APPROVAL_ITEM_PREFIX,
@@ -422,6 +423,7 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep the plan records, search readings, charts asked for, skill descriptions, spec blocks,
     those of the copies its fetches read among them (`ORCHESTRATOR_COPY_BLOCKS_KEY`),
+    the spec ids the planner's programs read,
     the turn's lasting decisions on prices, the units of money it showed, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
     as `turn.identities`), the currencies route 7 lists for the datasets it read
@@ -458,6 +460,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+    if PLANNED_SPECS_STATE_KEY in state:
+        conversation.turn.planned_specs = PLANNED_SPECS_SLOT.read(state)
     # The copies the turn's fetches read, which a card drawn on one offers its changes from.
     # A dataset a search found too keeps the search's block.
     if copies := ORCHESTRATOR_COPY_BLOCKS_SLOT.read(state):
