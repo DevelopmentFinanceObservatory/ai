@@ -1478,7 +1478,7 @@ async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digest
 
 
 _ONE_YEAR = {
-    "frame": {"spec_id": "ops_1", "content_version": "ocv_1"},
+    "frame": {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32},
     "window_start": "2024",
     "window_end": "2025",
     "end_is_latest": True,
@@ -1504,7 +1504,7 @@ _ONE_YEAR = {
 async def test_a_change_resting_on_one_year_members_is_stated_first_by_their_labels(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """The result, the digest and the caveats in `_meta` carry one text."""
+    """The result and the digest carry one text, and the result the facts it words."""
     body = {
         **_recorded_ready("growth"),
         "warnings": [_REPORTERS_SUMMED],
@@ -1520,13 +1520,17 @@ async def test_a_change_resting_on_one_year_members_is_stated_first_by_their_lab
     assert result.is_error is False, result.content
     own, other = _structured(result)["warnings"]
     assert own["code"] == "one_year_members"
-    assert own["series"] == [{"entities": {"financingProvider": "country/USA"}, "missing": "2025"}]
+    [role] = own["changes"][0]["roles"]
+    assert role["role"] == "financingProvider"
+    assert role["missing"] == [
+        {"year": "2025", "members": [{"name": "United States", "amount": "US$500"}], "others": 0}
+    ]
     assert "United States (US$500 in 2024) has no figure for 2025." in own["message"]
     assert other == _REPORTERS_SUMMED
     lines = result.content[0].text.split("\n")
     at = lines.index("Read before using these figures:")
     assert lines[at + 1] == f"  - {own['message']}"
-    assert (result.meta or {})[RESULT_CAVEATS_META_KEY] == [own["message"]]
+    assert RESULT_CAVEATS_META_KEY not in (result.meta or {})
 
 
 @pytest.mark.parametrize("stated", [{}, {"one_year_members": []}], ids=["absent", "none"])

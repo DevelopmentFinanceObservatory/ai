@@ -219,8 +219,20 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "PendingHold": _fields("code reason retry_after_s"),
         "RunFailure": _fields("code reason"),
         "SummedRead": _fields("spec_id content_version count"),
-        "AnalysisWarning": _fields("code severity message", series="[OneYearSeries]"),
-        "OneYearSeries": _fields("entities missing"),
+        "AnalysisWarning": _fields("code severity message", changes="[OneYearChange]"),
+        "OneYearChange": _fields(
+            "window_start window_end entity change unpublished",
+            frame="FrameRef",
+            roles="[OneYearRole]",
+        ),
+        "OneYearRole": _fields(
+            "role nouns set_aside", missing="[OneYearMissing]", entities="OneYearEntities"
+        ),
+        "OneYearMissing": _fields("year others", members="[OneYearMember]"),
+        "OneYearMember": _fields("name amount"),
+        "OneYearEntities": _fields(
+            "count at_least of nouns names in_result share_of_change share_of_start"
+        ),
         "EvidenceRecord": _fields(
             "requirement_id step_id spec_id stat_vars citation",
             frame_ref="FrameRef",

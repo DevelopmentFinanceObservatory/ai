@@ -16,3 +16,12 @@ def joined(
         return f" {conjunction} ".join(words)
     comma = "," if oxford else ""
     return f"{', '.join(words[:-1])}{comma} {conjunction} {words[-1]}"
+
+
+def listed(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
+    """`items` as an English list (`joined`), in their order, or, when one of them holds
+    a comma, separated by semicolons: "Gavi, the Vaccine Alliance; International
+    Development Association; or Germany"."""
+    if not any("," in item for item in items) or len(items) < 2:
+        return joined(items, conjunction=conjunction)
+    return f"{'; '.join(items[:-1])}; {conjunction} {items[-1]}"

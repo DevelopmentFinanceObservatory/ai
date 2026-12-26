@@ -224,11 +224,28 @@ _REPORTERS_SUMMED = {
                     "code": "one_year_members",
                     "severity": "warn",
                     "message": "m",
-                    "series": [{"entities": {"recipient": "country/KEN"}, "missing": "2025"}],
+                    "changes": [
+                        {
+                            "frame": {
+                                "spec_id": "ops_" + "1" * 32,
+                                "content_version": "ocv_" + "1" * 32,
+                            },
+                            "window_start": "2024",
+                            "window_end": "2025",
+                            "roles": [
+                                {
+                                    "role": "recipient",
+                                    "nouns": ["recipient", "recipients"],
+                                    "missing": [{"year": "2025", "others": 1}],
+                                }
+                            ],
+                            "unpublished": False,
+                        }
+                    ],
                 }
             ],
             ["one_year_members"],
-            id="names-series",
+            id="holds-changes",
         ),
         pytest.param(None, [], id="none-raised"),
     ],

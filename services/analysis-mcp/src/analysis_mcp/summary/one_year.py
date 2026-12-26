@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Self
 
+from common.materialisation.frame_ref import FrameRef
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from analysis_mcp.summary.models import Unit
@@ -14,13 +15,6 @@ from analysis_mcp.summary.models import Unit
 
 class _Stated(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
-
-
-class ChangeFrame(_Stated):
-    """The frame of totals a change reads."""
-
-    spec_id: str
-    content_version: str
 
 
 class MemberFigure(_Stated):
@@ -56,15 +50,19 @@ class OneYearGroup(_Stated):
 
 
 class OneYearMembers(_Stated):
-    """One change and one pooled role. `groups` come with the largest effect on their own
-    change first, and each of the `groups_omitted` has an effect no larger than the last
-    one's. Two roles of one change count the same rows, so their amounts do not add."""
+    """One change and one pooled role, `frame` being the totals it compares. `groups` come
+    with the largest effect on their own change first, and each of the `groups_omitted` has
+    an effect no larger than the last one's. `groups_compared` is how many groups the change
+    has in the answer, those with no such member included, None where the answer does not
+    say, and `end_is_latest` is false where it does not know. Two roles of one change count
+    the same rows, so their amounts do not add."""
 
-    frame: ChangeFrame
+    frame: FrameRef
     window_start: str
     window_end: str
-    end_is_latest: bool
+    end_is_latest: bool = False
     role: str
     unit: Unit = None
     groups: tuple[OneYearGroup, ...]
     groups_omitted: int = Field(ge=0)
+    groups_compared: int | None = Field(default=None, ge=0)

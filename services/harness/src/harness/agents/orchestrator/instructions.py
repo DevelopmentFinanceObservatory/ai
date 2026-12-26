@@ -256,11 +256,13 @@ covers and that the rest is not included.
 a place read as another or as its members, a period replaced by the years
 with data, a near measure, the price basis. Not for a reading the user chose.
 - A `headline:` line says a change rests on members with a figure in only
-one of its two years. State it right after the change it is about, before any
-other caveat, once: who has no figure and for which year, the change both
-ways as the line gives it, and that the figure may not be published yet when
-the line says so. Take its figures from the line. Call neither change the
-correct one, and do not say a member stopped or cut its funding.
+one of its two years. State it right after the change it names, before any
+other caveat, once. Where it gives the change both ways, say who has no
+figure and for which year, and both changes. Where it counts the entities it
+alters, say how many of how many, the limits, and who mainly lacks a figure
+and for which year. Say a figure may not be published yet only when the line
+does. Take its figures from the line. Call neither change the correct one,
+and do not say a member stopped or cut its funding.
 - Say a period_note in a clause; a ranking is among the members with data
 for the year served.
 - A `held:` line (a partly reported year, or projections a source also

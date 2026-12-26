@@ -50,7 +50,6 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import REPOST_RECOVERS_CODES
-from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.moves.rules import moves_meta
 from common.reading.breakdown_labels import (
     LABELS_READ_DEADLINE_S,
@@ -447,8 +446,6 @@ async def _run_on_runner(
     if labels.labels:
         with stating_caveats() as caveats, listing(lists):
             digest = render_summary_digest(answer, labels=labels, decided=True)
-    # A step line of `run_steps` prints these in place of the digest.
-    caveats = [w.message for w in answer.answer_warnings if w.code == ONE_YEAR_MEMBERS] + caveats
     if caveats:
         meta = {**(meta or {}), RESULT_CAVEATS_META_KEY: list(caveats)}
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest

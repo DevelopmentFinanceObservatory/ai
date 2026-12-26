@@ -15,7 +15,7 @@ from dfo_client_contract.analysis_summary import LIST_CAP
 from analysis_mcp.digest.aggregate import render_aggregate_digest
 from analysis_mcp.digest.compare import render_compare_digest, render_sum_of_digest
 from analysis_mcp.digest.growth import render_growth_digest
-from analysis_mcp.digest.one_year import one_year_warning
+from analysis_mcp.digest.one_year import one_year_cells, one_year_warning
 from analysis_mcp.digest.paired import render_paired_digest
 from analysis_mcp.digest.quotient_of import render_quotient_of_digest
 from analysis_mcp.digest.rank import render_rank_digest
@@ -104,7 +104,8 @@ def _rolling_section(rolling: Rolling) -> str:
 
 # The longest warning message `_answer_warnings_section` shows, once escaped. dfo-apis
 # writes each message to be read alone, so the cap sits above the catalogue's longest.
-# This service's own `one_year_members` is bounded where it is worded and shows whole.
+# This service's own `one_year_members` shows whole: it words at most
+# `common.reading.one_year.MAX_STATED` changes, each naming a few members, and counts the rest.
 _WARNING_MESSAGE_CHARS = 600
 
 
@@ -144,6 +145,8 @@ def digest_cells(summary: VerbSummary) -> tuple[str, list[Cell]]:
     """`render_summary_digest` of `summary` with no labels, and the `(column, value)`
     cells it names, in the order it names them: the cells whose labels the digest can
     show (`common.reading.breakdown_labels.label_cells`), and no cell the list caps leave out.
+    Those of the one-year statement (`one_year_cells`) come first, so a cut in how many
+    labels are read never leaves the statement unnamed.
     A caller that reads no label for any of them shows this digest as it is."""
     named: list[Cell] = []
 
@@ -153,7 +156,8 @@ def digest_cells(summary: VerbSummary) -> tuple[str, list[Cell]]:
     token = cell_label.set(record)
     named_token = _named_cells.set(named)
     try:
-        return _render_summary_digest(summary), named
+        digest = _render_summary_digest(summary)
+        return digest, [*one_year_cells(summary.one_year_members), *named]
     finally:
         _named_cells.reset(named_token)
         cell_label.reset(token)

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from common.reading.one_year import OneYearChange
 from dfo_analysis_engine.artifact import Exclusion, Time
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,16 +46,6 @@ class StatVarsSummed(BaseModel):
     count: int = Field(ge=1)
 
 
-class OneYearSeries(BaseModel):
-    """The series of a member a warning names as having no figure for the year
-    `missing`: the entity it holds in each role column of `entities`."""
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    entities: dict[str, str]
-    missing: str
-
-
 class AnalysisWarning(BaseModel):
     """A warning dfo-apis' analysis answer raises for the whole answer, from the
     Datasets warning catalogue: its `code`, `severity` and `message`. The answer
@@ -62,15 +53,15 @@ class AnalysisWarning(BaseModel):
     step included. `reporters_summed` says a value adds the rows of two or more
     reporting organisations whose accounts may overlap. A code this service does
     not name is kept as dfo-apis states it, since the catalogue grows.
-    `one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and names
-    its members' `series`, left out where there are none."""
+    `one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and
+    `changes` holds the facts its message words, left out where there are none."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     code: str
     severity: str
     message: str
-    series: tuple[OneYearSeries, ...] = Field(default=(), exclude_if=lambda series: not series)
+    changes: tuple[OneYearChange, ...] = Field(default=(), exclude_if=lambda held: not held)
 
 
 class VerbResult(BaseModel):
