@@ -865,9 +865,9 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
     assert content["retry_mode"] == "correct_and_retry"
     [stated] = content["fix"]["problems"]
     assert stated.startswith(f"{field}: ")
-    assert "No data holds X" in stated
+    # What dfo-apis says is quoted whole, and its route is no advice of this tool.
+    assert "«No data holds X. GET /v2/datasets/{id}/options lists what does.»" in stated
     assert ("Search again" in stated) is (field == "spec_id")
-    assert "/v2/" not in content["message"]
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["posted", "built"])

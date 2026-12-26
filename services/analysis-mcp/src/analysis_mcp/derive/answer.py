@@ -2,8 +2,7 @@
 version dfo-apis built and its rows.
 
 The version's facts state the years, the warnings, the members a step left out and the inputs
-it read; the rows state the keys, values and unit. Names a fact takes from the posted
-definition are written as the call's own (`CallWords.text`).
+it read; the rows state the keys, values and unit.
 """
 
 from __future__ import annotations
@@ -16,7 +15,8 @@ from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion, reads
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
-from common.reading.figures import SeriesPoint, UnitReading, series_summary
+from common.reading.figures import UnitReading
+from common.reading.version_notes import moved_note, series_lines, unstated_side_note
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import mint_content_version, unit_cells, unit_codes
@@ -60,11 +60,6 @@ from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 # The longest caution a digest prints. A warning that two members overlap names both of them
 # before it says what follows.
 _CAUTION_CHARS = 600
-
-_MOVED_TEXT = (
-    "The data behind this result changed after it was retrieved. The result uses the newer "
-    "data, so it can differ from figures, dates and years stated from the retrieval."
-)
 
 # The kinds of `members_left_out` that count keys one side of a step has and the other has no
 # value to pair with.
@@ -194,34 +189,15 @@ class DerivedAnswer:
     def _series_lines(self) -> list[str]:
         """One line for each series the facts state whole, by its first, latest, lowest and
         highest values, or none when they state more than a list holds."""
-        facts = self.version.facts
-        series = facts.get("series") or []
-        if self.positions or self.places or not 0 < len(series) <= LIST_CAP:
+        if self.positions or self.places:
             return []
-        if facts.get("series_total") != len(series):
-            return []
-        lines = []
-        for entry in series:
-            first, latest, lowest, highest = (
-                SeriesPoint(str(entry[name]["period"]), float(entry[name]["value"]))
-                for name in ("first", "latest", "lowest", "highest")
-            )
-            label, unit = entry.get("label"), self.units[0]
-            if len(self.units) > 1:
-                # The facts name a series' unit by its label alone.
-                label = ", ".join(text for text in (label, entry.get("unit")) if text)
-                unit = unit_of(None)
-            text = series_summary(
-                first=first,
-                latest=latest,
-                lowest=lowest,
-                highest=highest,
-                unit=unit,
-                label=label,
-                relative=self.op_spec.verb is not Verb.COMPARE,
-            )
-            lines.append(f"  - {text}")
-        return lines
+        lines = series_lines(
+            self.version.facts,
+            cap=LIST_CAP,
+            unit=self.units[0],
+            relative=self.op_spec.verb is not Verb.COMPARE,
+        )
+        return [f"  - {line}" for line in lines]
 
     def _latest(self) -> str | None:
         """The year the call's relative years were counted from, and how many series have no
@@ -338,12 +314,8 @@ def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
     for word in sorted(PARTIES - words.derive.lines.unbound):
         if not any(word in unbound for unbound in inputs):
             continue
-        named, covers = (
-            ("The dataset", "each figure")
-            if all(word in unbound for unbound in inputs)
-            else ("One side of the calculation", "that side")
-        )
-        notes.append(f"{named} names no {word}, so {covers} covers every {word} in the data.")
+        one_side = not all(word in unbound for unbound in inputs)
+        notes.append(unstated_side_note(word, one_side=one_side))
     return notes
 
 
@@ -420,7 +392,7 @@ def _moved(version: DerivedVersion) -> tuple[AnalysisWarning, ...]:
     repeat its words, which hold for them too."""
     if not version.moved:
         return ()
-    return (AnalysisWarning(code=DATASET_MOVED, severity="warn", message=_MOVED_TEXT),)
+    return (AnalysisWarning(code=DATASET_MOVED, severity="warn", message=moved_note()),)
 
 
 def _entities(op_spec: OpSpecVariant) -> tuple[tuple[Cell, ...], ...]:

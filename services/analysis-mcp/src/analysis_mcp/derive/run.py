@@ -48,7 +48,6 @@ from analysis_mcp.derive.compile import (
     compile_derive,
 )
 from analysis_mcp.derive.lines import NotAnInputError
-from analysis_mcp.derive.overlaps import with_covering_figure
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
@@ -244,13 +243,6 @@ async def _computed(
                     max_rows=apis.max_rows,
                     timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
                 )
-            version = await with_covering_figure(
-                version,
-                rows,
-                words=words,
-                max_rows=apis.max_rows,
-                timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
-            )
             await stored
         finally:
             stored.cancel()

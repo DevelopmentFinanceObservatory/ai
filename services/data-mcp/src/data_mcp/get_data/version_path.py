@@ -70,8 +70,8 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail
 from common.mcp.warning_audience import for_model
 from common.moves.rules import FrameFacts, moves_meta
-from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from common.reading.lists import joined
+from common.reading.version_notes import listed_series, series_lines
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
@@ -616,83 +616,25 @@ def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
     ]
 
 
-type _Points = tuple[SeriesPoint, SeriesPoint, SeriesPoint, SeriesPoint]
-
-
-def _listed_series(facts: Mapping[str, Any]) -> list[tuple[Mapping[str, Any], _Points]]:
-    """The facts' series the digest lists one line each, with each one's first, latest,
-    lowest and highest points: all of them, when the version holds at most
-    `STATISTICS_SERIES_CAP` and the facts state each one's points."""
-    series = facts.get("series")
-    if not isinstance(series, list) or not 0 < len(series) <= STATISTICS_SERIES_CAP:
-        return []
-    if facts.get("series_total") != len(series):
-        return []
-    listed = []
-    for entry in series:
-        points = _points(entry) if isinstance(entry, Mapping) else None
-        if points is None:
-            return []
-        listed.append((entry, points))
-    return listed
-
-
-def _points(entry: Mapping[str, Any]) -> _Points | None:
-    """A series' first, latest, lowest and highest points, `None` when one is missing."""
-    points = []
-    for key in ("first", "latest", "lowest", "highest"):
-        point = entry.get(key)
-        if not isinstance(point, Mapping):
-            return None
-        period, value = point.get("period"), point.get("value")
-        if not isinstance(period, str) or type(value) not in (int, float):
-            return None
-        points.append(SeriesPoint(period, float(value)))
-    first, latest, lowest, highest = points
-    return first, latest, lowest, highest
-
-
 def _series_lines(facts: Mapping[str, Any]) -> list[str]:
-    """One line per listed series (`_listed_series`) through
-    `common.reading.figures.series_summary`, headed by its label when the version holds
-    several, with its unit when the units differ (a unit every series shares is stated
-    once, `_shared_unit`). A lone series starts "First"."""
-    listed = _listed_series(facts)
-    several_units = len({entry.get("unit") for entry, _ in listed}) > 1
-    lines = []
-    for entry, (first, latest, lowest, highest) in listed:
-        unit = entry.get("unit")
-        label = str(entry.get("label") or "")
-        if several_units and isinstance(unit, str):
-            label = f"{label}, {unit}" if label else unit
-        text = series_summary(
-            first=first,
-            latest=latest,
-            lowest=lowest,
-            highest=highest,
-            # The facts state a unit by its label alone, which prints no symbol or scale.
-            unit=UnitReading(kind="other", label=unit) if isinstance(unit, str) else _NO_UNIT,
-            label=label if len(listed) > 1 and label else None,
-        )
-        lines.append(text if len(listed) > 1 else text[:1].upper() + text[1:])
-    return lines
+    """One line for each series the digest lists (`common.reading.version_notes`). A lone series
+    has no label, which the sentence states, and starts "First"."""
+    lines = series_lines(facts, cap=STATISTICS_SERIES_CAP, names_one=False)
+    return lines if len(lines) > 1 else [line[:1].upper() + line[1:] for line in lines]
 
 
 def _shared_unit(facts: Mapping[str, Any]) -> str | None:
     """The unit every listed series states, `None` when they differ or state none."""
-    units = {entry.get("unit") for entry, _ in _listed_series(facts)}
+    units = {entry.get("unit") for entry, _ in listed_series(facts, cap=STATISTICS_SERIES_CAP)}
     unit = units.pop() if len(units) == 1 else None
     return unit if isinstance(unit, str) else None
-
-
-_NO_UNIT = UnitReading(kind="none", label="")
 
 
 def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
     """What a version too wide to list is split by (`split_line`), read off the facts'
     `dimensions`, `None` for a version listed series by series or with no series."""
     total = facts.get("series_total")
-    if type(total) is not int or not total or _listed_series(facts):
+    if type(total) is not int or not total or listed_series(facts, cap=STATISTICS_SERIES_CAP):
         return None
     coverage = facts.get("coverage")
     stated = facts.get("dimensions")
@@ -977,7 +919,7 @@ def version_result(
         rows=rows if type(rows) is int else 0,
         move_facts=None,
         digest=None,
-        summarised=bool(_listed_series(facts)),
+        summarised=bool(listed_series(facts, cap=STATISTICS_SERIES_CAP)),
     )
     return ToolResult(
         content=[TextContent(type="text", text=digest.text)],
