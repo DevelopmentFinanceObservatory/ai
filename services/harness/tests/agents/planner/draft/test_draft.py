@@ -74,6 +74,7 @@ from harness.agents.planner.draft.program import edited, load_program, store_pro
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import render_brief
 from harness.agents.planner.prompt.refusals import (
+    REMEDY_CHARS,
     SAY_CHARS,
     admission_problems,
     translation_problems,
@@ -1199,15 +1200,18 @@ def _uganda_served_as(monkeypatch: pytest.MonkeyPatch, spec: str, name: str, nod
     monkeypatch.setattr(validate, "served_state", serve)
 
 
-def _two_flows(health: str, education: str, side: str) -> Readings:
-    """Two readings of aid by every donor, one to each named recipient of a comma list."""
+def _two_flows(
+    health: str, education: str, side: str, *, by: tuple[BreakdownWord, ...] = ()
+) -> Readings:
+    """Two readings of aid by every donor, one to each named recipient of a comma list, for an
+    ask that lists its answer `by` those sides."""
 
     def aid(spec: str, names: str) -> Reading:
         parties = tuple(Party(name=name, role=side) for name in names.split(", "))
         return Reading(spec_id=spec, window=(2015, 2023), parties=parties, across=("donor",))
 
     read = {_SPEC: aid(_SPEC, health), _OTHER_SPEC: aid(_OTHER_SPEC, education)}
-    return Readings(question="q", readings=read)
+    return Readings(question="q", asks=(Ask(text="q", by=by),), readings=read)
 
 
 _HEALTH = {"id": "health", "op": "read", "spec": _SPEC}
@@ -1305,8 +1309,11 @@ def test_the_join_in_place_of_a_comparison_leaves_out_the_steps_reading_it(
     assert [decline.ask_ref for decline in plan.declined] == declined
 
 
-def test_a_cut_of_the_words_for_a_join_loses_only_the_steps_to_leave_out() -> None:
-    long = [f"a_long_step_name_that_takes_much_room_{number}" for number in range(8)]
+@pytest.mark.parametrize("count", [8, 40], ids=["said-whole", "past-the-cap"])
+def test_a_cut_of_the_words_for_a_join_loses_only_steps_to_leave_out(count: int) -> None:
+    """What to change is said whole past `SAY_CHARS`, up to `REMEDY_CHARS`: beyond it the
+    names in the middle go, and the decline to add stays."""
+    long = [f"a_long_step_name_that_takes_much_room_{number}" for number in range(count)]
     chain = [
         {"id": id_, "op": "filter", "of": of, "keep": ["Kenya"], "by": "recipient"}
         for id_, of in zip(long, ["gap", *long], strict=False)
@@ -1320,10 +1327,12 @@ def test_a_cut_of_the_words_for_a_join_loses_only_the_steps_to_leave_out() -> No
         draft.steps,
     )
 
-    assert len(problem["say"]) == SAY_CHARS
+    assert SAY_CHARS < len(problem["say"]) <= REMEDY_CHARS
     words, _, names = problem["say"].partition("leave out")
     assert json.loads(re.findall(r"\{.*?\}", words)[0])["ask"] == 1
-    assert long[0].startswith(names.strip()[:20]) and names
+    said = set(re.findall(r"\w+", names))
+    left_out = {*long, "gdp", "burden"}
+    assert said == left_out if count == 8 else {long[0], "gdp", "burden"} <= said
 
 
 @pytest.mark.parametrize(
@@ -1341,7 +1350,7 @@ def test_the_fix_of_a_dropped_side_is_a_draft_admission_takes(
 ) -> None:
     """The refusal's fix, put in place of the steps it names, is lowered and admitted."""
     draft = Draft.model_validate({"steps": steps})
-    readings = _two_flows(names, names, "recipient")
+    readings = _two_flows(names, names, "recipient", by=(by,))
     proposal = lower(draft, readings)
     dropped = _dropped(proposal, by)
     assert dropped == {0: (by,)}
@@ -5258,7 +5267,7 @@ def test_a_filter_keeping_a_sector_of_its_read_is_replaced_by_a_total_by_sector(
             "keep them in a filter of oda",
         ),
         # A sector the reading's list does not hold: what to do, and no fix.
-        ([{**_KEPT, "of": "oda", "keep": ["Health", "Mining"]}], "total by sector instead"),
+        ([{**_KEPT, "of": "oda", "keep": ["Health", "Mining"]}], "for each, total by sector"),
     ],
     ids=[
         "share-of-total-between",
@@ -5316,6 +5325,13 @@ def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
     (found,) = [p for p in raised.value.problems if p.code == "unnamed_member"]
     assert found.fix == ()
     assert ("leave kept out" in found.say) is dropped
+    assert ("set by to donor" in found.say) is (not between)
+    if not between:
+        # Named as donors, the same names are members of the side the read holds open.
+        named = lower(
+            Draft.model_validate({"steps": [_ODA, {**kept, "by": "donor"}]}), readings
+        ).evidence_requirements[-1]
+        assert {one["role"] for one in named["predicates"][0]["members"]} == {"donor"}
     assert "total by sector" in found.say
     assert len(found.say) <= SAY_CHARS
 

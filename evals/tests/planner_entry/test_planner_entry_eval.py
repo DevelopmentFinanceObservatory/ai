@@ -799,7 +799,8 @@ async def _served(
 
 async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() -> None:
     """The dfo-apis client installed during the entry answers from the recording's
-    dfo-apis exchanges, and the client installed before the entry stands after it."""
+    dfo-apis exchanges, and the client installed before the entry stands after it. The
+    refusal names no step, so the entry translates its draft a second time, to offer it."""
     entry.quiet_logs()
     task = _task("series-gdp-ghana")
     recording = recordings_.load_recording(task.recording_id)
@@ -840,7 +841,7 @@ async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() 
         translate=translate,
     )
 
-    assert served == [minted]
+    assert served == [minted, minted]
     assert surface.tools.misses == []
     assert record_lookup_client() is None
 

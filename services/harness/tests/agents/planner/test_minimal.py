@@ -344,13 +344,15 @@ async def test_two_generations_that_call_no_tool_end_the_run() -> None:
 
 
 @pytest.mark.parametrize(
-    ("unfound", "pin", "step"),
-    [("total", None, "share"), ("kenya", None, ""), ("total", "spec_a", "")],
+    ("unfound", "pin", "counted"),
+    [("total", None, True), ("kenya", None, False), ("total", "spec_a", False)],
     ids=["whole", "part", "whole-with-data"],
 )
 def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
-    unfound: str, pin: str | None, step: str
+    unfound: str, pin: str | None, counted: bool
 ) -> None:
+    """The share is the step to change whichever input has no data. It can count its whole
+    from its part's own data only where the whole is what no search found."""
     draft = Draft.model_validate(
         {
             "reads": [{"id": "kenya", "spec": "a"}, {"id": "total", "measure": "aid"}],
@@ -372,8 +374,8 @@ def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
         draft.steps,
     )
 
-    assert problem["step"] == step
-    assert ("share_of_total" in problem["say"]) is bool(step)
+    assert (problem["step"], problem["field"]) == ("share", "per" if counted else "")
+    assert ("share_of_total" in problem["say"]) is counted
 
 
 @pytest.mark.parametrize("constraint", ["share_axis_required", "share_part_outside_whole"])
