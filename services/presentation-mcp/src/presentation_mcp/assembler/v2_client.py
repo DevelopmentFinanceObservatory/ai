@@ -20,7 +20,6 @@ from common.apis.components import (
 )
 from common.apis.identity_view import is_version_2
 from common.apis.parsers import dataset_ref_id, retry_after_s
-from common.materialisation.rendering import record_bare_read
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import WRITE_RESERVE_S, current_call_deadline
 from common.service.caller import (
@@ -620,7 +619,6 @@ class V2PresentationClient:
         dimension: str | None,
         query: str | None,
         rebuild_lost_frames: bool,
-        remember_bare: bool = False,
     ) -> Mapping[str, Any] | Refusal:
         if not DATASET_ID.fullmatch(dataset) or not VERSION_ID.fullmatch(version):
             return _incompatible_frame()
@@ -635,8 +633,6 @@ class V2PresentationClient:
             if rebuild_lost_frames and version_expired(exc):
                 return await self._rebuilt_version_view(dataset, version, exc, params=params)
             return self._platform._refusal(exc)
-        if remember_bare:
-            await record_bare_read(dataset, version, logger=logger)
         return presentation
 
     async def _version_view(

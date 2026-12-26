@@ -675,22 +675,24 @@ async def test_a_drawing_fault_naming_a_query_parameter_names_that_argument(
     assert envelope["fix"]["problems"] == [f"{named}: «Not readable.»"]
 
 
-async def test_unmapped_analysis_source_keeps_the_legacy_route() -> None:
+async def test_an_unmapped_analysis_source_refuses_without_a_platform_call() -> None:
     derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
 
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/presentation/components"
-        assert json.loads(request.content)["intent"]["frame_ref"] == derived
-        return httpx2.Response(
-            201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
-        )
+    with only_v2_apis_requests() as paths:
+        async with _client(
+            lambda request: pytest.fail(f"unexpected request: {request.url}")
+        ) as client:
+            refused = await client.create_component(
+                intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
+            )
 
-    async with _client(reply) as client:
-        read = await client.create_component(
-            intent={**_INTENT, "frame_ref": derived}, caller=Caller.FIRST_PARTY
-        )
-    assert isinstance(read, WriteReply)
-    assert read.component_id == "cmp_old"
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry, refused.pointer) == (
+        "frame_unavailable",
+        RetryMode.DO_NOT_RETRY,
+        "/frame_ref",
+    )
+    assert paths == []
 
 
 @pytest.mark.parametrize(
@@ -1202,21 +1204,26 @@ async def test_a_v2_drawing_miss_refuses_on_the_selected_route(code: str) -> Non
     assert paths == [drawing]
 
 
-async def test_a_known_old_frame_reads_the_legacy_route_directly(
+async def test_a_known_old_frame_refuses_even_with_v2_shaped_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    earlier = {"dimensions": []}
-
     async def recorded(*_args: Any, **_kwargs: Any) -> RecordVerdict:
         return RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
 
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == f"/api/presentation/frames/{_DATASET}/{_VERSION}"
-        return httpx2.Response(200, json=earlier)
-
     monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", recorded)
-    async with _client(reply) as client:
-        assert await client.get_frame_view(frame_ref=_FRAME) == earlier
+    with only_v2_apis_requests() as paths:
+        async with _client(
+            lambda request: pytest.fail(f"unexpected request: {request.url}")
+        ) as client:
+            refused = await client.get_frame_view(frame_ref=_FRAME)
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry, refused.pointer) == (
+        "frame_unavailable",
+        RetryMode.DO_NOT_RETRY,
+        "/frame_ref",
+    )
+    assert paths == []
 
 
 async def test_a_chart_on_a_version_nobody_stores_asks_for_another_fetch() -> None:

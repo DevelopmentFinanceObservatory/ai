@@ -22,7 +22,6 @@ from presentation_mcp.assembler.tool_schema import (
     _FRAME_REF_DESCRIPTION,
     _INCLUDE_PROJECTION_DESCRIPTION,
     _INTENT_DESCRIPTION,
-    _WRITE_TOKEN_DESCRIPTION,
     write_component_schema,
 )
 from presentation_mcp.tools import describe_component, describe_frame, write_component
@@ -60,18 +59,16 @@ def test_write_component_docstring_states_the_id_is_the_only_way_back() -> None:
     assert "different caller" not in doc
 
 
-def test_write_component_docstring_states_the_write_token_rule() -> None:
+def test_write_component_docstring_states_the_owner_requirement() -> None:
     doc = " ".join((write_component.__doc__ or "").split())
-    assert "Passing component_id and write_token" in doc
-    assert "the component_id alone lets anyone read the component" in doc
-    assert "leave it out of replies to the user" in doc
-    assert "Without the token, create a new component" in doc
+    assert "Passing component_id edits that component under the active owner credential" in doc
+    assert "Reuse it to describe the component or edit it as its owner" in doc
 
 
-def test_write_token_description_states_it_is_required_with_component_id() -> None:
-    assert "Required with component_id" in _WRITE_TOKEN_DESCRIPTION
-    assert "Without it, create a new component" in _WRITE_TOKEN_DESCRIPTION
-    assert "write_token" in _COMPONENT_ID_DESCRIPTION
+def test_native_write_schema_states_the_owner_requirement() -> None:
+    properties = write_component_schema(release=RELEASE, native=True)["properties"]
+    assert "active owner credential" in properties["component_id"]["description"]
+    assert "Compatibility argument" in properties["write_token"]["description"]
 
 
 def test_component_tool_docstrings_state_every_client_gets_the_same_summary() -> None:
@@ -83,11 +80,9 @@ def test_component_tool_docstrings_state_every_client_gets_the_same_summary() ->
         )
 
 
-def test_write_component_docstring_states_analysis_toolkit_frame_refs_are_presentable() -> None:
-    doc = write_component.__doc__ or ""
-    assert "ops_" in doc
-    assert "ocv_" in doc
-    assert "presentable" in doc
+def test_write_component_docstring_states_the_v2_frame_requirement() -> None:
+    doc = " ".join((write_component.__doc__ or "").split())
+    assert "Older frames need a version 2 dataset version" in doc
 
 
 def test_write_component_docstring_states_the_projection_rule() -> None:
@@ -114,11 +109,11 @@ def test_include_projection_descriptions_name_no_table_and_no_client_split() -> 
         assert "interactive view" not in description
 
 
-def test_describe_frame_docstring_defines_frame_ref_and_the_bearer_property() -> None:
+def test_describe_frame_docstring_defines_a_v2_frame_ref() -> None:
     doc = describe_frame.__doc__ or ""
     assert "spec_id" in doc
     assert "content_version" in doc
-    assert "Any caller holding a frame_ref can use it" in doc
+    assert "version 2 dataset version" in doc
 
 
 def test_describe_component_docstring_defines_revision_and_names_no_lease() -> None:
@@ -154,18 +149,12 @@ def test_component_id_descriptions_state_the_id_is_the_only_way_back() -> None:
         assert "x-dfo-caller" not in description
 
 
-def test_frame_ref_description_defines_the_pair_and_the_bearer_property() -> None:
+def test_frame_ref_description_defines_the_pair_and_the_v2_requirement() -> None:
     assert "spec_id" in _FRAME_REF_DESCRIPTION
     assert "content_version" in _FRAME_REF_DESCRIPTION
-    assert "Any caller holding a frame_ref can use it" in _FRAME_REF_DESCRIPTION
+    assert "version 2 dataset version" in _FRAME_REF_DESCRIPTION
 
 
-def test_frame_ref_description_states_analysis_toolkit_ids_are_presentable() -> None:
-    assert "ops_" in _FRAME_REF_DESCRIPTION
-    assert "ocv_" in _FRAME_REF_DESCRIPTION
-    assert "presentable" in _FRAME_REF_DESCRIPTION
-
-
-def test_write_component_schema_frame_ref_def_names_the_analysis_toolkit_result() -> None:
-    schema = write_component_schema(release=RELEASE)
-    assert "ops_" in schema["$defs"]["frame_ref"]["description"]
+def test_write_component_schema_frame_ref_def_states_the_v2_requirement() -> None:
+    schema = write_component_schema(release=RELEASE, native=True)
+    assert "version 2 dataset version" in schema["$defs"]["frame_ref"]["description"]

@@ -1,170 +1,59 @@
-"""`common.apis.client` against requests and answers recorded from apis.
-
-`fixtures/dfo_apis_live_refresh_wire_pairs.json` is apis' own recording of
-its live-refresh routes (`tests/live_refresh/wire_pairs.py` there). Each test
-sends the client's call for one recorded pair into a transport that answers the
-recorded response, and compares the request the client built with the recorded
-one field by field: method, path, query, JSON body, and headers. A route or
-answer that changes in apis fails here once the fixture is copied again.
-"""
+"""Check the live API client against recorded v2 datasets and dataset versions."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 from common.apis.client import PRINCIPAL_HEADER, LiveApisClient
-from common.apis.errors import LiveApisError
-from common.apis.models import Current, FramePair, Moved, Pending
 from presentation_mcp.assembler.contract import period_members
+from testkit.derives import recording
 from testkit.stub_transport import StubTransport
 
-DATASETS_PRINCIPAL = "datasets-principal-7f3a"
-LIVE_PRINCIPAL = "live-principal-91bc"
-_PRINCIPALS = {
-    "<DATASETS_FIRST_PARTY_PRINCIPAL>": DATASETS_PRINCIPAL,
-    "<LIVE_REFRESH_PRINCIPAL>": LIVE_PRINCIPAL,
-}
 PAIRS: dict[str, dict[str, Any]] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "dfo_apis_live_refresh_wire_pairs.json").read_text()
 )["pairs"]
 
-DATASET = "spec_176b1b132147fff98b37810b759f6f90"
-FIRST = FramePair(DATASET, "cv_" + "0" * 31 + "1")
-SECOND = FramePair(DATASET, "cv_" + "0" * 31 + "2")
-DERIVED_FIRST = FramePair("ops_" + "0" * 31 + "1", "ocv_" + "0" * 31 + "1")
-
-# The recorded routes no code here sends through this client: presentation-mcp posts the
-# publish (`presentation_mcp.assembler.client.PlatformAssembler`), and the others serve
-# dfo-apis' own redraw of a card.
-NOT_THIS_CLIENT = {
-    "component_read",
-    "publish",
-    "recipe_read",
-    "render",
-    "render_data",
-    "replay_lookup",
-    "versions_list",
-}
-# Recorded with no principal header, which this client cannot leave out. Every
-# other field of the request is compared.
-RECORDED_WITHOUT_PRINCIPAL = {"frame_refresh.refresh_not_permitted"}
-
-Call = Callable[[LiveApisClient], Awaitable[object]]
+_RECORDED_READS = tuple(
+    exchange
+    for exchange in recording("sources").exchanges
+    if exchange["method"] == "GET" and exchange["reply"]["status"] == 200
+)
 
 
-def _refresh(frame: FramePair) -> Call:
-    return lambda client: client.refresh_frame(
-        spec_id=frame.spec_id, content_version=frame.content_version
-    )
-
-
-CALLS: dict[str, Call] = {
-    "frame_refresh.current": _refresh(FIRST),
-    "frame_refresh.moved": _refresh(FIRST),
-    "frame_refresh.pending": _refresh(FIRST),
-    "frame_refresh.frame_not_refreshable": _refresh(DERIVED_FIRST),
-    "frame_refresh.rendering_not_recorded": _refresh(SECOND),
-    "frame_refresh.refresh_not_permitted": _refresh(FIRST),
-}
-
-
-def _refreshed(response: dict[str, Any]) -> object:
-    body = response["body"]
-    if body["status"] == "pending":
-        return Pending(operation_id=body["operation_id"], retry_after_s=body["retry_after_s"])
-    return {"current": Current, "moved": Moved}[body["status"]](FramePair(**body["frame"]))
-
-
-# What the client returns for a recorded 2xx answer of each route.
-RESULTS: dict[str, Callable[[dict[str, Any]], object]] = {
-    "frame_refresh": _refreshed,
-}
-
-
-def _expected(name: str, response: dict[str, Any]) -> object:
-    """What the client returns for the recorded `response`, or the
-    `(status, code, retryable)` of the error it raises."""
-    if response["status"] >= 400:
-        return response["status"], response["body"]["code"], response["body"]["retryable"]
-    return RESULTS[name.partition(".")[0]](response)
-
-
-def _recorded_content(response: dict[str, Any]) -> bytes:
-    if "body_starts_hex" in response:
-        return bytes.fromhex(response["body_starts_hex"])
-    if "body_starts" in response:
-        return response["body_starts"].encode()
-    return json.dumps(response["body"]).encode()
-
-
-def _sent(request: httpx2.Request) -> dict[str, Any]:
-    """The fields of `request` a recorded request states."""
-    return {
-        "method": request.method,
-        "path": request.url.path,
-        "query": sorted(request.url.params.multi_items()),
-        "body": json.loads(request.content) if request.content else None,
-        "principal": request.headers.get(PRINCIPAL_HEADER),
-        "content-type": request.headers.get("content-type"),
-    }
-
-
-def _recorded(request: dict[str, Any]) -> dict[str, Any]:
-    url = httpx2.URL(request["path"])
-    headers = request["headers"]
-    return {
-        "method": request["method"],
-        "path": url.path,
-        "query": sorted(url.params.multi_items()),
-        "body": request.get("body"),
-        "principal": _PRINCIPALS.get(headers.get(PRINCIPAL_HEADER, "")),
-        "content-type": headers.get("content-type"),
-    }
-
-
-def test_every_recorded_pair_is_compared() -> None:
-    sent = {name for name in PAIRS if name.partition(".")[0] not in NOT_THIS_CLIENT}
-    assert sent == set(CALLS)
-
-
-@pytest.mark.parametrize("name", sorted(CALLS))
+@pytest.mark.parametrize("exchange", _RECORDED_READS, ids=lambda item: item["path"])
 async def test_the_client_sends_the_recorded_request_and_reads_the_recorded_answer(
-    name: str,
+    exchange: dict[str, Any],
 ) -> None:
-    pair = PAIRS[name]
     requests: list[httpx2.Request] = []
+    expected = exchange["reply"]
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return httpx2.Response(
-            pair["response"]["status"],
-            headers=pair["response"]["headers"],
-            content=_recorded_content(pair["response"]),
+            expected["status"], headers=expected["headers"], json=expected["body"]
         )
 
+    dataset_id, *rest = exchange["path"].removeprefix("/v2/datasets/").split("/")
     async with LiveApisClient(
-        base_url="http://apis.test",
-        datasets_principal=DATASETS_PRINCIPAL,
-        live_refresh_principal=LIVE_PRINCIPAL,
-        transport=StubTransport(answer, apis="http://apis.test"),
+        base_url="http://apis.test", transport=StubTransport(answer, apis="http://apis.test")
     ) as client:
-        try:
-            result = await CALLS[name](client)
-        except LiveApisError as exc:
-            result = (exc.status, exc.code, exc.retryable)
+        if rest:
+            segment, cv = rest
+            assert segment == "versions"
+            result = await client.read_dataset_version(dataset_id=dataset_id, content_version=cv)
+        else:
+            result = await client.read_dataset(dataset_id=dataset_id)
 
     (request,) = requests
-    sent, recorded = _sent(request), _recorded(pair["request"])
-    if name in RECORDED_WITHOUT_PRINCIPAL:
-        assert recorded["principal"] is None
-        recorded["principal"] = sent["principal"]
-    assert sent == recorded
-    assert result == _expected(name, pair["response"])
+    assert (request.method, request.url.path) == (exchange["method"], exchange["path"])
+    assert request.content == (exchange["body"] or b"")
+    assert not request.url.query
+    assert PRINCIPAL_HEADER not in request.headers
+    assert result == expected["body"]
 
 
 @pytest.mark.parametrize(

@@ -42,6 +42,8 @@ from common.moves import jev
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 
+from .support.recorded_analysis import AID, TOTALS, recorded_analysis
+
 
 @pytest.fixture
 async def handles(monkeypatch: pytest.MonkeyPatch) -> SeededFixtures:
@@ -74,51 +76,62 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
         assert tool.output_schema == VERB_OUTPUT_SCHEMA
 
 
-async def test_a_real_successful_calls_structured_content_validates_against_its_schema(
-    handles: SeededFixtures,
-) -> None:
-    """The check the MCP client runs on every successful call
-    (`mcp.client.session`'s own `structuredContent`/`outputSchema`
-    validation), reproduced directly against a real call's payload.
-    """
-    async with Client(server.mcp) as client:
+async def test_a_real_successful_calls_structured_content_validates_against_its_schema() -> None:
+    """The MCP client validates the recorded calculation's actual result schema."""
+    async with recorded_analysis(), Client(server.mcp) as client:
         result = await client.call_tool(
-            "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
+            "aggregate",
+            {
+                "frame_ref": AID.model_dump(),
+                "aggregation": "sum",
+                "group_by": ["financingRecipient", "time_period"],
+            },
         )
 
     assert result.is_error is False
     jsonschema.validate(result.structured_content, VERB_OUTPUT_SCHEMA)
-    assert result.structured_content["role_keys"] == []
+    assert result.structured_content["role_keys"] == ["financingRecipient"]
+    assert result.structured_content["stat_var_count"] == 1
+    assert result.structured_content["rows"] == 10
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "args", "field", "expected"),
+    ("tool_name", "args", "expected"),
     [
         (
             "aggregate",
-            {"aggregation": "sum", "group_by": ["reporter"]},
-            "role_keys",
-            ["reporter"],
+            {"aggregation": "sum", "group_by": ["financingRecipient", "time_period"]},
+            ["financingRecipient"],
         ),
-        ("rank", {"rank_by": ["reporter"], "aggregation": "sum"}, "role_keys", ["reporter"]),
-        ("join", None, "stat_var_count", 2),
+        (
+            "rank",
+            {
+                "rank_by": ["financingProvider"],
+                "aggregation": "sum",
+                "limit": 3,
+                "window_start": "2022",
+                "window_end": "2022",
+            },
+            ["financingProvider"],
+        ),
     ],
-    ids=["aggregate-by-entity", "rank-axis", "join-stat-var-count"],
+    ids=["aggregate-by-entity", "rank-axis"],
 )
-async def test_a_verb_result_states_its_role_keys_and_stat_var_count(
-    handles: SeededFixtures,
-    tool_name: str,
-    args: dict[str, object] | None,
-    field: str,
-    expected: object,
+async def test_a_v2_verb_result_states_its_role_keys(
+    tool_name: str, args: dict[str, object], expected: list[str]
 ) -> None:
-    call_args = (
-        _join_args(handles) if args is None else {"frame_ref": handles.plain_single_unit, **args}
-    )
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(tool_name, call_args)
+    async with recorded_analysis(), Client(server.mcp) as client:
+        result = await client.call_tool(tool_name, {"frame_ref": AID.model_dump(), **args})
 
-    assert result.structured_content[field] == expected
+    assert result.is_error is False
+    assert result.structured_content["role_keys"] == expected
+
+
+async def test_a_join_result_states_its_stat_var_count(handles: SeededFixtures) -> None:
+    async with Client(server.mcp) as client:
+        result = await client.call_tool("join", _join_args(handles))
+
+    assert result.structured_content["stat_var_count"] == 2
 
 
 @pytest.mark.parametrize(
@@ -140,15 +153,16 @@ async def test_calculate_refuses_calls_that_form_no_calculation(
     assert result.structured_content["code"] == "op_spec_invalid"
 
 
-async def test_a_refusal_still_returns_its_own_payload(handles: SeededFixtures) -> None:
-    """A refusal never goes through `VerbResult`/`VERB_OUTPUT_SCHEMA` --
-    the MCP client validates `structuredContent` against `outputSchema` on
-    success only, so a refusal's own payload shape is unconstrained by it.
-    """
-    async with Client(server.mcp) as client:
+async def test_a_refusal_still_returns_its_own_payload() -> None:
+    """A refused v2 join returns its error payload through the registered output schema."""
+    async with recorded_analysis(), Client(server.mcp) as client:
         result = await client.call_tool(
-            "rank",
-            {"frame_ref": handles.plain_single_unit, "rank_by": ["reporter"]},
+            "join",
+            {
+                "frame_ref": AID.model_dump(),
+                "right_frame_ref": TOTALS.model_dump(),
+                "join_keys": ["financingRecipient"],
+            },
             raise_on_error=False,
         )
 

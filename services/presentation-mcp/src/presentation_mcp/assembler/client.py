@@ -303,35 +303,10 @@ class PlatformAssembler:
         rebuild_lost_frames: bool = False,
         content_keyed: bool = False,
     ) -> WriteReply | Refusal:
-        """Create a component, retrying transport failures and retryable 5xx replies.
+        """Create a native component using an idempotency key derived from the posted body.
 
-        The write token is minted here, once per call, and sent in the body of
-        every attempt. apis treats it as the create's idempotency key: a
-        repeat carrying the same token and intent returns the draft the first
-        attempt stored, so a create is retried like any other call. When every
-        attempt fails, the model may call `write_component` again, which mints a
-        fresh token and can store a second draft.
-
-        With `content_keyed`, the token is derived from the create it is sent
-        with (`_write_token`) instead of drawn at random, so an identical create
-        returns the component the first one stored, at revision 1. Its
-        `frame_ref` must be a whole `{spec_id, content_version}` pair, since a
-        `spec_` id alone names a version that changes; anything else refuses
-        `frame_ref_incomplete` before any call.
-
-        With `v2_components_enabled`, a create `native.chart_create` can translate
-        goes to `/v2/components`, which takes no write token and keys the create on its
-        `Idempotency-Key` (`_idempotency_key`). The same call made again answers the
-        component the first one stored, for a Studio create within one turn.
-
-        `caller` picks the headers that name who the card counts against
-        (`_card_write_headers`).
-
-        With `rebuild_lost_frames`, a frame_ref the platform no longer holds
-        is built again (`_rebuilt_intent`), and the reply's `frame_note` names
-        both versions. Without it, the platform's `frame_unavailable` is the
-        reply. A content-keyed rebuild names the replacement by its whole pair,
-        so its token is derived from the version it draws.
+        A content-keyed chart requires a fixed dataset version. With `rebuild_lost_frames`,
+        an expired version is rebuilt and the chart is written against the replacement.
         """
         if "kind" in intent:
             if content_keyed:
@@ -437,7 +412,6 @@ class PlatformAssembler:
             dimension=dimension,
             query=query,
             rebuild_lost_frames=rebuild_lost_frames,
-            remember_bare=sent is None,
         )
 
     async def _resolve_bare_frame(self, spec_id: str) -> tuple[str, str] | Refusal:

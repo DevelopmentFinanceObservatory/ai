@@ -12,7 +12,6 @@ import pytest
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.apis.client import (
     PRINCIPAL_HEADER,
-    SPEC_NOT_FOUND,
     LiveApisClient,
 )
 from common.apis.edit import DatasetEdit
@@ -27,10 +26,6 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
 )
 from common.apis.models import (
-    Current,
-    FramePair,
-    Moved,
-    Pending,
     PlaceListing,
     StatedScopeEntry,
     StatedScopeReading,
@@ -43,8 +38,8 @@ from testkit.v2_contract import problem_response
 DATASETS_PRINCIPAL = "datasets-principal-7f3a"
 LIVE_PRINCIPAL = "live-principal-91bc"
 SPEC = "spec_" + "c" * 32
-CV = "cv_" + "d" * 16
-FRAME = FramePair(spec_id=SPEC, content_version=CV)
+CV = "cv_" + "d" * 32
+VERSION = v2_contract.version_facts(SPEC, CV)
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 # Why a test serves a body the contract refuses: the client must refuse it too.
@@ -115,86 +110,52 @@ def problem(
     return httpx2.Response(status, json=body, headers={"content-type": "application/problem+json"})
 
 
-async def _refresh(client: LiveApisClient) -> None:
-    await client.refresh_frame(spec_id=SPEC, content_version=CV)
+async def _version(client: LiveApisClient) -> dict[str, Any]:
+    return await client.read_dataset_version(dataset_id=SPEC, content_version=CV)
+
+
+def _gateway(response: httpx2.Response) -> httpx2.Response:
+    return off_contract(
+        response, reason="a gateway can answer before a dfo-apis problem is rendered"
+    )
 
 
 def body_of(request: httpx2.Request) -> Any:
     return json.loads(request.content)
 
 
-# read_version_definition
-
-# A dataset version's manifest as dfo-apis served it, the `definition` of which is the
-# `VersionDefinition` answer's own.
-VERSION_MANIFEST: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "dfo_apis_definition_manifest.json").read_text()
-)
-# `GET /api/datasets/{spec_id}/{content_version}/definition`'s answer for that version.
-VERSION_DEFINITION: dict[str, Any] = {
-    "schema_version": 1,
-    "spec_id": VERSION_MANIFEST["definition"]["spec_id"],
-    "content_version": VERSION_MANIFEST["content_version"],
-    "definition": VERSION_MANIFEST["definition"],
-}
-
-
-async def test_read_version_definition_returns_the_manifests_definition_with_no_credential() -> (
-    None
-):
-    spec_id = VERSION_MANIFEST["definition"]["spec_id"]
-    content_version = VERSION_MANIFEST["content_version"]
-    calls = Calls(ok(VERSION_DEFINITION))
+async def test_read_dataset_version_returns_the_facts_without_a_principal() -> None:
+    calls = Calls(ok(VERSION))
 
     async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
-        definition = await client.read_version_definition(
-            spec_id=spec_id, content_version=content_version
-        )
+        facts = await _version(client)
 
     (request,) = calls.requests
-    assert (request.method, request.url.path) == (
-        "GET",
-        f"/api/datasets/{spec_id}/{content_version}/definition",
-    )
+    assert (request.method, request.url.path) == ("GET", f"/v2/datasets/{SPEC}/versions/{CV}")
     assert PRINCIPAL_HEADER not in request.headers
-    assert definition == VERSION_MANIFEST["definition"]
-    assert definition["identity"]["requested_window"] == {"kind": "latest"}
+    assert facts == VERSION
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        (404, "snapshot_not_found"),
-        (404, SPEC_NOT_FOUND),
-        (410, "snapshot_revoked"),
-        (410, "artifact_expired"),
-    ],
-)
-async def test_read_version_definition_raises_a_version_apis_does_not_hold(
-    status: int, code: str
-) -> None:
-    async with make_client(Calls(problem(status, code))) as client:
+@pytest.mark.parametrize("code", ["version_unknown", "version_withdrawn", "version_expired"])
+async def test_read_dataset_version_preserves_the_version_refusal(code: str) -> None:
+    answer = problem_response(code)
+    async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+            await _version(client)
 
-    assert (raised.value.status, raised.value.code) == (status, code)
+    assert (raised.value.status, raised.value.code) == (answer.status_code, code)
 
 
 @pytest.mark.parametrize(
     "answer",
-    [
-        {**VERSION_DEFINITION, "definition": None},
-        {**VERSION_DEFINITION, "definition": {"spec_id": SPEC}},
-        [],
-    ],
-    ids=["no-definition", "no-identity", "not-an-object"],
+    [{**VERSION, "dataset": None}, {**VERSION, "id": None}, []],
+    ids=["no-dataset", "no-id", "not-an-object"],
 )
-async def test_read_version_definition_answer_outside_the_contract_is_invalid(
-    answer: object,
-) -> None:
-    async with make_client(Calls(ok(answer))) as client:
+async def test_read_dataset_version_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    response = off_contract(ok(answer), reason=_REFUSED_BODY)
+    async with make_client(Calls(response)) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.read_version_definition(spec_id=SPEC, content_version=CV)
+            await _version(client)
 
     assert raised.value.code == RESPONSE_INVALID
 
@@ -546,12 +507,12 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
 @pytest.mark.parametrize(
     ("call", "answer", "status", "code", "retryable"),
     [
-        (_refresh, httpx2.Response(502, content=b"bad gateway"), 502, None, True),
+        (_version, _gateway(httpx2.Response(502, text="bad gateway")), 502, None, True),
         (
-            lambda client: client.refresh_frame(spec_id=SPEC, content_version=CV),
-            problem(403, "refresh_not_permitted"),
+            lambda client: client.read_stated_scopes(texts=["aid"], first_party=True),
+            problem_response("forbidden"),
             403,
-            "refresh_not_permitted",
+            "forbidden",
             False,
         ),
         (
@@ -563,8 +524,8 @@ async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
         ),
     ],
     ids=[
-        "refresh_frame-502-unparsed",
-        "refresh_frame-403",
+        "read_dataset_version-502-unparsed",
+        "first_party_stated_scope-403",
         "read_stated_scopes-400",
     ],
 )
@@ -586,61 +547,6 @@ async def test_each_route_raises_the_refusal_apis_answers(
         code,
         retryable,
     )
-
-
-# refresh_frame
-
-
-async def test_refresh_frame_sends_the_pair_with_the_live_principal() -> None:
-    calls = Calls(ok({"status": "current", "frame": FRAME.as_json()}))
-
-    async with make_client(calls) as client:
-        await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("POST", "/api/datasets/frames/refresh")
-    assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
-    assert body_of(request) == {"spec_id": SPEC, "content_version": CV}
-
-
-@pytest.mark.parametrize(
-    ("answer", "expected"),
-    [
-        ({"status": "current", "frame": FRAME.as_json()}, Current(FRAME)),
-        ({"status": "moved", "frame": {"spec_id": SPEC, "content_version": "cv_new"}}, None),
-        ({"status": "pending", "operation_id": "op_1", "retry_after_s": 6}, Pending("op_1", 6)),
-    ],
-)
-async def test_refresh_frame_parses_each_status(answer: dict[str, Any], expected: object) -> None:
-    calls = Calls(ok(answer))
-
-    async with make_client(calls) as client:
-        result = await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    if expected is None:
-        assert result == Moved(FramePair(SPEC, "cv_new"))
-    else:
-        assert result == expected
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        {"status": "stale", "frame": FRAME.as_json()},
-        {"status": "moved"},
-        {"status": "pending", "operation_id": "op_1"},
-        {"status": "pending", "operation_id": "op_1", "retry_after_s": True},
-        ["current"],
-    ],
-)
-async def test_refresh_frame_answer_outside_the_contract_is_invalid(answer: object) -> None:
-    calls = Calls(ok(answer))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    assert raised.value.code == RESPONSE_INVALID
 
 
 # read_stated_scopes
@@ -865,48 +771,31 @@ async def test_read_place_options_page_outside_the_contract_is_invalid(answer: o
 # principals
 
 
-@pytest.mark.parametrize("principal", [None, "", "  "])
-async def test_a_refresh_refuses_an_unset_live_principal_before_any_request(
-    principal: str | None,
-) -> None:
-    calls = Calls(ok({}))
-    auth = CountingAuth()
-
-    async with make_client(calls, live_refresh_principal=principal, auth=auth) as client:
-        with pytest.raises(LiveApisNotConfigured, match="LIVE_REFRESH_PRINCIPAL"):
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
-
-    assert calls.requests == []
-    assert auth.calls == 0
-
-
-async def test_a_refresh_sends_the_invoker_id_token_beside_the_principal() -> None:
-    calls = Calls(ok({"status": "current", "frame": FRAME.as_json()}))
+async def test_a_scope_read_sends_the_service_proof_beside_the_principal() -> None:
+    calls = Calls(ok({"readings": [dict(NET_BILATERAL, named_years=[], projection=False)]}))
 
     async def cloud_run_auth() -> Mapping[str, str]:
-        return {TOKEN_HEADER: "Bearer header.payload.signature"}
+        return {"Authorization": "Bearer header.payload.signature"}
 
     async with make_client(calls, auth=cloud_run_auth) as client:
-        await _refresh(client)
+        await client.read_stated_scopes(texts=["net bilateral ODA"], first_party=True)
 
     (request,) = calls.requests
-    assert request.headers[PRINCIPAL_HEADER] == LIVE_PRINCIPAL
+    assert request.url.path == "/internal/search/stated-scope"
+    assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
     assert request.headers[SERVICE_TOKEN_HEADER] == "header.payload.signature"
     assert request.headers[TOKEN_HEADER] == "Bearer header.payload.signature"
+    assert "Authorization" not in request.headers
 
 
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
     answers: list[tuple[httpx2.Response | Exception, Callable[[LiveApisClient], Any]]] = [
         (
-            problem(403, "refresh_not_permitted"),
-            lambda c: c.refresh_frame(spec_id=SPEC, content_version=CV),
-        ),
-        (
             problem_response("forbidden"),
             lambda c: c.read_stated_scopes(texts=["aid"], first_party=True),
         ),
-        (httpx2.ConnectError("refused"), _refresh),
-        (httpx2.Response(502, content=b"bad gateway"), _refresh),
+        (httpx2.ConnectError("refused"), _version),
+        (_gateway(httpx2.Response(502, text="bad gateway")), _version),
     ]
     for answer, call in answers:
         async with make_client(Calls(answer)) as client:
@@ -926,31 +815,28 @@ async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
 # auth hook
 
 
-async def test_auth_headers_ride_every_route_once_per_call_beside_the_principal() -> None:
+async def test_auth_headers_are_minted_once_per_call_and_reused_on_retry() -> None:
     calls = Calls(
-        problem(503, "service_unavailable", retryable=True),
-        ok({"status": "current", "frame": FRAME.as_json()}),
-        ok({"doors": []}),
+        problem_response("service_unavailable"),
+        ok({"readings": [dict(NET_BILATERAL, named_years=[], projection=False)]}),
+        ok(VERSION),
     )
     auth = CountingAuth()
 
     async with make_client(calls, auth=auth, max_attempts=3) as client:
-        await client.refresh_frame(spec_id=SPEC, content_version=CV)
-        await client.read_search_doors()
+        await client.read_stated_scopes(texts=["net bilateral ODA"], first_party=True)
+        await _version(client)
 
     sent = [
-        (
-            r.url.path.rsplit("/", 1)[-1],
-            r.headers.get(TOKEN_HEADER),
-            r.headers.get(PRINCIPAL_HEADER),
-        )
+        (r.url.path, r.headers.get(TOKEN_HEADER), r.headers.get(PRINCIPAL_HEADER))
         for r in calls.requests
     ]
     assert sent == [
-        ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
-        ("refresh", "Bearer token-1", LIVE_PRINCIPAL),
-        ("capabilities", "Bearer token-2", None),
+        ("/internal/search/stated-scope", "Bearer token-1", DATASETS_PRINCIPAL),
+        ("/internal/search/stated-scope", "Bearer token-1", DATASETS_PRINCIPAL),
+        (f"/v2/datasets/{SPEC}/versions/{CV}", "Bearer token-2", None),
     ]
+    assert auth.calls == 2
 
 
 async def _failing_auth() -> Mapping[str, str]:
@@ -958,11 +844,11 @@ async def _failing_auth() -> Mapping[str, str]:
 
 
 async def test_a_failed_mint_is_unreachable_and_sends_nothing() -> None:
-    calls = Calls(ok({"status": "current", "frame": FRAME.as_json()}))
+    calls = Calls(ok(VERSION))
 
     async with make_client(calls, auth=_failing_auth, max_attempts=3) as client:
         with pytest.raises(LiveApisTransportError) as raised:
-            await _refresh(client)
+            await _version(client)
 
     assert (raised.value.status, raised.value.retryable) == (None, True)
     assert isinstance(raised.value.__cause__, ApisAuthError)
@@ -977,7 +863,7 @@ async def test_transport_failure_raises_unreachable_after_the_attempts() -> None
 
     async with make_client(calls, max_attempts=3) as client:
         with pytest.raises(LiveApisTransportError) as raised:
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
+            await _version(client)
 
     assert (raised.value.status, raised.value.code, raised.value.retryable) == (None, None, True)
     assert len(calls.requests) == 3
@@ -995,7 +881,7 @@ async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
 
     async with make_client(calls, max_attempts=3) as client:
         with pytest.raises(LiveApisUnreadableAnswerError) as raised:
-            await client.refresh_frame(spec_id=SPEC, content_version=CV)
+            await _version(client)
 
     assert (raised.value.code, raised.value.retryable) == (RESPONSE_INVALID, False)
     assert len(calls.requests) == 1
@@ -1004,10 +890,10 @@ async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
 @pytest.mark.parametrize(
     "answer",
     [
-        httpx2.Response(429, headers={"Retry-After": "1"}, text="slow down"),
-        problem(429, "rate_limited", retryable=True),
-        httpx2.Response(408, text="timeout"),
-        problem(503, "service_unavailable", retryable=True),
+        _gateway(httpx2.Response(429, headers={"Retry-After": "1"}, text="slow down")),
+        problem_response("rate_limited"),
+        _gateway(httpx2.Response(408, text="timeout")),
+        problem_response("service_unavailable"),
     ],
     ids=["429-retry-after", "429-problem", "408", "503-problem"],
 )
@@ -1016,13 +902,13 @@ async def test_a_transient_answer_is_retried_after_the_jittered_backoff(
 ) -> None:
     """A retryable 5xx, or a 408 or 429, is retried in place after the jittered backoff (up
     to 1 s here), and no sooner than the `Retry-After` of an answer with no problem body."""
-    calls = Calls(answer, ok({"status": "current", "frame": FRAME.as_json()}))
+    calls = Calls(answer, ok(VERSION))
     slept: list[float] = []
 
     async with make_client(calls, max_attempts=3, slept=slept) as client:
-        result = await client.refresh_frame(spec_id=SPEC, content_version=CV)
+        result = await _version(client)
 
-    assert result == Current(FRAME)
+    assert result == VERSION
     assert len(calls.requests) == 2
     assert len(slept) == 1
     assert float(answer.headers.get("Retry-After", 0)) <= slept[0] <= 1.0
@@ -1031,10 +917,12 @@ async def test_a_transient_answer_is_retried_after_the_jittered_backoff(
 @pytest.mark.parametrize(
     "answer",
     [
-        problem(409, "render_target_mismatch"),
-        problem(500, "internal_error"),
-        httpx2.Response(425, text="too early"),
-        httpx2.Response(429, headers={"Retry-After": "30"}, text="slow down"),
+        problem_response("version_withdrawn"),
+        off_contract(
+            problem(500, "internal_error"), reason="an older upstream marks the error non-retryable"
+        ),
+        _gateway(httpx2.Response(425, text="too early")),
+        problem_response("rate_limited", retry_after=30),
     ],
     ids=["refusal-4xx", "non-retryable-5xx", "bare-4xx", "wait-past-the-backoff"],
 )
@@ -1043,7 +931,7 @@ async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) ->
 
     async with make_client(calls, max_attempts=3) as client:
         with pytest.raises(LiveApisError):
-            await _refresh(client)
+            await _version(client)
 
     assert len(calls.requests) == 1
 
@@ -1090,12 +978,12 @@ async def test_a_v2_problem_is_repeated_no_sooner_than_the_wait_it_states(
 
 
 async def test_an_id_cannot_alter_the_route() -> None:
-    calls = Calls(problem(404, SPEC_NOT_FOUND))
+    calls = Calls(problem_response("version_unknown"))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError):
-            await client.read_version_definition(spec_id="spec_x/../ops_y", content_version=CV)
+            await client.read_dataset_version(dataset_id="spec_x/../ops_y", content_version=CV)
 
     assert calls.requests[0].url.raw_path == (
-        f"/api/datasets/spec_x%2F..%2Fops_y/{CV}/definition".encode()
+        f"/v2/datasets/spec_x%2F..%2Fops_y/versions/{CV}".encode()
     )

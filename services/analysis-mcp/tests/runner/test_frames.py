@@ -23,6 +23,7 @@ from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 
 from ..support.party_frames import OFFICIAL, provider_frame
+from ..support.recorded_analysis import AID, recorded_analysis
 from ..support.runner_replay import ReplayedRunner, _held_root, frame_digest
 
 _GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
@@ -137,52 +138,43 @@ _WINDOW = {"window_start": "2022", "window_end": "2023", "entity_by": ("observat
 # A bare spec_id ----------------------------------------------------------------------
 
 
-async def test_a_bare_spec_id_computes_what_the_frame_get_data_returns_computes(
-    store: _RecordingStore, runner: ReplayedRunner
-) -> None:
-    fetched = await _fetch(store)
-
-    after_get_data = await verbs.growth(frame_ref=fetched, **_WINDOW)
-    bare = await verbs.growth(frame_ref={"spec_id": fetched["spec_id"]}, **_WINDOW)
-
-    assert runner.requests[-1]["tree"]["inputs"]["data"] == {"spec_id": fetched["spec_id"]}
-    assert _ids(bare) == _ids(after_get_data)
-    # The digest names the frame the Spec was read as, which the store now records.
-    read = store.mint_records[-1]
-    assert isinstance(bare.content, list)
-    assert read.frame.content_version in bare.content[0].text
+_AGGREGATE = {"aggregation": "sum", "group_by": ("financingRecipient", "time_period")}
 
 
-async def test_the_pair_a_bare_call_names_reads_the_frame_that_call_read(
-    store: _RecordingStore, runner: ReplayedRunner
-) -> None:
-    spec_id = (await _fetch(store, recorded=False))["spec_id"]
-    by_place = {"aggregation": "sum", "group_by": ("observationAbout", "time_period")}
+async def test_a_bare_spec_id_computes_what_the_frame_get_data_returns_computes() -> None:
+    async with recorded_analysis() as apis:
+        fetched = await verbs.aggregate(frame_ref=AID.model_dump(), **_AGGREGATE)
+        bare = await verbs.aggregate(frame_ref={"spec_id": AID.spec_id}, **_AGGREGATE)
 
-    await verbs.growth(frame_ref={"spec_id": spec_id}, **_WINDOW)
-    (read,) = store.mint_records
-    named = await verbs.aggregate(frame_ref=read.frame.model_dump(), **by_place)
-    bare = await verbs.aggregate(frame_ref={"spec_id": spec_id}, **by_place)
+    assert _ids(bare) == _ids(fetched)
+    asked = [request.url.path for request in apis.calls if request.method == "POST"]
+    assert f"/v2/datasets/{AID.spec_id}/versions" in asked
+    assert AID.content_version in bare.content[0].text
 
-    assert runner.requests[-2]["tree"]["inputs"]["data"] == {
-        **read.dataset.model_dump(),
-        "rendering": {"without_party_totals": False, "columns": ["observationAbout_type"]},
-    }
+
+async def test_the_pair_a_bare_call_names_reads_the_frame_that_call_read() -> None:
+    async with recorded_analysis():
+        bare = await verbs.aggregate(frame_ref={"spec_id": AID.spec_id}, **_AGGREGATE)
+        assert AID.content_version in bare.content[0].text
+        named = await verbs.aggregate(
+            frame_ref={"spec_id": AID.spec_id, "content_version": AID.content_version}, **_AGGREGATE
+        )
+
     assert _ids(named) == _ids(bare)
 
 
 async def test_a_frame_lost_with_its_mint_record_refuses_as_not_held(
     store: _RecordingStore, runner: ReplayedRunner
 ) -> None:
-    """Neither the store nor dfo-apis names the frame, so no root rebuilds it."""
+    """Neither the store nor dfo-apis names the old rendering, so no v1 root is sent."""
     lost = await _fetch(store, recorded=False)
     refused = await verbs.growth(frame_ref=lost, rebuild_lost_frames=True, **_WINDOW)
 
+    assert refused.is_error is True
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "frame_not_held"
-    assert [request["tree"]["inputs"]["data"] for request in runner.requests] == [
-        {**lost, "rendering": {"without_party_totals": False, "columns": []}},
-    ]
+    assert refused.structured_content["fix"] == lost
+    assert runner.requests == []
 
 
 # A frame beside a frame computed from it ------------------------------------------------

@@ -151,13 +151,13 @@ _RECORD = MintRecord(
         pytest.param(
             problem_response("not_found"),
             FrameNotNamed(),
-            [_V2_VERSION, _RENDERINGS],
+            [_V2_VERSION],
             id="no-v2-version",
         ),
         pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
             FrameNotNamed(),
-            [_V2_VERSION, _RENDERINGS],
+            [_V2_VERSION],
             id="pinned-v1-pair",
         ),
         pytest.param(
@@ -168,18 +168,16 @@ _RECORD = MintRecord(
         ),
     ],
 )
-async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
+async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_only(
     version: httpx2.Response, expected: object, paths: list[str]
 ) -> None:
-    """A `spec_` pair the store holds nothing for is read on the `/v2` version route
-    before the version 1 renderings route, which a `/v2` version's pair never reaches."""
+    """A missing `spec_` pair is asked of the v2 route once, including a pinned v1 redirect."""
     asked: list[str] = []
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
         asked.append(request.url.path)
-        if request.url.path == _V2_VERSION:
-            return version
-        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+        assert request.url.path == _V2_VERSION
+        return version
 
     set_store(InMemoryMaterialisationStore())
     set_record_lookup(
@@ -225,24 +223,6 @@ def _serving(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV))
 
 
-def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
-    """dfo-apis' renderings route naming `{_SPEC, _FRAME_CV}` as its version's own pair."""
-    return httpx2.Response(
-        200,
-        json={
-            "spec_id": _SPEC,
-            "frame_version": _FRAME_CV,
-            "content_version": _FRAME_CV,
-            "rendering": {},
-            "artifact_digest": None,
-            "enrichment_stamp": None,
-            "artifact_rendering": None,
-            "current": True,
-            "created_at": None,
-        },
-    )
-
-
 @pytest.mark.parametrize(
     ("trace", "recorded", "lookup", "expected", "paths"),
     [
@@ -250,13 +230,9 @@ def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
         pytest.param(
             _held_trace(),
             False,
-            _naming_own_pair,
-            MintRecord(
-                frame=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
-                dataset=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV),
-                options=dict(DEFAULT_MINT_OPTIONS),
-            ),
-            [_RENDERINGS],
+            _unreachable,
+            FrameNotNamed(legacy=True),
+            [],
             id="current-v1-frame-unrecorded",
         ),
         pytest.param(
@@ -292,8 +268,8 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     """A stored mint record names a v1 pair and decides, whether or not the frame is
     held, with dfo-apis unreachable and asked nothing. Without one, a current-format
     trace is a `/v2` version or not by its mark alone, and a legacy-format trace cannot
-    say, so dfo-apis' version route is asked. A current v1 frame with no record, as a
-    failed record write leaves it, is named on the renderings route alone."""
+    say, so dfo-apis' version route is asked. A current v1 trace without a mint record
+    establishes its legacy kind without making a network request."""
     store = InMemoryMaterialisationStore()
     if recorded:
         await store.put_mint_record(_RECORD)

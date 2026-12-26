@@ -46,7 +46,6 @@ from common.materialisation.records.mint_record import (
 )
 from common.materialisation.records.record_lookup import (
     FrameGone,
-    FrameNotNamed,
     FrameRevoked,
     reset_record_lookup,
     set_record_lookup,
@@ -3030,17 +3029,12 @@ def _patch_mint(monkeypatch: pytest.MonkeyPatch, read: Callable[..., Awaitable[A
             return await read(ref.spec_id, ref.content_version, logger=None)
         return await elsewhere().get_mint_record(ref)
 
-    async def not_named(ref: Any, *, logger: Any) -> Any:
-        del ref, logger
-        return FrameNotNamed()
-
     async def no_trace(ref: Any) -> None:
         # No frame read from a `/v2` version (`holder.stored_version`).
         del ref
 
     store = SimpleNamespace(get_mint_record=get_mint_record, get_trace=no_trace)
     monkeypatch.setattr(holder, "get_store", lambda: store)
-    monkeypatch.setattr(holder, "named_record", not_named)
 
 
 async def _no_mint_record(spec_id: str, content_version: str, *, logger: Any) -> None:
@@ -3121,6 +3115,27 @@ class _SlowDefinitions:
             schema_version=schema_version,
             canonical_bytes=json.dumps({"requested_window": _OPEN}).encode(),
         )
+
+
+async def test_v2_definition_window_reads_share_one_inflight_lookup() -> None:
+    """Concurrent cards share the same held v2 definition read."""
+    slow = _SlowDefinitions(0.05)
+    set_definition_store(slow)
+    cards = RollingCards()
+    try:
+
+        async def read() -> Any:
+            stated = await cards._dataset_window(DEU["spec_id"])
+            assert stated is not None and not isinstance(stated, (str, bool))
+            return stated.window
+
+        first, second = await asyncio.gather(
+            cards.kept_window(DEU, read), cards.kept_window(DEU, read)
+        )
+        assert first == second == _OPEN
+        assert slow.reads == [DEU["spec_id"]]
+    finally:
+        set_definition_store(None)
 
 
 async def test_a_window_read_that_runs_long_refuses_to_repeat_and_the_retry_is_answered_from_it(

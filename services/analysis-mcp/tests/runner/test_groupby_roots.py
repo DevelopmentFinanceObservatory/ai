@@ -9,6 +9,8 @@ the dataset version and the groupby, and the runner's answers are replayed from
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -16,12 +18,13 @@ import pytest
 from analysis_mcp.runner import verbs
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.holder import get_store, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 
+from ..support.recorded_analysis import AID, recorded_analysis
 from ..support.runner_replay import ReplayedRunner, frame_digest
 
 _AXIS = "reporter"
@@ -39,25 +42,6 @@ async def store():
     set_store(held)
     yield held
     set_store(None)
-
-
-def _grants(stat_var: str, *, members: tuple[str, ...] = ()) -> Frame:
-    """A summed frame of grants over 2021 and 2022: one row per period, or one per period
-    and member of the breakdown axis."""
-    return Frame.build(
-        role_keys=[_AXIS] if members else [],
-        rows=[
-            {
-                "stat_var": stat_var,
-                "time_period": year,
-                "value": float(10 * (index + 1) + int(year) - 2020),
-                "unit": "dcid:USDollar",
-                **({_AXIS: member} if members else {}),
-            }
-            for index, member in enumerate(members or (None,))
-            for year in ("2021", "2022")
-        ],
-    )
 
 
 async def _fetch(
@@ -84,89 +68,6 @@ async def _fetch(
         MintRecord(frame=held, dataset=dataset, options={**_OPTIONS, "groupby": groupby})
     )
     return held.model_dump()
-
-
-@pytest.fixture
-async def roots(store: InMemoryMaterialisationStore) -> Roots:
-    members = ("dcid:KEN", "dcid:NGA")
-    return {
-        "breakdown": await _fetch(store, _grants("dcid:Grants", members=members), _BREAKDOWN),
-        "loans": await _fetch(store, _grants("dcid:Loans", members=members), _BREAKDOWN),
-        "total": await _fetch(store, _grants("dcid:GrantsAndLoans"), _SUM),
-    }
-
-
-# Each verb shape, with the groupby each input of its tree carries.
-_CASES: dict[str, tuple[Call, dict[str, dict[str, Any]]]] = {
-    "aggregate": (
-        lambda r: verbs.aggregate(frame_ref=r["breakdown"], aggregation="sum"),
-        {"data": _BREAKDOWN},
-    ),
-    "rank": (
-        lambda r: verbs.rank(frame_ref=r["breakdown"], rank_by=(_AXIS,), aggregation="sum"),
-        {"data": _BREAKDOWN},
-    ),
-    "growth": (
-        lambda r: verbs.growth(frame_ref=r["total"], window_start="2021", window_end="2022"),
-        {"data": _SUM},
-    ),
-    "filter": (
-        lambda r: verbs.filter_verb(
-            frame_ref=r["breakdown"],
-            predicates=(
-                {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 20},
-            ),
-        ),
-        {"data": _BREAKDOWN},
-    ),
-    "compare": (
-        lambda r: verbs.compare(
-            frame_ref=r["breakdown"], right_frame_ref=r["total"], left_entity={_AXIS: "dcid:KEN"}
-        ),
-        {"data": _SUM, "other": _BREAKDOWN},
-    ),
-    "sum_of": (
-        lambda r: verbs.sum_of(
-            frame_ref=r["breakdown"], right_frame_ref=r["total"], left_entity={_AXIS: "dcid:KEN"}
-        ),
-        {"data": _BREAKDOWN, "other": _SUM},
-    ),
-    "share_of": (
-        lambda r: verbs.share_of(
-            frame_ref=r["breakdown"],
-            denominator_frame_ref=r["total"],
-            numerator_entity={_AXIS: "dcid:KEN"},
-        ),
-        {"data": _BREAKDOWN, "other": _SUM},
-    ),
-    "quotient_of": (
-        lambda r: verbs.quotient_of(
-            frame_ref=r["breakdown"],
-            denominator_frame_ref=r["total"],
-            numerator_entity={_AXIS: "dcid:KEN"},
-        ),
-        {"data": _BREAKDOWN, "other": _SUM},
-    ),
-    "join": (
-        lambda r: verbs.join(
-            frame_ref=r["breakdown"], right_frame_ref=r["loans"], join_keys=(_AXIS,)
-        ),
-        {"data": _BREAKDOWN, "other": _BREAKDOWN},
-    ),
-}
-
-
-@pytest.mark.parametrize("verb", _CASES)
-async def test_a_breakdown_and_a_sum_are_roots_of_each_verb_shape(
-    roots: Roots, runner: ReplayedRunner, verb: str
-) -> None:
-    call, groupbys = _CASES[verb]
-
-    result = await call(roots)
-
-    assert result.is_error is False, result.content
-    inputs = runner.requests[-1]["tree"]["inputs"]
-    assert {name: node["rendering"]["groupby"] for name, node in inputs.items()} == groupbys
 
 
 # A breakdown summed over a purpose axis keeps `stat_var_crsPurpose`, and each recipient
@@ -218,25 +119,36 @@ async def test_a_sparse_breakdown_refuses_naming_the_flag_and_answers_with_it(
     assert runner.requests[1]["tree"]["arguments"]["allow_sparse_breakdowns"] is True
 
 
-async def test_a_partitioned_rank_keeps_its_limit_within_each_partition(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    frame = await _fetch(store, _aid_by_purpose(), _BY_PURPOSE)
+async def test_a_v2_partitioned_rank_keeps_its_limit_within_each_partition() -> None:
+    async with recorded_analysis() as apis:
+        result = await verbs.rank(
+            frame_ref=AID.model_dump(),
+            rank_by=("financingProvider",),
+            partition_by=("financingRecipient",),
+            aggregation="sum",
+            limit=3,
+            window_start="2022",
+            window_end="2022",
+        )
+        assert result.is_error is False, result.content
+        assert result.structured_content is not None
+        result_ref = FrameRef(
+            spec_id=result.structured_content["spec_id"],
+            content_version=result.structured_content["content_version"],
+        )
+        held = await get_store().get(result_ref)
 
-    result = await verbs.rank(
-        frame_ref=frame,
-        rank_by=(_PURPOSE,),
-        partition_by=("recipient",),
-        aggregation="sum",
-        limit=1,
-        allow_sparse_breakdowns=True,
-    )
-
-    assert result.is_error is False, result.content
-    arguments = runner.requests[-1]["tree"]["arguments"]
-    assert arguments["partition_by"] == ["recipient"]
-    assert arguments["allow_sparse_breakdowns"] is True
-    # One purpose kept for each of the three recipients.
-    assert result.structured_content is not None
-    assert result.structured_content["rows"] == len(_RECEIVED)
-    assert "within each recipient" in result.content[0].text
+    [posted] = [
+        request
+        for request in apis.calls
+        if request.method == "POST" and request.url.path == "/v2/datasets"
+    ]
+    body = json.loads(posted.content)
+    rank = body["derive"]["steps"][-1]
+    assert (rank["partition_by"], rank["limit"]) == (["recipient"], 3)
+    assert result.structured_content["rows"] == 6
+    assert held is not None
+    assert Counter(held[0].table["financingRecipient"].to_pylist()) == {
+        "country/GHA": 3,
+        "country/KEN": 3,
+    }

@@ -1988,9 +1988,7 @@ async def test_a_card_gives_each_reason_members_were_left_out_as_its_step_words_
     ]
 
 
-async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest() -> None:
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
     store.put(
@@ -1999,18 +1997,24 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
         **retrieval,
     )
 
-    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
-        raise AssertionError(f"read the derived manifest of {ref}")
-
-    monkeypatch.setattr("harness.cards.frames.legacy.derived.read_derived_manifest", read_manifest)
+    frame_store = InMemoryMaterialisationStore()
+    rows = Frame.build(
+        role_keys=[], rows=[{"stat_var": "dcid:S", "time_period": "2022", "value": 1.0}]
+    )
+    trace = MaterialisationTrace(upstream_trace={}, **retrieval, v2_version=True)
+    await frame_store.put(FrameRef.model_validate(retrieval), frame=rows, trace=trace, writer="")
+    set_frame_store(frame_store)
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=retrieval
     )
 
-    component = await _assembled_component(
-        executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
-    )
+    try:
+        component = await _assembled_component(
+            executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
+        )
+    finally:
+        set_frame_store(None)
 
     assert component is not None
     assert [warning["code"] for warning in component["provenance"]["warnings"]] == ["coverage_gap"]

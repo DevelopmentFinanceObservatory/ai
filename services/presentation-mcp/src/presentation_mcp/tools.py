@@ -9,7 +9,6 @@ from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
-from common.apis.components import COMPONENT_ID
 from common.mcp.echoed_text import fenced_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
@@ -565,21 +564,6 @@ async def _safely(call: Awaitable[Any]) -> Any:
         )
 
 
-def _missing_write_token(component_id: str) -> Refusal:
-    """The local refusal for a revise that names no write token."""
-    return Refusal(
-        error="request_invalid",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail=f"Revising {component_id} needs the write_token its create returned.",
-        fix=(
-            "Pass that write_token with component_id. Without it, create a new "
-            "component: call write_component without component_id. "
-            "describe_component on this id returns its intent to start from."
-        ),
-        pointer="/write_token",
-    )
-
-
 async def write_component(
     intent: dict[str, Any],
     ctx: Context,
@@ -592,9 +576,8 @@ async def write_component(
     """Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.
 
     Omitting component_id creates a new component from a complete intent.
-    Passing component_id and write_token, which the component's create
-    returned, edits that component from intent as a patch holding only the
-    changed fields.
+    Passing component_id edits that component under the active owner credential.
+    The intent is a patch holding only the changed fields.
     An edit adds a revision. Earlier revisions stay stored, and
     describe_component reads one by its number.
 
@@ -604,18 +587,11 @@ async def write_component(
     whatever the intent sends.
 
     The component_id a reply returns is the only way back to that component.
-    A create's reply also returns a write_token, in its _meta beside the
-    component's stored intent and fact_summary. A revise needs the token,
-    and the component_id alone lets anyone read the component. Use the token
-    only in later tool calls and leave it out of replies to the user, since
-    anyone who sees it can revise the component. Mention the component_id
-    only when the user asks for it. Without the token, create a new
-    component; describe_component returns the old one's intent to start from.
+    Reuse it to describe the component or edit it as its owner.
 
     intent's frame_ref is the spec_id and content_version pair a data tool's
-    reply returned. A frame_ref whose spec_id starts with ops_ and whose
-    content_version starts with ocv_ names an Analysis Toolkit result, and
-    is presentable like any other frame_ref.
+    reply returned for a version 2 dataset version. Older frames need a
+    version 2 dataset version before they can be drawn.
 
     A create's reply leads with one line naming what the component shows,
     then a summary of its values: first, latest, lowest and highest values and
@@ -636,10 +612,6 @@ async def write_component(
                 content_keyed=content_keyed,
             )
         )
-    elif write_token is None and not (
-        settings().v2_components_enabled and COMPONENT_ID.fullmatch(component_id)
-    ):
-        reply = _missing_write_token(component_id)
     else:
         reply = await _safely(
             assembler.revise_component(
@@ -667,9 +639,8 @@ async def describe_frame(
     """Describe a frame: its dimensions, their values, and the periods it covers.
 
     frame_ref is the spec_id and content_version pair a data tool's reply
-    returned. Any caller holding a frame_ref can use it, whichever caller
-    minted it. A spec_id alone reads the newest version, and the reply names
-    its content_version.
+    returned for a version 2 dataset version. A spec_id alone reads the
+    newest version, and the reply names its content_version.
 
     Use it before write_component, to see a frame's dimensions and values and
     choose what to chart.

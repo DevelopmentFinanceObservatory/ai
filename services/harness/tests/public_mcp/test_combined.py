@@ -2055,7 +2055,7 @@ _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
         "/v2/datasets/",
     ),
-    "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
+    "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/v2/datasets/"),
 }
 
 
@@ -2083,10 +2083,11 @@ async def _bare_call_client(
     answering dfo-apis' recorded imports by default."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return httpx2.Response(200, json=STUB_RELEASE)
+        if request.url.path == "/internal/presentation/catalogue":
+            return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_text()))
         return handler(request)
 
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     middleware._imported.clear()
     transport = StubTransport(answer, apis=PresentationSettings().dfo_apis_url)
     monkeypatch.setattr(
@@ -2136,6 +2137,15 @@ def _dataset_or_empty(request: httpx2.Request) -> httpx2.Response:
     dataset_id = request.url.path.removeprefix("/v2/datasets/")
     found = dataset_id != request.url.path
     return httpx2.Response(200, json=v2_dataset(dataset_id, definition=made()) if found else {})
+
+
+def test_dataset_stub_returns_the_requested_v2_identity() -> None:
+    dataset_id = "spec_" + "a" * 32
+    response = _dataset_or_empty(
+        httpx2.Request("GET", f"https://apis.test/v2/datasets/{dataset_id}")
+    )
+    assert response.status_code == 200
+    assert response.json()["id"] == dataset_id
 
 
 def _names(request: httpx2.Request) -> str:

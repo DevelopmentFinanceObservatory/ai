@@ -38,7 +38,6 @@ from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from analysis_mcp.runner.frames import LegacyFrames, V2Frames, analysis_frames
 from analysis_mcp.summary.checks import VerbSummary
-from analysis_mcp.summary.output_shape import output_shape
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
@@ -222,15 +221,20 @@ async def _run_on_versions(
     lists = _digest_lists()
     with stating_caveats(), listing(lists):
         unlabelled = answer.digest()
-    meta = moves_meta(
-        FrameFacts(
-            frame_ref=answer.ref,
-            rows=answer.result.rows,
-            move_facts=None,
-            kept_by_limit=answer.kept_by_limit,
-        ),
-        digest=unlabelled,
-    )
+    # A calculation already succeeded. Its optional next steps must not undo the result.
+    try:
+        meta = moves_meta(
+            FrameFacts(
+                frame_ref=answer.ref,
+                rows=answer.result.rows,
+                move_facts=None,
+                kept_by_limit=answer.kept_by_limit,
+            ),
+            digest=unlabelled,
+        )
+    except Exception:
+        logger.warning("%s: no moves for %s", op_spec.verb, answer.ref.spec_id, exc_info=True)
+        meta = {}
     labels = await _read_labels(answer.cells)
     with stating_caveats() as caveats, listing(lists):
         digest, list_lines = answer.written(labels)
@@ -240,11 +244,17 @@ async def _run_on_versions(
         meta = {**meta, CARRIED_COLUMNS_META_KEY: list(answer.carried)}
     if (latest := answer.version.resolved_periods) is not None and latest.period is not None:
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
-    sentences = [
-        f"{spec_id} was read at its newest version, {read}."
-        for (spec_id, _), source in frames.versions.items()
-        if not isinstance(source, FrameRef) and (read := answer.read_version(spec_id)) is not None
-    ]
+    sentences = []
+    for (spec_id, _), source in frames.versions.items():
+        if isinstance(source, FrameRef):
+            continue
+        canonical = str(source["id"])
+        if (read := answer.read_version(canonical)) is None:
+            continue
+        if spec_id == canonical:
+            sentences.append(f"{spec_id} was read at its newest version, {read}.")
+        else:
+            sentences.append(f"{spec_id} was read at its newest version as {canonical}, {read}.")
     # The sentences are one line, with a blank one after it.
     ahead = 2 if sentences else 0
     meta = {
@@ -356,18 +366,3 @@ def _digest_lists() -> DigestLists | None:
     if not in_process_call():
         return None
     return DigestLists.of((call_meta() or {}).get(DIGEST_LISTS_META_KEY))
-
-
-def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
-    """The `_meta` entry naming the moves of the frame `answer` describes
-    (`common.moves.rules.moves_meta`), which `run_steps` renders as a returned step's
-    `Next:` line, with `digest`, the digest Jev reads, or `None`.
-
-    The moves are advice on a call that already succeeded, so a fault while reading the
-    summary's facts or building the moves gives no entry and one warning, and the call
-    answers as it would without one."""
-    try:
-        return moves_meta(output_shape(answer), digest=digest)
-    except Exception:
-        logger.warning("%s: no moves for %s", answer.verb, answer.spec_id, exc_info=True)
-        return None

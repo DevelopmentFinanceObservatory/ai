@@ -8,6 +8,7 @@ renders the result dfo-apis gave. The frames are `paired_frames`'.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
@@ -28,13 +29,13 @@ from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
+from testkit.v2_contract import problem_response
 
 from ..support.digest_corpus import CEILING
 from ..support.engine_summaries import bodies as engine_bodies
 from ..support.paired_frames import (
     AID,
     FEW,
-    FLOWS,
     GDP,
     MANY,
     ON,
@@ -51,6 +52,8 @@ from ..support.paired_frames import (
     frame,
     paired_bodies,
 )
+from ..support.recorded_analysis import AID as V2_AID
+from ..support.recorded_analysis import recorded_analysis
 from ..support.runner_replay import ReplayedRunner, frame_digest
 
 
@@ -598,51 +601,46 @@ async def test_two_left_columns_paired_with_one_right_column_refuse_by_the_tools
     assert runner.requests == []
 
 
-async def test_compares_sum_form_sends_the_paired_sum(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    aid, gdp = await _frames(store, FEW)
+async def test_compares_sum_form_sends_the_same_v2_definition_as_sum_of() -> None:
+    arguments = {
+        "frame_ref": V2_AID.model_dump(),
+        "left_entity": {RECIPIENT: "country/GHA"},
+        "right_entity": {RECIPIENT: "country/KEN"},
+        "on": {PROVIDER: PROVIDER},
+    }
+    async with recorded_analysis() as apis:
+        apis.answer_next(
+            "POST",
+            "/v2/datasets",
+            problem_response("request_invalid"),
+            problem_response("request_invalid"),
+        )
+        await verbs.sum_of(**arguments)
+        await verbs.compare(**arguments, operation="sum")
 
-    await verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)
-    # The compare tool's `on` runs from its left side to its right, as sum_of's does.
-    await verbs.compare(frame_ref=aid, right_frame_ref=gdp, operation="sum", on=ON)
-
-    summed, compared = runner.requests
+    summed, compared = [
+        json.loads(request.content) for request in apis.calls if request.method == "POST"
+    ]
     assert compared == summed
+    assert summed["derive"]["steps"][-1]["operation"] == "sum"
 
 
 @pytest.mark.parametrize(
-    ("verb", "call", "on"),
-    [
-        ("compare", verbs.compare, {RECIPIENT: PROVIDER}),
-        ("sum_of", verbs.sum_of, {PROVIDER: RECIPIENT}),
-    ],
-    ids=["compare", "sum_of"],
+    ("verb", "on"),
+    [("compare", {RECIPIENT: PROVIDER}), ("sum_of", {PROVIDER: RECIPIENT})],
 )
-async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
-    store: InMemoryMaterialisationStore,
-    runner: ReplayedRunner,
-    verb: str,
-    call: Callable[..., Awaitable[ToolResult]],
-    on: dict[str, str],
+def test_stored_pairing_parameters_recover_the_original_op_spec(
+    verb: str, on: dict[str, str]
 ) -> None:
-    """A stored recipe's op-spec is replayed through its tool with its stored
-    parameters as the arguments, `tool_arguments`
-    undoing the turn a `compare` call's `on` takes. Both frames carry both
-    columns, so `on` turned the other way pairs them too, and only the tree sent
-    shows a swap."""
-    left, right = [await _seed(store, flows(rows)) for rows in FLOWS]
-    sides = {"frame_ref": left, "right_frame_ref": right}
+    """The stored op-spec's directions round-trip through its own verb arguments."""
+    sides = {"frame_ref": V2_AID.model_dump(), "right_frame_ref": V2_AID.model_dump()}
+    original = verbs.op_spec_of(verb, {**sides, "on": on})
+    parameters = original.model_dump(mode="json", exclude={"verb", *sides})
+    assert parameters["on"] == (turn_on(on) if verb == "compare" else on)
 
-    _text(await call(**sides, on=on))
-    (stored,) = runner.requests
-    # The recipe keeps each input under its op-spec slot, which names the same frame.
-    _text(await call(**sides, **tool_arguments(verb, stored["tree"]["arguments"])))
+    recovered = verbs.op_spec_of(verb, {**sides, **tool_arguments(verb, parameters)})
 
-    first, again = runner.requests
-    # Each tool's `on` runs left to right; compare's op-spec holds it turned.
-    assert first["tree"]["arguments"]["on"] == (turn_on(on) if verb == "compare" else on)
-    assert again == first
+    assert recovered == original
 
 
 def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:

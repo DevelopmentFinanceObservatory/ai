@@ -13,6 +13,7 @@ dfo-apis' own runner.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -25,6 +26,7 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 
+from ..support.recorded_analysis import TOTALS, recorded_analysis
 from ..support.runner_replay import ReplayedRunner, frame_digest
 
 _NINE_BACK = {"anchor": "latest", "offset": -9}
@@ -79,25 +81,31 @@ def _pair(structured: dict[str, Any] | None) -> dict[str, str]:
     return {key: structured[key] for key in ("spec_id", "content_version")}
 
 
-async def test_a_relative_window_reaches_the_runner_as_given_and_the_digest_names_its_years(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    oda = await _held(store, "dcid:ODA", range(2010, 2025))
-
-    result = await verbs.growth(frame_ref=oda, window_start=_NINE_BACK, window_end=_LATEST)
+async def test_a_relative_window_reaches_v2_and_the_digest_names_its_years() -> None:
+    async with recorded_analysis() as apis:
+        result = await verbs.growth(
+            frame_ref=TOTALS.model_dump(),
+            entity_by=("financingRecipient",),
+            window_start={"anchor": "latest", "offset": -3},
+            window_end=_LATEST,
+        )
 
     assert result.is_error is False, result.content
-    request = runner.requests[-1]
-    assert request["tree"]["arguments"]["window_start"] == _NINE_BACK
-    assert request["tree"]["arguments"]["window_end"] == _LATEST
-    assert "rolling" not in request["tree"]["arguments"]
-    assert not {"rolling", "anchor_roots"} & set(request)
-    text = result.content[0].text
-    assert text.startswith("The value went from US$15.0 in 2015 to US$24.0 in 2024")
+    [posted] = [
+        request
+        for request in apis.calls
+        if request.method == "POST" and request.url.path == "/v2/datasets"
+    ]
+    body = json.loads(posted.content)
+    [step] = body["derive"]["steps"]
+    assert step["period"] == {"from": {"latest": -3}, "to": "latest"}
+    assert not {"rolling", "anchor_roots"} & body.keys()
+    assert "The latest year is 2022" in result.content[0].text
+    assert result.structured_content is not None
     assert (
-        "Rolling: the latest year is 2024, the newest year at least half of the series "
-        "counted hold; latest-9 is 2015, latest is 2024."
-    ) in text
+        result.structured_content["time"]["start"],
+        result.structured_content["time"]["end"],
+    ) == ("2019", "2022")
 
 
 async def test_a_relative_threshold_reaches_the_runner_as_given(

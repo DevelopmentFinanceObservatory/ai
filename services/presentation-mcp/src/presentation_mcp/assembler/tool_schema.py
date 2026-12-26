@@ -55,10 +55,8 @@ _INCLUDE_PROJECTION_DESCRIPTION = (
 
 _FRAME_REF_DESCRIPTION = (
     "A frame_ref is the spec_id and content_version pair a data tool's reply "
-    "returned. Do not invent one. Any caller holding a frame_ref can use it, "
-    "whichever caller minted it. A frame_ref whose spec_id starts with ops_ "
-    "and whose content_version starts with ocv_ names an Analysis Toolkit "
-    "result, and is presentable like any other frame_ref."
+    "returned for a dataset version. Do not invent one. An older frame with no "
+    "version 2 dataset version cannot be drawn."
 )
 
 # Added to `_FRAME_REF_DESCRIPTION` on each intent member's frame_ref and on
@@ -67,13 +65,11 @@ _BARE_SPEC_ID_SENTENCE = "Leave content_version out to pass a spec_id and have t
 
 # Whether a frame the platform no longer holds is built again
 # (`client.PlatformAssembler`). The public server forces it on
-# (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches
-# it as `frame_unavailable`, which its own replay answers. analysis-mcp's verbs
-# take the same argument.
+# (`server.PUBLIC_SHAPES`). The harness leaves it unset and handles version expiry
+# itself. analysis-mcp's verbs take the same argument.
 REBUILD_LOST_FRAMES = "rebuild_lost_frames"
 _REBUILD_LOST_FRAMES_DESCRIPTION = (
-    "True rebuilds a lost frame: spec_ at its current version in the same rendering, "
-    "ops_ from its recipe."
+    "True rebuilds an expired dataset version and reads the replacement version."
 )
 
 _DESCRIBE_COMPONENT_ID_DESCRIPTION = (
@@ -242,13 +238,18 @@ def write_component_schema(*, release: Mapping[str, Any], native: bool = False) 
                 "type": "string",
                 "minLength": 1,
                 "pattern": _component_pattern(native=native),
-                "description": _COMPONENT_ID_DESCRIPTION,
+                "description": (
+                    "Omit to create a new component. Pass a previous write_component id "
+                    "with the component's active owner credential to edit it."
+                    if native
+                    else _COMPONENT_ID_DESCRIPTION
+                ),
             },
             "write_token": {
                 "type": "string",
                 "pattern": WRITE_TOKEN_REGEX,
                 "description": (
-                    "The token required for an edit of a legacy cmp_ component."
+                    "Compatibility argument for older callers. Native edits use the active owner credential."
                     if native
                     else _WRITE_TOKEN_DESCRIPTION
                 ),
