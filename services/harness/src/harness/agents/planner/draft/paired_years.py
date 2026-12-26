@@ -15,6 +15,10 @@ Counted reads a step brings together count from one newest year, the earliest of
 Where another answer rests on such a read with no source beside it that ends as early, the read
 is copied, so each answer counts from the newest year of its own sources
 (`with_own_newest_years`).
+
+A year of a draft is fixed only where the user's words name it. A draft that states the newest
+year of data that moves as a calendar year the user never named follows the newest year
+(`with_unnamed_years_moving`).
 """
 
 from __future__ import annotations
@@ -31,16 +35,20 @@ from harness.agents.planner.draft.lower_reads import (
     named_years,
     newest_years,
     own_newest_years,
+    runs_to_newest,
 )
 from harness.agents.planner.draft.model import (
     LATEST,
     THRESHOLD,
     Draft,
+    DraftError,
     Op,
     Problem,
     Reading,
     Readings,
     Step,
+    before_latest,
+    check,
     inputs,
     year_of,
 )
@@ -50,6 +58,114 @@ _TWO_SIDED = (Op.SHARE_OF, Op.COMPARE, Op.JOIN)
 LAST_NOT_SHARED = "last_not_shared"
 # No plan matches two spans of different years.
 _OTHER_MEANING = "If it compares different years, decline the ask"
+
+
+def with_unnamed_years_moving(
+    draft: Draft, readings: Readings, named: Collection[int], prior: Draft | None = None
+) -> Draft:
+    """`draft` with each period that ends at the newest year of a reading whose data moves,
+    written as a calendar year outside `named`, the years the user's words name, following
+    the newest year (`_following`): on a read of the reading, and on a step over it. `prior` is
+    the draft this one changes, whose counted years stay counted.
+
+    A read keeps its years where a step over it keeps a year by name, or reads it beside data
+    of fixed years, since the years of the two would part as the data moves. A draft whose
+    steps do not fit together (`check`) stays as it is, for lowering to refuse."""
+    try:
+        check(draft)
+    except DraftError:
+        return draft
+    state = Lowering.of(draft, readings)
+    held = {
+        step.id: readings.readings.get(str(step.spec)) for step in draft.steps if step.op is Op.READ
+    }
+    under = {step.id: [read.id for read in state.reads_of(step.id)] for step in draft.steps}
+    counted = _counted_before_newest(prior)
+    moved: dict[str, Step] = {}
+    follows: set[str] = set()
+    for step in draft.steps:
+        windows = {_window(held[read]) for read in under[step.id]}
+        window = windows.pop() if len(windows) == 1 else None
+        if not _names_year(step):
+            if (reading := held.get(step.id)) is None or _moves(step, reading):
+                follows.add(step.id)
+        elif (
+            window is not None
+            and all((r := held[read]) and (r.open_end or r.latest_year) for read in under[step.id])
+            and (following := _following(step, window, named, counted)) is not None
+        ):
+            moved[step.id] = following
+    # A step that keeps its years holds every read under it, which holds the other steps
+    # over that read.
+    keeps = {step.id for step in draft.steps} - moved.keys() - follows
+    keeps |= {read for read, reading in held.items() if reading is None}
+    while True:
+        more = {
+            each
+            for step, reads in under.items()
+            if keeps & {step, *reads}
+            for each in (step, *reads)
+        }
+        if more <= keeps:
+            break
+        keeps |= more
+    return _replaced(draft, {step: [new] for step, new in moved.items() if step not in keeps})
+
+
+def _moves(step: Step, reading: Reading) -> bool:
+    """Whether a read of `reading` that names no year follows the newest data."""
+    return reading.latest_year or runs_to_newest(step, reading)
+
+
+def _counted_before_newest(draft: Draft | None) -> frozenset[int]:
+    """How many years before the newest each period of `draft` that is counted from it starts:
+    2 for its latest three years, and for a change from `2 years before latest`."""
+    steps = () if draft is None else draft.steps
+    lasts = {step.last - 1 for step in steps if step.last is not None}
+    starts = {
+        -year
+        for step in steps
+        if step.from_ is not None
+        and not step.from_.isdigit()
+        and (year := year_of(step.from_, latest=0)) is not None
+    }
+    return frozenset(lasts | starts)
+
+
+def _following(
+    step: Step, window: tuple[int, int], named: Collection[int], counted: Collection[int]
+) -> Step | None:
+    """`step`, which names a year over data of `window`, with its period following the newest
+    year, or `None` where it stays:
+
+    - the newest year alone is no year at all where the data holds that year alone, else the
+      one latest year.
+    - a first year that is as many years before the newest as a period of the draft it changes
+      was counted (`_counted_before_newest`) is counted back from the newest, unless the user
+      names it.
+    - any other first year stays, as 2020 does for "since the pandemic", and the period runs to
+      the newest year."""
+    start, end = window
+    # A ranking stating `to` alone reads that one year.
+    stated = step.from_ or (step.to if step.op is Op.TOP_N else None)
+    first = int(stated) if stated is not None and stated.isdigit() else None
+    if (
+        _keeps_named_years(step)
+        or step.to not in (None, "latest", str(end))
+        or (end in named and (step.to == str(end) or first == end))
+        or (first is not None and first > end)
+    ):
+        return None
+    years: dict[str, Any] = {"from_": None, "to": None}
+    if first == start == end:
+        pass
+    elif first is None or first in named or (first != end and end - first not in counted):
+        years = {"from_": step.from_, "to": "latest"}
+    elif step.op is Op.CHANGE_OVER:
+        years = {"from_": before_latest(end - first), "to": "latest"}
+    else:
+        years["last"] = end - first + 1
+    return step.model_copy(update=years)
 
 
 def with_latest_year_settled(draft: Draft, readings: Readings) -> Draft:

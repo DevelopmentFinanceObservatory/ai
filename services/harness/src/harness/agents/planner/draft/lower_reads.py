@@ -125,7 +125,7 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         return
     latest = window[1]
     start, end = window
-    open_end = _runs_to_newest(step, reading)
+    open_end = runs_to_newest(step, reading)
     if step.from_ is not None:
         start = state.year(step.from_, step, "from", latest=latest)
     if step.to is not None:
@@ -170,7 +170,7 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         state.open_reads.add(step.id)
 
 
-def _runs_to_newest(step: Step, reading: Reading) -> bool:
+def runs_to_newest(step: Step, reading: Reading) -> bool:
     """Whether a read of `reading` runs to the newest data: it counts its latest years, ends
     at `latest`, or states no end over a reading that has none."""
     if step.last is not None:
@@ -181,7 +181,7 @@ def _runs_to_newest(step: Step, reading: Reading) -> bool:
 def counted_last(step: Step, reading: Reading) -> int | None:
     """How many latest years a read of `reading` counts, or `None`: its `last`, or the one
     latest year where it runs from the newest on."""
-    from_newest = step.from_ == "latest" and _runs_to_newest(step, reading)
+    from_newest = step.from_ == "latest" and runs_to_newest(step, reading)
     return step.last or (1 if from_newest else None)
 
 
@@ -190,7 +190,7 @@ def named_years(step: Step, reading: Reading | None) -> tuple[int, int] | None:
     or its years are unknown."""
     if reading is None:
         return _stated_years(step)
-    return None if _runs_to_newest(step, reading) else _years(step, reading)
+    return None if runs_to_newest(step, reading) else _years(step, reading)
 
 
 def own_newest_years(state: Lowering) -> dict[str, int]:
@@ -198,7 +198,7 @@ def own_newest_years(state: Lowering) -> dict[str, int]:
     newest: dict[str, int] = {}
     for step in state.draft.steps:
         reading = state.readings.readings.get(str(step.spec)) if step.spec is not None else None
-        if step.op is Op.READ and reading is not None and _runs_to_newest(step, reading):
+        if step.op is Op.READ and reading is not None and runs_to_newest(step, reading):
             window = reading.window or _stated_years(step)
             if window is not None:
                 newest[step.id] = window[1]

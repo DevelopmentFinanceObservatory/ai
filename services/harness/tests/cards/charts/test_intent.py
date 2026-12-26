@@ -263,17 +263,31 @@ _HEADLINE_SELECT = {"financingProvider": "a"}
             "one_period",
             id="latest-period-alone",
         ),
+        pytest.param(
+            ["2022", "2022"], None, {"2022": 2.0}, "one_period", id="follows-the-latest-year"
+        ),
+        pytest.param(
+            ["2022", "2022"],
+            latest_window(3),
+            {"2022": 2.0},
+            "one_period",
+            id="latest-window-over-one-period",
+        ),
     ],
 )
 def test_a_headline_states_why_its_change_is_dropped(
-    coverage: list[str], window: dict[str, Any], values: dict[str, float], dropped: str | None
+    coverage: list[str],
+    window: dict[str, Any] | None,
+    values: dict[str, float],
+    dropped: str | None,
 ) -> None:
     """A stat card asked for the change over a window of years records why it states
     none: a frame of one period, a basis start the series holds no value at, or a
     first value that is not positive. One over a window counted from the latest, as
     Studio's `latest_periods` writes, states the window's ends as its basis, which
     move with the data and are written as asked, whatever the rows hold today; a
-    window of the latest period alone has ends of one period, and states none."""
+    window of the latest period alone has ends of one period, and states none. So does any
+    card on a frame of one period, one that follows the latest year (no `window`) included."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -290,13 +304,18 @@ def test_a_headline_states_why_its_change_is_dropped(
     read = PlacementFacts(select=_HEADLINE_SELECT, periods={key: "2022"}, values={key: values})
 
     decided = decide(
-        request, view, ChartFacts(rolls=False), Placement(facts=read, read=True), limits=LIMITS
+        request,
+        view,
+        ChartFacts(rolls=window is None),
+        Placement(facts=read, read=True),
+        limits=LIMITS,
     )
 
     assert isinstance(decided, ChartIntent)
     assert decided.change_dropped == dropped
     assert (decided.change is None) is (dropped is not None)
     if decided.change is not None:
+        assert window is not None
         assert decided.change["basis"] == list(window.values())
 
 

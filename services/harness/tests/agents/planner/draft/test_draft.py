@@ -21,6 +21,7 @@ import re
 import warnings
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx2
@@ -54,6 +55,7 @@ from harness.agents.planner.draft.model import (
     Unit,
     wire_form,
 )
+from harness.agents.planner.draft.paired_years import with_unnamed_years_moving
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import render_brief
@@ -73,7 +75,13 @@ from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.rolling import relative_arguments
 from harness.pipeline.evidence.entities import open_axes_for
-from harness.pipeline.stated_scope import StatedOption
+from harness.pipeline.stated_scope import (
+    StatedOption,
+    StatedScopeNotServedError,
+    TextReading,
+    read_stated_scope,
+)
+from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.checks.references import AnswerMode, AskRoleDroppedError
 from harness.plan.model.asks import AskBreakdown
@@ -5442,6 +5450,149 @@ def test_a_latest_reading_is_read_in_its_latest_year_unless_the_draft_names_one(
     datasets = [r for r in proposal.evidence_requirements if r["kind"] == "dataset"]
     assert [r["period"] for r in datasets] == [{"start": 2025, "end": 2025}] * 2
     assert [bool(r.get("period_end_open")) for r in datasets] == [moves] * 2
+
+
+_UNREAD = None
+
+
+@pytest.mark.parametrize(
+    ("turns", "latest"),
+    [
+        ([(), ()], True),
+        ([(2025,), ()], False),
+        ([(2020,), ()], True),
+        ([(), (2025,)], False),
+        ([_UNREAD], False),
+    ],
+    ids=["no-year", "an-earlier-turn", "another-year", "this-turn", "words-unread"],
+)
+async def test_a_follow_up_keeps_the_latest_year_unless_the_user_named_it(
+    turns: list[tuple[int, ...] | None], latest: bool
+) -> None:
+    """A draft that writes the latest year as 2025, on its read and its ranking, reads the
+    dataset that follows the latest year, unless the words of a turn of the conversation name
+    2025. The figure shown is of 2025 either way."""
+    state = _searched_state(_guatemala_latest(), "Top three by GDP in 2025")
+    years = {"from_": "2025", "to": "2025"}
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=_GUATEMALA_GDP, **years),
+            Step(id="top", op="top_n", of="gdp", by="country", n=3, ask=0, **years),
+        )
+    )
+
+    for number, named in enumerate(turns):
+
+        async def read(
+            texts: Sequence[str], named: tuple[int, ...] | None = named
+        ) -> list[TextReading]:
+            if named is None:
+                raise StatedScopeNotServedError
+            return [TextReading(named_years=named) for _ in texts]
+
+        token = current_user_message.set(f"turn {number}")
+        try:
+            await read_stated_scope(state, read)
+            entry_run = cast(Any, SimpleNamespace(state=state, prior_plan=None))
+            moved = await minimal_agent._Run._years_moving(entry_run, draft)
+        finally:
+            current_user_message.reset(token)
+
+    lowered = lower(moved, Readings.from_state(state)).evidence_requirements
+    assert lowered[0]["period"] == {"start": 2025, "end": 2025}
+    assert bool(lowered[0].get("period_latest")) is latest
+
+
+_TO_LATEST = {"to": "latest"}
+_THREE_YEARS = {"from_": "2023", "to": "2025"}
+
+
+@pytest.mark.parametrize(
+    ("years", "named", "before", "step", "expected"),
+    [
+        (_THREE_YEARS, (), {"last": 3}, {"op": "aggregate"}, {"last": 3}),
+        (_THREE_YEARS, (), {"last": 5}, {"op": "aggregate"}, _TO_LATEST),
+        (_THREE_YEARS, (), None, {"op": "aggregate"}, _TO_LATEST),
+        (_THREE_YEARS, (2023,), {"last": 3}, {"op": "aggregate"}, _TO_LATEST),
+        (_THREE_YEARS, (2023, 2025), {"last": 3}, {"op": "aggregate"}, None),
+        ({"from_": "2020", "to": "2022"}, (), None, {"op": "aggregate"}, None),
+        (
+            _THREE_YEARS,
+            (),
+            {"from_": "2 years before latest", "to": "latest"},
+            {"op": "change_over", **_THREE_YEARS},
+            {"last": 3},
+        ),
+        (_THREE_YEARS, (), None, {"op": "filter", "keep": ("year>=2024",)}, None),
+        (
+            _THREE_YEARS,
+            (),
+            None,
+            {"op": "compare", "with_": "other", "how": "difference"},
+            None,
+        ),
+        (
+            _THREE_YEARS,
+            (),
+            None,
+            {"op": "compare", "with_": "no_such_step", "how": "difference"},
+            None,
+        ),
+    ],
+    ids=[
+        "counted-before",
+        "another-count-before",
+        "since-an-event",
+        "first-year-named",
+        "named",
+        "earlier-years",
+        "change",
+        "year-filter",
+        "beside-fixed-years",
+        "unknown-step",
+    ],
+)
+def test_years_that_end_at_the_newest_follow_it_unless_the_user_named_them(
+    years: dict[str, str],
+    named: tuple[int, ...],
+    before: dict[str, Any] | None,
+    step: dict[str, Any],
+    expected: dict[str, Any] | None,
+) -> None:
+    """Over data that runs on, 2015 to 2025 today, beside a reading fixed at 2023 to 2025. A
+    first year stays unless the draft of `before`, which this one changes, counted it.
+    `expected` is what the read states of its years besides a first year kept, `None` where
+    the draft stays as it is."""
+    spec, fixed = "spec_" + "1" * 32, "spec_" + "2" * 32
+    readings = Readings(
+        question="q",
+        asks=(Ask(text="q"),),
+        readings={
+            spec: Reading(spec_id=spec, text="aid", window=(2015, 2025), open_end=True),
+            fixed: Reading(spec_id=fixed, text="GDP", window=(2023, 2025)),
+        },
+    )
+    draft = Draft(
+        steps=(
+            Step(id="aid", op="read", spec=spec, **years),
+            Step(id="other", op="read", spec=fixed, ask=0),
+            Step(id="answer", of="aid", ask=0, **step),
+        )
+    )
+
+    read = Step(id="aid", op="read", spec=spec)
+    prior = None if before is None else Draft(steps=(read.model_copy(update=before),))
+
+    moved = with_unnamed_years_moving(draft, readings, named, prior)
+
+    if expected is None:
+        assert moved == draft
+        return
+    kept = {} if "last" in expected else {"from_": years["from_"]}
+    assert moved.steps[0] == Step(id="aid", op="read", spec=spec, **kept, **expected)
+    assert moved.steps[1] == draft.steps[1]
+    dataset = lower(moved, readings).evidence_requirements[0]
+    assert (dataset["period"]["end"], dataset["period_end_open"]) == (2025, True)
 
 
 def test_a_share_of_one_latest_read_counts_no_years() -> None:
