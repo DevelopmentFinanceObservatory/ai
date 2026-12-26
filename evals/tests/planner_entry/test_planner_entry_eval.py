@@ -461,6 +461,20 @@ async def _stalled() -> Any:
     await asyncio.sleep(30)
 
 
+async def test_a_search_that_ran_out_of_time_is_not_recorded() -> None:
+    """Search answers such a part `no_data` with a refusal to retry, not as an error."""
+    refusal = {"code": "timed_out", "action": "retry", "detail": "Try again."}
+    client = _LiveClient(_searched({"parts": [{"status": "no_data", "refusal": refusal}]}))
+
+    async def unasked(*_: Any) -> dict[str, Any]:
+        raise AssertionError("dfo-apis was read for a refused part")
+
+    resolver = recorder.RecordingResolver(client, live_apis=unasked)
+    with pytest.raises(RuntimeError, match="refused for now"):
+        await resolver(parts=[{"text": "aid to Kenya"}])
+    assert resolver.calls == []
+
+
 # The wall bounds the whole entry, so only the stalled answer meets a short one.
 # The others refuse at once, and a wall they could reach on a loaded machine
 # would report the wall instead of their refusal.
