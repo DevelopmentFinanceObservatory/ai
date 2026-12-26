@@ -11,7 +11,7 @@ name: CI
 # `lint` and `docker`.
 on:
   pull_request:
-    branches: [dev, main, v2, "toolkit/**", "cc/**"]
+    branches: [dev, main, v2, "toolkit/**", "cc/**", "refactor/**", "feat/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
     # event. Without it, required checks would hang on "Expected".
     # `ready_for_review` starts the run when a draft is marked ready; the jobs

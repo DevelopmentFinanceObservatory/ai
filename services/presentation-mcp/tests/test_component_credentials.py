@@ -832,6 +832,61 @@ async def test_an_incompatible_create_refuses_before_sending(intent: dict[str, A
     assert refused.error == "request_invalid"
 
 
+@pytest.mark.parametrize(
+    "location",
+    [
+        f"https://elsewhere.test{_DRAWING_PATH}?revision=3",
+        f"{_DRAWING_PATH}?revision=3&revision=4",
+        f"{_COMPONENT_PATH}?revision=3",
+    ],
+    ids=["external", "ambiguous-revision", "wrong-route"],
+)
+async def test_a_legacy_card_never_follows_an_invalid_drawing_redirect(location: str) -> None:
+    old = "cmp_" + "8" * 26
+    first = f"/internal/presentation/components/{old}/drawing"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        assert request.url.path == first
+        assert request.url.params["revision"] == "9"
+        assert request.headers["x-dfo-principal"] == _LIVE_PRINCIPAL
+        return httpx2.Response(308, headers={"Location": location})
+
+    with only_v2_apis_requests():
+        async with _client(reply) as client:
+            refused = await client.get_component(component_id=old, revision=9)
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == "response_invalid"
+    assert paths == [first]
+
+
+async def test_a_legacy_card_token_does_not_authorise_a_native_edit() -> None:
+    old = "cmp_" + "8" * 26
+    first = f"/internal/presentation/components/{old}/drawing"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        assert request.url.path == first and request.method == "GET"
+        assert "legacy-token" not in str(request.headers)
+        return httpx2.Response(308, headers={"Location": _DRAWING_PATH})
+
+    with only_v2_apis_requests():
+        async with _client(reply) as client:
+            refused = await client.revise_component(
+                component_id=old,
+                write_token="legacy-token",
+                patch={"published": False},
+                caller=Caller.FIRST_PARTY,
+            )
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == "authentication_required"
+    assert paths == [first]
+
+
 async def test_component_text_is_fenced_and_has_structured_caller_origin() -> None:
     text = "Keep »\u203a》≫\n\u2028 the note «\u276e\uff1c."
     value = {

@@ -379,7 +379,14 @@ class PlatformAssembler:
         # `caller` picks the headers that name who the card counts against
         # (`_card_write_headers`). A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
-        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+        if self._v2_components_enabled:
+            if not COMPONENT_ID.fullmatch(component_id):
+                if (refusal := component_id_refusal(component_id)) is not None:
+                    return refusal
+                try:
+                    component_id, _ = await self._v2.component_alias(component_id, revision=None)
+                except PlatformError as exc:
+                    return self._refusal(exc)
             return await self._v2.revise_component(component_id, patch)
         refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
         if refusal is not None:
@@ -460,14 +467,15 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
-        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+        if (not self._v2_components_enabled or not COMPONENT_ID.fullmatch(component_id)) and (
+            refusal := component_id_refusal(component_id)
+        ) is not None:
+            return refusal
+        if self._v2_components_enabled:
             try:
                 return await self._v2.draw_component(component_id, revision=revision)
             except PlatformError as exc:
                 return self._refusal(exc)
-        refusal = component_id_refusal(component_id)
-        if refusal is not None:
-            return refusal
         try:
             return await self._legacy.get_component(component_id=component_id, revision=revision)
         except PlatformError as exc:

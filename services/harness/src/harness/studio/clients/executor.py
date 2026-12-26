@@ -192,7 +192,7 @@ _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "ar
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
     """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.legacy.derived.derived_recipe`), or why it holds
+    stored beside it (`harness.cards.frames.readers.derived_recipe`), or why it holds
     none: no such frame (`replay_unavailable`), a frame stored without a recipe
     (`recipe_unbuildable`), and any other failed read under its own code,
     retryable when dfo-apis says so."""

@@ -64,9 +64,12 @@ from typing import Any, Final
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.errors import ApisCallError
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.apis.identity_view import identity_window, is_version_2
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
+from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.vocabulary.place_type import (
     FLOW_ROLE_COLUMNS,
     IDENTITY_KEY_AXES,
@@ -215,10 +218,13 @@ async def read_summed_frame(lineage: CardLineage | None) -> SummedFrame | None:
     if lineage is None or len(lineage.lineage) != 1:
         return None
     frame = _pair(list(lineage.frame))
-    if frame is None or not frame[0].startswith(OP_SPEC_HASH_PREFIX):
+    if (
+        frame is None
+        or (original := await _sum_recipe_pair(frame, _pair(lineage.requested))) is None
+    ):
         return None
     try:
-        recipe = await derived_recipe(FrameRef(spec_id=frame[0], content_version=frame[1]))
+        recipe = await derived_recipe(FrameRef(spec_id=original[0], content_version=original[1]))
     except DerivedUnread as exc:
         logger.info("the recipe of %s was not read, so its card offers no change: %s", frame, exc)
         return None
@@ -229,6 +235,27 @@ async def read_summed_frame(lineage: CardLineage | None) -> SummedFrame | None:
     if summed is None or summed.served != _pair(member.served_ref):
         return None
     return summed
+
+
+async def _sum_recipe_pair(
+    frame: tuple[str, str], requested: tuple[str, str] | None
+) -> tuple[str, str] | None:
+    if frame[0].startswith(OP_SPEC_HASH_PREFIX):
+        return frame
+    if requested is None or not requested[0].startswith(OP_SPEC_HASH_PREFIX):
+        return None
+    client = data_client()
+    if not client.v2_graph_enabled:
+        return None
+    try:
+        ref = FrameRef(spec_id=requested[0], content_version=requested[1])
+        canonical = certified_saved_frame(*requested) or await read_saved_frame(client, ref)
+    except (ApisCallError, ValueError) as exc:
+        logger.info(
+            "the requested pair %s could not be certified for %s: %s", requested, frame, exc
+        )
+        return None
+    return requested if (canonical.spec_id, canonical.content_version) == frame else None
 
 
 def role_column(role: str) -> str:

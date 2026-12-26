@@ -4714,6 +4714,18 @@ async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
     assert record.period == "2022"
 
 
+async def test_resolve_anchor_with_v2_graph_refuses_before_using_the_v1_runner() -> None:
+    runner = _install(httpx2.Response(500), v2_graph_enabled=True)
+
+    result = await verbs.resolve_anchor(
+        populations=[{"spec_id": _SPEC, "bindings": {}}], roots=[_FRAME]
+    )
+
+    assert result.is_error
+    assert _structured(result)["code"] == "op_spec_invalid"
+    assert runner.requests == []
+
+
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
     monkeypatch.chdir(tmp_path)

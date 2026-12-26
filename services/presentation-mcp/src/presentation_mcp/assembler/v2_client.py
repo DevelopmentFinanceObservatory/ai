@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 from common.apis.components import (
+    COMPONENT_ID,
     COMPONENT_PATH,
     DATASET_ID,
     STRONG_ETAG,
@@ -702,6 +703,8 @@ class V2PresentationClient:
         Raises:
             PlatformError: The platform refused the read or answered outside the contract.
         """
+        if not COMPONENT_ID.fullmatch(component_id):
+            component_id, revision = await self.component_alias(component_id, revision=revision)
         path = _COMPONENT_DRAWING_ROUTE.format(component_id=component_id)
         public = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
         response = await self._platform.request(
@@ -717,6 +720,51 @@ class V2PresentationClient:
         if revision is not None and drawn["revision"] != revision:
             raise invalid_response()
         return drawn
+
+    async def component_alias(
+        self, component_id: str, *, revision: int | None
+    ) -> tuple[str, int | None]:
+        """Resolve one old card and any requested revision through the private drawing route."""
+        path = _COMPONENT_DRAWING_ROUTE.format(component_id=component_id)
+        public = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+        answer = await self._platform.request(
+            "GET",
+            path,
+            route=_COMPONENT_DRAWING_ROUTE,
+            params=None if revision is None else {"revision": revision},
+            headers=self._native_headers(public),
+            redirect=True,
+        )
+        location = answer.headers.get("location")
+        if answer.status_code != httpx2.codes.PERMANENT_REDIRECT or not location:
+            raise invalid_response()
+        origin = self._platform._client.base_url
+        try:
+            target = origin.join(location)
+        except (httpx2.InvalidURL, ValueError):
+            raise invalid_response() from None
+        canonical = target.path.rsplit("/", 2)[-2] if "/" in target.path else ""
+        if (
+            (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
+            or target.userinfo
+            or target.fragment
+            or not COMPONENT_ID.fullmatch(canonical)
+            or target.path != _COMPONENT_DRAWING_ROUTE.format(component_id=canonical)
+        ):
+            raise invalid_response()
+        if revision is None and not target.query:
+            return canonical, None
+        params = target.params.multi_items()
+        if revision is not None and len(params) == 1 and params[0][0] == "revision":
+            mapped = params[0][1]
+            if (
+                mapped.isascii()
+                and mapped.isdecimal()
+                and len(mapped) <= 10
+                and 1 <= int(mapped) <= 2_147_483_647
+            ):
+                return canonical, int(mapped)
+        raise invalid_response()
 
     async def _version_drawing(
         self, path: str, *, params: Mapping[str, Any] | None, exact: bool = False

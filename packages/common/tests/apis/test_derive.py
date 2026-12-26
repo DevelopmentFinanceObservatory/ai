@@ -21,7 +21,14 @@ from common.apis.derive import (
     derived_rows,
 )
 from common.apis.errors import ApisCallError
-from common.apis.versions import AnswerUnusable, BuildFailed, StillBuilding
+from common.apis.versions import (
+    ROWS_ROUTE,
+    AnswerUnusable,
+    BuildFailed,
+    StillBuilding,
+    api_path,
+    fetch_file,
+)
 from common.service.call_limit import CallDeadline
 from common.service.caller import supplied_caller
 from common.service.row_budget import row_budget
@@ -488,3 +495,33 @@ async def test_a_latest_input_must_not_be_silently_fixed(
     )
     with pytest.raises(AnswerUnusable):
         await _build(client, held)
+
+
+@pytest.mark.parametrize(
+    "link", ["/api/skills", "/v2/datasets/../other", "/v2/datasets/%2E%2E/other"]
+)
+def test_dataset_links_cannot_leave_the_v2_dataset_namespace(link: str) -> None:
+    with pytest.raises(AnswerUnusable):
+        api_path(link, what="dataset version")
+
+
+async def test_a_version_file_redirect_cannot_request_a_legacy_api_path() -> None:
+    source = recording("sources")
+    dataset, version = next(iter(source.read.items()))
+    link = f"{ROWS_ROUTE.format(id=dataset, cv=version)}?format=frame"
+    storage_calls: list[httpx2.Request] = []
+
+    def storage(request: httpx2.Request) -> httpx2.Response:
+        storage_calls.append(request)
+        return httpx2.Response(200, content=b"not a storage file")
+
+    def reply(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(302, headers={"Location": f"{APIS}/api/skills"})
+
+    async with LiveApisClient(base_url=APIS, transport=StubTransport(reply, apis=APIS)) as live:
+        with pytest.raises(AnswerUnusable):
+            await fetch_file(
+                live, link, deadline=CallDeadline.after(5), storage=httpx2.MockTransport(storage)
+            )
+
+    assert storage_calls == []

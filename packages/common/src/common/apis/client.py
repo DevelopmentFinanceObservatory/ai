@@ -455,7 +455,16 @@ class LiveApisClient:
             params: dict[str, Any] = {**query, "page_size": _OPTIONS_PAGE_SIZE}
             if token is not None:
                 params["page_token"] = token
-            response = await self._send("GET", path, params=params, follow_redirects=True)
+            response = await self._send("GET", path, params=params, redirects=True)
+            if response.is_redirect:
+                canonical = redirected_dataset(
+                    response.request.url, response.headers.get("location"), dataset_id, options=True
+                )
+                if response.status_code != httpx2.codes.PERMANENT_REDIRECT or canonical is None:
+                    raise invalid(response, "options redirect")
+                dataset_id = canonical
+                path = _DATASET_OPTIONS_PATH.format(dataset_id=canonical)
+                response = await self._send("GET", path, params=params)
             page = json_object(response, "options page")
             listed = page.get("items")
             if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):

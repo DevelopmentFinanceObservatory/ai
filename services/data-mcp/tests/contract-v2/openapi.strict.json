@@ -5139,6 +5139,249 @@
     }
    }
   },
+  "/internal/presentation/components/{id}/legacy/data": {
+   "get": {
+    "operationId": "getOriginalCardData",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Download the rows of an exact original card revision",
+    "description": "Requires the original card ID and revision. A stale, private, or withdrawn mapping cannot authorise an export.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "revision",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "csv",
+        "xlsx",
+        "parquet"
+       ],
+       "default": "csv"
+      }
+     },
+     {
+      "name": "bundle",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": true
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_withdrawn",
+     "component_withdrawn",
+     "allowance_exhausted",
+     "capacity_exhausted",
+     "rate_limited",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "The original selection or its data package.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/vnd.apache.parquet": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/zip": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares": {
+   "post": {
+    "operationId": "createStoredShare",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Create a share with a write token that also keys retries",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StoredShareCreate"
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "201": {
+      "description": "Create a share with a write token that also keys retries.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShareCreated"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/presentation/shares/{id}": {
    "get": {
     "operationId": "getStoredShare",
@@ -5224,6 +5467,756 @@
       "$ref": "#/components/responses/Problem"
      },
      "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteStoredShare",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Take down a share with its write token",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     },
+     {
+      "name": "x-dfo-write-token",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "204": {
+      "description": "Take down a share with its write token."
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares/{id}/snapshot": {
+   "post": {
+    "operationId": "snapshotStoredShare",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Keep the current frames with the owner’s write token",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     },
+     {
+      "name": "x-dfo-write-token",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Keep the current frames with the owner’s write token.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShareSnapshot"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares/{id}/history": {
+   "get": {
+    "operationId": "getStoredShareHistory",
+    "tags": [
+     "internal"
+    ],
+    "summary": "List the frames served by each slot",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 500,
+       "default": 100
+      }
+     },
+     {
+      "name": "before",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "List the frames served by each slot.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShareHistory"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares/{id}/slots/{slot}": {
+   "get": {
+    "operationId": "getStoredShareSlot",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read a slot on its current or named frame",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     },
+     {
+      "name": "slot",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "spec_id",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "content_version",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "component_id",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "revision",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read a slot on its current or named frame.",
+      "headers": {
+       "Cache-Control": {
+        "schema": {
+         "type": "string",
+         "enum": [
+          "no-cache"
+         ]
+        }
+       },
+       "ETag": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-freshness": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-checked-at": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShareCard"
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "The slot still serves this representation after checking withdrawals.",
+      "headers": {
+       "Cache-Control": {
+        "schema": {
+         "type": "string",
+         "enum": [
+          "no-cache"
+         ]
+        }
+       },
+       "ETag": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-freshness": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-checked-at": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/shares/{id}/slots/{slot}/data": {
+   "get": {
+    "operationId": "getStoredShareSlotData",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Download the rows of the exact slot frame",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9]{8}$"
+      }
+     },
+     {
+      "name": "slot",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "spec_id",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "content_version",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "component_id",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "revision",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "schema": {
+       "enum": [
+        "json",
+        "csv",
+        "xlsx",
+        "parquet"
+       ],
+       "default": "json"
+      }
+     },
+     {
+      "name": "bundle",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_expired",
+     "version_withdrawn",
+     "payload_too_large",
+     "allowance_exhausted",
+     "rate_limited",
+     "capacity_exhausted",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Download the rows of the exact slot frame.",
+      "headers": {
+       "Cache-Control": {
+        "schema": {
+         "type": "string",
+         "enum": [
+          "no-cache"
+         ]
+        }
+       },
+       "ETag": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-freshness": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-checked-at": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredShareRows"
+        }
+       },
+       "text/csv": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/vnd.apache.parquet": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "application/zip": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "The slot still serves this representation after checking withdrawals.",
+      "headers": {
+       "Cache-Control": {
+        "schema": {
+         "type": "string",
+         "enum": [
+          "no-cache"
+         ]
+        }
+       },
+       "ETag": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-freshness": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-checked-at": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "413": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -5349,6 +6342,195 @@
            }
           }
          }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/datasets/{id}/versions/{cv}/recipe": {
+   "get": {
+    "operationId": "getSavedRecipe",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the original recipe of a saved calculation",
+    "description": "Checks the exact recorded pair and input withdrawals in one snapshot. This operation never evaluates a calculation.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the original recipe of a saved calculation.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedRecipe"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}": {
+   "get": {
+    "operationId": "getStoredArtifact",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the download address of an exact stored file",
+    "description": "Requires the stored dataset, version, and digest together. Never renders a replacement.",
+    "x-internal": true,
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/DatasetPathId"
+     },
+     {
+      "$ref": "#/components/parameters/VersionIdPath"
+     },
+     {
+      "name": "digest",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(sha256:)?[0-9a-f]{64}$"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_expired",
+     "version_withdrawn",
+     "identity_quarantined",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the download address of an exact stored file.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredArtifact"
         }
        }
       }
@@ -9037,6 +10219,24 @@
     "type": "object",
     "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
     "properties": {
+     "frame_reason": {
+      "type": "string"
+     },
+     "share_issues": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "pointer": {
+         "type": "string"
+        },
+        "member": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": false
+      }
+     },
      "allowance": {
       "type": "string",
       "enum": [
@@ -17243,6 +18443,365 @@
      ]
     }
    },
+   "StoredArtifact": {
+    "type": "object",
+    "required": [
+     "url"
+    ],
+    "properties": {
+     "url": {
+      "type": "string",
+      "format": "uri"
+     }
+    },
+    "additionalProperties": false
+   },
+   "SavedRecipe": {
+    "type": "object",
+    "required": [
+     "dataset",
+     "version",
+     "recipe"
+    ],
+    "properties": {
+     "dataset": {
+      "type": "string",
+      "pattern": "^ops_[a-f0-9]{32}$"
+     },
+     "version": {
+      "type": "string",
+      "pattern": "^ocv_[a-f0-9]{32}$"
+     },
+     "recipe": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "required": [
+       "schema_version",
+       "replay_key",
+       "normal_form_hash",
+       "execution_identity",
+       "roots",
+       "tree",
+       "anchor",
+       "left_out"
+      ],
+      "properties": {
+       "schema_version": {
+        "type": "integer",
+        "enum": [
+         1,
+         2
+        ]
+       },
+       "replay_key": {
+        "type": "string"
+       },
+       "normal_form_hash": {
+        "type": "string"
+       },
+       "execution_identity": {
+        "type": "string"
+       },
+       "roots": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       "tree": {
+        "type": "object",
+        "additionalProperties": true
+       },
+       "anchor": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "additionalProperties": true
+       },
+       "left_out": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "additionalProperties": true
+       },
+       "frozen": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "StoredShareCreate": {
+    "type": "object",
+    "required": [
+     "latest",
+     "cards",
+     "write_token"
+    ],
+    "description": "The website supplies a fresh token for each create and reuses it with the identical body on retry. Only a search share may contain an answer. Its payload is built on the server.",
+    "properties": {
+     "latest": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "minLength": 1,
+      "maxLength": 300
+     },
+     "kind": {
+      "enum": [
+       "card",
+       "canvas",
+       "search",
+       "conversation"
+      ]
+     },
+     "write_token": {
+      "type": "string",
+      "pattern": "^shw_[A-Za-z0-9_-]{22}$"
+     },
+     "cards": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+       "type": "object",
+       "required": [
+        "component_id",
+        "revision"
+       ],
+       "properties": {
+        "component_id": {
+         "type": "string"
+        },
+        "revision": {
+         "type": "integer",
+         "minimum": 1
+        }
+       }
+      }
+     },
+     "payload": {
+      "description": "The website content for the selected kind."
+     },
+     "answer": {
+      "type": "object",
+      "required": [
+       "query",
+       "parts"
+      ],
+      "properties": {
+       "query": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+       },
+       "parts": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "items": {
+         "type": "object",
+         "required": [
+          "part_index",
+          "dataset"
+         ],
+         "properties": {
+          "part_index": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "dataset": {
+           "type": "string",
+           "pattern": "^spec_[0-9a-f]{32}$"
+          },
+          "version": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "pattern": "^cv_[0-9a-f]{32}$"
+          },
+          "question": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "maxLength": 500
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "StoredShareCreated": {
+    "type": "object",
+    "required": [
+     "id",
+     "write_token"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$"
+     },
+     "write_token": {
+      "type": "string",
+      "pattern": "^shw_[A-Za-z0-9_-]{22}$"
+     }
+    },
+    "additionalProperties": false
+   },
+   "StoredShareSnapshot": {
+    "type": "object",
+    "required": [
+     "id",
+     "revision"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "additionalProperties": false
+   },
+   "StoredShareHistory": {
+    "type": "object",
+    "required": [
+     "id",
+     "served",
+     "next"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{8}$"
+     },
+     "next": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "served": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "slot",
+        "component_id",
+        "revision",
+        "frame",
+        "rendering",
+        "first_served_at",
+        "retention",
+        "fetchable"
+       ],
+       "properties": {
+        "slot": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "component_id": {
+         "type": "string"
+        },
+        "revision": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "frame": {
+         "$ref": "#/components/schemas/StoredShareFrame"
+        },
+        "rendering": {
+         "description": "The options in effect for the served frame."
+        },
+        "first_served_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "retention": {
+         "description": "The recorded retention of the frame when available."
+        },
+        "fetchable": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "StoredShareFrame": {
+    "type": [
+     "object",
+     "null"
+    ],
+    "required": [
+     "spec_id",
+     "content_version"
+    ],
+    "properties": {
+     "spec_id": {
+      "type": "string"
+     },
+     "content_version": {
+      "type": "string"
+     }
+    }
+   },
+   "StoredShareCard": {
+    "type": "object",
+    "description": "The original card document with the frame used for this drawing.",
+    "required": [
+     "frame",
+     "freshness",
+     "retention"
+    ],
+    "properties": {
+     "frame": {
+      "$ref": "#/components/schemas/StoredShareFrame"
+     },
+     "freshness": {
+      "type": "string"
+     },
+     "retention": {
+      "description": "The recorded retention of the frame when available."
+     }
+    },
+    "additionalProperties": true
+   },
+   "StoredShareRows": {
+    "type": "object",
+    "required": [
+     "rows"
+    ],
+    "properties": {
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": true
+      }
+     }
+    },
+    "additionalProperties": true
+   },
    "StoredShare": {
     "type": "object",
     "required": [
@@ -20559,6 +22118,24 @@
     "type": "object",
     "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
     "properties": {
+     "frame_reason": {
+      "type": "string"
+     },
+     "share_issues": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "pointer": {
+         "type": "string"
+        },
+        "member": {
+         "type": "string"
+        }
+       },
+       "additionalProperties": false
+      }
+     },
      "allowance": {
       "type": "string",
       "enum": [

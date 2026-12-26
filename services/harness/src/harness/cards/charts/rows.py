@@ -39,10 +39,11 @@ import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
-from common.apis.errors import LiveApisError
-from common.apis.frame_reference import certified_saved_frame
+from common.apis.errors import ApisCallError, LiveApisError
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import record_lookup_client
+from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import StoreUnread, stored_dataset
 from common.materialisation.stores.holder import get_store as get_frame_store
@@ -53,6 +54,7 @@ from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
 from data_mcp.get_data.version_path import read_typed_version
 from data_mcp.settings import settings as data_settings
+from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
@@ -234,26 +236,47 @@ async def read_frame[T](
 ) -> T | FrameUnread:
     """Read the frame's rows and run `work` while they count against the row budget.
 
-    A resolved saved pair reads its certified version from the store or v2 artifact.
-    A native `ops_` pair without a certification is unavailable. With v2 disabled the
-    analysis runner remains the authority for `ops_` files. Decoding and work run off
+    A saved pair reads its certified version from the store or v2 artifact. Standalone
+    reads certify archived calculations, and certify a historical rendering when the
+    local store lacks its rows. With v2 disabled the analysis runner remains the authority
+    for `ops_` files. Decoding and work run off
     the event loop, and the budget covers work that outlasts its caller.
     """
     pair = _pair(ref)
     canonical = certified_saved_frame(*pair)
     derived = pair[0].startswith(OP_SPEC_HASH_PREFIX)
+    native = native or data_settings().v2_graph_enabled
     if canonical is not None:
         claimed = await _read_certified(canonical, required_columns=required_columns)
-    elif derived and (native or data_settings().v2_graph_enabled):
-        return FrameUnread(reason="not_held")
+    elif derived and native:
+        claimed = await _read_archived_rows(pair, required_columns=required_columns)
     else:
         find = _open_derived if derived else _open_stored
         claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+        if native and isinstance(claimed, FrameUnread) and claimed.reason == "not_held":
+            record = await frame_verdict(*pair, logger=logger, v2_enabled=True)
+            if record.needs_saved_reference:
+                claimed = await _read_archived_rows(pair, required_columns=required_columns)
     if isinstance(claimed, FrameUnread):
         return claimed
     claim, rows = claimed
     with claim:
         return await claim.hold_through(asyncio.to_thread(work, rows))
+
+
+async def _read_archived_rows(
+    pair: tuple[str, str], *, required_columns: Sequence[str]
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """Place an archived frame when an earlier view was read in another call."""
+    try:
+        frame = FrameRef(spec_id=pair[0], content_version=pair[1])
+        canonical = await read_saved_frame(data_client(), frame)
+    except ValidationError:
+        return FrameUnread(reason="not_held")
+    except ApisCallError as exc:
+        reason = "not_held" if exc.code == "version_unknown" else "failed"
+        return FrameUnread(reason=reason, passes=exc.retryable, upstream_code=exc.code)
+    return await _read_certified(canonical, required_columns=required_columns)
 
 
 async def _read_certified(

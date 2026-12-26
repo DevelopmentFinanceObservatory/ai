@@ -842,6 +842,52 @@ async def test_read_place_options_reads_route_7_for_the_role_until_its_limit(
 
 
 @pytest.mark.parametrize(
+    "target",
+    [
+        "/api/graph/sources",
+        "https://elsewhere.test/v2/datasets/{canonical}/options",
+        "/v2/datasets/{canonical}/options?axis=provider&page_size=500",
+    ],
+    ids=["v1-route", "external-origin", "different-axis"],
+)
+async def test_read_place_options_refuses_unrelated_redirects(target: str) -> None:
+    canonical = "spec_" + "e" * 32
+    first = f"/v2/datasets/{SPEC}/options"
+    calls = Calls(
+        httpx2.Response(308, headers={"Location": target.format(canonical=canonical)}),
+        ok(_option_page("entity", {"id": "country/KEN", "label": "Kenya"})),
+    )
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_place_options(dataset_id=SPEC, role="recipient", limit=10)
+
+    assert raised.value.code == RESPONSE_INVALID
+    assert [request.url.path for request in calls.requests] == [first]
+
+
+async def test_read_place_options_follows_the_canonical_dataset_for_the_same_query() -> None:
+    canonical = "spec_" + "e" * 32
+    target = f"/v2/datasets/{canonical}/options"
+    calls = Calls(
+        httpx2.Response(308, headers={"Location": f"{target}?axis=recipient&page_size=500"}),
+        ok(_option_page("entity", {"id": "country/KEN", "label": "Kenya"}, next_page_token="t")),
+        ok(_option_page("entity", {"id": "country/UGA", "label": "Uganda"})),
+    )
+
+    async with make_client(calls) as client:
+        options = await client.read_place_options(dataset_id=SPEC, role="recipient", limit=10)
+
+    assert [item["id"] for item in options.items] == ["country/KEN", "country/UGA"]
+    assert [request.url.path for request in calls.requests] == [
+        f"/v2/datasets/{SPEC}/options",
+        target,
+        target,
+    ]
+    assert calls.requests[-1].url.params["page_token"] == "t"
+
+
+@pytest.mark.parametrize(
     "answer",
     [{"options": {"items": []}}, {"items": "country/KEN"}, {"items": ["country/KEN"]}],
     ids=["v1-options", "items-text", "item-text"],
