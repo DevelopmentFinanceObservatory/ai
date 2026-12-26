@@ -195,7 +195,8 @@ class RunEnd(NamedTuple):
     the graph's own shape the run made with no model call (a pick the server
     revised), returned as it is. `asks` says what each ask of a run that planned
     nothing came to (`asks_said`). `note` is what the card opens with, or, on a
-    refusal, what follows its sentence."""
+    refusal, what follows its sentence. `final` marks a refusal no later plan of the turn
+    may follow, whatever its code."""
 
     plan: Plan | None = None
     summary: Mapping[str, Any] | None = None
@@ -204,6 +205,7 @@ class RunEnd(NamedTuple):
     served: dict[str, Any] | None = None
     asks: Sequence[Mapping[str, Any]] = ()
     note: str = ""
+    final: bool = False
 
 
 def open_entry(
@@ -412,13 +414,8 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
 
 def asks_said(run: MinimalRun) -> list[dict[str, Any]]:
     """What each ask of `run` came to (`MinimalRun.ask_outcomes`), as the orchestrator reads
-    it: the ask's number as its call listed it, whether a plan of it alone passes admission
-    (`could_be_planned`), and, where none does, the code and why."""
-    return [
-        {"number": outcome.ask, "could_be_planned": outcome.sound}
-        | ({} if outcome.sound else {"code": outcome.code, "reason": outcome.reason})
-        for outcome in run.ask_outcomes
-    ]
+    it (`harness.agents.planner.asks.AskOutcome.said`)."""
+    return [outcome.said() for outcome in run.ask_outcomes]
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

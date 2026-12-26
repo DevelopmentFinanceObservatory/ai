@@ -162,7 +162,6 @@ from harness.agents.planner.offer import (
     held_offer,
     hold,
     left_out,
-    left_out_words,
     offered,
     refused_again,
     stamp,
@@ -217,6 +216,13 @@ from harness.turn.node import NodeCtx
 from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 
 logger = logging.getLogger(__name__)
+
+
+def _planned(state: dict[str, Any], part: CompiledPart) -> RunEnd:
+    """The end of an entry on the plan of `part`, which `state` takes on."""
+    clear_plan(state)
+    state.update(part.state)
+    return RunEnd(plan=part.plan, summary=part.summary)
 
 
 class PlannerAdapter:
@@ -495,7 +501,7 @@ class PlannerAdapter:
                     if entry.seeded is not None
                     else PlanWords(),
                 )
-            return self._refused(refused, ran.asks, note=ran.note)
+            return self._refused(refused, ran.asks, note=ran.note, final=ran.final)
         plan = ran.plan
         assert plan is not None and ran.summary is not None
         if plan.status is not PlanStatus.PENDING_APPROVAL:
@@ -608,20 +614,27 @@ class PlannerAdapter:
 
     async def _offering(self, state: SessionState, run: MinimalRun, end: RunEnd) -> RunEnd:
         """`end`, how the first draft `run` ended, or, where it planned nothing and one of
-        its drafts holds a part that compiles, a question pending in `state`: whether to go
-        on with that part (`harness.agents.planner.offer`). The turn puts no further offer once
-        the user has answered one. A fault here leaves the entry on its own refusal."""
+        its drafts holds a part that compiles: that part's plan, where it answers every ask,
+        else a question pending in `state`, whether to go on with it
+        (`harness.agents.planner.offer`). The turn puts no further question once the user has
+        answered one, and an entry with no time left tries no part. A fault here leaves the
+        entry on its own refusal."""
         budget = current_turn_budget.get()
-        answered = (OFFER_SLOT.read(state) or {}).get("answered")
-        if run.sound_part is None or answered or (budget is not None and budget.closed is not None):
+        spent = budget is not None and (budget.closed or budget.spent_bound()) is not None
+        if run.sound_part is None or spent:
             return end
         turn = cast(dict[str, Any], state)
         try:
-            part, outcomes = await offered(turn, run.sound_part, run.ask_outcomes, self._compile)
+            found, outcomes = await offered(turn, run.sound_part, run.ask_outcomes, self._compile)
             end = end._replace(asks=refused_again(end.asks, [o for o in outcomes if not o.sound]))
-            if part is None:
+            if found is None:
                 return end
-            draft, asks = part
+            part, asks = found
+            if len(asks) == len(outcomes):
+                return _planned(turn, part)
+            if (OFFER_SLOT.read(state) or {}).get("answered"):
+                return end
+            draft, _ = run.sound_part
             offer = Offer(
                 draft=draft,
                 asks=asks,
@@ -641,7 +654,8 @@ class PlannerAdapter:
     ) -> RunEnd | None:
         """How the entry ends on the user's `answer` to the offer `held`: the plan of the part
         offered, where they take it and it compiles; the refusal it met, where it does not;
-        the refusal the entry had met, on any other answer. `None` where they take an offer
+        the refusal the entry had met, on any other answer, which ends the turn's planning, so
+        no later plan holds the part they declined. `None` where they take an offer
         that no longer stands (`harness.agents.planner.offer.standing_draft`), which is dropped
         for the planner to draft again."""
         turn = cast(dict[str, Any], state)
@@ -649,7 +663,7 @@ class PlannerAdapter:
         if answer.get("kind") != "option" or answer.get("spec_id") != GO_ON:
             OFFER_SLOT.write(state, {**held, "answered": True})
             note = f"Asked whether to go on with {kept} only, the user did not agree."
-            return RunEnd(refused=dict(held["refused"]), asks=held["said"], note=note)
+            return RunEnd(refused=dict(held["refused"]), asks=held["said"], note=note, final=True)
         draft = standing_draft(turn, held)
         if draft is None:
             logger.info("the offer the user took no longer stands; the planner drafts again")
@@ -658,10 +672,9 @@ class PlannerAdapter:
         OFFER_SLOT.write(state, {**held, "answered": True})
         tried = await compiled_part(turn, draft, held["asks"], self._compile)
         if isinstance(tried, CompiledPart):
-            clear_plan(turn)
-            turn.update(tried.state)
+            planned = _planned(turn, tried)
             ORCHESTRATOR_LEFT_ASKS_SLOT.write(state, held["left"])
-            return RunEnd(plan=tried.plan, summary=tried.summary, note=left_out_words(held["left"]))
+            return planned
         logger.warning("the part the user agreed to did not compile: %.500s", tried.answer)
         referral = referral_of(cast(dict[str, Any] | None, tried.answer.get("translation")))
         return RunEnd(
@@ -907,12 +920,16 @@ class PlannerAdapter:
 
     @staticmethod
     def _refused(
-        refused: dict[str, Any], asks: Sequence[Mapping[str, Any]] = (), *, note: str = ""
+        refused: dict[str, Any],
+        asks: Sequence[Mapping[str, Any]] = (),
+        *,
+        note: str = "",
+        final: bool = False,
     ) -> dict[str, Any]:
         """What `__call__` answers for a refusal that ends the entry: its plain
         sentence (`harness.cards.plan_card.sentence_tables.refusal_sentence`), which the planner and
         the orchestrator read, whether another plan for the same ask could
-        succeed, and its code. A `QUESTION_FIXED` refusal also carries,
+        succeed (`final` or a code of `_FINAL_CODES` says none may), and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
         as asking the new question, when it named one, and a run that planned
         nothing, under `asks_planned`, what each ask came to
@@ -923,7 +940,7 @@ class PlannerAdapter:
         return {
             "refused": {
                 "text": f"{refusal_sentence(refused)} {note}".rstrip(),
-                "final": refused.get("code") in PlannerAdapter._FINAL_CODES,
+                "final": final or refused.get("code") in PlannerAdapter._FINAL_CODES,
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
                 **({"asks_planned": list(asks)} if asks else {}),

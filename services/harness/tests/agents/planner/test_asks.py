@@ -3,17 +3,26 @@ without a plan came to (`harness.agents.planner.asks`)."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 from evals.planner_entry import recordings
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host.answers import RunEnd, ended
-from harness.agents.planner.prompt.refusals import SAY_CHARS, translation_problems
+from harness.agents.planner.asks import DECLINED, SentDraft, ask_outcomes
+from harness.agents.planner.carried import from_draft
+from harness.agents.planner.draft.model import Declined, Draft, Problem
+from harness.agents.planner.prompt.refusals import (
+    SAY_CHARS,
+    admission_problems,
+    translation_problems,
+)
 from harness.agents.planner.run import MinimalRun
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.tools.asks import AskedOutput
 
 from ...support.agents.planner_entry import run_minimal
@@ -155,7 +164,8 @@ async def test_an_entry_records_what_each_of_its_asks_came_to(
     assert gap.why == DECLINE_REASONS[UnsupportedOperation.CALCULATION_OVER_COMBINED]
     assert end.plan is None
     assert [said["could_be_planned"] for said in end.asks] == [True, True, False]
-    assert end.asks[2] | {"reason": gap.reason} == end.asks[2]
+    told = {"reason": gap.why, "for_next_brief": gap.reason}
+    assert end.asks[2] | told == end.asks[2]
 
 
 @pytest.mark.parametrize(
@@ -186,3 +196,43 @@ def test_a_repair_reaches_the_model_whole_after_a_long_reason(
     assert len(found["say"]) <= SAY_CHARS
     assert found["say"].endswith(remedy)
     assert found["step"] == "share"
+
+
+_LONG = "K" * 20_000
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        from_draft(Problem(_LONG, _LONG, "unknown_step", f"no step {_LONG!r}: name a step")),
+        translation_problems(
+            {
+                "outcome": "invalid_input",
+                "kind": "requirement_needs_repair",
+                "requirement_id": "read",
+                "reason": _LONG,
+            }
+        )[0],
+        admission_problems(
+            {"code": "invalid_plan", "message": f"Invalid plan data: {_LONG}: name a step"}, {}
+        )[0],
+    ],
+    ids=["draft", "translation", "admission"],
+)
+def test_a_name_the_model_wrote_is_repeated_within_a_bound(found: dict[str, Any]) -> None:
+    """However long a name a refusal quotes, the problem and the reason kept for the ask stay
+    short, and the text still ends with what to change."""
+    assert len(json.dumps(found)) < 3_000
+    assert found["say"].endswith(("name a step", "reads."))
+
+
+async def test_an_ask_declined_in_the_planners_own_words_claims_no_cause() -> None:
+    draft = Draft(declined=(Declined(ask=0, why=_LONG),))
+
+    async def admit(*_: Any) -> dict[str, Any]:
+        raise AssertionError("a declined ask is not judged")
+
+    [outcome] = await ask_outcomes([SentDraft(draft)], {ASKS_STATE_KEY: ["the ask"]}, admit)
+
+    assert outcome.code == DECLINED
+    assert outcome.why not in DECLINE_REASONS.values() and _LONG[:80] not in str(outcome.said())

@@ -479,7 +479,8 @@ _DROPPED = "The user's amendment removed this ask from the plan; nothing compute
 # What every hand-back of a plan the user agreed to have without some asks tells the agent.
 _LEFT_OUT_OPENING = (
     "The user agreed to go on without the asks in asks_left_out. Open the reply with what "
-    "was not answered and why, as each entry's reason says."
+    "was not answered and why, as each entry's reason says, and leave out any that this plan's "
+    "asks or amendments now answer."
 )
 
 

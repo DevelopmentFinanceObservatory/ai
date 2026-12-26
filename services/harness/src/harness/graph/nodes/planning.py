@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from harness.agents.host import switch_outcome
 from harness.agents.host.events import GraphEvent, PlannerStarted
+from harness.agents.planner.offer import left_out_words
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.graph.interfaces import PlannerModel
@@ -129,8 +130,8 @@ async def _draft(
     The first draft after `plan_done` gave the plan call back carries the
     note it left (`ORCHESTRATOR_RETRY_NOTE_KEY`) as `refusal_note`, naming the
     step the approved plan stopped at, after `UNREADABLE_PLAN_NOTE` where both
-    apply. A `note` the planner gives with its plan, as what the user agreed to
-    leave out, goes before it.
+    apply. A `note` the planner gives with its plan goes before it, and so does what
+    the user agreed to go on without (`ORCHESTRATOR_LEFT_ASKS_SLOT`).
 
     A first draft's plan also carries `"new_plan": True`, which starts a new
     plan card lineage in the turn. A re-offer of the plan on record does not
@@ -299,6 +300,8 @@ async def _draft(
     notes = [STALE_WHOLE_NOTE if stale_whole else UNREADABLE_PLAN_NOTE] if unreadable else []
     if note := drafted.get("note"):
         notes.append(str(note))
+    if left := ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state):
+        notes.append(left_out_words(left))
     if is_first_draft and (retry := ORCHESTRATOR_RETRY_NOTE_SLOT.read(ctx.state)):
         # `plan_done` gave the plan call back after an approved plan stopped.
         # The card says which step stopped and why it needs approving again.
