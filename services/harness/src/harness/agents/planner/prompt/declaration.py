@@ -79,7 +79,7 @@ _LEFT_OUT: dict[str, Any] = {
         "name": {"type": "string"},
         "role": _text("Its side, as donor or sector."),
     },
-    "required": ["name"],
+    "required": ["name", "role"],
 }
 
 _UNIT: dict[str, Any] = {

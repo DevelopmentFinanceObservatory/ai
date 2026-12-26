@@ -3636,7 +3636,7 @@ def test_a_sum_without_members_says_who_it_leaves_out_after_its_list() -> None:
     [said] = [line for line in digest.splitlines() if line.startswith("The sum leaves out ")]
     assert "groups/OECD.DAC" in said
     assert "current members" in said
-    assert "Core contributions" in said
+    assert "ontributions" not in said
 
 
 def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> None:

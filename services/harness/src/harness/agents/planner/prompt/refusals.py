@@ -35,10 +35,12 @@ lists, and an invalid plan's message. `WORDS` holds an entry for every
 `harness.pipeline.translation.referral.ReferralKind`
 outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
 
-A problem's `say` ends with what to change, which is never cut: what comes before it is
-shortened to keep the whole within `SAY_CHARS` (`problem`). Under `CAUSE` a problem keeps
-why alone, for the record of an ask that could not be planned
-(`harness.agents.planner.asks`); the model does not read it.
+A problem's `say` ends with what to change: what comes before it is shortened to keep
+the whole within `SAY_CHARS`. What to change can quote names the model wrote, of any
+length, so past `REMEDY_CHARS`, longer than the server's own words run, its middle is
+cut. `problem` sets every bound. Under `CAUSE` a problem keeps why alone, for the record
+of an ask that could not be planned (`harness.agents.planner.asks`); the model does not
+read it.
 """
 
 from __future__ import annotations
@@ -68,9 +70,18 @@ from harness.plan.texts import ASK_USER_NAME
 
 # The longest a problem's `say` runs, save where what to change is itself longer.
 SAY_CHARS = 300
+# The longest what to change, or why alone, runs: past it the text quotes a name of the
+# model's too long to repeat.
+REMEDY_CHARS = 1_000
+# The longest step id or field path a problem names. A step id longer than
+# `harness.plan.terms.records.MAX_IDENTIFIER_CHARS` is refused in any case.
+_NAME_CHARS = 200
 # The key a problem keeps why alone under, which no answer to the model holds
 # (`harness.agents.planner.carried.problems_answer`).
 CAUSE = "cause"
+# The key a problem keeps the refusal under as the user reads it, a clause naming no step,
+# code or field; no answer to the model holds it either.
+USER_WHY = "user_why"
 
 # The translation kinds whose text keeps its own shape (`translation_problems`).
 KEPT_KINDS: frozenset[str] = frozenset(
@@ -89,6 +100,9 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SHARE_AXIS_REQUIRED: (
         "share_of divides a result holding several members by a total: use "
         "share_of_total over the side, or filter the result to one member first"
+    ),
+    CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
+        "divide by a total that holds the part, or use share_of with how=ratio"
     ),
     CompileIssueCode.SHARE_KEY_UNKNOWN: "share_of_total over a side both results hold",
     CompileIssueCode.RANK_AXIS_REQUIRED: "set top_n's by to the side it ranks",
@@ -149,7 +163,9 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.PLAN_NOT_DRAFT: _SERVER_SIDE,
     ProblemCode.WORKFLOW_MISSING: _SERVER_SIDE,
     ProblemCode.PLAN_REJECTED: _SERVER_SIDE,
-    ProblemCode.REFERRAL_PENDING: _SERVER_SIDE,
+    ProblemCode.REFERRAL_PENDING: (
+        f"What the last answer handed back is the user's to settle: call {ASK_USER_NAME} first."
+    ),
     ProblemCode.TRANSITION_REFUSED: _SERVER_SIDE,
     ProblemCode.APPROVAL_DECLINED: _SERVER_SIDE,
     ProblemCode.REQUIREMENT_UNKNOWN: "A step reads a step the program does not hold.",
@@ -297,7 +313,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
     ),
     ReferralKind.ENTITY_NAME_AMBIGUOUS: (
         f"A party's name fits several places. Name it as the question settles it, or "
-        f"call {ASK_USER_NAME} with the places as options."
+        f"call {ASK_USER_NAME} with the places as options, each with its spec_id."
     ),
     ReferralKind.NO_DATA: (
         "Search finds no data for this read. Read a listed reading, or decline the ask."
@@ -353,23 +369,33 @@ def problem(
     cause: str = "",
     asks: Sequence[int] = (),
 ) -> dict[str, Any]:
-    """One problem a `plan` call answers. `remedy`, what to change, ends its `say` whole:
-    `say` is shortened to keep the two within `SAY_CHARS`. `cause` is why alone, kept
-    under `CAUSE`, and `asks` the asks it is about, where the refusal names them."""
+    """One problem a `plan` call answers. `remedy`, what to change, ends its `say`, which is
+    shortened to keep the two within `SAY_CHARS`. `cause` is why alone, kept under `CAUSE`,
+    and `asks` the asks it is about, where the refusal names them. `remedy` and `cause` lose
+    their middle past `REMEDY_CHARS` (`_ends_kept`)."""
+    remedy = _ends_kept(remedy, REMEDY_CHARS)
     room = max(SAY_CHARS - (len(remedy) + 1 if remedy else 0), 0)
     found: dict[str, Any] = {
-        "step": step,
-        "field": field_name,
+        "step": truncate(step, _NAME_CHARS),
+        "field": truncate(field_name, _NAME_CHARS),
         "code": code,
         "say": " ".join(text for text in (truncate(say, room) if room else "", remedy) if text),
     }
     if fix:
         found["fix"] = fix
     if cause:
-        found[CAUSE] = cause
+        found[CAUSE] = _ends_kept(cause, REMEDY_CHARS)
     if asks:
         found["asks"] = list(asks)
     return found
+
+
+def _ends_kept(text: str, cap: int) -> str:
+    """`text` within `cap` characters: past it, its start and its end around an ellipsis."""
+    if len(text) <= cap:
+        return text
+    kept = (cap - 1) // 2
+    return f"{text[:kept]}…{text[-kept:]}"
 
 
 def draft_step(requirement_id: str, ids: Sequence[str]) -> str:
@@ -862,7 +888,10 @@ def translation_problems(
         candidates = [
             {
                 "name": _mapping(reading.get("entity")).get("name"),
-                "could_be": [c["label"] for c in reading.get("candidates") or ()],
+                "could_be": [
+                    {"spec_id": c["pick"], "label": c["label"]}
+                    for c in reading.get("candidates") or ()
+                ],
             }
             for reading in translation.get("ambiguous_entities") or ()
         ]
@@ -879,9 +908,11 @@ def tool_problem(answer: Mapping[str, Any]) -> dict[str, Any]:
 __all__ = [
     "CAUSE",
     "KEPT_KINDS",
+    "REMEDY_CHARS",
     "SAY_CHARS",
     "UNMAPPED",
     "UNMAPPED_REPAIR",
+    "USER_WHY",
     "WORDS",
     "admission_problems",
     "draft_step",

@@ -69,6 +69,28 @@ class ResolvedEntity(StrictModel):
     label: str = Field(min_length=1)
 
 
+class LeftOutNode(StrictModel):
+    """The graph node of a member a sum leaves out, `name` on the side `role`
+    (`harness.plan.terms.records.LeftOut`).
+
+    `ref` is `None` where the graph ties the name to no one node, and `near` then lists the
+    names it holds that are close. A `group` stands for its current `members`, empty where
+    the graph lists none.
+    """
+
+    name: str
+    role: str
+    ref: str | None = None
+    group: bool = False
+    members: tuple[str, ...] = ()
+    near: tuple[str, ...] = ()
+
+    @property
+    def parties(self) -> frozenset[str]:
+        """The node and, for a group, its members."""
+        return frozenset({*self.members, *([] if self.ref is None else [self.ref])})
+
+
 class ResolvedGroup(StrictModel):
     """A named set a source binds on one role column, read whole or as its members.
 
@@ -364,9 +386,10 @@ class SelectedSource(StrictModel):
     (`harness.pipeline.translation.discovery.definitions.resolve_entity_refs`), so "United States"
     finds the entity labelled "United States of America" by ref
     (`harness.pipeline.evidence.entities.named_members`). Empty until that resolve runs, and
-    for a source whose names all match by label. It holds too the ref of each
-    party, group or sector a sum over the source leaves out
-    (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+    for a source whose names all match by label.
+
+    `left_out_nodes` holds the graph node of each party, group or sector a sum over the
+    source leaves out (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
 
     `bound_refs` holds one `BoundEntity` for each entity row of the search
     part that Search bound refs for, in row order (the part's
@@ -455,11 +478,10 @@ class SelectedSource(StrictModel):
     entity_refs: Annotated[dict[str, str], HASHED_WHEN_SET] = Field(
         default_factory=dict, exclude_if=lambda refs: not refs
     )
-    # The names of `entity_refs`, case-folded, that a sum leaves out and the graph
-    # resolves to a group, whose current members stand for it in every year. Left out
+    # What each member a sum over the source leaves out is in the graph. Left out
     # of every dump while empty, so a source saved without it keeps its serialised form.
-    left_out_groups: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
-        default=(), exclude_if=lambda names: not names
+    left_out_nodes: Annotated[tuple[LeftOutNode, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda nodes: not nodes
     )
     # Left out of every dump while empty, so a source saved without it keeps
     # its serialised form.

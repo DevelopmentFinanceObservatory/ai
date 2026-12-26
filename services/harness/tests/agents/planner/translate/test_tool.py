@@ -361,8 +361,18 @@ async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_
     [said] = translation_problems(cast("dict[str, Any]", answer["referral"]), (total.id,))
     assert (said["step"], said["code"]) == (total.id, "entity_name_ambiguous")
     assert said["fix"] == [
-        {"name": "World Bank", "could_be": ["World Bank IBRD", "World Bank IDA"]}
+        {
+            "name": "World Bank",
+            "could_be": [
+                {
+                    "spec_id": f"{total.id}|donor|World Bank|org/{code}",
+                    "label": f"World Bank {code}",
+                }
+                for code in ("IBRD", "IDA")
+            ],
+        }
     ]
+    assert "ask" in said["say"]
 
 
 async def test_a_definite_sources_describe_definition_reaches_the_workflow(

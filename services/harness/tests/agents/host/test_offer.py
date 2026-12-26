@@ -4,22 +4,27 @@ without a plan (`harness.agents.planner.offer`)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from evals.planner_entry import recordings
+from data_mcp.upstream import resolution
+from evals.planner_entry import entry, recordings
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.offer import (
     GO_ON,
     OFFER_SLOT,
     STALE_NOTE,
     STOP,
+    left_out_words,
 )
 from harness.graph.nodes.plan_done import plan_done_node
 from harness.graph.nodes.planning import plan_start
 from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import AggregateRequirement
 from harness.plan.state.plan_slots import ASKS_SLOT
 from harness.studio.translate.questions import planner_question
+from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import Next, Pause
 from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 
@@ -36,7 +41,7 @@ _ASKS = [_TOTAL, _GAP, _CHANGE]
 _WHY = "the system cannot calculate further on a comparison or a combined table"
 
 
-def _steps(*, total: int | None = 0, gap: int = 1, change: int | None = 2) -> dict[str, Any]:
+def _steps(*, total: int | None = 0, gap: int | None = 1, change: int | None = 2) -> dict[str, Any]:
     """A program of a total, the change of a gap, which nothing computes, and the change of
     the total, each marked with the ask it answers."""
     [spec] = {
@@ -55,10 +60,16 @@ def _steps(*, total: int | None = 0, gap: int = 1, change: int | None = 2) -> di
             {"id": "total", "op": "aggregate", "of": "oda", **ask(total)},
             {"id": "peak", "op": "aggregate", "of": "oda", "how": "max"},
             {"id": "gap", "op": "compare", "of": "total", "with": "peak"},
-            {"id": "gap_change", "of": "gap", **over, "ask": [gap]},
+            {"id": "gap_change", "of": "gap", **over, **ask(gap)},
             {"id": "change", "of": "total", **over, **ask(change)},
         ]
     }
+
+
+def _sound() -> dict[str, Any]:
+    """The program for the total and its change alone."""
+    steps = _steps(change=1)["steps"]
+    return {"steps": [step for step in steps if step["id"] in ("oda", "total", "change")]}
 
 
 async def _turn(*programs: dict[str, Any], asks: list[str] = _ASKS) -> _Turn:
@@ -83,6 +94,7 @@ async def _offered() -> tuple[_Turn, Pause]:
 
 
 async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> None:
+    """Every later version of the card says what was left out too."""
     turn, paused = await _offered()
 
     question = planner_question(paused.payload)
@@ -104,7 +116,30 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     done_node = plan_done_node(executor=None, run_ledger=None)  # ty: ignore[invalid-argument-type]
     handed = await done_node.run(turn.ctx, {})
     assert isinstance(handed, Next)
-    assert handed.output["body"]["asks_left_out"] == [{"ask": _GAP, "reason": _WHY}]
+    assert handed.output["body"]["asks_left_out"] == [
+        {"ask": _GAP, "reason": _WHY, "could_be_planned": False}
+    ]
+
+    await turn.script([[("plan", _sound())]])
+    amended = await turn.run(
+        {"plan": plan.model_dump(mode="json"), "answer": {"amendment": "Start it in 2018."}}
+    )
+    assert isinstance(amended, Next) and amended.label == "ok"
+    assert amended.output["version"] == 2
+    assert amended.output["refusal_note"] == done.output["refusal_note"]
+
+
+async def test_a_part_that_answers_every_ask_is_the_plan_with_no_question() -> None:
+    """The step nothing computes serves no ask, so nothing is left out."""
+    asks = [_TOTAL, _CHANGE]
+    turn = await _turn(*[_steps(gap=None, change=1)] * minimal_agent.MAX_PLAN_CALLS, asks=asks)
+
+    done = await turn.run()
+
+    assert isinstance(done, Next) and done.label == "ok"
+    assert Plan.model_validate_json(turn.state["plan"]).asks == tuple(asks)
+    assert "refusal_note" not in done.output
+    assert OFFER_SLOT.read(turn.state) is None
 
 
 @pytest.mark.parametrize("answer", [_pick(STOP), {}], ids=["no", "unanswered"])
@@ -116,6 +151,8 @@ async def test_any_other_answer_ends_on_the_refusal_and_offers_no_more(
     done = await turn.resume({}, answer)
 
     assert isinstance(done, Next) and done.label == "refused"
+    # The plan call is not given back, so no later plan holds what they declined.
+    assert done.output["final"] is True
     assert [said["could_be_planned"] for said in done.output["asks_planned"]] == [True, False, True]
     assert not turn.state.get("plan")
     assert list(ASKS_SLOT.read(turn.state)) == _ASKS
@@ -158,19 +195,26 @@ async def test_the_draft_that_settles_most_asks_is_offered() -> None:
     assert held is not None and held["asks"] == [0, 2]
 
 
-@pytest.mark.parametrize("entry", ["amendment", "none-sound"])
+@pytest.mark.parametrize("entry", ["amendment", "none-sound", "no-time-left"])
 async def test_no_offer_is_made(entry: str) -> None:
     amending = entry == "amendment"
-    asks = _ASKS if amending else [_GAP]
-    program = _steps() if amending else _steps(total=None, gap=0, change=None)
+    asks = [_GAP] if entry == "none-sound" else _ASKS
+    program = _steps(total=None, gap=0, change=None) if entry == "none-sound" else _steps()
     turn = await _turn(*[program] * minimal_agent.MAX_PLAN_CALLS, asks=asks)
     node_input = {"plan": {}, "answer": {"amendment": "Add the gap."}} if amending else {}
 
-    done = await turn.run(node_input)
+    # The last draft takes the last model call the turn allows.
+    calls = minimal_agent.MAX_PLAN_CALLS if entry == "no-time-left" else 10
+    budget = TurnBudget(model_time_s=90, model_calls_max=calls, wall_s=600, first_chunk_s=12)
+    token = current_turn_budget.set(budget)
+    try:
+        done = await turn.run(node_input)
+    finally:
+        current_turn_budget.reset(token)
 
     assert isinstance(done, Next) and done.label == "refused"
     assert OFFER_SLOT.read(turn.state) is None
-    if not amending:
+    if entry == "none-sound":
         [said] = done.output["asks_planned"]
         assert not said["could_be_planned"] and said["reason"]
 
@@ -207,12 +251,27 @@ async def test_a_part_that_no_longer_compiles_after_a_yes_ends_refused_naming_it
     assert list(ASKS_SLOT.read(turn.state)) == _ASKS
 
 
-async def test_an_ask_that_does_not_compile_is_left_out_of_the_offer() -> None:
-    """The change of the total fails in translation before the question is put, so the total
-    alone is offered."""
-    turn = await _turn(*[_steps()] * minimal_agent.MAX_PLAN_CALLS)
+async def _over_budget(call: Any) -> dict[str, object]:
+    """A referral about the whole plan, which names no requirement."""
+    del call
+    kind = "discovery_budget_exhausted"
+    return {"outcome": "invalid_input", "kind": kind, "reason": "too many reads"}
+
+
+@pytest.mark.parametrize(
+    ("refuse", "why"),
+    [
+        (_refusing("change"), "the figures being compared"),
+        (_over_budget, "the request asks for more data at once than one plan can look up"),
+    ],
+    ids=["names-its-step", "names-no-step"],
+)
+async def test_an_ask_that_does_not_compile_is_left_out_of_the_offer(refuse: Any, why: str) -> None:
+    """The change of the total fails in translation, in a draft that admission takes whole, so
+    the total alone is offered."""
+    turn = await _turn(*[_sound()] * minimal_agent.MAX_PLAN_CALLS, asks=[_TOTAL, _CHANGE])
     assert turn.adapter is not None
-    translate, refuse = turn.adapter._translate, _refusing("change")
+    translate = turn.adapter._translate
 
     async def translating(call: Any) -> dict[str, object]:
         plan = json.loads(call.state["planner:plan"])
@@ -224,5 +283,124 @@ async def test_an_ask_that_does_not_compile_is_left_out_of_the_offer() -> None:
     paused = await turn.run()
 
     assert isinstance(paused, Pause)
-    assert f'"{_CHANGE}" cannot be planned: the figures being compared' in paused.message
+    assert f'"{_CHANGE}" cannot be planned: {why}' in paused.message
     assert paused.message.endswith(f'Go on with "{_TOTAL}" only?')
+
+
+_NAMED = "Northland"
+_WITHOUT = f"The total each year without {_NAMED}"
+
+
+@pytest.fixture
+def _several_northlands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The graph finds two donors under `_NAMED`."""
+    resolve = entry.TranslationCalls.resolve_entities
+    found = resolution.Ambiguous(
+        candidates=[
+            resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type="country")
+            for dcid, name in (("country/FRA", "North Land"), ("country/GBR", "Northern Land"))
+        ]
+    )
+
+    async def resolving(self: Any, scope: Mapping[str, Sequence[str]]) -> dict[str, Any]:
+        known = {role: [n for n in names if n != _NAMED] for role, names in scope.items()}
+        answered = await resolve(self, known)
+        return {
+            role: answered[role] | ({_NAMED: found} if _NAMED in names else {})
+            for role, names in scope.items()
+        }
+
+    monkeypatch.setattr(entry.TranslationCalls, "resolve_entities", resolving)
+
+
+def _without_named() -> dict[str, Any]:
+    """`_steps`, its total leaving out `_NAMED`."""
+    program = _steps()
+    for step in program["steps"]:
+        if step["id"] == "total":
+            step["without"] = [{"name": _NAMED, "role": "donor"}]
+    return program
+
+
+@pytest.mark.usefixtures("_several_northlands")
+async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_the_plan() -> None:
+    asks = [_WITHOUT, _GAP, _CHANGE]
+    programs = [_without_named()] * minimal_agent.MAX_PLAN_CALLS
+    turn = await _turn(*programs, asks=asks)
+
+    first = await turn.run()
+
+    assert isinstance(first, Pause)
+    asked = planner_question(first.payload)
+    assert _NAMED in asked.question and "cannot be planned" not in asked.question
+    picks = [option.id for option in asked.options or ()]
+    assert [str(pick).split("|")[-1] for pick in picks] == ["country/FRA", "country/GBR"]
+
+    await turn.script([[("plan", program)] for program in programs])
+    second = await turn.resume({}, _pick(str(picks[1])))
+
+    assert isinstance(second, Pause)
+    offered = planner_question(second.payload)
+    assert [option.id for option in offered.options or ()] == [GO_ON, STOP]
+    assert offered.question.endswith(f'Go on with "{_WITHOUT}" and "{_CHANGE}" only?')
+
+    done = await turn.resume({}, _pick(GO_ON))
+
+    assert isinstance(done, Next) and done.label == "ok"
+    assert len(turn.model.requests) == minimal_agent.MAX_PLAN_CALLS
+    plan = Plan.model_validate_json(turn.state["plan"])
+    [left_out] = [
+        one
+        for step in plan.evidence_requirements
+        if isinstance(step, AggregateRequirement)
+        for one in step.without
+    ]
+    assert (left_out.name, left_out.dcid) == (_NAMED, "country/GBR")
+
+
+@pytest.mark.usefixtures("_several_northlands")
+async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft() -> None:
+    """The planner asks which donor is meant itself, and its next draft, which states the
+    name alone, compiles on the pick."""
+    program = _without_named()
+    program["steps"] = [step for step in program["steps"] if step["id"] in ("oda", "total")]
+    turn = await _turn(program, asks=[_WITHOUT])
+    options = [
+        {"spec_id": f"total|donor|{_NAMED}|{ref}", "label": ref}
+        for ref in ("country/FRA", "country/GBR")
+    ]
+    question = {"questions": [{"question": "Which one?", "options": options}]}
+    await turn.script([[("plan", program)], [("ask_user", question)]])
+    assert isinstance(await turn.run(), Pause)
+
+    await turn.script([[("plan", program)]])
+    done = await turn.resume({}, _pick(options[1]["spec_id"]))
+
+    assert isinstance(done, Next) and done.label == "ok"
+    assert '"country/GBR"' in turn.state["plan"]
+
+
+@pytest.mark.usefixtures("_several_northlands")
+async def test_a_name_the_user_does_not_pick_a_node_for_is_asked_once() -> None:
+    programs = [_without_named()] * minimal_agent.MAX_PLAN_CALLS
+    turn = await _turn(*programs, asks=[_WITHOUT, _GAP, _CHANGE])
+    assert isinstance(await turn.run(), Pause)
+    await turn.script([[("plan", program)] for program in programs])
+
+    done = await turn.resume({}, {"answers": {"q1": {"kind": "text", "text": "Neither"}}})
+
+    assert isinstance(done, Next) and done.label == "refused"
+    assert not any(said["could_be_planned"] for said in done.output["asks_planned"])
+
+
+def test_asks_left_out_for_one_reason_share_a_sentence_and_a_sound_one_is_not_said_to_fail() -> (
+    None
+):
+    failed = [{"ask": ask, "reason": "why", "could_be_planned": False} for ask in "ABC"]
+    apart = [{"ask": "D", "reason": "apart", "could_be_planned": True}]
+
+    said = left_out_words([*failed[:1], *apart, *failed[1:]])
+
+    first, second = said.split(". ")
+    assert first == '"A", "B", and "C" cannot be planned: why'
+    assert second.startswith('"D" is not in this plan') and "cannot" not in second

@@ -16,13 +16,16 @@ from harness.agents.planner.draft.lower_ops import (
     derived_breakdown,
     free_id,
     input_id,
+    leaves_sector_out,
     left_out,
+    lists_sectors,
     lower_change_over,
     lower_filter,
     lower_top_n,
     one_span,
     one_span_when_collapsed,
     open_upstream,
+    own_read,
     quotient_keys,
     requirement_inputs,
     same_years,
@@ -416,25 +419,21 @@ def _lower_step(state: Lowering, step: Step) -> None:
 def _lower_aggregate(state: Lowering, step: Step) -> None:
     assert step.of is not None
     collapses = collapses_years(state, step)
+    apart = leaves_sector_out(step) and lists_sectors(state, step)
+    without = left_out(state, step)
     add(
         state,
         step,
         {
             "kind": "aggregate",
-            "input_id": input_id(state, step.of),
+            "input_id": own_read(state, step) if apart else input_id(state, step.of),
             "reduction": step.how or "sum",
             "group_by": _group_by(state, step, collapses=collapses),
-            **_without(state, step),
+            **({"without": without} if without else {}),
         },
     )
     if collapses:
         one_span(state, step.id)
-
-
-def _without(state: Lowering, step: Step) -> dict[str, Any]:
-    """The `without` field of aggregate `step`'s requirement; none where it leaves nothing out."""
-    stated = left_out(state, step)
-    return {"without": stated} if stated else {}
 
 
 def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
@@ -521,16 +520,16 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
         return
     total = free_id(state, f"{step.id}_total")
     if stated is not None:
-        assert step.of is not None
+        yearly = next(r for r in state.requirements if r["id"] == step.id)
         add(
             state,
             step,
             {
                 "kind": "aggregate",
-                "input_id": input_id(state, step.of),
+                "input_id": yearly["input_id"],
                 "reduction": stated,
                 "group_by": _group_by(state, step, collapses=True),
-                **_without(state, step),
+                **({"without": yearly["without"]} if "without" in yearly else {}),
             },
             id_=total,
         )
@@ -946,7 +945,8 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
     """The parties the rows of lowered requirement `requirement_id` hold one by one, by
     the role a read names them in, a group with whether it is read by member: a read's
     own, less those a filter leaves out, kept through an aggregate summing by `entity`.
-    An aggregate without `entity` sums them into one figure, an average or peak is no
+    An aggregate sums away each side it leaves a member out of, and one without `entity`
+    sums them all into one figure, an average or peak is no
     part or whole of a share, and any other step holds none here."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
     if requirement is None:
@@ -961,7 +961,13 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
         case "aggregate" if (
             "entity" in requirement["group_by"] and requirement["reduction"] == "sum"
         ):
-            return _named_parties(state, requirement["input_id"])
+            held = _named_parties(state, requirement["input_id"])
+            gone = [one["role"] for one in requirement.get("without") or ()]
+            return {
+                role: parties
+                for role, parties in held.items()
+                if not any(on_side(role, side) for side in gone)
+            }
         case "filter":
             held = _named_parties(state, requirement["input_id"])
             for predicate in requirement["predicates"]:

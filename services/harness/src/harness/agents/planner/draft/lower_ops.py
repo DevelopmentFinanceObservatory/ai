@@ -24,11 +24,13 @@ from harness.agents.planner.draft.model import (
     Problem,
     Readings,
     Step,
+    Without,
     inputs,
     threshold_value,
 )
 from harness.pipeline.results import ProblemCode
 from harness.plan.terms.parties import COUNTRY, across_party, same_party
+from harness.plan.terms.records import EntityKey
 
 
 @dataclass
@@ -125,6 +127,10 @@ class Site:
     steps: tuple[str, ...]
 
 
+# The steps whose result is rows of what they read, on the sides those rows are on.
+_KEEPS_ROWS = frozenset({Op.FILTER, Op.TOP_N, Op.CHANGE_OVER})
+
+
 def add(state: Lowering, step: Step, body: dict[str, Any], *, id_: str | None = None) -> None:
     step_id = id_ or step.id
     state.requirements.append({"kind": body.pop("kind"), "id": step_id, **body})
@@ -140,37 +146,103 @@ def derived_breakdown(state: Lowering, read: Step) -> str | None:
     a step over it groups, ranks or takes shares by sector."""
     if SECTOR in read.across:
         return SECTOR
-    for consumer in state.consumers.get(read.id, ()):
-        if consumer.op in (Op.AGGREGATE, Op.TOP_N) and consumer.by == SECTOR:
-            return SECTOR
-        if any(_left_out_side(state, consumer, one) == SECTOR for one in consumer.without):
-            return SECTOR
-        if consumer.op is Op.SHARE_OF_TOTAL and consumer.over == SECTOR:
-            return SECTOR
+    if any(_groups_by_sector(consumer) for consumer in state.consumers.get(read.id, ())):
+        return SECTOR
+    if any(leaves_sector_out(reader) for reader in row_readers(state, read.id)):
+        return SECTOR
     return None
+
+
+def _groups_by_sector(step: Step) -> bool:
+    """Whether `step` groups, ranks or takes shares by sector."""
+    return (step.op in (Op.AGGREGATE, Op.TOP_N) and step.by == SECTOR) or (
+        step.op is Op.SHARE_OF_TOTAL and step.over == SECTOR
+    )
+
+
+def leaves_sector_out(step: Step) -> bool:
+    """Whether `step` is a sum that leaves a sector out."""
+    return any(one.role == SECTOR for one in step.without)
+
+
+def row_readers(state: Lowering, step_id: str) -> list[Step]:
+    """The steps that read the rows of `step_id`, straight or through a filter, a ranking or
+    a change, which keep them."""
+    found: list[Step] = []
+    for consumer in state.consumers.get(step_id, ()):
+        found.append(consumer)
+        if consumer.op in _KEEPS_ROWS:
+            found += row_readers(state, consumer.id)
+    return found
+
+
+def lists_sectors(state: Lowering, step: Step) -> bool:
+    """Whether another step than the sum `step` reads by sector the rows `step` adds up: one
+    that groups by it, or a read by sector that answers an ask."""
+    return any(
+        (SECTOR in read.across and bool(read.ask))
+        or any(
+            reader.id != step.id and _groups_by_sector(reader)
+            for reader in row_readers(state, read.id)
+        )
+        for read in state.reads_of(step.id)
+    )
+
+
+def own_read(state: Lowering, step: Step) -> str:
+    """The requirement the sum `step` adds up, read for it alone: a copy of the read under
+    it and of each filter between them. A sum that leaves out a sector reads its sectors at
+    the level that sector has a row on (`harness.pipeline.compilation.shapes.breakdown_level`),
+    and a list by sector over the same read would take that level too. The requirement as it
+    is where another step is between them."""
+    assert step.of is not None
+    lowered = {requirement["id"]: requirement for requirement in state.requirements}
+    shared = input_id(state, step.of)
+    chain = [lowered.get(shared)]
+    while (last := chain[-1]) is not None and last["kind"] == "filter":
+        chain.append(lowered.get(last["input_id"]))
+    if last is None or last["kind"] != "dataset":
+        return shared
+    copy = ""
+    for requirement in reversed(chain):
+        assert requirement is not None
+        held = {**requirement, "id": free_id(state, f"{step.id}_{requirement['id']}")}
+        if "input_id" in requirement:
+            held["input_id"] = copy
+        copy = held["id"]
+        state.requirements.append(held)
+        _hold_alike(state.periods, requirement["id"], copy)
+        _hold_alike(state.latest, requirement["id"], copy)
+        _hold_alike(state.parties, requirement["id"], copy)
+        _hold_alike(state.across, requirement["id"], copy)
+        if requirement["id"] in state.open_reads:
+            state.open_reads.add(copy)
+    return copy
+
+
+def _hold_alike[T](facts: dict[str, T], held: str, copy: str) -> None:
+    """Give `copy` what `facts` holds of `held`, where it holds anything."""
+    if held in facts:
+        facts[copy] = facts[held]
 
 
 def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
     """The members aggregate `step` leaves out, as its requirement states them: each with
-    the side it is on (`_left_out_side`). A member on a side the rows `step` reads do not
-    hold member by member is a `side_not_by_member` problem, one whose side the draft does
-    not settle `field_missing`, and one on the side `step` totals by `bad_value`."""
+    the side it is on (`_left_out_side`) and the node the user picked for it
+    (`Readings.nodes`). A member on a side the rows `step` reads do not hold member by
+    member is a `side_not_by_member` problem, and one on the side `step` totals by
+    `bad_value`."""
     if not step.without:
         return []
     assert step.of is not None
     held = _sides_by_member(state, step.of)
-    parties = sorted(held - {SECTOR})
     stated: list[dict[str, Any]] = []
     for one in step.without:
-        side = _left_out_side(state, step, one)
-        if side is None and len(parties) > 1:
-            code = "field_missing"
-            say = f"state the side {one.name} is on, as its role: {', '.join(parties)}"
-        elif side not in held:
+        side = _left_out_side(held, one)
+        if side not in held:
             code = "side_not_by_member"
-            each = f"each {side}" if side is not None else "the members of any side"
             say = (
-                f"{step.of} does not hold {each} apart, so no total of it can leave out "
+                f"{step.of} does not hold each {side} apart, so no total of it can leave out "
                 f"{one.name}: read that side member by member, with a reading open on it or "
                 "a measure read across it; a sector takes role sector"
             )
@@ -178,30 +250,17 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
             code = "bad_value"
             say = f"{step.id} totals by {step.by}: leave {one.name} out of a sum over that side"
         else:
-            stated.append({"name": one.name, "role": side})
+            node = state.readings.nodes.get(EntityKey(name=one.name, role=side))
+            stated.append({"name": one.name, "role": side, **({"dcid": node} if node else {})})
             continue
         state.problems.append(Problem(step.id, "without", code, say))
     return stated
 
 
-def _left_out_side(state: Lowering, step: Step, one: Party) -> str | None:
-    """The side `one`, a member aggregate `step` leaves out, is on: the side its role
-    names, in the words of the rows read where they hold it; `sector` for a sector a
-    reading lists; else the one party side held member by member. `None` where the draft
-    settles none."""
-    assert step.of is not None
-    held = sorted(_sides_by_member(state, step.of))
-    if one.role is not None:
-        return next((side for side in held if _one_side(side, one.role)), one.role)
-    listed = {
-        label.casefold()
-        for read in state.reads_of(step.of)
-        for label in _sectors_listed(state, read)
-    }
-    if SECTOR in held and one.name.casefold() in listed:
-        return SECTOR
-    parties = [side for side in held if side != SECTOR]
-    return parties[0] if len(parties) == 1 else None
+def _left_out_side(held: Iterable[str], one: Without) -> str:
+    """The side `one`, a member a sum leaves out, is on, in the words of `held`, the sides
+    the sum reads member by member, where one of them is that side."""
+    return next((side for side in sorted(held) if _one_side(side, one.role)), one.role)
 
 
 def _one_side(side: str, word: str) -> bool:
@@ -217,12 +276,14 @@ def _one_side(side: str, word: str) -> bool:
 def _sides_by_member(state: Lowering, step_id: str) -> set[str]:
     """The sides the rows of draft step `step_id` hold member by member. A read holds those
     it reads across, those it names a group's members or several parties on, and sector
-    where it can be broken down by it; a filter, a ranking and a change keep them, an
-    aggregate keeps the side it totals by, and any other step holds none."""
+    where it can be broken down by it; a filter and a change keep them, a ranking keeps
+    the side it ranks, an aggregate the side it totals by, and any other step holds none."""
     step = state.steps[step_id]
-    if step.op in (Op.FILTER, Op.TOP_N, Op.CHANGE_OVER):
+    if step.op in _KEEPS_ROWS:
         assert step.of is not None
-        return _sides_by_member(state, step.of)
+        held = _sides_by_member(state, step.of)
+        ranked = step.by if step.op is Op.TOP_N else None
+        return {side for side in held if ranked is None or _one_side(side, ranked)}
     if step.op is not Op.READ:
         return {step.by} if step.op is Op.AGGREGATE and step.by is not None else set()
     reading = state.readings.readings.get(step.spec) if step.spec is not None else None

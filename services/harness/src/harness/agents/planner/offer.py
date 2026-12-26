@@ -3,7 +3,10 @@ sound: whether to go on with those, leaving the rest out.
 
 The part offered is that of one draft (`harness.agents.planner.asks.soundest`), compiled on a
 copy of the turn's state before the question is put (`offered`), so a part that translation
-refuses is not offered. The server holds the draft in the state under the question's call id
+refuses is not offered; a part that compiles and answers every ask is the entry's plan, with no
+question. Where the part is refused on a name that fits several nodes, the user is asked which
+one they mean first (`NameQuestion`), and the offer follows the draft their pick settles. The
+server holds the draft in the state under the question's call id
 (`Offer`), and a pick of `GO_ON` compiles it again as any plan is, with no model call.
 
 An offer holds while the draft lowers to the proposal it lowered to when it was made, for the
@@ -17,7 +20,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from common.canonical import canonical_digest
 from common.reading.lists import joined
@@ -25,7 +28,13 @@ from common.reading.lists import joined
 from harness.agents.planner.asks import AskOutcome, asked_part, narrowed, user_why
 from harness.agents.planner.carried import mapping, proposal_arguments
 from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.model import Draft, DraftError, Readings, asks_served
+from harness.agents.planner.draft.model import (
+    Draft,
+    DraftError,
+    Readings,
+    asks_served,
+    session_steps,
+)
 from harness.agents.planner.draft.program import drop_program, store_program
 from harness.agents.planner.prompt.refusals import (
     CAUSE,
@@ -33,6 +42,7 @@ from harness.agents.planner.prompt.refusals import (
     translation_problems,
 )
 from harness.pipeline.results import Outcome
+from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.text import truncate
 from harness.plan.state.held_plan import load_plan
@@ -44,6 +54,7 @@ from harness.plan.state.plan_slots import (
     PLANNED_SPECS_SLOT,
 )
 from harness.plan.state.slot import SessionState, Slot
+from harness.plan.terms.records import EntityKey, picked_entity
 
 # Admission, translation and compiling of `propose_plan` arguments on a state
 # (`harness.agents.planner.tools.propose_and_translate`).
@@ -62,7 +73,7 @@ OFFER_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(OFFER_STATE_KEY)
 # The longest the question and its options quote an ask.
 _ASK_CHARS = 120
 # Why an ask sound in another draft than the one offered is left out.
-_APART = "no one plan held it together with the rest"
+_APART = "it was planned only apart from the rest"
 # What the card, the question or the refusal of an entry that planned again opens with.
 STALE_NOTE = (
     "What the plan would have rested on changed after you were asked, so the question was "
@@ -82,10 +93,21 @@ class CompiledPart:
 
 @dataclass(frozen=True)
 class RefusedPart:
-    """A part that did not compile: what refused it, and what each ask it fails came to."""
+    """A part that did not compile: what refused it, and what each ask it fails came to:
+    those the refusal names (`named`), or every ask where it names none."""
 
     answer: Mapping[str, Any]
     failed: tuple[AskOutcome, ...]
+    named: bool
+
+
+class NameQuestion(NamedTuple):
+    """Which node a name means, put to the user before any offer: the arguments of the
+    question, as `harness.agents.planner.tools.hold_ask` takes them, and the `translation`
+    that referred the name."""
+
+    args: dict[str, Any]
+    translation: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -96,7 +118,7 @@ class Offer:
 
     draft: Draft
     asks: tuple[int, ...]
-    left: tuple[Mapping[str, str], ...]
+    left: tuple[Mapping[str, Any], ...]
     stamp: str
     refused: Mapping[str, Any]
     said: tuple[Mapping[str, Any], ...]
@@ -131,7 +153,7 @@ async def compiled_part(
     answer = await compile_(alone, arguments)
     plan, summary = load_plan(alone), mapping(answer.get("summary"))
     if plan is None or summary is None:
-        return RefusedPart(answer, _failed(answer, arguments, program, asks))
+        return _refused_part(answer, arguments, program, asks)
     drop_program(alone)
     with suppress(DraftError):
         if proposal_arguments(lower(program, Readings.from_state(alone))) == arguments:
@@ -153,11 +175,11 @@ def _program(draft: Draft, asks: Sequence[int]) -> Draft:
     )
 
 
-def _failed(
+def _refused_part(
     answer: Mapping[str, Any], arguments: Mapping[str, Any], program: Draft, asks: Sequence[int]
-) -> tuple[AskOutcome, ...]:
-    """What the refusal `answer` of the part `arguments` state makes of each of `asks` it is
-    about: those the step it names serves, every one where it names none."""
+) -> RefusedPart:
+    """What the refusal `answer` makes of the part of `asks` that `arguments` state. A refusal
+    is about the asks it names, or those the step it names serves."""
     ids = tuple(step.id for step in program.steps)
     serves = asks_served(program)
     translation = mapping(answer.get("translation")) or {}
@@ -167,18 +189,18 @@ def _failed(
         gate = mapping(answer.get("submission")) or answer
         problems = admission_problems(gate, arguments, ids, serves=serves)
     listed, why = sorted(asks), user_why(answer)
-    found: dict[int, AskOutcome] = {}
+
+    def failed(ask: int, found: Mapping[str, Any]) -> AskOutcome:
+        reason = str(found.get(CAUSE) or found["say"])
+        return AskOutcome(ask, code=found["code"], step=found["step"], reason=reason, why=why)
+
+    named: dict[int, AskOutcome] = {}
     for each in problems:
-        named = each.get("asks") or serves.get(each["step"]) or range(len(listed))
-        for ask in (listed[number] for number in named):
-            reason = str(each.get(CAUSE) or each["say"])
-            found.setdefault(
-                ask, AskOutcome(ask, code=each["code"], step=each["step"], reason=reason, why=why)
-            )
-    return tuple(found.values()) or tuple(
-        AskOutcome(ask, code=str(answer.get("code") or answer.get("outcome")), why=why)
-        for ask in listed
-    )
+        for number in each.get("asks") or serves.get(each["step"]) or ():
+            named.setdefault(listed[number], failed(listed[number], each))
+    if named:
+        return RefusedPart(answer, tuple(named.values()), named=True)
+    return RefusedPart(answer, tuple(failed(ask, problems[0]) for ask in listed), named=False)
 
 
 async def offered(
@@ -186,29 +208,68 @@ async def offered(
     part: tuple[Draft, tuple[int, ...]],
     outcomes: Sequence[AskOutcome],
     compile_: Compile,
-) -> tuple[tuple[Draft, tuple[int, ...]] | None, tuple[AskOutcome, ...]]:
-    """The largest share of `part`, a draft and its sound asks, that compiles, and `outcomes`
-    with each ask compiling refused now failed; `None` where nothing of it compiles, or where
-    it leaves no ask out. Each refusal takes at least one ask off, so it ends."""
+) -> tuple[tuple[CompiledPart, tuple[int, ...]] | NameQuestion | None, tuple[AskOutcome, ...]]:
+    """The largest share of `part`, a draft and its sound asks, that compiles, with the asks it
+    answers, `None` where nothing of it compiles; and `outcomes` with each ask compiling refused
+    now failed. A refusal takes off the asks it names, or the last one where it names none, so
+    there is at most one compile for each ask. A refusal only the user's pick of a node settles
+    gives the question instead (`_name_question`)."""
     draft, asks = part
     settled = {outcome.ask: outcome for outcome in outcomes}
     while asks:
         tried = await compiled_part(state, draft, asks, compile_)
         if isinstance(tried, CompiledPart):
-            break
-        settled |= {outcome.ask: outcome for outcome in tried.failed}
+            return (tried, asks), tuple(settled.values())
+        if (question := _name_question(state, tried.answer)) is not None:
+            return question, tuple(settled.values())
+        failed = tried.failed if tried.named else tried.failed[-1:]
+        settled |= {outcome.ask: outcome for outcome in failed}
         asks = tuple(ask for ask in asks if settled[ask].sound)
-    told = tuple(settled.values())
-    return ((draft, asks) if asks and len(asks) < len(told) else None), told
+    return None, tuple(settled.values())
+
+
+def _name_question(state: Mapping[str, Any], answer: Mapping[str, Any]) -> NameQuestion | None:
+    """The question about the first name the refusal `answer` refers to the user that no ask
+    has put to them; `None` where there is none."""
+    translation = mapping(answer.get("translation")) or {}
+    if translation.get("kind") != ReferralKind.ENTITY_NAME_AMBIGUOUS:
+        return None
+    asked = {
+        picked.entity
+        for step in session_steps(state)
+        if step.kind == "call"
+        for candidate in (step.args or {}).get("candidates") or ()
+        if (picked := picked_entity(str(candidate.get("spec_id")))) is not None
+    }
+    for reading in translation.get("ambiguous_entities") or ():
+        entity = EntityKey.model_validate(reading["entity"])
+        if entity not in asked:
+            args = {
+                "message": f'"{entity.name}" fits several names in the data. Which one do you mean?',
+                "candidates": [
+                    {"spec_id": each["pick"], "label": each["label"]}
+                    for each in reading["candidates"]
+                ],
+                "options": [],
+                "recommended_spec_id": None,
+                "rationale": None,
+            }
+            return NameQuestion(args, translation)
+    return None
 
 
 def left_out(
     state: Mapping[str, Any], outcomes: Sequence[AskOutcome], asks: Sequence[int]
-) -> tuple[Mapping[str, str], ...]:
-    """Each ask `asks` leaves out, in the words it was put in, with why as the user reads it."""
+) -> tuple[Mapping[str, Any], ...]:
+    """Each ask `asks` leaves out, in the words it was put in, with why as the user reads it and
+    whether a plan of it alone passes admission."""
     listed = ASKS_SLOT.read(state)
     return tuple(
-        {"ask": listed[o.ask], "reason": _APART if o.sound else o.why}
+        {
+            "ask": listed[o.ask],
+            "reason": _APART if o.sound else o.why,
+            "could_be_planned": o.sound,
+        }
         for o in outcomes
         if o.ask not in asks
     )
@@ -275,11 +336,22 @@ def quoted(asks: Sequence[str]) -> str:
     return joined([f'"{truncate(ask.strip().rstrip("."), _ASK_CHARS)}"' for ask in asks])
 
 
-def left_out_words(left: Sequence[Mapping[str, str]]) -> str:
-    """One sentence for each ask left out: that it is not planned, and why."""
+def left_out_words(left: Sequence[Mapping[str, Any]]) -> str:
+    """What `left`, the asks a plan leaves out (`left_out`), come to as the user reads it: one
+    sentence for the asks each reason leaves out."""
+    alike: dict[tuple[bool, str], list[str]] = {}
+    for each in left:
+        alike.setdefault((each["could_be_planned"], each["reason"]), []).append(each["ask"])
     return " ".join(
-        f"{quoted([each['ask']])} cannot be planned: {each['reason']}." for each in left
+        _apart_words(asks) if could_be_planned else f"{quoted(asks)} cannot be planned: {reason}."
+        for (could_be_planned, reason), asks in alike.items()
     )
+
+
+def _apart_words(asks: Sequence[str]) -> str:
+    if len(asks) == 1:
+        return f"{quoted(asks)} is not in this plan: {_APART}."
+    return f"{quoted(asks)} are not in this plan: they were planned only apart from the rest."
 
 
 def refused_again(
@@ -288,8 +360,6 @@ def refused_again(
     """`said`, what each ask came to as the orchestrator reads it, with `failed` in place."""
     now = {outcome.ask: outcome for outcome in failed}
     return [
-        {"number": o.ask, "could_be_planned": False, "code": o.code, "reason": o.reason}
-        if (o := now.get(each["number"])) is not None
-        else dict(each)
+        outcome.said() if (outcome := now.get(each["number"])) is not None else dict(each)
         for each in said
     ]

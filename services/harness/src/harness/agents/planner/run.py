@@ -96,7 +96,7 @@ from harness.agents.planner.asks import (
     ask_outcomes,
     refused_asks,
     soundest,
-    user_why,
+    with_why,
 )
 from harness.agents.planner.call import Step
 from harness.agents.planner.carried import (
@@ -130,6 +130,7 @@ from harness.agents.planner.draft.model import (
     Op,
     Readings,
     asks_served,
+    note_name_referral,
     note_step,
     picked_candidates,
     raw_steps,
@@ -142,6 +143,8 @@ from harness.agents.planner.prompt.brief import Brief, render_brief
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
+    USER_WHY,
+    WORDS,
     admission_problems,
     problem,
     tool_problem,
@@ -226,6 +229,38 @@ DECLINED_ANSWERED = "declined_answered_ask"
 DECLINED_ANSWERED_TEXT = (
     "The changed plan could not answer every question the plan before it answered, "
     "so the plan before it stands."
+)
+
+
+@dataclass(frozen=True)
+class _NoYears:
+    """Why Search gives no years for a read that states none: the problem the model is
+    answered with, and `user_why`, the same as the user reads it."""
+
+    field_name: str
+    code: str
+    say: str
+    user_why: str
+
+
+_NO_DATA = _NoYears(
+    "measure",
+    "no_data_found",
+    WORDS[ReferralKind.NO_DATA.value],
+    referral_reason(ReferralKind.NO_DATA),
+)
+_UNANSWERED = _NoYears(
+    "measure",
+    ReferralKind.DISCOVERY_UNAVAILABLE.value,
+    WORDS[ReferralKind.DISCOVERY_UNAVAILABLE.value],
+    referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE),
+)
+# Search found data and settled no years, as where several datasets fit.
+_UNSETTLED = _NoYears(
+    "from",
+    "window_unknown",
+    "Search settles no years for this read. State from and to as years, or read a listed reading.",
+    "the years to read could not be settled",
 )
 
 
@@ -996,12 +1031,11 @@ class _Run:
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
         outcome = answer.get("outcome")
         translation = mapping(answer.get("translation")) or {}
-        if "summary" not in answer:
-            self.sent[-1].why = user_why(answer)
+        note_name_referral(self.state, translation)
         if "summary" not in answer and outcome == Outcome.OK.value:
             self.sent[-1].admitted = True
             self.sent[-1].problems = self._naming_asks(
-                translation_problems(translation, self.draft_ids, arguments)
+                with_why(translation_problems(translation, self.draft_ids, arguments), answer)
             )
         if (ending := self._ending(answer, call)) is not None:
             return ending
@@ -1026,9 +1060,10 @@ class _Run:
         self, answer: Mapping[str, Any], arguments: Mapping[str, Any]
     ) -> list[dict[str, Any]]:
         """Admission's refusal `answer` of `arguments`, the last program's, as problems."""
-        return admission_problems(
+        problems = admission_problems(
             answer, arguments, self.draft_ids, unkeyed=self.unkeyed, serves=self.serves
         )
+        return with_why(problems, answer)
 
     def _ending(self, answer: Mapping[str, Any], call: DraftCall) -> dict[str, Any] | None:
         """How the run ends on a `plan` call's `answer` before any problem is listed:
@@ -1209,7 +1244,7 @@ class _Run:
         """`draft` with the years of each read no reading serves and that leaves an
         end open taken from Search (`takes_searched_years`, `with_window`), or the
         problems where the read lowers to no dataset requirement (`bad_field`, as
-        `search_part` refuses it) or Search finds none (`no_data_found`)."""
+        `search_part` refuses it) or Search gives none (`_NoYears`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
         for step in draft.steps:
@@ -1223,36 +1258,29 @@ class _Run:
                 steps.append(step)
                 continue
             window = await self._searched_window(part)
-            if window is None:
-                self.sent[-1].why = referral_reason(ReferralKind.NO_DATA)
-                problems.append(
-                    problem(
-                        step.id,
-                        "measure",
-                        "no_data_found",
-                        "Search finds no data for this read. Read a listed reading, "
-                        "or decline the ask.",
-                    )
-                )
+            if isinstance(window, _NoYears):
+                found = problem(step.id, window.field_name, window.code, window.say)
+                problems.append(found | {USER_WHY: window.user_why})
                 steps.append(step)
                 continue
             steps.append(with_window(step, window))
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
-    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | None:
-        """The years Search finds for `part`, `None` where it answers with none."""
+    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | _NoYears:
+        """The years Search finds for `part`, or why it gives none."""
         try:
             answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
-            return None
+            return _UNANSWERED
         envelope = mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
         if answer.is_error or envelope is None:
-            return None
+            return _UNANSWERED
         digest = resolver_digest(envelope)
         parts = digest.get("part_digests") or [digest]
         window = parts[0].get("window") if parts else None
         if not isinstance(window, Mapping):
-            return None
+            held = bool(parts) and parts[0].get("status") in ("definite", "candidates")
+            return _UNSETTLED if held else _NO_DATA
         return int(window["start"]), int(window["end"])
 
     async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:

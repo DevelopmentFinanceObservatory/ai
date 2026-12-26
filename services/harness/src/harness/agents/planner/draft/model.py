@@ -48,16 +48,18 @@ from harness.agents.planner.call import (
 from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.held import held_units
-from harness.agents.planner.submit.pins import statement
+from harness.agents.planner.submit.pins import left_out_picks, stated_nodes, statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASK_BREAKDOWNS_SLOT,
@@ -68,6 +70,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord
+from harness.plan.terms.records import EntityKey
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -120,6 +123,15 @@ class Party(_Model):
     name: str = Field(min_length=1)
     role: str | None = None
     members: bool = False
+
+
+class Without(_Model):
+    """Who an aggregate's sum leaves out, by name, with the side it is on. The graph node
+    of a name that fits several is the user's to pick (`Readings.nodes`), so a step
+    states none."""
+
+    name: str = Field(min_length=1)
+    role: str = Field(min_length=1)
 
 
 class Unit(_Model):
@@ -193,13 +205,13 @@ class Step(_Model):
     source: str | None = None
     picked: Picked | None = None
     # The parties, groups or sectors an aggregate's sum leaves out, each on its side.
-    without: tuple[Party, ...] = ()
+    without: tuple[Without, ...] = ()
 
     @field_validator("without", mode="before")
     @classmethod
-    def _names_or_parties(cls, value: Any) -> Any:
-        """Each member left out as a party, one stated by name alone as that name. `members`
-        says nothing of a member left out, so it is dropped."""
+    def _names_and_sides(cls, value: Any) -> Any:
+        """Each member left out as an object. `members` says nothing of a member left out, so
+        it is dropped."""
         stated = [value] if isinstance(value, str | Mapping) else value
         if not isinstance(stated, list | tuple):
             return value
@@ -408,6 +420,16 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
     SESSION_STEPS_SLOT.write(state, [*SESSION_STEPS_SLOT.read(state), held])
 
 
+def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) -> None:
+    """Note the response whose `translation` refers a name that fits several nodes to the
+    user, where it does. A pick answers a referral the session's steps hold
+    (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
+    read against this one."""
+    if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
+        named = {key: translation.get(key) for key in ("kind", "requirement_id")}
+        note_step(state, SessionStep(kind="response", body={"translation": named}))
+
+
 @dataclass(frozen=True)
 class _SessionCall:
     """The steps a draft entry holds, and its session state, as the readers of a
@@ -488,6 +510,16 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     return units
 
 
+def left_out_nodes(state: Mapping[str, Any], plan: Plan | None = None) -> dict[EntityKey, str]:
+    """The graph node the user picked for each name a sum leaves out: those the plan `state`
+    holds, else `plan`, states, and over them the user's picks, as admission reads both
+    (`harness.agents.planner.submit.pins.left_out_picks`)."""
+    session = cast(Any, state)
+    view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
+    held = load_plan(session) or plan
+    return stated_nodes(held) | left_out_picks(view, held)
+
+
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
     stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
@@ -522,6 +554,9 @@ class Readings:
     # The unit each part the user chose prices for is read in, by spec id
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    # The graph node the user picked for a name a sum leaves out, by the name and its side
+    # (`left_out_nodes`), which the server writes on it.
+    nodes: Mapping[EntityKey, str] = field(default_factory=dict)
 
     @classmethod
     def from_state(
@@ -580,6 +615,7 @@ class Readings:
             uncompiled=frozenset(stated_uncompiled(session)),
             candidates=frozenset(candidates - set(found)),
             units=user_units(state, plan),
+            nodes=left_out_nodes(state, plan),
         )
 
 

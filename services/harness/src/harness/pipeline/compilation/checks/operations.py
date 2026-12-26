@@ -80,7 +80,8 @@ class OperationChecks(BuildBase):
                     any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
-                self._check_share_holds_part(operation)
+                if not self._check_left_out_of_both(operation):
+                    self._check_share_holds_part(operation)
                 self._check_ratio_sides(operation)
             elif isinstance(operation, QuotientOfOperation):
                 self._check_two_sided(
@@ -149,7 +150,7 @@ class OperationChecks(BuildBase):
             )
 
     def _check_aggregate(self, operation: AggregateOperation) -> None:
-        self._left_out_refs(operation, report=True)
+        self._left_out_nodes(operation, report=True)
         if GroupBy.ENTITY not in operation.group_by:
             return
         source = self._source_upstream(operation.input)

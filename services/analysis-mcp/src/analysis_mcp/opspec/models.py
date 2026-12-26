@@ -170,13 +170,15 @@ class LeaveOutArgument(TypedDict):
 
 
 class LeftOutCoverage(BaseModel):
-    """What one name left out covers: the cells `refs` left out besides its own, and
-    whether it is a `group`, whose members those are."""
+    """What one name left out covers: the cells `refs` left out besides its own, whether it
+    is a `group`, whose members those are, and the codes of a sector the data holds and
+    the graph says nothing of (`unstated`)."""
 
     model_config = ConfigDict(extra="forbid")
 
     refs: tuple[str, ...]
     group: Annotated[bool, HASHED_WHEN_SET] = False
+    unstated: Annotated[tuple[str, ...], HASHED_WHEN_SET] = ()
 
 
 class LeaveOut(BaseModel):

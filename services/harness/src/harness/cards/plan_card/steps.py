@@ -12,7 +12,7 @@ from common.reading.lists import joined
 
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.shapes import breakdown_level
-from harness.pipeline.evidence.entities import open_axes_for
+from harness.pipeline.evidence.entities import left_out_node, open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
 from harness.plan.model.phrasing import (
     among_phrase,
@@ -612,49 +612,59 @@ def left_out_clause(
 ) -> str | None:
     """Who `requirement`'s value leaves out, as a clause of a title or a summary, or `None`
     where it leaves nobody out. The two sides of a step that leave out different members
-    are told apart: "of a total without France" for a share whose whole does, and "one
-    side without France" for any other. `stated` is as `without_words` takes it."""
+    are told apart: "of a total without France" for a share whose whole does, and the
+    side's measure for any other, "ODA without France". `stated` is as `without_words`
+    takes it."""
     if isinstance(requirement, DatasetRequirement):
         return None
-    clauses = [
-        left_out_clause(plan.requirement(read), plan, stated=stated)
-        for read in inputs_of(requirement)
-    ]
+    reads = [plan.requirement(read) for read in inputs_of(requirement)]
+    clauses = [left_out_clause(read, plan, stated=stated) for read in reads]
     own = without_words(requirement, stated=stated).strip()
     if len(clauses) == 1:
         return " and ".join(filter(None, [clauses[0], own])) or None
     first, second = clauses
     if first == second:
         return first
-    if isinstance(requirement, ShareOfRequirement) and None in (first, second):
-        return first or f"of a total {second}"
-    return " and ".join(f"one side {clause}" for clause in clauses if clause is not None)
+    said = [
+        f"{_measure_alone(read, plan)} {clause}"
+        for read, clause in zip(reads, clauses, strict=True)
+        if clause is not None
+    ]
+    if isinstance(requirement, ShareOfRequirement) and second is not None:
+        said[-1] = f"of a total {second}"
+    return " and ".join(said)
+
+
+def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
+    """The measure of `requirement` (`measure_of`), without who its sums leave out."""
+    while isinstance(
+        requirement, AggregateRequirement | GrowthRequirement | RankRequirement | FilterRequirement
+    ):
+        requirement = plan.requirement(requirement.input_id)
+    return measure_of(requirement, plan)
 
 
 def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
     """What a reader needs to know of the members `requirement` leaves out, as sentences: a
-    group stands for its members today in every year, and a donor's core money to
-    multilaterals is counted as theirs."""
-    grouped = {
-        name
+    group stands for its members today in every year."""
+    sources = [
+        source
         for dataset in datasets_of(requirement, plan)
         if (source := selected_source(dataset.id, plan)) is not None
-        for name in source.left_out_groups
-    }
-    groups = [one.name for one in requirement.without if one.name.casefold() in grouped]
-    donors = [one.name for one in requirement.without if one.role == "donor"]
-    notes = ""
-    if groups:
-        notes += (
-            f" Today's members of {joined(groups, oxford=False)} are left out in every year, "
-            "whenever they joined."
+    ]
+    groups = [
+        one.name
+        for one in requirement.without
+        if any(
+            (node := left_out_node(one, source)) is not None and node.group for source in sources
         )
-    if donors:
-        notes += (
-            f" Core money {joined(donors, oxford=False)} gave to multilaterals is counted as "
-            "the multilaterals' own, so it stays in."
-        )
-    return notes
+    ]
+    if not groups:
+        return ""
+    return (
+        f" Today's members of {joined(groups, oxford=False)} are left out in every year, "
+        "whenever they joined."
+    )
 
 
 def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
@@ -1299,9 +1309,11 @@ def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
             if (named := parties(dataset, plan, level=level))
         )
     )
+    divisor = _measure_alone(denominator, plan)
     whole = f"each year's total of {divisor}" if per_year else divisor
     held = f" ({party_words})" if party_words else ""
-    return f"Share of {measure} {shape}, divided by {whole}{held}."
+    left_out = f" {clause}" if (clause := left_out_clause(denominator, plan)) else ""
+    return f"Share of {measure} {shape}, divided by {whole}{held}{left_out}."
 
 
 def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:

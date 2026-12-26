@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
-from typing import Annotated, Literal, override
+from typing import Annotated, Literal, NamedTuple, override
 
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import (
@@ -569,11 +569,15 @@ class LeftOut(StrictModel):
 
     `name` is the question's own name for it and `role` the side it is on: a party role,
     `country` for the places a measure is about, or a breakdown's dimension such as
-    `sector`. A group stands for its current members, in every year.
+    `sector`. A group stands for its current members, in every year. `dcid` is the graph
+    node the user picked where the name fits several.
     """
 
     name: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
     role: str = Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)
+    dcid: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None, min_length=1, max_length=200, exclude_if=lambda dcid: dcid is None
+    )
 
 
 class PlaceType(TitlelessEnum):
@@ -827,6 +831,23 @@ def entity_pick(requirement_id: str, entity: EntityKey, choice: str) -> str:
     role leaves its field empty.
     """
     return f"{requirement_id}|{entity.role or ''}|{entity.name}|{choice}"
+
+
+class PickedEntity(NamedTuple):
+    """What an id of `entity_pick` names."""
+
+    requirement_id: str
+    entity: EntityKey
+    choice: str
+
+
+def picked_entity(pick: str) -> PickedEntity | None:
+    """What `pick` names where `entity_pick` built it, `None` for any other id."""
+    match pick.split("|"):
+        case [requirement_id, role, name, choice]:
+            entity = EntityKey(name=name, role=role or None)
+            return PickedEntity(requirement_id=requirement_id, entity=entity, choice=choice)
+    return None
 
 
 class AmbiguousEntityReading(StrictModel):

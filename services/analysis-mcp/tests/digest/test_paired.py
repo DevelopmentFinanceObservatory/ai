@@ -652,7 +652,9 @@ async def test_a_stored_sum_is_sent_again_without_the_coverage_apis_filled_in(
     into the stored op-spec, and an op-spec read from a recipe keeps it."""
     aid = await _seed(store, flows(FLOWS[0]))
     named = [{"column": PROVIDER, "values": ["groups/OECD.DAC"]}]
-    covered = {"groups/OECD.DAC": {"refs": ["country/FRA"], "group": True}}
+    covered = {
+        "groups/OECD.DAC": {"refs": ["country/FRA"], "group": True, "unstated": ["NotApplicable"]}
+    }
     parameters = {"aggregation": "sum", "group_by": ["time_period"]}
     stored = {**parameters, "leave_out": [{**named[0], "covered": covered}]}
 
