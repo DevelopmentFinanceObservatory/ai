@@ -310,6 +310,8 @@ bodies in a sum that leaves it out and in a filter that keeps it, and
 several nodes for one name yields a row for each, so a share, a comparison, or a change
 that feeds one, reads their total per period, which the server adds
 (`harness.agents.planner.draft.lower_ops.bodies_totalled`).
+A name that is no one body of its side, such as a sector or a town, is refused
+before approval as `member_unknown`.
 
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the

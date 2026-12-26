@@ -10480,7 +10480,7 @@ def test_a_share_leaves_the_same_members_out_of_both_sides(
     [
         ((_US_NODE,), (), None),
         ((_G7_NODE,), (), Code.UNKNOWN_ENTITY),
-        ((LeftOutNode(name="Atlantis", role="donor", ref=None),), (), Code.UNKNOWN_ENTITY),
+        ((LeftOutNode(name="Atlantis", role="donor", ref=None),), (), Code.MEMBER_UNKNOWN),
         ((_US_NODE, _FRANCE_NODE), (), Code.ENTITY_REQUIRED),
         ((_US_NODE,), (_US_NODE,), Code.SHARE_PART_OUTSIDE_WHOLE),
     ],
@@ -10926,7 +10926,7 @@ def test_a_sum_leaving_out_a_name_the_graph_lacks_is_reported(
         },
     )
 
-    assert _codes(result) == [Code.UNKNOWN_ENTITY]
+    assert _codes(result) == [Code.MEMBER_UNKNOWN]
     assert "Atlantis" in result.issues[0].reason
     assert "Atlantic" in result.issues[0].reason
 

@@ -474,7 +474,7 @@ class BuildBase:
         they sit on, or `None` where one has no column there or no node. With `report`, each
         of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
         side the sources do not hold member by member, one the sum read for them drops
-        (`_drops`), or a member a sum beneath left out already, `UNKNOWN_ENTITY` for a name
+        (`_drops`), or a member a sum beneath left out already, `MEMBER_UNKNOWN` for a name
         the graph ties to no one member."""
         resolved = self.shapes.get(operation.input)
         sources = [
@@ -521,7 +521,7 @@ class BuildBase:
                 close = f"; close names it holds: {', '.join(map(repr, near))}" if near else ""
                 faults.append(
                     (
-                        CompileIssueCode.UNKNOWN_ENTITY,
+                        CompileIssueCode.MEMBER_UNKNOWN,
                         f"cannot {cannot} {one.name!r}: it names no one {one.role} the graph "
                         f"holds{close}",
                     )

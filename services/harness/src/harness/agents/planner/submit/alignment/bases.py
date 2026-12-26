@@ -1607,7 +1607,8 @@ def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict
         ProblemCode.WINDOW_UNMINTED,
         f"These datasets are pinned over other years than the ones each read covers, or "
         f"with group totals a rank or an aggregate would count, or without a side a step "
-        f"names members of, and no copy could be made here: {named}. Pin each to a dataset a search answered over the years it reads.",
+        f"names members of, and no copy could be made here: {named}. Pin each to a dataset a "
+        "search answered over the years it reads.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
         detail={

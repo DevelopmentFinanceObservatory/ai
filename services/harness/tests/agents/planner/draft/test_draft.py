@@ -5305,7 +5305,9 @@ def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
     purpose: Any, between: list[dict[str, Any]], dropped: bool
 ) -> None:
     """A read of the sectors its definition names is their total with no filter. One of a
-    single sector, or of every sector, totals more than the filter keeps."""
+    single sector, or of every sector, totals more than the filter keeps. The reading lists no
+    sectors: over the one side it holds open, the names go forward as members of it, and over
+    several the filter is refused."""
     source = SelectedSource(
         spec_id=_ODA["spec"],
         sentence="aid",
@@ -5315,23 +5317,34 @@ def test_a_filter_on_sectors_is_left_out_only_where_its_read_adds_them_up(
         ),
     )
     readings = _oda_readings()
-    reading = dataclasses.replace(readings.readings[_ODA["spec"]], sector=True, source=source)
-    readings = dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+    one_side = dataclasses.replace(readings.readings[_ODA["spec"]], sector=True, source=source)
+    two_sides = dataclasses.replace(one_side, parties=(), across=("donor", "recipient"))
+    readings, several = (
+        dataclasses.replace(readings, readings={_ODA["spec"]: reading})
+        for reading in (one_side, two_sides)
+    )
     kept = {**_KEPT, "of": between[-1]["id"] if between else "oda", "keep": ["Health", "Education"]}
 
     with pytest.raises(DraftError) as raised:
-        lower(Draft.model_validate({"steps": [_ODA, *between, kept]}), readings)
+        lower(
+            Draft.model_validate({"steps": [_ODA, *between, kept]}),
+            readings if between else several,
+        )
 
     (found,) = [p for p in raised.value.problems if p.code == "unnamed_member"]
     assert found.fix == ()
     assert ("leave kept out" in found.say) is dropped
-    assert ("set by to donor" in found.say) is (not between)
-    if not between:
-        # Named as donors, the same names are members of the side the read holds open.
+    assert ("set by to donor or recipient" in found.say) is (not between)
+    for by in ({}, {"by": "donor"}) if not between else ():
         named = lower(
-            Draft.model_validate({"steps": [_ODA, {**kept, "by": "donor"}]}), readings
+            Draft.model_validate({"steps": [_ODA, {**kept, **by}]}), readings
         ).evidence_requirements[-1]
-        assert {one["role"] for one in named["predicates"][0]["members"]} == {"donor"}
+        assert named["predicates"] == [
+            {
+                "kind": "member_in",
+                "members": [{"name": name, "role": "donor"} for name in kept["keep"]],
+            }
+        ]
     assert "total by sector" in found.say
     assert len(found.say) <= SAY_CHARS
 

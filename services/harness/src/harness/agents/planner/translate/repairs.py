@@ -187,6 +187,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.ROLLING_ANCHOR_BEHIND
             | CompileIssueCode.ENTITY_REQUIRED
             | CompileIssueCode.UNKNOWN_ENTITY
+            | CompileIssueCode.MEMBER_UNKNOWN
             | CompileIssueCode.ENTITY_AMBIGUOUS
             | CompileIssueCode.ENTITY_UNRESOLVED
             | CompileIssueCode.ENTITY_NOT_ON_FRAME
@@ -305,6 +306,9 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.UNKNOWN_ENTITY: (
         "name only entities the requirement it reads states, or add the entity to that requirement"
+    ),
+    CompileIssueCode.MEMBER_UNKNOWN: (
+        "name a member of that side in full, or, if the name is a sector, total by sector instead"
     ),
     CompileIssueCode.ENTITY_AMBIGUOUS: "give the entity's role, so the name matches one column",
     CompileIssueCode.ENTITY_UNRESOLVED: (

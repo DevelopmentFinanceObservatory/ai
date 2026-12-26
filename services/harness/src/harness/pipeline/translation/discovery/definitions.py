@@ -221,7 +221,8 @@ async def resolve_left_out(
     (`harness.plan.model.requirements.members_beneath`). A name whose node the source
     holds (`left_out_node`) is not asked for. A party, a group or a region resolves to its
     own node, which the sum's `leave_out` takes, and a sector to its code. A group the graph
-    does not resolve is the one the source reads by that name. The nodes go on the source's
+    does not resolve is the one the source reads by that name. A place below a country is no
+    party of a flow (`_outcome`). The nodes go on the source's
     `left_out_nodes`; one with no ref holds the names the graph has that are close, and
     compile reports it. A name that fits several nodes, with no `dcid` for the user's pick,
     is in the record's `ambiguous_entities` (`_readings`), as is one the source holds
@@ -295,11 +296,14 @@ async def resolve_left_out(
 # The kinds of graph node that stand for their members.
 _GROUP_KINDS = frozenset({"group", "continent", "subregion", "continental_union"})
 
+# The kind of graph node a place that is neither a country nor a region is, such as a town.
+_PLACE_BELOW_COUNTRY = "place_other"
+
 # The words for a kind of graph node whose own name reads as no noun.
 _KIND_WORDS: Mapping[str, str] = {
     "continental_union": "union of countries",
     "subregion": "region",
-    "place_other": "place",
+    _PLACE_BELOW_COUNTRY: "place",
 }
 
 
@@ -451,8 +455,27 @@ def _holder(node: node_lookup.NodeOutcome | None) -> str | None:
 def _outcome(
     left_out: LeftOut, outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]]
 ) -> resolution.ResolutionOutcome | None:
-    """What the graph answered for the name of `left_out`."""
-    return outcomes.get(_resolve_key(left_out), {}).get(left_out.name)
+    """What the graph answered for the name of `left_out`, on its side: a party of a flow is
+    no place below a country, so the town of Energy in Illinois is no donor and leaves the
+    name with no node."""
+    outcome = outcomes.get(_resolve_key(left_out), {}).get(left_out.name)
+    if left_out.role not in PARTY_ROLES:
+        return outcome
+    match outcome:
+        case resolution.ResolvedEntity(entity_type=kind) if kind == _PLACE_BELOW_COUNTRY:
+            return resolution.NotFound(near_matches=[])
+        case resolution.Ambiguous(candidates=candidates):
+            parties = [one for one in candidates if one.entity_type != _PLACE_BELOW_COUNTRY]
+            if len(parties) == 1 < len(candidates):
+                (one,) = parties
+                return resolution.ResolvedEntity(
+                    dcid=one.dcid, name=one.name, entity_type=one.entity_type
+                )
+            if not parties:
+                return resolution.NotFound(near_matches=[])
+            return resolution.Ambiguous(candidates=parties)
+        case _:
+            return outcome
 
 
 def _resolve_key(left_out: LeftOut) -> str:

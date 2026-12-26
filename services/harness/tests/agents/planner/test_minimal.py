@@ -2071,6 +2071,7 @@ _REPAIRED = {
     "degenerate_sides",
     "input_shape_unsupported",
     "keys_disjoint",
+    "member_unknown",
     "members_not_read",
     "periods_disjoint",
     "rank_axis_required",

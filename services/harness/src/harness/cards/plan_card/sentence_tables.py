@@ -182,6 +182,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "a calculation needs one country or entity on each side, and the plan named several"
     ),
     CompileIssueCode.UNKNOWN_ENTITY: "the plan names a country or entity the data does not hold",
+    CompileIssueCode.MEMBER_UNKNOWN: "the plan names a country or entity the data does not hold",
     CompileIssueCode.ENTITY_AMBIGUOUS: (
         "a country or entity named could be more than one in the data"
     ),

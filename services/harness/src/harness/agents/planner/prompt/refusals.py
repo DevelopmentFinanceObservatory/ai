@@ -155,6 +155,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "write the name in full, as World Food Programme for WFP, or name each member of the "
         "set it stands for; a step that keeps or compares parties names ones its read holds"
     ),
+    CompileIssueCode.MEMBER_UNKNOWN: (
+        "name a member of that side in full, as World Food Programme for WFP; if the name is "
+        "a sector, total by sector instead, or give it role sector where a sum leaves it out"
+    ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",
 }
@@ -315,8 +319,8 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ),
     ProblemCode.SIDE_NOT_OPENED: (
         "A step names members of a side, or ranks, groups or compares by it, and the "
-        "reading's source gives that side only as a total. Read another reading that holds that side member by member, or "
-        "decline the ask."
+        "reading's source gives that side only as a total. Read another reading that holds "
+        "that side member by member, or decline the ask."
     ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "

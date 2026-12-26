@@ -65,6 +65,9 @@ class CompileIssueCode(StrEnum):
     ROLLING_ANCHOR_BEHIND = "rolling_anchor_behind"
     ENTITY_REQUIRED = "entity_required"
     UNKNOWN_ENTITY = "unknown_entity"
+    # A name a sum leaves out or a filter keeps of a side read member by member is no one
+    # member of that side the graph holds (`Build._member_nodes`).
+    MEMBER_UNKNOWN = "member_unknown"
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     ENTITY_UNRESOLVED = "entity_unresolved"
     ENTITY_NOT_ON_FRAME = "entity_not_on_frame"

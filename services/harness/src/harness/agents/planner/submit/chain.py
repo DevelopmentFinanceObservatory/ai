@@ -1395,8 +1395,8 @@ def _side_not_opened(exc: SideNotOpened, proposer: Proposer) -> dict[str, object
     return problem(
         ProblemCode.SIDE_NOT_OPENED,
         "A step names members of a side, or needs a row per member of it, that these "
-        f"datasets do not list member by member, and no copy listing them could be made: {named}. Pin each to a dataset "
-        "a search answered with that side open, or decline the ask.",
+        f"datasets do not list member by member, and no copy listing them could be made: {named}. "
+        "Pin each to a dataset a search answered with that side open, or decline the ask.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
         detail={"requirement_id": closed[0]["requirement_id"], "closed": closed},
@@ -2451,9 +2451,9 @@ def _window_pins(
     the pin's own versions would put each group total among the parties.
 
     A pin fetched summed whose definition does not state a side a step names members of or
-    needs a row per member of (`_roles_read_apart`) is copied with that side in `open_roles` in the same edit, even
-    over the requirement's own period. Where dfo-apis stored no copy that opens it, the
-    plan is refused (`SideNotOpened`).
+    needs a row per member of (`_roles_read_apart`) is copied with that side in `open_roles`
+    in the same edit, even over the requirement's own period. Where dfo-apis stored no copy
+    that opens it, the plan is refused (`SideNotOpened`).
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the

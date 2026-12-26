@@ -482,6 +482,117 @@ async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_
     assert "ask" in said["say"]
 
 
+_TOWN = resolution.ResolvedEntity(dcid="geoId/1724166", name="Energy", entity_type="place_other")
+
+
+@pytest.mark.parametrize(
+    ("name", "found", "node"),
+    [
+        (
+            "United States",
+            resolution.ResolvedEntity(
+                dcid="country/USA", name="United States", entity_type="country"
+            ),
+            "country/USA",
+        ),
+        (
+            "Global Fund",
+            resolution.Ambiguous(
+                candidates=[
+                    resolution.AmbiguousCandidate(dcid=dcid, name="Global Fund", entity_type=kind)
+                    for dcid, kind in (("org/GF", "organisation"), ("geoId/1", "place_other"))
+                ]
+            ),
+            "org/GF",
+        ),
+        (
+            "Health",
+            resolution.NotFound(
+                near_matches=[resolution.NearMatch(name="Clinton Health Access Initiative")]
+            ),
+            None,
+        ),
+        ("Energy", _TOWN, None),
+        (
+            "Ohio",
+            resolution.Ambiguous(
+                candidates=[
+                    resolution.AmbiguousCandidate(dcid=dcid, name="Ohio", entity_type="place_other")
+                    for dcid in ("geoId/39", "geoId/1755379")
+                ]
+            ),
+            None,
+        ),
+    ],
+    ids=["a-donor", "a-donor-and-a-town", "a-sector", "a-sector-and-a-town", "several-places"],
+)
+async def test_a_filter_keeps_a_name_only_where_it_is_a_body_on_its_side(
+    name: str,
+    found: resolution.ResolutionOutcome,
+    node: str | None,
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    source: SourceFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """The name lookup settles it before approval: a filter that matched no row would run and
+    answer with none."""
+
+    async def resolve(scope: Any) -> Any:
+        return {"names": {name: found}}
+
+    plan = draft()
+    read, total = plan.evidence_requirements
+    keep = ({"kind": "member_in", "members": [{"name": name, "role": "donor"}]},)
+    steps = (
+        read.model_copy(update={"across": ("donor",)}),
+        FilterRequirement.model_validate(
+            {"id": "kept", "input_id": read.id, "predicates": keep, "decision_ids": ["measure"]}
+        ),
+        total.model_copy(update={"input_id": "kept"}),
+    )
+    context = context_holding(plan.model_copy(update={"evidence_requirements": steps}))
+    _discovered(
+        context,
+        source(open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),)),
+        status=DiscoveryStatus.DEFINITE,
+    )
+    core = build_translator_core(
+        surface=FixtureSurface(schemas=real_schemas), resolve_entities=resolve
+    )
+    retrieve, aggregate = GOOD_TRANSLATION["operations"]
+    kept = {
+        "kind": "filter",
+        "id": "kept",
+        "requirement_id": "kept",
+        "input": retrieve["id"],
+        "predicates": keep,
+    }
+    translation = GOOD_TRANSLATION | {"operations": [retrieve, kept, aggregate | {"input": "kept"}]}
+
+    result = await core.propose_operations(
+        translation=Translation.model_validate(translation), state=context.state
+    )
+
+    if node is not None:
+        assert result["outcome"] == "ok", result
+        workflow = _stored(context).workflow
+        assert workflow is not None
+        (ran,) = [step for step in workflow.steps if step.id == "kept"]
+        assert ran.args["predicates"] == [
+            {"kind": "category_match", "column": "origin", "values": [node]}
+        ]
+        return
+    action = cast("dict[str, Any]", result["action"])
+    answer = core.return_to_planner(state=context.state, **action["arguments"])
+    referral = cast("dict[str, Any]", answer["referral"])
+    [said] = translation_problems(referral, ("kept",))
+    assert (said["step"], referral["constraint"]) == ("kept", "member_unknown")
+    assert f"{name!r}: it names no one donor" in said["say"]
+    assert "name a member of that side" in said["say"]
+    assert "total by sector" in said["say"]
+
+
 async def test_propose_operations_refuses_while_a_referral_is_pending(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
