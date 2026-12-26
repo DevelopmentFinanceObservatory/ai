@@ -1107,6 +1107,8 @@ class _McpReader:
         try:
             late = functools.partial(recipe_pending, frame)
             return (await in_time(rolling.frame(frame), late=late)) is not None
+        except WindowUnread as unread:
+            raise _window_unread(unread) from unread
         except CardWithheld as card_withheld:
             refused = withheld(card_withheld)
             assert refused.child is not None
