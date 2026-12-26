@@ -34,6 +34,8 @@ from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.settings import settings as data_settings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
@@ -8079,6 +8081,25 @@ async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from
     assert recorded.calls == []
     assert client.requests == [("GET", "/api/search/catalogue")]
     assert explained == {"explainer": "# The DFO\nBuilt by ONE Data.", "counts": counts}
+
+
+async def test_explain_dfo_reads_the_bundled_faq_on_v2(
+    search_catalogue_client: _CatalogueClient,
+) -> None:
+    data_settings.set(DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh"))
+    search_catalogue_client.v2_graph_enabled = True
+    bare = FakeSurface(
+        ToolCallResult(is_error=True, structured_content={"code": "skill_not_found"})
+    )
+    tools, _ = _tools(dfo_faq_surface=bare)
+
+    explained = await tools["explain_dfo"]()
+
+    assert explained["explainer"].startswith("# The Development Finance Observatory\n")
+    assert "It brings data from the OECD, World Bank, IMF" in explained["explainer"]
+    assert explained["counts"] == _COUNTS
+    assert search_catalogue_client.requests == [("GET", "/internal/search/catalogue")]
+    assert bare.calls == []
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""Vendor the public Markdown guides from an exact, local official Git revision."""
+"""Vendor the public guides and the DFO FAQ from an exact, local official Git revision."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ _ORIGIN = "https://github.com/DevelopmentFinanceObservatory/skills.git"
 _GUIDES = Path(__file__).resolve().parents[1] / "src/data_mcp/skills/guides"
 _SEGMENT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _GUIDE = re.compile(rf"skills/{_SEGMENT}/(?:SKILL.md|(?:{_SEGMENT}/)*{_SEGMENT}\.md)")
+_FAQ_PATH = "_internal/dfo-faq/SKILL.md"
+_FAQ_SOURCE = "internal/skills/dfo-faq/SKILL.md"
 
 
 def _git(source: Path, *args: str) -> bytes:
@@ -34,6 +36,7 @@ def _content(source: Path, revision: str) -> dict[str, bytes]:
     }
     if not any(path.endswith("/SKILL.md") for path in files):
         raise ValueError("the revision contains no public skills")
+    files[_FAQ_PATH] = _git(source, "show", f"{commit}:{_FAQ_SOURCE}")
     files["LICENSE"] = _git(source, "show", f"{commit}:LICENSE")
     index = {
         "source": _ORIGIN,
@@ -63,7 +66,7 @@ def main() -> None:
             parser.error("the bundled guides differ from the selected revision")
         return
     for name in set(held) - expected.keys():
-        if name != "LICENSE" and not _GUIDE.fullmatch(f"skills/{name}"):
+        if name not in {"LICENSE", _FAQ_PATH} and not _GUIDE.fullmatch(f"skills/{name}"):
             parser.error(f"unexpected file in the bundle: {name}")
         (_GUIDES / name).unlink()
     for name, body in expected.items():
