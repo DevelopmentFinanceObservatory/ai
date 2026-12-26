@@ -48,7 +48,7 @@ from common.reading.held_note import held_sentence, pertinent, reached_runs
 from common.reading.lists import joined
 from common.reading.periods import span_words, states_span
 from common.reading.role_nouns import residual_members_text, role_nouns
-from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES, WHOLE_SIDE_POPULATIONS
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, WHOLE_SIDE_POPULATIONS
 
 from data_mcp.get_data.manifest import (
     CitationModel,

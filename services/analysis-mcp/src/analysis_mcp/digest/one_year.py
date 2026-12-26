@@ -38,7 +38,7 @@ from common.reading.one_year import (
     OneYearRole,
     one_year_lines,
 )
-from dfo_analysis_engine.place_type import enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import enrichment_role
 
 from analysis_mcp.digest.shared import cell_label, column_nouns, separated, unit_of
 from analysis_mcp.summary.one_year import OneYearGroup, OneYearMembers

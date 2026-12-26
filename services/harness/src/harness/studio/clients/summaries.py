@@ -14,7 +14,7 @@ from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RefusalEnvelope, refusal_code
-from common.mcp.warning_audience import ONE_YEAR_MEMBERS
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS, warning_key
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -540,19 +540,23 @@ async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str,
         return []
 
 
+def _key(warning: Mapping[str, Any]) -> tuple[str, str]:
+    """The `warning_key` of a warning as a manifest or a step states it."""
+    return warning_key(str(warning.get("code", "unspecified")), str(warning.get("message", "")))
+
+
 def _wire_warnings(
     manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """The card's wire warnings: every warning of `manifest`, the retrievals',
-    then each of `frame_warnings` whose code none of those holds, each code once. The
+    then each of `frame_warnings` none of those states (`warning_key`), each once. The
     one that a change rests on members with a figure in one year alone
     (`ONE_YEAR_MEMBERS`) comes before them all, since it is read beside the figure."""
     stated = list(manifest.get("warnings") or [])
-    codes = {str(warning.get("code", "unspecified")) for warning in stated}
+    held = {_key(warning) for warning in stated}
     for warning in frame_warnings:
-        code = str(warning.get("code", "unspecified"))
-        if code not in codes:
-            codes.add(code)
+        if (key := _key(warning)) not in held:
+            held.add(key)
             stated.append(warning)
     stated.sort(key=lambda warning: warning.get("code") != ONE_YEAR_MEMBERS)
     return [

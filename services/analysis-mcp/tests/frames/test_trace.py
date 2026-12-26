@@ -8,8 +8,8 @@ from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.trace_codec import decode_trace, encode_trace
-from dfo_analysis_engine.artifact import Observation
-from dfo_analysis_engine.steps import LeftOut, Step, VersionRef
+from dfo_analysis_engine.run.artifact import Observation
+from dfo_analysis_engine.spec.steps import LeftOut, Step, VersionRef
 from pydantic import ValidationError
 
 from ..support.engine_identity import EXECUTION_IDENTITY

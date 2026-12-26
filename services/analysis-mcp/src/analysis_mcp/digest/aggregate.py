@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from common.reading.figures import SeriesPoint, UnitReading, printed_operands, series_summary
-from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.time_grain import span_label
+from dfo_analysis_engine.run.artifact import Exclusion, Time
+from dfo_analysis_engine.vocabulary.time_grain import span_label
 
 from analysis_mcp.digest.shared import (
     column_nouns,

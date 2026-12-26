@@ -76,7 +76,7 @@ from analysis_mcp.summary.output_shape import output_shape
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping
 
-    from dfo_analysis_engine.place_type import PlaceLevel
+    from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 
     from analysis_mcp.opspec.identity import OpSpecVariant
 

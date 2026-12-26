@@ -66,7 +66,11 @@ from analysis_mcp.opspec.models import tool_arguments
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
-from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE
+from dfo_analysis_engine.vocabulary.place_type import (
+    FLOW_ROLE_COLUMNS,
+    IDENTITY_KEY_AXES,
+    PLACE_ROLE,
+)
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness.cards.charts import limits as model_facing_limits

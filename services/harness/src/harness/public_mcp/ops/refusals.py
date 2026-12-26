@@ -54,8 +54,8 @@ from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.reading.figures import printed, unit_reading
 from common.reading.lists import joined
 from common.reading.waits import wait_words
-from dfo_analysis_engine.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
 from harness.cards.charts.revise import pointer_root
 from harness.public_mcp.catalogue import (

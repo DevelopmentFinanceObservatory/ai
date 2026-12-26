@@ -13,7 +13,7 @@ from typing import Any, Literal, get_args
 
 import pytest
 from data_mcp.search.tool import SearchSource
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner.submit.chain import _Patch
 from harness.pipeline.translation.mechanical import build_translation

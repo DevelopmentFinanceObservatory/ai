@@ -44,7 +44,8 @@ from common.moves.jev import jev_settings, start_next_line
 from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
-from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import CarriedFacts, admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, LIST_CAP, bound_summary
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
@@ -1619,6 +1620,24 @@ async def test_a_warning_code_this_service_does_not_name_is_kept(
     assert "  - Added." in text
     assert f"  - {_REPORTERS_SUMMED['message']}" in text
     assert "Stale." not in text
+
+
+async def test_the_digest_states_the_whole_note_of_each_sum_that_leaves_members_out(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A note as long as the longest dfo-apis writes, 569 characters, is shown uncut, and so
+    is the note of a second sum."""
+    notes = [f"The sum leaves out France. {'x' * 542}", "The sum leaves out Italy."]
+    stated = [{"code": "leave_out_notes", "severity": "info", "message": note} for note in notes]
+    _install(httpx2.Response(200, json={**_recorded_ready("aggregate"), "warnings": stated}))
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert result.structured_content["warnings"] == stated
+    lines = result.content[0].text.split("\n")
+    at = lines.index("Read before using these figures:")
+    assert lines[at + 1 : at + 3] == [f"  - {note}" for note in notes]
 
 
 async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(

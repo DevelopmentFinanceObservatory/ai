@@ -79,7 +79,7 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.deadline import current_call_budget
-from dfo_analysis_engine.engine.aggregate import run_aggregate
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult

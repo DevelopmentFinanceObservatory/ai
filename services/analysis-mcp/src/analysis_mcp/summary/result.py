@@ -28,7 +28,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from common.reading.one_year import OneYearChange
-from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.run.artifact import Exclusion, Time
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:

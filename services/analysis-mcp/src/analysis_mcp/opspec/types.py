@@ -8,15 +8,15 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
-from dfo_analysis_engine.place_type import PlaceLevel
-from dfo_analysis_engine.rolling import (
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.rolling import (
     canonical_bindings,
     canonical_keys,
     canonical_levels,
     canonical_strict_levels,
     population_order,
 )
+from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 from dfo_frame_grammar import shift_period
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, DeflationBasis, validate_time_period
 from pydantic import (

@@ -38,8 +38,8 @@ from data_mcp.get_data import mint
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.get_data.statistics_digest import GetDataDigest
-from dfo_analysis_engine import calls as engine_calls
-from dfo_analysis_engine.place_type import UNTYPED
+from dfo_analysis_engine.run import checked_calls
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -285,10 +285,10 @@ def _engine_facts(
     dimensionless: bool = False,
     additive: bool | None = True,
 ) -> dict[str, Any]:
-    """The move facts the pinned engine states over `frame` (`calls.move_facts`), as a
+    """The move facts the pinned engine states over `frame` (`checked_calls.move_facts`), as a
     mint manifest carries them, with `partial` the periods served partly reported or
     projected (`None` when the version states none, which leaves no period complete)."""
-    facts = engine_calls.move_facts(
+    facts = checked_calls.move_facts(
         frame_from_parquet_bytes(frame),
         partial_periods=partial,
         dimensionless=dimensionless,

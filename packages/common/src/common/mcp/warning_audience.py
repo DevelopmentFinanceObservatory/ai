@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 # in one of them alone (`analysis_mcp.digest.one_year`), stated beside the change.
 ONE_YEAR_MEMBERS = "one_year_members"
 
+# The code of the warning that says, for one sum that leaves members out, what its reader must
+# know. An answer has one for each such sum with something to say.
+LEAVE_OUT_NOTES = "leave_out_notes"
+
 
 class Audience(StrEnum):
     """Who reads a warning: the model, or only the harness and its logs."""
@@ -102,6 +106,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
             "metadata_incomplete",
             ONE_YEAR_MEMBERS,
+            LEAVE_OUT_NOTES,
         ),
         # Caller input the model can fix, and the reason a part refused, which
         # is the only statement of why.
@@ -224,6 +229,12 @@ def warning_code(warning: object) -> str | None:
     """The `code` of `warning`, a mapping or an object with a `code` attribute."""
     code = warning.get("code") if isinstance(warning, Mapping) else getattr(warning, "code", None)
     return str(code) if code else None
+
+
+def warning_key(code: str, message: str) -> tuple[str, str]:
+    """What tells one warning of a card or a step from another: its code, and for
+    `LEAVE_OUT_NOTES`, which each sum states in its own words, its message too."""
+    return code, message if code == LEAVE_OUT_NOTES else ""
 
 
 def for_model[T](warnings: Iterable[T], *, refused: bool = False) -> list[T]:

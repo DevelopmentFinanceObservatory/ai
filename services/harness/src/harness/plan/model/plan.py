@@ -47,7 +47,7 @@ from typing import Annotated, Any
 
 from common.canonical import canonical_digest
 from common.reading.lists import listed_first
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from harness.plan.checks.references import (
@@ -1841,7 +1841,7 @@ def plan_revision(plan: Plan) -> str:
     translation, workflow, version -- and leaves out `status`,
     `approved_revision` and `approved_at`, so approving a revision does not
     change the value that was approved. A `HASHED_WHEN_SET` field enters once it holds
-    something other than its default (`dfo_analysis_engine.hashed_fields.revision_content`), so
+    something other than its default (`dfo_analysis_engine.spec.hashed_fields.revision_content`), so
     a plan saved without the field keeps its revision. Canonical JSON
     (RFC 8785) under SHA-256, the same discipline the data services use for
     their own identities.

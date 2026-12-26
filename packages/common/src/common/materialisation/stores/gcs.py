@@ -174,7 +174,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, cast
 
 import pyarrow.parquet as pq
-from dfo_analysis_engine.place_type import PARTY_ROLES, kind_column
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
 from dfo_frame_grammar import Frame, FrameError
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage

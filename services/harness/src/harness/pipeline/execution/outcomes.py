@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, overload
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.warning_audience import warning_key
 from common.reading.one_year import OneYearChange
 from pydantic import Field, JsonValue, TypeAdapter
 
@@ -118,7 +119,8 @@ class AnalysisWarning(StrictModel):
     its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
-    organisations whose accounts may overlap. `one_year_members` says a change rests on
+    organisations whose accounts may overlap. `leave_out_notes` says what the reader of a
+    sum that leaves members out must know, one for each sum. `one_year_members` says a change rests on
     members with a figure in one of its two years alone, and `changes` are the facts of each
     (`common.reading.one_year`), which the answer's notes word again under the plan's names."""
 
@@ -129,10 +131,10 @@ class AnalysisWarning(StrictModel):
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
-    """`warnings` with each code kept once, at its first place."""
-    kept: dict[str, AnalysisWarning] = {}
+    """`warnings` with each kept once (`warning_key`), at its first place."""
+    kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
-        kept.setdefault(warning.code, warning)
+        kept.setdefault(warning_key(warning.code, warning.message), warning)
     return tuple(kept.values())
 
 

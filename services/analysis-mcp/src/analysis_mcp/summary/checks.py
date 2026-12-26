@@ -8,7 +8,7 @@ from typing import Annotated, Any, Self
 
 from common.apis.move_facts import LineOnly, MoveFacts
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
     DETAIL_OMITTED_MEMBER,

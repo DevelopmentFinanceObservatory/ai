@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from dfo_analysis_engine.place_type import PLACE_ROLE
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (
     binds_unnamed,

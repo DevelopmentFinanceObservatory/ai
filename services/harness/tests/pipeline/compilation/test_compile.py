@@ -34,7 +34,7 @@ from typing import Any
 import pytest
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from data_mcp.definitions.writes import windowed_identity
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from evals.planner_entry.recordings import recording_path

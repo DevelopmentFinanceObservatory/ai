@@ -54,8 +54,8 @@ from analysis_mcp.summary.models import (
 from analysis_mcp.summary.result import AnalysisWarning
 from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
-from dfo_analysis_engine.artifact import ENTITY_CAP, Exclusion, Interval
-from dfo_analysis_engine.engine.join import run_join
+from dfo_analysis_engine.run.artifact import ENTITY_CAP, Exclusion, Interval
+from dfo_analysis_engine.verbs.join import run_join
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
@@ -2889,7 +2889,7 @@ def test_missing_periods_say_nothing_when_contiguous() -> None:
 
 def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> None:
     """`entity_not_selected` and `period_unmatched` are recorded for the trace and
-    `structuredContent`, never for the digest: see `dfo_analysis_engine.artifact`'s own
+    `structuredContent`, never for the digest: see `dfo_analysis_engine.run.artifact`'s own
     module docstring for why. A reason the digest does word (`unit_unbound`) still
     reads."""
     digest = render_aggregate_digest(

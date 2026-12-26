@@ -44,7 +44,7 @@ from data_mcp.search.tool import SearchContext
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     class_column,
     kind_column,
@@ -115,6 +115,7 @@ from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.studio.edit import decide
 from harness.studio.edit.decide import record_revision
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
@@ -124,7 +125,7 @@ from harness.tools import texts as texts_
 from harness.tools.asks import AskedOutput
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.tools.charts import Chart, left_out_cards
+from harness.tools.charts import Chart, card_records, left_out_cards
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.digest import CARD_RECORD_KEY
@@ -4459,6 +4460,80 @@ async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
     (intent,) = _intents(executor)
     assert intent["title"] == drawn
     assert list(left_out_cards(ctx.state).values()) == ["without France"]
+
+
+class _NoCalls:
+    """A Studio recorder for an edit that reads everything it needs from the frame store."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError(f"the edit called {tool}({args})")
+
+
+async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studios_edits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card cut to the two members that rank first, over a total leaving one out, names
+    who is left out once: as drawn, another chart given its title, and after Studio
+    changes its years, its cut and both, or lists other members with no cut."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2, line_chart_series=2))
+    store = RowFrames(TEN_PROVIDERS, wide=WIDE_REF, carried=True)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    executor = WideFrameExecutor(providers=10, view=copy.deepcopy(TEN_VIEW))
+    tools, ctx = _tools(executor=executor)
+    hand_back = HandBack(executor)
+    await hand_back.describe(
+        WIDE_REF, tool="aggregate", store_ref=WIDE_REF, left_out="without France"
+    )
+    hand_back.listing(ctx.state, None)
+    title = "Aid to Kenya, without France, 2023 to 2025 (2 largest of 10 in 2023)"
+
+    await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
+    # The fake platform gives every card one id, so the first card's record is read here.
+    (record,) = card_records(ctx.state).values()
+    await tools["make_charts"]([_wide_chart(type="bar_chart", title=title)], ctx)
+
+    drawn, copied = _intents(executor)
+    barred = "Aid to Kenya, without France (2 largest of 10 in 2023)"
+    assert (drawn["title"], copied["title"]) == (title, barred)
+
+    async def edited(change: dict[str, Any]) -> str:
+        nonlocal drawn, record
+        draft = {**drawn, **change} if "type" in change else change
+        recreate = draft if "type" in change else None
+        studio = await decide.decided_edit(
+            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+            component_id="cmp_1",
+            stored=drawn,
+            edit=decide.drafted_edit(
+                drawn,
+                patch=None if recreate else draft,
+                recreate=recreate,
+                record=record,
+            ),
+            drafted=draft,
+            recreate=recreate is not None,
+            viewed={"outcome": "ok", "view": copy.deepcopy(TEN_VIEW)},
+            write_deadline_s=60.0,
+            record=record,
+        )
+        assert isinstance(studio, decide.EditDecided), studio
+        drawn, record = studio.written, studio.record
+        return drawn["title"]
+
+    every = {"stat_var": "dcid:aid", "financingRecipient": "country/KEN"}
+    lowest = {"order": {"by": "value", "direction": "ascending"}}
+    said = "Aid to Kenya, without France"
+    assert [
+        await edited({"select": every, "window": {"start": "2023", "end": "2024"}}),
+        await edited({"select": every, **lowest}),
+        await edited({"type": "bar_chart", "select": every, "window": None}),
+        await edited({"select": every | {"financingProvider": ["C", "D"]}}),
+    ] == [
+        f"{said}, 2023 to 2024 (2 largest of 10 in 2023)",
+        f"{said}, 2023 to 2024 (2 smallest of 10 in 2023)",
+        f"{said} (2 smallest of 10 in 2023)",
+        said,
+    ]
 
 
 async def test_a_card_whose_frame_is_unread_names_no_period(

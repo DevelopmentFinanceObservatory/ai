@@ -25,7 +25,7 @@ class ValueKind(StrEnum):
     `MEASURED` is a value in a unit: the source's own, or for a quotient of
     two measures the unit the two compose (`FrameShape.composed_unit`).
     `RATIO` is a ratio of two values, either a share, in per cent
-    (`dfo_analysis_engine.unit_refs.PERCENT_UNIT`), or a relative growth, a fraction of
+    (`dfo_analysis_engine.vocabulary.unit_refs.PERCENT_UNIT`), or a relative growth, a fraction of
     the start value (`RELATIVE_CHANGE_UNIT`).
     `DIFFERENCE` is a change in the input's
     unit -- an absolute growth. `ORDINAL` is a rank position, or a change in

@@ -25,7 +25,7 @@ from dataclasses import replace
 from typing import Any
 
 from common.reading.lists import joined
-from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, count_periods
 from dfo_frame_grammar.grammar import parse_time_period
 from presentation_mcp.assembler.contract import ChartLimits

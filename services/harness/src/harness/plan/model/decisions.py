@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from harness.plan.model.requirements import (
