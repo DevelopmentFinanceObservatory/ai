@@ -479,8 +479,7 @@ _DROPPED = "The user's amendment removed this ask from the plan; nothing compute
 # What every hand-back of a plan the user agreed to have without some asks tells the agent.
 _LEFT_OUT_OPENING = (
     "The user agreed to go on without the asks in asks_left_out. Open the reply with what "
-    "was not answered and why, as each entry's reason says, and leave out any that this plan's "
-    "asks or amendments now answer."
+    "was not answered and why, as each entry's reason says."
 )
 
 
@@ -1027,7 +1026,10 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             if (words := ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state))
             else {}
         )
-        left = [dict(each) for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)]
+        left = [
+            {key: each[key] for key in ("ask", "reason", "could_be_planned")}
+            for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)
+        ]
         left_asks = {"asks_left_out": left} if left else {}
         opening = f" {_LEFT_OUT_OPENING}" if left else ""
         hand_back = HandBack(

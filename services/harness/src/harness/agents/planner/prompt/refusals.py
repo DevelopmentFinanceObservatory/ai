@@ -45,6 +45,7 @@ read it.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
@@ -73,6 +74,9 @@ SAY_CHARS = 300
 # The longest what to change, or why alone, runs: past it the text quotes a name of the
 # model's too long to repeat.
 REMEDY_CHARS = 1_000
+# The longest a problem's `fix` runs as JSON. A longer one repeats names of the model's too
+# long to send back, and is left out whole, since a step with a name cut is another step.
+FIX_CHARS = 8_000
 # The longest step id or field path a problem names. A step id longer than
 # `harness.plan.terms.records.MAX_IDENTIFIER_CHARS` is refused in any case.
 _NAME_CHARS = 200
@@ -140,6 +144,8 @@ _SERVER_SIDE = (
 )
 # A service that did not answer just now:
 _TRY_AGAIN = "A service did not answer just now. Send the same program again once."
+# A read data-mcp refused to search for:
+_SEARCH_REFUSED = "Search refused a read. Read a listed reading, or decline the ask."
 # A step the system has no operation for:
 _DECLINE = (
     "The system cannot compute this; no change to the step makes it work. Put the ask "
@@ -182,9 +188,7 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
     ProblemCode.COMPILE_FAILED: _SERVER_SIDE,
     ProblemCode.BUDGET_EXHAUSTED: _TRY_AGAIN,
     ProblemCode.QUESTION_FIXED: _SERVER_SIDE,
-    ProblemCode.SEARCH_REFUSED: (
-        "Search refused a read. Read a listed reading, or decline the ask."
-    ),
+    ProblemCode.SEARCH_REFUSED: _SEARCH_REFUSED,
     ProblemCode.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ProblemCode.RUN_WOULD_STOP: (
         "The newest year a read's latest counts from cannot be read. State the years as numbers."
@@ -330,6 +334,7 @@ _REFERRAL_WORDS: Mapping[ReferralKind, str] = {
         "measure in plainer words."
     ),
     ReferralKind.DISCOVERY_UNAVAILABLE: _TRY_AGAIN,
+    ReferralKind.SEARCH_REFUSED: _SEARCH_REFUSED,
     ReferralKind.SURFACE_UNAVAILABLE: _TRY_AGAIN,
     ReferralKind.INTERNAL_FAILURE: _SERVER_SIDE,
 }
@@ -372,7 +377,7 @@ def problem(
     """One problem a `plan` call answers. `remedy`, what to change, ends its `say`, which is
     shortened to keep the two within `SAY_CHARS`. `cause` is why alone, kept under `CAUSE`,
     and `asks` the asks it is about, where the refusal names them. `remedy` and `cause` lose
-    their middle past `REMEDY_CHARS` (`_ends_kept`)."""
+    their middle past `REMEDY_CHARS` (`_ends_kept`), and a `fix` past `FIX_CHARS` is left out."""
     remedy = _ends_kept(remedy, REMEDY_CHARS)
     room = max(SAY_CHARS - (len(remedy) + 1 if remedy else 0), 0)
     found: dict[str, Any] = {
@@ -381,7 +386,7 @@ def problem(
         "code": code,
         "say": " ".join(text for text in (truncate(say, room) if room else "", remedy) if text),
     }
-    if fix:
+    if fix and len(json.dumps(fix, default=str)) <= FIX_CHARS:
         found["fix"] = fix
     if cause:
         found[CAUSE] = _ends_kept(cause, REMEDY_CHARS)
@@ -907,6 +912,7 @@ def tool_problem(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "CAUSE",
+    "FIX_CHARS",
     "KEPT_KINDS",
     "REMEDY_CHARS",
     "SAY_CHARS",

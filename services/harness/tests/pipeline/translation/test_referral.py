@@ -46,6 +46,7 @@ SourceFactory = Callable[..., SelectedSource]
         ReferralKind.PINNED_SOURCE_NOT_FOUND,
         ReferralKind.ASK_NOT_UNDERSTOOD,
         ReferralKind.DISCOVERY_UNAVAILABLE,
+        ReferralKind.SEARCH_REFUSED,
         ReferralKind.NO_OPERATION_COVERS,
     ],
 )

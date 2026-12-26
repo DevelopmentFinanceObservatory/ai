@@ -139,6 +139,7 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import (
+    refusal_retryable,
     resolve_definition,
     resolve_definition_at,
 )
@@ -1553,7 +1554,19 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             variable_sent=variable,
         )
         if answer.is_error:
-            log = await _finish(record.model_copy(update={"detail": "search refused"}))
+            unreached = refusal_retryable(answer)
+            log = await _finish(
+                record.model_copy(
+                    update={"detail": "search refused", "transport_failed": unreached}
+                )
+            )
+            if unreached:
+                return _unavailable(
+                    requirement,
+                    "data-mcp could not reach a service this search needs.",
+                    False,
+                    detail={"budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision)},
+                )
             return problem(
                 ProblemCode.SEARCH_REFUSED,
                 "data-mcp refused this search.",

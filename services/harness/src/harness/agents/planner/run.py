@@ -123,6 +123,7 @@ from harness.agents.planner.carried import (
     validation_problems,
     warned_steps,
 )
+from harness.agents.planner.draft.left_asks import EntryAsks, as_briefed, as_drafted
 from harness.agents.planner.draft.lower import Lowered
 from harness.agents.planner.draft.lower_ops import year_of
 from harness.agents.planner.draft.model import (
@@ -140,6 +141,7 @@ from harness.agents.planner.draft.model import Step as DraftStep
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import closing_refusal, failed_tool_answer, referral_of
 from harness.agents.planner.prompt.brief import Brief, render_brief
+from harness.agents.planner.prompt.choices import choices, hold_sources
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
@@ -171,6 +173,7 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.resolution import refusal_retryable
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
@@ -184,6 +187,7 @@ from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
+    FOUND_SOURCES_SLOT,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
@@ -254,6 +258,12 @@ _UNANSWERED = _NoYears(
     ReferralKind.DISCOVERY_UNAVAILABLE.value,
     WORDS[ReferralKind.DISCOVERY_UNAVAILABLE.value],
     referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE),
+)
+_REFUSED = _NoYears(
+    "measure",
+    ReferralKind.SEARCH_REFUSED.value,
+    WORDS[ReferralKind.SEARCH_REFUSED.value],
+    referral_reason(ReferralKind.SEARCH_REFUSED),
 )
 # Search found data and settled no years, as where several datasets fit.
 _UNSETTLED = _NoYears(
@@ -625,12 +635,16 @@ async def run_minimal_planner(
         prior_plan=prior_plan,
         prior_answered=answered_asks(prior_plan),
         prior_program=prior_program,
+        entry_asks=EntryAsks.of(state),
         kind=entry_kind(state),
         conversation_id=conversation_id,
     )
     if records is not None:
         records.append(run.record)
-    await run.drive()
+    try:
+        await run.drive()
+    finally:
+        run.entry_asks.settle(state, planned=run.record.ending == "compiled")
     await run.judge()
     return run.record
 
@@ -680,6 +694,8 @@ class _Run:
     prior_plan: Plan | None
     # The asks, by text, the prior plan answered.
     prior_answered: frozenset[str]
+    # The asks the entry opened on and those left out, which a draft may answer.
+    entry_asks: EntryAsks
     ended: bool = False
     # Whether a generation that called no tool was answered with `NO_CALL_NUDGE`.
     nudged: bool = False
@@ -802,11 +818,18 @@ class _Run:
         record = self.record
         if record.ending != "refused" or record.picks_not_held:
             return
+        for each in self.sent:
+            # Every draft is judged by the numbers of the brief, which its left-out asks keep
+            # from one draft to the next.
+            each.problems = as_briefed(each.problems, each.numbers)
+            if each.draft is not None and each.numbers:
+                each.draft = as_drafted(each.draft, each.numbers)
         budget = current_turn_budget.get()
         if record.failed_tool is not None or (budget is not None and budget.closed is not None):
             return
         if self.prior_plan is not None:
-            record.ask_outcomes = refused_asks(self.sent)
+            own = range(len(self.entry_asks.asks))
+            record.ask_outcomes = tuple(o for o in refused_asks(self.sent) if o.ask in own)
             return
 
         async def admit(state: dict[str, Any], arguments: dict[str, Any]) -> Mapping[str, Any]:
@@ -1034,6 +1057,7 @@ class _Run:
         note_name_referral(self.state, translation)
         if "summary" not in answer and outcome == Outcome.OK.value:
             self.sent[-1].admitted = True
+            self.sent[-1].referred = bool(choices(translation))
             self.sent[-1].problems = self._naming_asks(
                 with_why(translation_problems(translation, self.draft_ids, arguments), answer)
             )
@@ -1172,6 +1196,8 @@ class _Run:
             draft = Draft.model_validate(args)
         except ValidationError as exc:
             return validation_problems(exc, args)
+        draft = self.entry_asks.taken(self.state, draft)
+        self.sent[-1].numbers = self.entry_asks.numbers
         self.draft_ids = tuple(step.id for step in draft.steps)
         self.serves = asks_served(draft)
         self.sent[-1].draft = draft
@@ -1199,7 +1225,7 @@ class _Run:
     def _answer(self, problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """The answer listing `problems`, the first `MAX_PROBLEMS` of them; a dropped
         pick it lists is warned of once the model reads it (`warn`)."""
-        answer = problems_answer(problems)
+        answer = problems_answer(as_briefed(problems, self.entry_asks.numbers))
         self.record.problems.update(problem["code"] for problem in answer["problems"])
         self.record.answers.append(answer["problems"])
         for said in answer["problems"]:
@@ -1273,8 +1299,10 @@ class _Run:
         except ToolSurfaceUnavailableError:
             return _UNANSWERED
         envelope = mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
-        if answer.is_error or envelope is None:
+        if answer.is_error and refusal_retryable(answer):
             return _UNANSWERED
+        if answer.is_error or envelope is None:
+            return _REFUSED
         digest = resolver_digest(envelope)
         parts = digest.get("part_digests") or [digest]
         window = parts[0].get("window") if parts else None
@@ -1334,6 +1362,10 @@ class _Run:
             rationale=None,
         )
         if self.ended:
+            offered = {each["spec_id"] for each in candidates}
+            for choice in choices(self.record.translation or {}):
+                if offered & choice.options.keys():
+                    hold_sources(self.state, choice, FOUND_SOURCES_SLOT.read(self.state))
             pending = self.state[planner_tools.PENDING_ASK_STATE_KEY]
             note_step(
                 self.state, Step(kind="call", call_id=pending["call_id"], args=pending["args"])
@@ -1389,6 +1421,16 @@ def on_record(
                 "No change of the user's is being planned; answer or decline each ask.",
             )
         ]
+    known, asks = prior_plan.asks, ASKS_SLOT.read(state)
+    if len(asks) > len(known) and asks[: len(known)] == known:
+        # Admission forgets the asks a plan dropped once its list changes, so a list that only
+        # grew, as by a left-out ask a step now answers, states them again.
+        accounted = {each["ask"] for each in arguments.get("answered") or ()} | {
+            each.get("ask_ref") for each in arguments.get("declined") or ()
+        }
+        dropped = {*(arguments.get("removed_asks") or ()), *prior_plan.dropped_asks} - accounted
+        if dropped:
+            arguments["removed_asks"] = sorted(dropped)
     base = patched_whole(prior_plan)
     save_plan(state, base)
     return replacing(arguments, base)

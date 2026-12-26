@@ -4,8 +4,9 @@ sound: whether to go on with those, leaving the rest out.
 The part offered is that of one draft (`harness.agents.planner.asks.soundest`), compiled on a
 copy of the turn's state before the question is put (`offered`), so a part that translation
 refuses is not offered; a part that compiles and answers every ask is the entry's plan, with no
-question. Where the part is refused on a name that fits several nodes, the user is asked which
-one they mean first (`NameQuestion`), and the offer follows the draft their pick settles. The
+question. Where the part is refused on a choice only the user settles, such as which of several
+datasets or names they mean, that choice is put to them first (`Referred`), and the offer
+follows the draft their pick settles. The
 server holds the draft in the state under the question's call id
 (`Offer`), and a pick of `GO_ON` compiles it again as any plan is, with no model call.
 
@@ -19,8 +20,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
-from typing import Any, Final, NamedTuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Final
 
 from common.canonical import canonical_digest
 from common.reading.lists import joined
@@ -33,28 +34,27 @@ from harness.agents.planner.draft.model import (
     DraftError,
     Readings,
     asks_served,
-    session_steps,
 )
 from harness.agents.planner.draft.program import drop_program, store_program
+from harness.agents.planner.prompt.choices import Choice, unasked, with_picks
 from harness.agents.planner.prompt.refusals import (
     CAUSE,
     admission_problems,
     translation_problems,
 )
 from harness.pipeline.results import Outcome
-from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.translation.discovery.log import DiscoveryLog, save_log
 from harness.plan.model.plan import Plan
-from harness.plan.model.text import truncate
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
+    FOUND_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     PLANNED_SPECS_SLOT,
 )
 from harness.plan.state.slot import SessionState, Slot
-from harness.plan.terms.records import EntityKey, picked_entity
 
 # Admission, translation and compiling of `propose_plan` arguments on a state
 # (`harness.agents.planner.tools.propose_and_translate`).
@@ -70,8 +70,6 @@ STOP = f"{OFFER_OPTION_PREFIX}stop"
 OFFER_STATE_KEY = "planner:sound_asks_offer"
 OFFER_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(OFFER_STATE_KEY)
 
-# The longest the question and its options quote an ask.
-_ASK_CHARS = 120
 # Why an ask sound in another draft than the one offered is left out.
 _APART = "it was planned only apart from the rest"
 # What the card, the question or the refusal of an entry that planned again opens with.
@@ -94,20 +92,34 @@ class CompiledPart:
 @dataclass(frozen=True)
 class RefusedPart:
     """A part that did not compile: what refused it, and what each ask it fails came to:
-    those the refusal names (`named`), or every ask where it names none."""
+    those the refusal names (`named`), or every ask where it names none; and the spec block
+    of each dataset its translation `found`, by spec id."""
 
     answer: Mapping[str, Any]
     failed: tuple[AskOutcome, ...]
     named: bool
+    found: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
-class NameQuestion(NamedTuple):
-    """Which node a name means, put to the user before any offer: the arguments of the
-    question, as `harness.agents.planner.tools.hold_ask` takes them, and the `translation`
-    that referred the name."""
+@dataclass(frozen=True)
+class Referred:
+    """A choice only the user settles, put to them before any offer: the `choice`, the
+    `translation` that referred it, and the spec `blocks` of the datasets that translation
+    found."""
 
-    args: dict[str, Any]
+    choice: Choice
     translation: Mapping[str, Any]
+    blocks: Mapping[str, Mapping[str, Any]]
+
+
+@dataclass(frozen=True)
+class Offered:
+    """The share of a draft that compiles: its compiled `part`, the `draft` it is of, with the
+    user's picks stated, and the `asks` it answers."""
+
+    part: CompiledPart
+    draft: Draft
+    asks: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -149,11 +161,15 @@ async def compiled_part(
     _, arguments = asked_part(draft, state, asks)
     alone = narrowed(state, asks)
     PLAN_ROUNDS_SLOT.write(alone, 0)
+    # The part is a proposal of its own, so the searches of an equal draft do not count
+    # against its own.
+    save_log(alone, DiscoveryLog())
     program = _program(draft, asks)
     answer = await compile_(alone, arguments)
     plan, summary = load_plan(alone), mapping(answer.get("summary"))
     if plan is None or summary is None:
-        return _refused_part(answer, arguments, program, asks)
+        refused = _refused_part(answer, arguments, program, asks)
+        return replace(refused, found=FOUND_SOURCES_SLOT.read(alone))
     drop_program(alone)
     with suppress(DraftError):
         if proposal_arguments(lower(program, Readings.from_state(alone))) == arguments:
@@ -208,67 +224,49 @@ async def offered(
     part: tuple[Draft, tuple[int, ...]],
     outcomes: Sequence[AskOutcome],
     compile_: Compile,
-) -> tuple[tuple[CompiledPart, tuple[int, ...]] | NameQuestion | None, tuple[AskOutcome, ...]]:
-    """The largest share of `part`, a draft and its sound asks, that compiles, with the asks it
-    answers, `None` where nothing of it compiles; and `outcomes` with each ask compiling refused
-    now failed. A refusal takes off the asks it names, or the last one where it names none, so
-    there is at most one compile for each ask. A refusal only the user's pick of a node settles
-    gives the question instead (`_name_question`)."""
+) -> tuple[Offered | Referred | None, tuple[AskOutcome, ...]]:
+    """The largest share of `part`, a draft and its sound asks, that compiles, `None` where
+    nothing of it does; and `outcomes` with each ask compiling refused now failed. A refusal
+    that refers a choice to the user is met with the pick they made of it (`with_picks`), or
+    gives the choice where no ask has put it to them (`unasked`). Any other takes off the asks
+    it names, or the last one where it names none, so there is at most one compile for each ask
+    and each pick."""
     draft, asks = part
     settled = {outcome.ask: outcome for outcome in outcomes}
     while asks:
         tried = await compiled_part(state, draft, asks, compile_)
         if isinstance(tried, CompiledPart):
-            return (tried, asks), tuple(settled.values())
-        if (question := _name_question(state, tried.answer)) is not None:
-            return question, tuple(settled.values())
+            return Offered(tried, draft, asks), tuple(settled.values())
+        translation = mapping(tried.answer.get("translation")) or {}
+        if (picked := with_picks(draft, state, translation)) != draft:
+            draft = picked
+            continue
+        if (choice := unasked(state, translation)) is not None:
+            return Referred(choice, translation, tried.found), tuple(settled.values())
         failed = tried.failed if tried.named else tried.failed[-1:]
         settled |= {outcome.ask: outcome for outcome in failed}
         asks = tuple(ask for ask in asks if settled[ask].sound)
     return None, tuple(settled.values())
 
 
-def _name_question(state: Mapping[str, Any], answer: Mapping[str, Any]) -> NameQuestion | None:
-    """The question about the first name the refusal `answer` refers to the user that no ask
-    has put to them; `None` where there is none."""
-    translation = mapping(answer.get("translation")) or {}
-    if translation.get("kind") != ReferralKind.ENTITY_NAME_AMBIGUOUS:
-        return None
-    asked = {
-        picked.entity
-        for step in session_steps(state)
-        if step.kind == "call"
-        for candidate in (step.args or {}).get("candidates") or ()
-        if (picked := picked_entity(str(candidate.get("spec_id")))) is not None
-    }
-    for reading in translation.get("ambiguous_entities") or ():
-        entity = EntityKey.model_validate(reading["entity"])
-        if entity not in asked:
-            args = {
-                "message": f'"{entity.name}" fits several names in the data. Which one do you mean?',
-                "candidates": [
-                    {"spec_id": each["pick"], "label": each["label"]}
-                    for each in reading["candidates"]
-                ],
-                "options": [],
-                "recommended_spec_id": None,
-                "rationale": None,
-            }
-            return NameQuestion(args, translation)
-    return None
-
-
 def left_out(
     state: Mapping[str, Any], outcomes: Sequence[AskOutcome], asks: Sequence[int]
 ) -> tuple[Mapping[str, Any], ...]:
-    """Each ask `asks` leaves out, in the words it was put in, with why as the user reads it and
-    whether a plan of it alone passes admission."""
+    """Each ask `asks` leaves out, in the words it was put in, with why as the user reads it,
+    whether a plan of it alone passes admission, the parties it breaks down by, and whether it is
+    across years."""
     listed = ASKS_SLOT.read(state)
+    breakdowns = {
+        each.ask: each.model_dump(mode="json") for each in ASK_BREAKDOWNS_SLOT.read(state)
+    }
+    across = ASKS_ACROSS_YEARS_SLOT.read(state)
     return tuple(
         {
             "ask": listed[o.ask],
             "reason": _APART if o.sound else o.why,
             "could_be_planned": o.sound,
+            "breakdown": breakdowns.get(o.ask),
+            "across_years": o.ask in across,
         }
         for o in outcomes
         if o.ask not in asks
@@ -314,7 +312,8 @@ def standing_draft(state: dict[str, Any], held: Mapping[str, Any]) -> Draft | No
 def hold(state: dict[str, Any], offer: Offer) -> tuple[str, dict[str, Any]]:
     """Keep `offer` in `state`, with the asks it goes on with in words (`kept`), and give the
     id and arguments of the question that puts it to the user, as
-    `harness.agents.planner.tools.hold_ask` takes them."""
+    `harness.agents.planner.tools.hold_ask` takes them. The message alone names the asks, each
+    once, and the options count them."""
     call_id = f"offer_{uuid.uuid4().hex}"
     listed = ASKS_SLOT.read(state)
     kept = quoted([listed[ask] for ask in offer.asks])
@@ -323,8 +322,11 @@ def hold(state: dict[str, Any], offer: Offer) -> tuple[str, dict[str, Any]]:
         "message": f"{left_out_words(offer.left)} Go on with {kept} only?",
         "candidates": [],
         "options": [
-            {"id": GO_ON, "label": f"Go on with {kept}"},
-            {"id": STOP, "label": "Do not go on without the rest"},
+            {"id": GO_ON, "label": _go_on(len(offer.asks))},
+            {
+                "id": STOP,
+                "label": f"Do not go on without {'it' if len(offer.left) == 1 else 'them'}",
+            },
         ],
         "recommended_spec_id": None,
         "rationale": None,
@@ -332,8 +334,14 @@ def hold(state: dict[str, Any], offer: Offer) -> tuple[str, dict[str, Any]]:
 
 
 def quoted(asks: Sequence[str]) -> str:
-    """`asks` as an English list, each quoted in the words it was put in."""
-    return joined([f'"{truncate(ask.strip().rstrip("."), _ASK_CHARS)}"' for ask in asks])
+    """`asks` as an English list, each quoted whole, since two may differ only in their last
+    words. `harness.plan.model.text.MAX_ASK_CHARS` bounds each."""
+    return joined([f'"{ask.strip().rstrip(".")}"' for ask in asks])
+
+
+def _go_on(kept: int) -> str:
+    """The option to go on with the `kept` asks the question lists."""
+    return "Go on with the other part" if kept == 1 else f"Go on with the other {kept} parts"
 
 
 def left_out_words(left: Sequence[Mapping[str, Any]]) -> str:
