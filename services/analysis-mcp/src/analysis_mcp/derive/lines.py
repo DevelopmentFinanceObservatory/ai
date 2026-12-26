@@ -1,14 +1,9 @@
 """What one row of a dataset, or of one step over it, stands for: the columns that tell its
 lines apart and the periods those lines hold.
 
-dfo-apis reads the same facts from a definition to check a posted derive
-(`dfo_apis.datasets.analysis.builds.lines`). `base_lines` reads a public base definition as it
-does: a role bound to several members, an open role, and a slot bound to a set are `keys`, and a
-role bound to one member is a column that tells no line apart. A place is a key of a definition
-that names no role, bound or open, since that dataset holds every place. Any other column the frame holds and its definition leaves unbound
-is in neither set, so no step can name it. It is `unbound` here,
-for a refusal to say so. `step_lines` gives the lines of one step from those of what it reads,
-and `derived_lines` those of a derived dataset.
+dfo-apis states these facts for a dataset in its `as_input`, which `dataset_lines` reads.
+`step_lines` gives the lines of one step from those of what it reads, for a calculation that
+dfo-apis has not stored.
 
 Columns are named by the words a derived definition uses (`column_word`).
 """
@@ -21,7 +16,7 @@ from typing import Any, Literal
 
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, ComposedUnit, UnitCell, UnitRequest
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, ComposedUnit, UnitCell
 
 PERIOD = "period"
 _STAT_VAR_PREFIX = "stat_var_"
@@ -32,6 +27,7 @@ PARTIES = PLACE_WORDS - {"place"}
 """The words of the two sides of a flow."""
 
 type Kind = Literal["points", "span", "ratio"]
+_ORDINAL = ("position_changes", "positions")
 
 
 def column_word(column: str) -> str:
@@ -50,30 +46,27 @@ def column_word(column: str) -> str:
 class Lines:
     """The lines of one dataset or step.
 
-    `keys` and `columns` are the two sets dfo-apis checks a step against. `single` holds
-    the keys that name one member all the same, such as a role a filter cut to one code, and
-    `slots` the keys that are properties of the statistical variables, which a frame holds as
-    `stat_var_<slot>` columns. `kind` is dfo-apis' own reading of the periods, and `spans` says
-    that each line has one row labelled with a whole span, which a ratio of two spans has too.
-    `one_period` says that every version holds one period. `positions` says that the values are
-    rank positions, or figures made of them, and `combined` that they are the latter, such as
-    the places a member moved. `unit` is the one unit of the values, `None` when it is not known, and
-    `rate` says that the values are of one measure per another, which have no sum.
+    `keys` tell the lines apart, and `columns` hold one member each. `unbound` are the other
+    columns of the frame, which its definition leaves out and no step can name, and `summed` the
+    code columns that an `aggregate` directly over a base dataset may name all the same. `single`
+    holds the keys that name one member, such as a role a filter cut to one code. `kind` is
+    dfo-apis' own reading of the periods, and `spans` says that each line has one row labelled
+    with a whole span, which a ratio of two spans has too. `one_period` says that every version
+    holds one period. `values` says what the values are, in dfo-apis' words: `figures`, `rates`
+    of one measure per another, `positions` in a ranking, `position_changes`, or a kind not known
+    here. `unit` is the one unit of the values, `None` when it is not known.
     """
 
     keys: frozenset[str] = frozenset()
     columns: frozenset[str] = frozenset()
     unbound: frozenset[str] = frozenset()
+    summed: frozenset[str] = frozenset()
     single: frozenset[str] = frozenset()
-    slots: frozenset[str] = frozenset()
     kind: Kind = "points"
     spans: bool = False
     one_period: bool = False
-    positions: bool = False
-    combined: bool = False
-    base: bool = False
+    values: str = "figures"
     unit: UnitCell | None = None
-    rate: bool = False
 
     @property
     def names(self) -> frozenset[str]:
@@ -85,65 +78,60 @@ class Lines:
         """The keys that hold, or may hold, several members."""
         return self.keys - self.single
 
+    @property
+    def ordinal(self) -> bool:
+        """Whether the values are rank positions or differences of them, which are no amounts."""
+        return self.values in _ORDINAL
 
-def base_lines(
-    definition: Mapping[str, Any],
-    *,
-    columns: Iterable[str],
-    unit: UnitCell | None = None,
-) -> Lines:
-    """The lines of a base dataset, from its public identity version 2 `definition`.
+    @property
+    def rate(self) -> bool:
+        """Whether the values have no sum, as rates and values of an unknown kind have none."""
+        return self.values != "figures" and not self.ordinal
 
-    Args:
-        definition: The dataset's definition, as `GET /v2/datasets/{id}` serves it.
-        columns: The role columns of the dataset's frame, which name the ones the
-            definition leaves unbound. A place among them is a key when the definition
-            names no role, since the dataset then holds every place.
-        unit: The one unit of the frame's values. Left out, it is the unit the definition
-            binds, when it binds one.
+
+class NotAnInputError(Exception):
+    """No calculation can read the dataset `dataset_id`: dfo-apis states no `as_input` for it."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__(dataset_id)
+        self.dataset_id = dataset_id
+
+
+def input_facts(dataset: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The `as_input` of `dataset`, as `GET /v2/datasets/{id}` serves it.
+
+    Raises:
+        NotAnInputError: No calculation can read the dataset.
     """
-    opened = {column_word(role) for role in definition.get("open_roles") or ()}
-    named = frozenset(map(column_word, columns))
-    keys = set(opened)
-    single: set[str] = set()
-    for role, members in (definition.get("roles") or {}).items():
-        several = isinstance(members, list) and len(members) > 1
-        (keys if several else single).add(column_word(role))
-    if "place" in named and not keys and not single:
-        keys.add("place")
-    bound = (definition.get("shape") or {}).get("slots") or {}
-    slots = (opened - PLACE_WORDS) | {
-        slot
-        for slot, binding in bound.items()
-        if isinstance(binding, Mapping) and len(binding.get("set") or ()) > 1
-    }
-    window = definition.get("window") or {}
-    start, end = window.get("from"), window.get("to")
-    unit = _bound_unit(definition) if unit is None else unit
+    if (stated := dataset.get("as_input")) is None:
+        raise NotAnInputError(str(dataset["id"]))
+    return stated
+
+
+def dataset_lines(
+    dataset: Mapping[str, Any], *, columns: Iterable[str], unit: UnitCell | None
+) -> Lines:
+    """The lines of `dataset`, from its `as_input`, the role `columns` of its frame and the one
+    `unit` of its values. Raises as `input_facts` does."""
+    stated = input_facts(dataset)
+
+    def named(state: str) -> frozenset[str]:
+        return frozenset(each["name"] for each in stated["columns"] if each["state"] == state)
+
+    keys, single = named("key"), named("single")
     return Lines(
-        keys=frozenset(keys | slots),
-        columns=frozenset(single),
-        unbound=named - keys - slots - single,
-        slots=frozenset(slots),
-        one_period=window.get("kind") == "latest" or (start is not None and start == end),
-        base=True,
+        keys=keys,
+        columns=single,
+        unbound=frozenset(map(column_word, columns)) - keys - single,
+        summed=named("summed"),
+        single=frozenset(each["name"] for each in stated["columns"] if each.get("one_member")),
+        kind=stated["kind"] if stated["kind"] in ("span", "ratio") else "points",
+        spans=stated["spans"],
+        one_period=stated["one_period"],
+        # Left out where the definition does not tell a rate from an amount, as the unit does.
+        values=stated.get("values", "rates" if isinstance(unit, ComposedUnit) else "figures"),
         unit=unit,
-        rate=isinstance(unit, ComposedUnit),
     )
-
-
-def _bound_unit(definition: Mapping[str, Any]) -> UnitCell | None:
-    """The one unit `definition` binds: the currency its `unit` converts to, or the unit its
-    `facets` name. `None` for each recipient's own currency, a set of units, or none."""
-    converted = definition.get("unit")
-    if isinstance(converted, Mapping) and isinstance(converted.get("currency"), str):
-        return UnitRequest(
-            currency=converted["currency"],
-            prices=converted["prices"],
-            base_year=converted.get("base_year"),
-        )
-    bound = (definition.get("facets") or {}).get("unit")
-    return bound if converted is None and isinstance(bound, str) else None
 
 
 def pairs_of(by: object) -> dict[str, str]:
@@ -163,41 +151,37 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     source = inputs[step["input"]]
     match step["op"]:
         case "aggregate":
-            return _aggregate_lines(step, source)
+            lines = _aggregate_lines(step, source)
         case "rank":
-            return _rank_lines(step, source)
+            lines = _rank_lines(step, source)
         case "growth":
             relative = step["operation"] == "relative"
-            return replace(
+            lines = replace(
                 source,
                 kind="span",
                 spans=True,
                 one_period=True,
-                base=False,
-                combined=source.positions,
+                values="figures" if relative else _changes(source.values),
                 unit=RELATIVE_CHANGE_UNIT if relative else source.unit,
-                rate=source.rate and not relative,
             )
         case "filter":
-            return _filter_lines(step["where"], source)
+            lines = _filter_lines(step["where"], source)
         case "share" | "compare" | "join":
-            return _paired_lines(step, source, inputs[step["of"]])
-    raise ValueError(f"unknown op {step['op']!r}")
+            lines = _paired_lines(step, source, inputs[step["of"]])
+        case op:
+            raise ValueError(f"unknown op {op!r}")
+    return replace(lines, summed=frozenset())
 
 
 def _aggregate_lines(step: Mapping[str, Any], source: Lines) -> Lines:
     words = (item["role"] if isinstance(item, Mapping) else item for item in step["by"])
     keys = frozenset(words) - {PERIOD}
-    # Directly over a base dataset, a step may name a code column the definition leaves out.
-    codes = keys - source.names - PLACE_WORDS if source.base else frozenset[str]()
     lines = replace(
         source,
         keys=keys,
         columns=frozenset(),
         unbound=frozenset(),
-        single=keys - source.members - codes,
-        slots=(source.slots & keys) | codes,
-        base=False,
+        single=keys - source.members - source.summed,
     )
     if step.get("period") != "all":
         return lines
@@ -209,10 +193,8 @@ def _rank_lines(step: Mapping[str, Any], source: Lines) -> Lines:
         positions = step.get("output") == "position"
         return replace(
             source,
-            base=False,
-            positions=positions,
+            values="positions" if positions else source.values,
             unit=None if positions else source.unit,
-            rate=source.rate and not positions,
         )
     period = step["period"]
     several = period == "all" or (isinstance(period, Mapping) and "latest" not in period)
@@ -221,7 +203,6 @@ def _rank_lines(step: Mapping[str, Any], source: Lines) -> Lines:
         kind="span" if several else source.kind,
         spans=several or source.spans,
         one_period=True,
-        base=False,
     )
 
 
@@ -229,10 +210,10 @@ def _filter_lines(where: Mapping[str, Any], source: Lines) -> Lines:
     column, codes = where["column"], where.get("in")
     one = len(codes) == 1 if codes is not None else where.get("comparison") == "="
     if one and column == PERIOD:
-        return replace(source, base=False, one_period=True)
+        return replace(source, one_period=True)
     if one and column in source.keys:
-        return replace(source, base=False, single=source.single | {column})
-    return replace(source, base=False)
+        return replace(source, single=source.single | {column})
+    return source
 
 
 def _paired_lines(step: Mapping[str, Any], source: Lines, of: Lines) -> Lines:
@@ -251,12 +232,11 @@ def _paired_lines(step: Mapping[str, Any], source: Lines, of: Lines) -> Lines:
         return Lines(
             keys=keys,
             single=keys - source.members,
-            slots=source.slots & keys,
             kind="ratio",
             spans=spans,
             one_period=one_period,
+            values="rates" if quotient else "figures",
             unit=None if quotient else PERCENT_UNIT,
-            rate=quotient,
         )
     if step["op"] == "compare":
         keys = frozenset(pairs) or source.keys
@@ -266,12 +246,9 @@ def _paired_lines(step: Mapping[str, Any], source: Lines, of: Lines) -> Lines:
             columns=frozenset(),
             unbound=frozenset(),
             single=keys - (source.members & renamed(of.members)),
-            slots=source.slots & keys,
             spans=spans,
             one_period=one_period,
-            positions=source.positions or of.positions,
-            combined=source.positions or of.positions,
-            base=False,
+            values=_changes(_of_both(source.values, of.values)),
         )
     # A join has only the columns it matches on, one with a single member among them.
     keys = frozenset(pairs) & source.keys
@@ -281,21 +258,19 @@ def _paired_lines(step: Mapping[str, Any], source: Lines, of: Lines) -> Lines:
         columns=frozenset(pairs) - source.keys,
         unbound=frozenset(),
         single=keys - (source.members & renamed(of.members)),
-        slots=source.slots & keys,
         spans=spans,
         one_period=one_period,
-        positions=source.positions or of.positions,
-        combined=source.combined or of.combined,
-        base=False,
+        values=_of_both(source.values, of.values),
         unit=source.unit if source.unit == of.unit else None,
-        rate=source.rate or of.rate,
     )
 
 
-def derived_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
-    """The lines of a derived dataset, from its stored `definition` and the lines of its
-    inputs by name."""
-    lines = dict(inputs)
-    for step in definition["steps"]:
-        lines[step["as"]] = step_lines(step, lines)
-    return lines[definition["steps"][-1]["as"]]
+def _changes(values: str) -> str:
+    """What the differences of `values` are."""
+    return "position_changes" if values == "positions" else values
+
+
+def _of_both(one: str, other: str) -> str:
+    """What the values made of two sides are: whatever either side holds that is no amount."""
+    ordinal = next((values for values in _ORDINAL if values in (one, other)), None)
+    return ordinal or (other if one == "figures" else one)

@@ -37,7 +37,6 @@ from common.apis.derive import (
 )
 from common.apis.v2_problem import V2Problem
 from common.mcp.refusal import SERIES_COUNTED_TWICE, fenced_detail
-from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from dfo_analysis_engine.vocabulary.place_type import enrichment_role
 from dfo_frame_grammar import unit_cell_to_json
@@ -169,7 +168,7 @@ async def read_asked(
             )
         facts, frame = await read(dataset_id, calculation)
         if stat_vars == "sum" and calculation is None and frame.stat_var_count > 1:
-            # A definition need not say that its dataset covers several variables. Its frame does.
+            # A dataset with no version states no count of its variables. Its frame does.
             calculation = await _calculate(client, base, None, made_from=facts, deadline=deadline)
             facts, frame = await read(calculation.posted.dataset_id, calculation)
         _check_bound(base, frame)
@@ -209,7 +208,7 @@ async def _found(
 ) -> tuple[BaseDataset, _Calculation | None, str | None]:
     """The base dataset the call names under its `scope`, and the calculation over it that a
     sum or a `breakdown` asks for, both stored and neither built. A sum of a dataset that
-    does not say it covers several codes is left to the caller, who can count its variables.
+    does not say it has several variables is left to the caller, who can count them.
 
     A dataset that holds one code of the system is broken down at a level below the code where
     the code has codes there. Any other breakdown of it has one group, the dataset itself, and
@@ -217,7 +216,7 @@ async def _found(
     try:
         async with asyncio.timeout(_left(deadline, current_call_budget().pre_mint_reserve_s)):
             base = await base_dataset(client, spec_id, scope=scope, deadline=deadline)
-            if breakdown is None and not (stat_vars == "sum" and _several_codes(base)):
+            if breakdown is None and not (stat_vars == "sum" and _several_variables(base)):
                 return base, None, None
             if (
                 breakdown is not None
@@ -253,8 +252,26 @@ def _codes(binding: object) -> list[str]:
     return [code for code in members or () if isinstance(code, str)]
 
 
-def _several_codes(base: BaseDataset) -> bool:
-    return any(len(_codes(binding)) > 1 for binding in _slots(base.definition).values())
+def _several_variables(base: BaseDataset) -> bool:
+    return (base.variables or 0) > 1 or any(
+        len(_codes(binding)) > 1 for binding in _slots(base.definition).values()
+    )
+
+
+def _columns(base: BaseDataset) -> dict[str, str]:
+    """The state of each column a step over `base` can name, by its word. Refuses a dataset no
+    calculation can read."""
+    if base.as_input is None:
+        raise invalid(
+            "/spec_id",
+            "no calculation can read this dataset, so it has no sum and no breakdown. Read it "
+            'with stat_vars "separate" and no breakdown, or search again for the data',
+        )
+    return {
+        column["name"]: column["state"]
+        for column in base.as_input["columns"]
+        if column["state"] in ("key", "single", "summed")
+    }
 
 
 async def _calculate(
@@ -270,56 +287,37 @@ async def _calculate(
     dfo-apis names one, so a total over unnamed places is refused before it is built.
 
     A calculation keeps apart the lines of each role the definition binds or opens. A
-    definition that names none covers every place where its measure is observed at places, and
-    is one total otherwise. A version stating the sides of a flow and no place holds no column
-    `place` (`_has_no_place`). Else dfo-apis knows: it refuses the column where the dataset has
-    none, and the calculation is then posted again without it.
-
-    A definition that leaves the code system out holds each of its codes, and dfo-apis breaks it
-    down where those codes add up to its total. It refuses the column otherwise.
+    definition that names none covers every place where its measure is observed at places, which
+    `as_input` then states as a key, and is one total otherwise. A breakdown is by a code system
+    `as_input` states.
 
     The rows are the dataset's own, added up by code, so parties and years with no figure refuse
     nothing: the step states `allow_sparse`, and dfo-apis warns how many have one."""
-    words = kept_apart(base.definition)
+    columns, place = _columns(base), ROLE_WORDS["place"]
+    if breakdown is not None and breakdown.code_system not in columns:
+        raise _lists_no_codes(breakdown)
+    words = kept_apart(base.definition) or ((place,) if columns.get(place) == "key" else ())
     argument = "stat_vars" if breakdown is None else "breakdown"
     if made_from is None and base.latest is not None:
         with suppress(Refused, UpstreamError):
             # A version withdrawn since, say. The one the build reads is checked in its place.
             made_from = await read_version(client, base.dataset_id, base.latest, deadline=deadline)
     if made_from is not None:
-        _check_total(made_from, words or (ROLE_WORDS["place"],), argument=argument)
+        _check_total(made_from, words, argument=argument)
 
-    async def post(by: Sequence[str]) -> PostedDerive:
-        columns: list[Any] = list(by)
-        if breakdown is not None:
-            columns.append({"role": breakdown.code_system, "level": breakdown.level})
-        step = {
-            "as": _STEP,
-            "op": "aggregate",
-            "input": _INPUT,
-            "by": columns or ["period"],
-            "allow_sparse": True,
-        }
-        derive = {"inputs": {_INPUT: base.dataset_id}, "steps": [step]}
-        try:
-            with refusing():
-                return await post_derived(client, derive, deadline=deadline)
-        except UpstreamError as exc:
-            if breakdown is None or not _lacks_column(exc, len(by)):
-                raise
-            raise _lists_no_codes(breakdown) from exc
-
-    if words or (made_from is not None and _has_no_place(made_from)):
-        posted = await post(words)
-    else:
-        try:
-            words = (ROLE_WORDS["place"],)
-            posted = await post(words)
-        except UpstreamError as exc:
-            if not _lacks_column(exc, 0):
-                raise
-            words = ()
-            posted = await post(words)
+    by: list[Any] = list(words)
+    if breakdown is not None:
+        by.append({"role": breakdown.code_system, "level": breakdown.level})
+    step = {
+        "as": _STEP,
+        "op": "aggregate",
+        "input": _INPUT,
+        "by": by or ["period"],
+        "allow_sparse": True,
+    }
+    derive = {"inputs": {_INPUT: base.dataset_id}, "steps": [step]}
+    with refusing():
+        posted = await post_derived(client, derive, deadline=deadline)
     return _Calculation(
         posted=posted,
         argument=argument,
@@ -356,12 +354,6 @@ def _dimensions(made_from: Mapping[str, Any]) -> list[dict[str, Any]]:
             )
         )
     return [entry for entry in stated if isinstance(entry, dict)]
-
-
-def _has_no_place(made_from: Mapping[str, Any]) -> bool:
-    """Whether the base `made_from` states is about the parties of a flow and no place."""
-    axes = {axis_of(str(entry.get("name"))) for entry in _dimensions(made_from)} - {None}
-    return bool(axes) and "place" not in axes
 
 
 def _left_out(made_from: Mapping[str, Any], by: Collection[str]) -> list[dict[str, Any]]:
@@ -410,18 +402,6 @@ def _check_total(made_from: Mapping[str, Any], by: Collection[str], *, argument:
             f"the total would add up {several} of this dataset. Name the ones to keep under "
             f"{word} in scope.entities",
         )
-
-
-def _lacks_column(exc: UpstreamError, position: int) -> bool:
-    """Whether dfo-apis refused a calculation because its input lacks the column at `position`
-    of those the step keeps apart."""
-    problem = problem_of(exc)
-    return (
-        problem is not None
-        and problem.code == DERIVE_STEP_INVALID
-        and problem.cause == "role_ambiguous"
-        and problem.pointer == f"/derive/steps/0/by/{position}"
-    )
 
 
 def _one_code(definition: Mapping[str, Any], breakdown: Breakdown) -> str | None:
@@ -516,26 +496,24 @@ def _calculated(
     notes: Sequence[str],
     breakdown_note: str | None,
 ) -> ToolResult:
-    """The result of a calculation. Its version states no sentence, citation or dimensions, so
-    the digest takes them from the version of the base it was built from. `derived.added_up`
-    states the roles the total does not keep apart as that version does, each with the count of
-    its members, since no row of the total names them."""
+    """The result of a calculation. The digest reads the sentence and the sources of its version,
+    and takes from the version of the base it was built from what only that one states: how many
+    members each role has, the years held back and the group totals left out. `derived.added_up`
+    states the roles the total does not keep apart as the base's version does, since no row of
+    the total names them."""
     with refusing():
         version = derived_version(facts, inputs=calculation.posted.inputs, read=calculation.read)
     [source] = version.inputs
     made_from = calculation.sources[source.built]
     _check_total(made_from, calculation.by, argument=calculation.argument)
-    kept = [
-        entry
-        for entry in _dimensions(made_from)
-        if word_of(str(entry.get("name"))) in calculation.by
-    ]
     base_coverage, coverage = made_from.get("coverage") or {}, facts.get("coverage") or {}
     told = {
         **facts,
-        "sentence": _sentence(made_from, calculation, frame),
-        "citation": made_from.get("citation"),
-        "dimensions": kept,
+        "dimensions": [
+            entry
+            for entry in _dimensions(made_from)
+            if word_of(str(entry.get("name"))) in calculation.by
+        ],
         "party_totals_left_out": [
             *(made_from.get("party_totals_left_out") or ()),
             *(facts.get("party_totals_left_out") or ()),
@@ -560,22 +538,9 @@ def _calculated(
         derived={
             **_derived(version, frame),
             "steps": [dict(step) for step in calculation.posted.steps],
-            "sentence": told["sentence"],
-            "citation": told["citation"],
-            "dimensions": kept,
             "added_up": _left_out(made_from, calculation.by),
         },
     )
-
-
-def _sentence(
-    made_from: Mapping[str, Any], calculation: _Calculation, frame: RegisteredFrame
-) -> str:
-    measured = str(made_from.get("sentence") or "The dataset's series").rstrip(".")
-    per = joined([*calculation.by, "period"])
-    codes = [key.removeprefix("stat_var_") for key in _keys(frame) if key.startswith("stat_var_")]
-    within = f" within each {joined(codes)} group" if codes else ""
-    return f"{measured}: added up{within}, one total per {per}."
 
 
 def _moved_notes(moved: Sequence[InputVersion]) -> list[str]:

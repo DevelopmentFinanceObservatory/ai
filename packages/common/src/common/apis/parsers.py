@@ -111,16 +111,22 @@ def json_object(response: httpx2.Response, what: str) -> dict[str, Any]:
     return parsed
 
 
-def dataset_definition(response: httpx2.Response) -> dict[str, Any]:
-    """The identity version 2 definition a 200 of `GET /v2/datasets/{id}` (route 6) states.
+def stored_dataset(response: httpx2.Response) -> dict[str, Any]:
+    """The dataset a 200 of `GET /v2/datasets/{id}` (route 6) states, with its `id` and its
+    identity version 2 `definition`.
 
     Raises:
         LiveApisError: The body is outside the contract (`response_invalid`).
     """
-    definition = json_object(response, "dataset").get("definition")
-    if not isinstance(definition, dict) or not is_version_2(definition):
+    dataset = json_object(response, "dataset")
+    definition = dataset.get("definition")
+    if (
+        not isinstance(dataset.get("id"), str)
+        or not isinstance(definition, dict)
+        or not is_version_2(definition)
+    ):
         raise invalid(response, "dataset")
-    return definition
+    return dataset
 
 
 def frame_pair(value: object) -> FramePair | None:

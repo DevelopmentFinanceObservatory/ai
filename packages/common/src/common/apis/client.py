@@ -4,8 +4,8 @@ Four consumers share it: the harness refresh endpoint,
 presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
 the provider scope the user's words state (`read_stated_scopes`), and the harness's
 reads of a dataset version's definition its own store misses
-(`read_version_definition`) and of a `/v2` dataset's stored definition
-(`read_dataset_definition`), the planner's and plan card's scope switches, which
+(`read_version_definition`) and of a `/v2` dataset or its stored definition
+(`read_dataset`, `read_dataset_definition`), the planner's and plan card's scope switches, which
 post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
 (`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). A service
 with no client of its own sends the version and derive routes through `request`
@@ -18,7 +18,7 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
   `read_stated_scopes` when it is called `first_party`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`.
 
-`read_version_definition`, `read_dataset_definition`,
+`read_version_definition`, `read_dataset`, `read_dataset_definition`,
 `post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `read_rendering_name`,
 `read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
@@ -85,7 +85,6 @@ from common.apis.models import (
 )
 from common.apis.parsers import (
     TRANSIENT_STATUSES,
-    dataset_definition,
     dataset_ref_id,
     error_from,
     invalid,
@@ -94,6 +93,7 @@ from common.apis.parsers import (
     required_frame,
     segment,
     stated_scope_reading,
+    stored_dataset,
     text,
 )
 from common.http import default_sleep, retry_pause_s
@@ -296,10 +296,9 @@ class LiveApisClient:
             raise invalid(response, "version definition")
         return definition
 
-    async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
-        """The stored definition of the dataset `dataset_id`, read from its `/v2` route
-        (`GET /v2/datasets/{id}`, route 6), which answers the dataset with its
-        `definition`: a base definition or a derived one, each stating
+    async def read_dataset(self, *, dataset_id: str) -> dict[str, Any]:
+        """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
+        route 6), with its `definition`: a base definition or a derived one, each stating
         `"identity_version": 2`. An identity version 1 id the id map holds answers 308
         to its version 2 dataset, which the call follows. The route reads the stored
         dataset alone, so the call starts no work on apis.
@@ -310,8 +309,11 @@ class LiveApisClient:
                 or answered a body outside the contract (`response_invalid`).
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
-        response = await self._send("GET", path, follow_redirects=True)
-        return dataset_definition(response)
+        return stored_dataset(await self._send("GET", path, follow_redirects=True))
+
+    async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
+        """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""
+        return (await self.read_dataset(dataset_id=dataset_id))["definition"]
 
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str

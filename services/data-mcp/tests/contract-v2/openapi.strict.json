@@ -17,15 +17,15 @@
  ],
  "x-request-checks": {
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
-  "content-type": "A POST to routes 4, 5, 8, 16 or 21 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
-  "origin": "A request to routes 4, 8, 16, 19, 20 or 21 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
+  "content-type": "Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
+  "origin": "A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
-  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
+  "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows If-None-Match. POST /v2/search/resolve and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "credentials": "On a route whose x-reads-headers lists Authorization, a request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone, and a repeated Authorization header answers 400 request_invalid. Every other route reads neither header and answers the same whatever they hold.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
-  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title.",
+  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
   "question_characters": 2000,
   "parts": 6,
   "page_items": 24,
@@ -34,6 +34,7 @@
   "derive_inputs": 8,
   "derive_steps": 20,
   "derive_depth": 3,
+  "derive_nodes": 64,
   "json_depth": 32,
   "body_kib": 64
  },
@@ -176,12 +177,14 @@
     "members",
     "shared",
     "in_some_years_of",
-    "period"
+    "period",
+    "covering"
    ],
    "x-members": "The two places or donors a value adds up, averages or takes away although both include the same amounts, or may. One node where a value counts one place or donor more than once. Absent, with every other param, where the check could not be made.",
    "x-shared": "The place or donor both members include, which is one of the two where the other includes it. Absent where it is not known whether they share one.",
    "x-in_some_years_of": "The id of the member that included shared in some years only, so the value may count it twice. Absent where shared is in both in the period.",
-   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
+   "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known.",
+   "x-covering": "The figure for period that covers both members, which is that of the member that includes the other. value is as the rows state it, in unit, which is in the words of series[].unit and absent for a value without one. Absent where the two figures are of different series, where neither member includes the other, and where the member has no one figure for the period."
   },
   "amounts_overlap": {
    "severity": "warn",
@@ -634,7 +637,13 @@
   "description": "Problem statuses and actions. policy.py checks the response statuses declared for each route.",
   "request_invalid": {
    "status": 400,
-   "action": "fix"
+   "action": "fix",
+   "causes": [
+    "item_changed",
+    "item_undrawn",
+    "item_unpublished"
+   ],
+   "description": "The causes are those of a page item. item_changed: its component has another revision than the item states. item_unpublished: the page is published and the item is not. item_undrawn: the item is saved, and its component has no drawing to save. Any other fault of a request has no cause."
   },
   "unauthenticated": {
    "status": 401,
@@ -806,7 +815,7 @@
     "base_year_projected",
     "currency_unmapped"
    ],
-   "description": "The conversion tables lack what the dataset's unit reads. cause says which. Route 7 carries params base_years at constant prices."
+   "description": "The conversion tables lack what the dataset's unit reads. cause says which. The options of a dataset carry params base_years at constant prices."
   },
   "precondition_required": {
    "status": 428,
@@ -1172,7 +1181,7 @@
      "answers"
     ],
     "summary": "Interpret a question or parts, or describe a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like route 7. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused. A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, like the options of a dataset. Accept text/event-stream asks for the stream. A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1693,7 +1702,7 @@
       "name": "axis",
       "in": "query",
       "required": true,
-      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as route 4 does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "The axis to list, with the values AlternativeScope.axis uses. provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency=, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact, parent and the edit that binds the slot to the option's code (set.slots). A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A stored definition the engine refuses answers 422 with the engine's code, as POST /v2/search/resolve does for the same base. provider, recipient and place answer it only for a unit no member can change, which is recipe_not_declared, facet_binding_unsupported, or a rate_coverage_gap whose tables lack a rate for the currency the unit names, and list their options otherwise, since another member can bring data; rate_coverage_gap states in detail and params what the conversion lacks, the base years that work at constant prices, and in detail the years that convert where a narrower window is the way on. A dataset with no data in its window lists its options. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
       "schema": {
        "type": "string"
       }
@@ -2140,7 +2149,7 @@
      "versions"
     ],
     "summary": "Versions newest first",
-    "description": "Every item has retention, and a temporary item has expires_at, as fresh as the short class makes them. since= lists later versions. One version's facts are at route 10, and version= answers 400 request_invalid with parameter version.",
+    "description": "Every item has retention, and a temporary item has expires_at, as fresh as the short class makes them. since= lists later versions. One version's facts are at GET /v2/datasets/{id}/versions/{cv}, and version= answers 400 request_invalid with parameter version.",
     "x-route": 9,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -2255,7 +2264,7 @@
      "versions"
     ],
     "summary": "Version facts",
-    "description": "The version's facts, the same schema route 8 answers with. files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. trace and inputs are rendered at read from the version's recorded manifest and inputs. Any view= answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "The version's facts, the same schema a version request answers with. files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. trace and inputs are rendered at read from the version's recorded manifest and inputs. Any view= answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 10,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -2540,7 +2549,7 @@
      "jobs"
     ],
     "summary": "Job state, progress, result or problem",
-    "description": "The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again. A failed job's problem depends on who reads it. For a build stopped at its starting caller's queue cap, that caller reads 429 rate_limited and any other reader reads 503 capacity_exhausted. Without Prefer wait, a credential that does not resolve reads as another reader, and the read answers the job. An X-API-Key header or a repeated Authorization header answers 400 request_invalid on every read, with or without a wait.",
+    "description": "The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never sending the version request again. A failed job's problem depends on who reads it. For a build stopped at its starting caller's queue cap, that caller reads 429 rate_limited and any other reader reads 503 capacity_exhausted. Without Prefer wait, a credential that does not resolve reads as another reader, and the read answers the job. An X-API-Key header or a repeated Authorization header answers 400 request_invalid on every read, with or without a wait.",
     "x-route": 12,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -3131,7 +3140,7 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. A refusal of an item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. All items are checked before any is drawn or stored. A page refused for its items answers the problem of the first one at fault, whose pointer names it, and params.items lists that of every one. A fault found only while a new item is drawn, or a body that does not match its schema, names the first alone. A 410 names in the same way each item saved on the version that is gone. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
@@ -4160,7 +4169,7 @@
     ],
     "x-mcp-text-rules": "Inside a fence the adapter removes the fence characters, their lookalikes and newlines.",
     "x-mcp-structured-content": {
-     "description": "For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are route 10's. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.",
+     "description": "For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are those of GET /v2/datasets/{id}/versions/{cv}. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.",
      "answer": "The MCP page of the answer. See McpAnswer.",
      "get_data": {
       "$ref": "#/components/schemas/McpGetDataResult"
@@ -5081,7 +5090,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 7, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on GET /v2/datasets/{id}, its options, a version request and the versions list. GET /v2/datasets/{id}/versions/{cv} and its data read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -5134,7 +5143,7 @@
     "name": "If-Match",
     "in": "header",
     "required": false,
-    "description": "One strong tag from a response to a caller who may write the component, its owner or a curator of a public one. It is a read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag any other reader gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A request identical to one already stored is answered before its tag is compared, as routes 19, 20 and 21 state. A PATCH, fix or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, three writes still go through. They are DELETE, a patch that replaces source, and a patch that leaves source, select and items alone and leaves the component unpublished, whether it unpublishes it or it was unpublished already, such as a new title.",
+    "description": "One strong tag from a response to a caller who may write the component, its owner or a curator of a public one. It is a read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag any other reader gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A request identical to one already stored is answered before its tag is compared, as the PATCH, DELETE and fix of a component state. A PATCH, fix or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, three writes still go through. They are DELETE, a patch that replaces source, and a patch that leaves source, select and items alone and leaves the component unpublished, whether it unpublishes it or it was unpublished already, such as a new title.",
     "schema": {
      "type": "string"
     }
@@ -6249,7 +6258,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -6330,6 +6339,14 @@
       "type": "object",
       "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others.",
       "properties": {
+       "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "On a write of a page that its items refuse, the problem of each item at fault, in page order. The problem itself is that of the first.",
+        "items": {
+         "$ref": "#/components/schemas/ItemProblem"
+        }
+       },
        "rows_estimated": {
         "type": "integer",
         "minimum": 0
@@ -7285,7 +7302,7 @@
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text or period token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
+      "description": "The graph node the token's words name, readable at GET /v2/graph/node and GET /v2/graph/node/detail. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text or period token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
@@ -7334,7 +7351,7 @@
        },
        "node": {
         "$ref": "#/components/schemas/NodeId",
-        "description": "The graph node named, readable at routes 13 and 14, under the rules of a token's node. Each member of a group and each later member of a set that words name has a name of its own. Absent for words that name no node (a period, a literal) and for a name DFO could not resolve."
+        "description": "The graph node named, readable at GET /v2/graph/node and GET /v2/graph/node/detail, under the rules of a token's node. Each member of a group and each later member of a set that words name has a name of its own. Absent for words that name no node (a period, a literal) and for a name DFO could not resolve."
        },
        "label": {
         "type": "string",
@@ -7357,11 +7374,11 @@
        },
        "member_of": {
         "$ref": "#/components/schemas/NodeId",
-        "description": "The group whose members the part reads in its place, on the name of each member, where the part expands a named group (\"the 7 Group of Seven members\"). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes."
+        "description": "The group whose members the part reads in its place, on the name of each member, where the part expands a named group (\"the 7 Group of Seven members\"). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which GET /v2/graph/node, its detail and its members read as a node. Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes."
        },
        "total_of": {
         "$ref": "#/components/schemas/NodeId",
-        "description": "The group a name's node is the published total of, on the name of the total a dataset publishes for a group the part resolved (\"DAC countries, total\" for DAC countries). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which routes 13 to 15 read as a node. Where the dataset publishes the total under the group's own node, as for the Group of Seven, total_of is that node, as it is on a total no group names, the whole population of its side (\"Official Donors, Total\"). The total stands for the group's members, so it is not one of the parties the part counts. Absent on every other name."
+        "description": "The group a name's node is the published total of, on the name of the total a dataset publishes for a group the part resolved (\"DAC countries, total\" for DAC countries). The group is named by its graph node or, where the graph has none, by its membership registry id (groups/OECD.DAC), which GET /v2/graph/node, its detail and its members read as a node. Where the dataset publishes the total under the group's own node, as for the Group of Seven, total_of is that node, as it is on a total no group names, the whole population of its side (\"Official Donors, Total\"). The total stands for the group's members, so it is not one of the parties the part counts. Absent on every other name."
        }
       },
       "additionalProperties": false
@@ -8495,6 +8512,10 @@
          "dependentRequired": {
           "in_some_years_of": [
            "shared"
+          ],
+          "covering": [
+           "shared",
+           "period"
           ]
          },
          "properties": {
@@ -8514,6 +8535,24 @@
           },
           "period": {
            "type": "string"
+          },
+          "covering": {
+           "type": "object",
+           "required": [
+            "member",
+            "value"
+           ],
+           "properties": {
+            "member": {
+             "$ref": "#/components/schemas/LabelledNode"
+            },
+            "value": {
+             "type": "number"
+            },
+            "unit": {
+             "type": "string"
+            }
+           }
           }
          }
         }
@@ -8870,11 +8909,11 @@
      },
      "reason": {
       "type": "string",
-      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref, service_unavailable or rate_coverage_gap. There, rate_coverage_gap is a currency without a rate in some year of a dataset of the latest year, which route 5 stores and a build refuses, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option that the options form of POST /v2/datasets refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch that POST /v2/datasets refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref, service_unavailable or rate_coverage_gap. There, rate_coverage_gap is a currency without a rate in some year of a dataset of the latest year, which POST /v2/datasets stores and a build refuses, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only POST /v2/search/resolve sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
      },
      "params": {
       "type": "object",
-      "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, no_change, unit_not_clearable or party_totals_not_clearable for request_invalid, and rate_missing for rate_coverage_gap. On the unit axis, unit states the option's unit.",
+      "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch that POST /v2/datasets refuses, cause, which only POST /v2/search/resolve sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, no_change, unit_not_clearable or party_totals_not_clearable for request_invalid, and rate_missing for rate_coverage_gap. On the unit axis, unit states the option's unit.",
       "additionalProperties": {
        "type": "string"
       },
@@ -9201,7 +9240,7 @@
      "kind",
      "option"
     ],
-    "description": "The whole an edit with whole minted, on route 5's response only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
+    "description": "The whole an edit with whole minted, on the response of POST /v2/datasets only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
     "properties": {
      "axis": {
       "type": "string",
@@ -9905,7 +9944,7 @@
      "columns",
      "kind",
      "spans",
-     "positions",
+     "one_period",
      "depth"
     ],
     "description": "What a calculation reads when the dataset is one of its inputs, by the rules that check the steps of a derive. It follows from the definition alone, so a dataset with no version has it too. A line is the rows that share a value in every key column. Absent for a dataset that no calculation can read, because no version of its definition can build or a definition under it is no longer stored.",
@@ -9933,6 +9972,11 @@
           "unstated"
          ],
          "description": "What the column is to a step. key: the rows differ by it, one line for each member. A key that a filter cut to one member stays a key. single: the definition binds it to one member, which every row has. summed: the values add up its codes, and only an aggregate that reads the dataset directly can name it, which then has one line for each code. unstated: a provider or a recipient of the flow that the definition does not mention, which no step can name until an edit of the definition opens it. A value that the client does not know reads as a column that no step can name."
+        },
+        "one_member": {
+         "type": "boolean",
+         "const": true,
+         "description": "Present on a key that holds one member by definition, because the role behind it is bound to one or a filter cut it to one. The column stays a key, and leaving it out of a step's by adds up nothing. Absent on any other column, and on a key whose rows can hold more than one, such as the codes below one code."
         }
        },
        "additionalProperties": false
@@ -9951,9 +9995,19 @@
       "type": "boolean",
       "description": "Whether a value of the dataset stands for several periods, or was computed from one that does. The period of a row then says where its value comes from, such as the year of a line's highest value, and not which periods the line has."
      },
-     "positions": {
+     "one_period": {
       "type": "boolean",
-      "description": "Whether the values are positions in a ranking, which no step can add up as amounts."
+      "description": "Whether each line has one period in every version of the dataset, by its definition, as with a window of the latest year or of one year, a filter to one year, and a growth, rank or aggregate that leaves one row for a line's years. Where spans is true, the periods of two lines can differ, such as the years of their highest values. Where false, a version can hold several periods."
+     },
+     "values": {
+      "type": "string",
+      "enum": [
+       "figures",
+       "rates",
+       "positions",
+       "position_changes"
+      ],
+      "description": "What the values are to a step that adds them up. figures: amounts, counts and percentages. rates: one measure per another, such as aid per person, which have no sum. positions: places in a ranking. position_changes: differences of such places. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have."
      },
      "depth": {
       "type": "integer",
@@ -9976,7 +10030,7 @@
      "built_at",
      "href"
     ],
-    "description": "The dataset's latest_version, and one item of the versions list (route 9). retention and expires_at are as fresh as the short class makes them.",
+    "description": "The dataset's latest_version, and one item of the versions list (GET /v2/datasets/{id}/versions). retention and expires_at are as fresh as the short class makes them.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -12164,7 +12218,7 @@
     ]
    },
    "OptionItem": {
-    "description": "One option of route 7, split by kind. entity is a provider, recipient or place option, facet a source, unit or method option, slot a constraint slot's code, currency a currency the unit conversion converts to and base_year a base year it converts at. A kind the client does not know is an option it shows by id and label alone.",
+    "description": "One option of a dataset (GET /v2/datasets/{id}/options), split by kind. entity is a provider, recipient or place option, facet a source, unit or method option, slot a constraint slot's code, currency a currency the unit conversion converts to and base_year a base year it converts at. A kind the client does not know is an option it shows by id and label alone.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/OptionEntity"
@@ -12246,7 +12300,7 @@
    },
    "OptionEdits": {
     "type": "array",
-    "description": "The changes an option offers, each ready to post to route 5. An edit route 5 refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit route 5 may still accept.",
+    "description": "The changes an option offers, each ready to post to POST /v2/datasets. An edit that POST /v2/datasets refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit POST /v2/datasets may still accept.",
     "items": {
      "type": "object",
      "required": [
@@ -12435,7 +12489,7 @@
       "base_years"
      ]
     },
-    "description": "One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.",
+    "description": "One price basis a currency converts the dataset at, on a currency item of the options of a dataset, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.",
     "properties": {
      "coverage": {
       "type": "object",
@@ -12502,13 +12556,13 @@
      },
      "active": {
       "type": "boolean",
-      "description": "Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices axis=base_year with this currency marks the stated base year active, which can differ from base_year."
+      "description": "Whether this currency at this price basis is the unit in force, as the active unit option of POST /v2/search/resolve states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices axis=base_year with this currency marks the stated base year active, which can differ from base_year."
      }
     },
     "additionalProperties": false
    },
    "VersionFacts": {
-    "description": "A version's facts, the response of route 8 and route 10. A rebuild request whose build returns another cv_ adds requested, rows_changed and changed on route 8 and on the job's result.",
+    "description": "A version's facts, the response of a version request and of GET /v2/datasets/{id}/versions/{cv}. A rebuild request whose build returns another cv_ adds requested, rows_changed and changed on a version request and on the job's result.",
     "allOf": [
      {
       "$ref": "#/components/schemas/VersionFactsBaseExtensible"
@@ -12562,7 +12616,7 @@
      "series_total",
      "files"
     ],
-    "description": "What a version states of its rows and of how they were made, on route 8, on route 10 and in a tool's answer.",
+    "description": "What a version states of its rows and of how they were made, on a version request, on GET /v2/datasets/{id}/versions/{cv} and in a tool's answer.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -12612,9 +12666,13 @@
       "type": "integer",
       "minimum": 0
      },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
+     },
      "next_page_token": {
       "type": "string",
-      "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones."
+      "description": "Present when the version has more series than the body lists. GET /v2/datasets/{id}/versions/{cv} with this page_token lists the next ones."
      },
      "preview": {
       "type": "array",
@@ -13420,7 +13478,7 @@
      "href",
      "files"
     ],
-    "description": "The exact version the job built. Every continuation reads it (follow href), and nothing calls route 8 again. A job that ends a rebuild returning another cv_ has requested, rows_changed and changed as the version request does.",
+    "description": "The exact version the job built. Every continuation reads it (follow href), and nothing sends the version request again. A job that ends a rebuild returning another cv_ has requested, rows_changed and changed as the version request does.",
     "properties": {
      "kind": {
       "const": "version"
@@ -13944,7 +14002,7 @@
      "mode",
      "items"
     ],
-    "description": "The typed form of route 13's id batch, which GET /internal/graph/nodes returns.",
+    "description": "The typed form of the id batch of GET /v2/graph/node, which GET /internal/graph/nodes returns.",
     "properties": {
      "mode": {
       "const": "batch"
@@ -13985,7 +14043,7 @@
      "mode",
      "items"
     ],
-    "description": "The typed form of route 13's name lookup, which GET /internal/graph/names returns, for the typed default kinds (places, organisations and groups).",
+    "description": "The typed form of the name lookup of GET /v2/graph/node, which GET /internal/graph/names returns, for the typed default kinds (places, organisations and groups).",
     "properties": {
      "mode": {
       "const": "lookup"
@@ -14010,7 +14068,7 @@
           "ambiguous",
           "not_held"
          ],
-         "description": "found, ambiguous or not_held, as on route 13. A status the client does not know reads as not_held."
+         "description": "found, ambiguous or not_held, as on GET /v2/graph/node. A status the client does not know reads as not_held."
         },
         "node": {
          "$ref": "#/components/schemas/TypedNode_Item"
@@ -14610,11 +14668,11 @@
        },
        "stale": {
         "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
        },
        "stale_reason": {
         "type": "string",
-        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (route 8) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
         "enum": [
          "series_counted_twice",
          "stock_added_over_years",
@@ -14774,7 +14832,7 @@
        },
        "rows": {
         "type": "string",
-        "description": "The shown rows as CSV from route 18 with format=csv."
+        "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
        },
        "image": {
         "type": "string"
@@ -15740,11 +15798,11 @@
      "revision": {
       "type": "integer",
       "minimum": 1,
-      "description": "The component's current revision. Another one answers 400 request_invalid at the item. It saves a note or a page on this page at that revision."
+      "description": "The component's current revision. Another one answers 400 request_invalid with cause item_changed at the item."
      },
-     "version": {
-      "$ref": "#/components/schemas/VersionId",
-      "description": "The version the component draws now, drawn_on.version. It saves the item at that revision and version, and a copy names it in its source. Without it the item follows the component. Another version, or a component with no drawing, answers 400 request_invalid at the item, and one for a note or a page at the item's version."
+     "saved": {
+      "const": true,
+      "description": "Saves the item on the page at that revision and at the version the component draws now, which a copy names in its source. A note or a page has no version and is saved at its revision. Without it the item follows the component. A component with a source and no drawing answers 400 request_invalid with cause item_undrawn at the item."
      },
      "title": {
       "type": "string",
@@ -15867,7 +15925,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
-      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one.",
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one. On a published page every item is published. One that is not answers 400 request_invalid with cause item_unpublished at /items/N, N its place from 0. An unpublished page also takes its owner's unpublished components. A component the request makes counts by its own published, which a copy has from its original.",
       "items": {
        "oneOf": [
         {
@@ -16019,6 +16077,7 @@
      "items": {
       "type": "array",
       "maxItems": 24,
+      "description": "The new items of a page in order. An item a published page adds is published, and so is every item of a page that a patch publishes. One that is not answers 400 request_invalid with cause item_unpublished at /items/N, N its place from 0 on the page after the patch, and params.items lists every item at fault. An item the page had already, or one withdrawn since, keeps its place.",
       "items": {
        "$ref": "#/components/schemas/ComponentId"
       }
@@ -16058,14 +16117,14 @@
      },
      "partial": {
       "type": "boolean",
-      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. Each of an item's edits was checked and posts to route 5 as it is; an item with none has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. Each of an item's edits was checked and posts to POST /v2/datasets as it is; an item with none has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"
      },
      "clear": {
       "$ref": "#/components/schemas/Edit",
-      "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
+      "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to POST /v2/datasets. Absent when the dataset states no such role, on every other role, and where POST /v2/datasets refuses the edit."
      },
      "warnings": {
       "type": "array",
@@ -16301,7 +16360,7 @@
     "properties": {
      "items": {
       "type": "array",
-      "description": "The components, each as route 18 serves it.",
+      "description": "The components, each as GET /v2/components/{id} serves it.",
       "items": {
        "$ref": "#/components/schemas/Component"
       }
@@ -16716,6 +16775,32 @@
     },
     "additionalProperties": false
    },
+   "ItemProblem": {
+    "type": "object",
+    "required": [
+     "pointer",
+     "code",
+     "action"
+    ],
+    "description": "Why one item of a page is refused in a write, or left as an id in a read of the page's drawings. In a read the code is the one the item answers when it is read by itself.",
+    "properties": {
+     "pointer": {
+      "type": "string",
+      "description": "The item, as /items/3 for the fourth, or its member at fault, as /items/3/title."
+     },
+     "code": {
+      "type": "string"
+     },
+     "action": {
+      "$ref": "#/components/schemas/Action"
+     },
+     "cause": {
+      "type": "string",
+      "description": "Narrows the code where x-problem-registry lists causes for it."
+     }
+    },
+    "additionalProperties": false
+   },
    "ComponentDrawing": {
     "description": "A component with the drawing of its revision on its recorded version. The components of a page read with expand=items have their drawings too.",
     "allOf": [
@@ -16741,22 +16826,7 @@
       "type": "array",
       "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
       "items": {
-       "type": "object",
-       "required": [
-        "pointer",
-        "code"
-       ],
-       "properties": {
-        "pointer": {
-         "type": "string",
-         "description": "The item, as /items/3 for the fourth."
-        },
-        "code": {
-         "type": "string",
-         "description": "The code of the problem that the item answers when it is read."
-        }
-       },
-       "additionalProperties": false
+       "$ref": "#/components/schemas/ItemProblem"
       }
      },
      "payload": {
@@ -16785,7 +16855,7 @@
     "unevaluatedProperties": false
    },
    "VersionDrawing": {
-    "description": "Route 10's body with presentation, which GET /internal/presentation/datasets/{id}/versions/{cv}/drawing returns.",
+    "description": "The body of GET /v2/datasets/{id}/versions/{cv} with presentation, which GET /internal/presentation/datasets/{id}/versions/{cv}/drawing returns.",
     "allOf": [
      {
       "$ref": "#/components/schemas/VersionFactsExtensible"
@@ -16941,7 +17011,7 @@
     }
    },
    "McpGetDataResult": {
-    "description": "structuredContent of get_data. The facts page from route 8, the answer from route 4 or the job from route 12. For a dataset and a version, and after a job, the facts from route 10.",
+    "description": "structuredContent of get_data. The facts page from a version request, the answer from POST /v2/search/resolve or the job from GET /v2/jobs/{id}. For a dataset and a version, and after a job, the facts from GET /v2/datasets/{id}/versions/{cv}.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/McpFacts"
@@ -16955,7 +17025,7 @@
     ]
    },
    "McpAnswer": {
-    "description": "The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.",
+    "description": "The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of POST /v2/search/resolve. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.",
     "type": "object",
     "required": [
      "release",
@@ -17326,11 +17396,11 @@
        },
        "stale": {
         "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
        },
        "stale_reason": {
         "type": "string",
-        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (route 8) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
         "enum": [
          "series_counted_twice",
          "stock_added_over_years",
@@ -17489,7 +17559,7 @@
        },
        "rows": {
         "type": "string",
-        "description": "The shown rows as CSV from route 18 with format=csv."
+        "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
        },
        "image": {
         "type": "string"
@@ -17600,7 +17670,7 @@
     }
    },
    "VersionFactsExtensible": {
-    "description": "A version's facts, the response of route 8 and route 10. A rebuild request whose build returns another cv_ adds requested, rows_changed and changed on route 8 and on the job's result.",
+    "description": "A version's facts, the response of a version request and of GET /v2/datasets/{id}/versions/{cv}. A rebuild request whose build returns another cv_ adds requested, rows_changed and changed on a version request and on the job's result.",
     "allOf": [
      {
       "$ref": "#/components/schemas/VersionFactsBaseExtensible"
@@ -17653,7 +17723,7 @@
      "series_total",
      "files"
     ],
-    "description": "What a version states of its rows and of how they were made, on route 8, on route 10 and in a tool's answer.",
+    "description": "What a version states of its rows and of how they were made, on a version request, on GET /v2/datasets/{id}/versions/{cv} and in a tool's answer.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -17703,9 +17773,13 @@
       "type": "integer",
       "minimum": 0
      },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
+     },
      "next_page_token": {
       "type": "string",
-      "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones."
+      "description": "Present when the version has more series than the body lists. GET /v2/datasets/{id}/versions/{cv} with this page_token lists the next ones."
      },
      "preview": {
       "type": "array",

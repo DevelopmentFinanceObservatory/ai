@@ -33,16 +33,13 @@ from analysis_mcp.derive.positions import Member
 from analysis_mcp.derive.refusals import SIDES, CallWords
 from analysis_mcp.digest.shared import (
     cell_label,
-    column_nouns,
     counted,
     counts_only,
     cut_list_sentence,
     key_text,
-    listed,
     ordinal_text,
     printed,
     result_warnings_block,
-    sentence_case,
     span_text,
     unit_of,
     unit_sentence,
@@ -50,11 +47,8 @@ from analysis_mcp.digest.shared import (
 )
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import (
-    AggregateOpSpec,
     CompareOpSpec,
-    FilterOpSpec,
     GrowthOpSpec,
-    JoinOpSpec,
     QuotientOfOpSpec,
     RankOpSpec,
     ShareOfOpSpec,
@@ -148,7 +142,7 @@ class DerivedAnswer:
             return sentence
         size = counted(self.result.rows, ("row", "rows"))
         years = "" if self.periods is None else f", {span_text(*self.periods)}"
-        return f"{_calculation(self.op_spec)}: {size}{years}."
+        return f"The result has {size}{years}."
 
     def _list(self) -> str | None:
         if not self.result.rows:
@@ -258,7 +252,7 @@ def _reads_whole(unit: UnitReading) -> bool:
 def moves_places(words: CallWords) -> bool:
     """Whether the call of `words` gives the change of rank positions, in places."""
     return (
-        words.derive.lines.positions
+        words.derive.lines.ordinal
         and isinstance(words.op_spec, GrowthOpSpec)
         and words.op_spec.change == "absolute"
     )
@@ -312,7 +306,7 @@ def answer_of(
         warnings=warnings,
     )
     # A difference of positions is a number of places, and no place itself.
-    positions = lines.positions and not lines.combined
+    positions = lines.values == "positions"
     keys = (STAT_VAR_COLUMN, *rows.keys) if stat_vars > 1 else rows.keys
     return DerivedAnswer(
         result=result,
@@ -429,47 +423,6 @@ def _moved(version: DerivedVersion) -> tuple[AnalysisWarning, ...]:
     return (AnalysisWarning(code=DATASET_MOVED, severity="warn", message=_MOVED_TEXT),)
 
 
-def _calculation(op_spec: OpSpecVariant) -> str:
-    """The calculation in a few words, for a version that states no sentence."""
-    match op_spec:
-        case AggregateOpSpec(group_by=columns):
-            return f"{op_spec.aggregation.capitalize()}{_by(columns)}"
-        case RankOpSpec():
-            head = "Ranking" if op_spec.limit is None else f"First {op_spec.limit:,}"
-            order = "lowest first" if op_spec.ascending else "highest first"
-            return f"{head}{_by((*op_spec.rank_by, *op_spec.partition_by))}, {order}"
-        case GrowthOpSpec():
-            head = "Relative change" if op_spec.change == "relative" else "Change"
-            return f"{head}{_by(op_spec.entity_by)}"
-        case JoinOpSpec(join_keys=columns):
-            return f"Rows both sides have{_by(columns)}"
-        case FilterOpSpec():
-            return "Rows the filter keeps"
-    left, right = (
-        key_text(entity) if entity else f"the {side}"
-        for entity, side in zip(_entities(op_spec), _SIDE_NAMES[op_spec.verb], strict=True)
-    )
-    match op_spec:
-        case CompareOpSpec(on=columns):
-            text = f"{right} less {left}"
-        case SumOfOpSpec(on=columns):
-            text = f"{left} plus {right}"
-        case ShareOfOpSpec(numerator_by=columns):
-            text = f"{left} as a share of {right}"
-        case QuotientOfOpSpec(numerator_by=columns):
-            text = f"{left} divided by {right}"
-    return sentence_case(f"{text}{_by(list(columns))}")
-
-
-# What the first and second entity of a two-sided verb narrow (`_entities`).
-_SIDE_NAMES = {
-    Verb.COMPARE: ("left side", "right side"),
-    Verb.SUM_OF: ("left side", "right side"),
-    Verb.SHARE_OF: ("numerator", "denominator"),
-    Verb.QUOTIENT_OF: ("numerator", "denominator"),
-}
-
-
 def _entities(op_spec: OpSpecVariant) -> tuple[tuple[Cell, ...], ...]:
     """The members each side of a two-sided verb is narrowed to, its `frame_ref` side first."""
     match op_spec:
@@ -480,7 +433,3 @@ def _entities(op_spec: OpSpecVariant) -> tuple[tuple[Cell, ...], ...]:
         case _:
             return ()
     return tuple(tuple(entity.items()) for entity in sides)
-
-
-def _by(columns: Sequence[str]) -> str:
-    return f" by {listed([column_nouns(column)[0] for column in columns])}" if columns else ""

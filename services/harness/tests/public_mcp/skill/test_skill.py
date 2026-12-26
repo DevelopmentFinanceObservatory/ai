@@ -127,7 +127,6 @@ class _Compiling:
                 lines=Lines(
                     keys=frozenset(map(column_word, sizes)),
                     single=frozenset(column_word(name) for name, n in sizes.items() if n == 1),
-                    base=True,
                     unit="CurrencyUSD",
                 ),
             )

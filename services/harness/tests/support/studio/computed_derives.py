@@ -54,7 +54,7 @@ from dfo_frame_grammar import (
 )
 from testkit import identity_v2
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset, problem_response, version_facts
+from testkit.v2_contract import as_input, dataset, problem_response, version_facts
 
 from .stored_versions import StoredVersions, stored_versions
 
@@ -87,6 +87,7 @@ class ComputedDerives:
     windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     _read_as: dict[Pair, Frame] = field(default_factory=dict)
     _compiled: dict[str, _Compiled] = field(default_factory=dict)
+    _derives: dict[str, Derive] = field(default_factory=dict)
     _bodies: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     _facts: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -102,7 +103,8 @@ class ComputedDerives:
     def keep(
         self, derive: Derive, steps: Sequence[VerbStep], frames: Mapping[Pair, SourceFrame]
     ) -> None:
-        self._compiled[_key(derive.body["derive"])] = (steps, frames)
+        key = _key(derive.body["derive"])
+        self._compiled[key], self._derives[key] = (steps, frames), derive
 
     async def answer(self, request: httpx2.Request) -> httpx2.Response:
         path, method = request.url.path, request.method
@@ -110,7 +112,7 @@ class ComputedDerives:
             return self._derived(json.loads(request.content)["derive"])
         for spec_id, body in self._bodies.items():
             if method == "GET" and path == f"{_DATASETS}/{spec_id}":
-                return _dataset(httpx2.codes.OK, spec_id, body)
+                return _dataset(httpx2.codes.OK, spec_id, self._derives[_key(body)])
             if method == "POST" and path == versions.VERSIONS_ROUTE.format(id=spec_id):
                 return await self._version(spec_id, body)
         for spec_id, facts in (self._facts | self.stored.facts).items():
@@ -204,7 +206,7 @@ class ComputedDerives:
             raise AssertionError(f"no verb of analysis-mcp's compiled to {json.dumps(body)}")
         spec_id = f"spec_{_key(body)}"
         self._bodies[spec_id] = body
-        return _dataset(httpx2.codes.CREATED, spec_id, body)
+        return _dataset(httpx2.codes.CREATED, spec_id, self._derives[_key(body)])
 
     async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
         steps, frames = self._compiled[_key(body)]
@@ -409,11 +411,22 @@ def _key(body: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:32]
 
 
-def _dataset(status: int, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
-    """The derived dataset of `body`, as routes 5 and 6 serve it."""
+def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
+    """The derived dataset `derive` makes, as routes 5 and 6 serve it."""
+    lines = derive.lines
+    stated = as_input(
+        *lines.keys,
+        single=lines.columns,
+        kind=lines.kind,
+        spans=lines.spans,
+        one_member=lines.single,
+        one_period=lines.one_period,
+        values=lines.values,
+        depth=derive.depth,
+    )
     served = {
-        **dataset(spec_id, kind="derived"),
-        "definition": {**identity_v2.vector("groupby-level"), **body},
+        **dataset(spec_id, kind="derived", as_input=stated),
+        "definition": {**identity_v2.vector("groupby-level"), **derive.body["derive"]},
     }
     created = {"location": f"{_DATASETS}/{spec_id}"} if status == httpx2.codes.CREATED else {}
     return httpx2.Response(status, json=served, headers=created)
@@ -434,11 +447,7 @@ def _of_rows(frame: Frame) -> dict[str, Any]:
             }
             for row in frame.table.slice(0, 5).to_pylist()
         ],
-        "trace": {
-            "release": "e" * 64,
-            "sources": [],
-            "facets": [{"axis": "unit", "ref": unit} for unit in units if len(units) == 1],
-        },
+        **({"unit": {"ref": units[0]}} if len(units) == 1 else {}),
     }
 
 

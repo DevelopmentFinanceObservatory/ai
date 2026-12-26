@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Container, Iterable, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -288,12 +288,79 @@ def service_document(**members: Any) -> dict[str, Any]:
 _EXPIRES = {"retention": "temporary", "expires_at": "2027-01-15T00:00:00Z"}
 
 
+def as_input(
+    *keys: str,
+    single: Iterable[str] = (),
+    summed: Iterable[str] = (),
+    unstated: Iterable[str] = (),
+    one_member: Container[str] = (),
+    **members: Any,
+) -> dict[str, Any]:
+    """The `as_input` of a dataset with the columns `keys`, `single`, `summed` and `unstated`,
+    with `members` set over those of a base dataset of amounts. `one_member` are the keys that
+    hold one member."""
+    states = {"key": keys, "single": single, "summed": summed, "unstated": unstated}
+    columns = [
+        {"name": name, "state": state, **({"one_member": True} if name in one_member else {})}
+        for state, names in states.items()
+        for name in names
+    ]
+    return {
+        "columns": sorted(columns, key=lambda column: column["name"]),
+        "kind": "points",
+        "spans": False,
+        "one_period": False,
+        "values": "figures",
+        "depth": 0,
+        **members,
+    }
+
+
+_PARTIES = ("provider", "recipient")
+# The code systems whose codes add up.
+ADDITIVE = ("crsPurpose", "financeType", "flowType")
+
+
+def base_as_input(definition: Mapping[str, Any], *, places: bool = True) -> dict[str, Any]:
+    """The `as_input` dfo-apis states for the base `definition`. One that names no role holds
+    every place, unless its measure has no `places`."""
+    slots = (definition.get("shape") or {}).get("slots") or {}
+    several = {
+        name: isinstance(held, Mapping) and len(held.get("set") or ()) > 1
+        for name, held in slots.items()
+    }
+    roles = {
+        name: isinstance(held, list) and len(held) > 1
+        for name, held in (definition.get("roles") or {}).items()
+    } | dict.fromkeys(definition.get("open_roles") or (), True)
+    keys = [name for name, many in (several | roles).items() if many]
+    window = definition.get("window") or {}
+    start, end = window.get("from"), window.get("to")
+    flow = not roles.keys().isdisjoint(_PARTIES) or not (roles or places)
+    return as_input(
+        *keys,
+        *(["place"] if places and not roles else []),
+        single=[name for name, many in roles.items() if not many],
+        summed=[
+            name
+            for name in ADDITIVE
+            if name not in keys and (name not in slots or slots[name] is not None)
+        ],
+        unstated=[name for name in _PARTIES if flow and name not in roles],
+        one_period=window.get("kind") == "latest" or (start is not None and start == end),
+    )
+
+
 def dataset(dataset_id: str, **members: Any) -> dict[str, Any]:
     """The base dataset routes 5 and 6 serve for `dataset_id`, with no version built, with
-    `members` set beside or over its own, held to the contract's `Dataset`."""
+    `members` set beside or over its own, held to the contract's `Dataset`. One that states a
+    base `definition` has the `as_input` that follows from it."""
+    definition = members.get("definition")
+    stated = definition is not None and "steps" not in definition
     document = {
         "id": dataset_id,
         "kind": "base",
+        **({"as_input": base_as_input(definition)} if stated else {}),
         "latest_version": None,
         "links": {"versions": f"/v2/datasets/{dataset_id}/versions"},
         **members,
