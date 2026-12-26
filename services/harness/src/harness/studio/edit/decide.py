@@ -613,13 +613,11 @@ def _recut_title(
     stored: Mapping[str, Any],
     held: CutTitle | None,
     view: Mapping[str, Any],
-) -> CutTitle | None:
+) -> CutTitle:
     """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
     periods of `card` in place of those the stored card states: its record's (`held`), or
-    for a card that keeps none, those its own members state (`_unrecorded_title`). A card
-    that keeps none and lists no members was never cut, so its title gains the cut. None
-    where such a card lists members and its title does not end in their cut: it may state
-    one that cannot be told from the user's words."""
+    for a card that keeps none, those its own members state (`_unrecorded_title`). A title
+    that ends in neither gains the cut, so a reader is told of every one."""
     select = dict(stored.get("select") or {})
     before = ChartRequest(
         type=stored["type"], select=select, window=window_of(stored.get("window"))
@@ -630,8 +628,6 @@ def _recut_title(
     if held is None:
         held = _unrecorded_title(stored, cut, clause=shown, view=view)
         if held is None or held.parts(title) is None:
-            if any(isinstance(value, list) for value in select.values()):
-                return None
             if not shown or not title.endswith(shown):
                 return cut_title(title, cut.cut, held=None)
             # The periods an uncut card states are its title's clause.
@@ -677,12 +673,10 @@ def _written_edit(
     carried = dict(drafted) if recreate else {**stored, **drafted}
     after = edited_record(record, edit)
     if card.cut is not None:
-        recut = None
+        after = replace(after, title=None)
         if title := carried.get("title"):
             recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
-        after = replace(after, title=recut)
-        if recut is not None:
-            carried["title"] = recut.text
+            after, carried["title"] = replace(after, title=recut), recut.text
     elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
         after = replace(after, title=None)
         if parts := record.title.parts(carried.get("title") or ""):

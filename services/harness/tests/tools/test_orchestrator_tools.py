@@ -5605,9 +5605,9 @@ async def test_make_charts_reads_the_figures_asked_of_a_card_on_the_canvas(
     assert [args for tool, args in executor.calls if tool == "describe_component"] == [
         {"component_id": "cmp_01"}
     ]
-    # The turn keeps the card's id and that it was cut, none of its points.
+    # The turn keeps the card's id and the record of its cut, none of its points.
     assert [set(card) for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()] == [
-        {"component_id", "revision", "cut"}
+        {"component_id", "revision", "record"}
     ]
     assert card["holds"]["series_count"] == 24
     assert _figures(card) == [("Provider donor/19", 81.0, "2023")] + (
@@ -6480,7 +6480,7 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
 
     assert isinstance(listed, ChartRefusal), listed
     assert listed.rule == "listed_over_cap"
-    assert ("unbound to draw the largest" in listed.refusal["message"]) is offered
+    assert ("unbound to draw those that rank first" in listed.refusal["message"]) is offered
     assert isinstance(unlisted, ChartIntent) is offered, unlisted
     if offered:
         assert unlisted.select["financingProvider"] == every[29:5:-1]

@@ -2026,14 +2026,15 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
         assert (uncut["title"], record.title) == (user, None)
 
         # A card with no record states the cut its own members and period make, or its
-        # title is its user's.
+        # title is its user's, which gains the new cut.
         old = {**drawn, "title": f"Aid by donor ({cap} largest of 30 in 2022)"}
         retitled, record = await edited(old, recuts, NO_RECORD)
         assert retitled["title"] == f"Aid by donor {now_cut}"
         assert record.title is not None and record.title.subject == "Aid by donor"
-        for change in (recuts, fewer):
+        for change, stated in ((recuts, f"{user} {now_cut}"), (fewer, user)):
             unstated, record = await edited({**drawn, "title": user}, change, NO_RECORD)
-            assert (unstated["title"], record.title) == (user, None)
+            assert unstated["title"] == stated
+            assert (record.title is not None) == (change is recuts)
 
     plain, record = await edited(drawn, {"order": None}, NO_RECORD)
     assert CardRecord.from_json(record.as_json()).chosen_order == "unordered"

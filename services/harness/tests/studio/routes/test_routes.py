@@ -76,6 +76,7 @@ from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindsUnread
 from harness.cards.frames.provenance import (
@@ -142,6 +143,7 @@ from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail,
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn import segment
 from harness.turn.conversation import usage
+from harness.turn.conversation.digest import card_record
 from harness.turn.conversation.pending import (
     PendingChoice,
     PendingInterrupt,
@@ -7742,10 +7744,10 @@ async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places
     reply after the model's own sentence, and the revised card offers no other years or
     places."""
 
-    async def ranking(_: Any) -> PlanRanking | None:
+    async def followed(_: Any) -> PlanRanking | None:
         return plan and PlanRanking(column="provider", direction=plan, ranked_column="provider")
 
-    monkeypatch.setattr(frame_rows, "plan_ranking", ranking)
+    monkeypatch.setattr(frame_rows, "plan_ranking", followed)
     patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
     if ordered is not None:
         patch["order"] = {"by": "value", "direction": ordered}
@@ -8270,9 +8272,9 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         # A kinds read runs under the turn's time left before the writes alone.
         monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     if failure == "no-time-left":
-        # The lineage and rows are read with time to spare; the kinds reads after them
-        # have none.
-        left = iter([600.0, 600.0])
+        # The lineage, the plan's ranking and the rows are read with time to spare; the
+        # kinds reads after them have none.
+        left = iter([600.0, 600.0, 600.0])
         monkeypatch.setattr(decide, "turn_time_left", lambda: next(left, 1.0))
     patch = {"select": {"stat_var": "dcid:Aid"}}
 
@@ -8735,6 +8737,54 @@ async def test_an_edit_writes_the_same_card_by_every_path(
     else:
         intent = written["intent"]
     assert intent == {**stored, **patch}
+
+
+@pytest.mark.parametrize("path", ["revise", "no-op", "recreate", "chat"])
+async def test_a_card_keeps_the_order_its_user_picked(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """An edit naming an order keeps its direction with the card, whether the card is
+    revised, rebuilt as another type, or drawn in that order already. A card drawn in an
+    order its user asked for in chat keeps it when it is rebuilt as another type."""
+    if path == "chat":
+        monkeypatch.setattr(
+            "harness.studio.translate.translator.card_records",
+            lambda state: {"cmp_01test0001": CardRecord(chosen_order="ascending")},
+        )
+    order = {"by": "value", "direction": "ascending"}
+    stored = {**_STORED_LINE_OF_THREE, **({"order": order} if path in {"no-op", "chat"} else {})}
+    asked = {key: value for key, value in stored.items() if key != "frame_ref"}
+    recreate = {**asked, "type": "table", "order": order} if path in {"recreate", "chat"} else None
+    write = {
+        "revise": {"outcome": "ok", "frame_refs": [], "component": _REVISED},
+        "no-op": {"outcome": "ok", "frame_refs": [], "component": COMPONENT},
+        "recreate": _REBUILT_CARD,
+        "chat": _REBUILT_CARD,
+    }[path]
+    executor = ScriptedExecutor(
+        [
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(stored_intent=stored),
+            _donor_view(),
+            write,
+        ],
+        strict=True,
+    )
+    patch = None if recreate else {"order": order}
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=ScriptedEditModel({"text": "Done.", "patch": patch, "recreate": recreate}),
+    )
+    async with app_client(app) as client:
+        await _conversation_with_component(client)
+        await held_rows(_donor_values(), kinds=True)
+        await stream_frames(client, "/api/studio/turn", edit_body("smallest first"))
+        conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+
+    card = write["component"]["component_id"]
+    assert card_record(conversation.components[card]).chosen_order == "ascending"
 
 
 async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
