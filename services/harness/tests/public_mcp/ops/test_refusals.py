@@ -749,26 +749,6 @@ def test_a_stored_chart_that_cannot_be_read_back_is_named_to_the_caller() -> Non
     assert "describe as ref" in envelope["message"]
 
 
-def test_a_stored_chart_with_no_known_id_asks_for_the_identical_call() -> None:
-    child = narrowed(
-        "write_component",
-        {
-            "code": "component_stored_unread",
-            "retry_mode": "retry_after_delay",
-            "retry_after_s": 5,
-            "message": "stored",
-            "fix": {"detail": "Repeat the identical write_component call."},
-        },
-        upstream_code=None,
-    )
-
-    envelope = public_envelope(child, name="chart")
-
-    assert (envelope["retry_mode"], envelope["retry_after_s"]) == ("retry_after_delay", 5)
-    assert "the identical chart call answers the same chart" in envelope["message"]
-    assert "The chart is" not in envelope["message"]
-
-
 def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     """The keys the row names travel whole, a label with spaces in it included; every
     other key of the child's `fix` stays behind."""

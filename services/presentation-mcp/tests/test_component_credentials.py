@@ -37,6 +37,7 @@ from presentation_mcp.assembler.contract import (
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
 from presentation_mcp.assembler.native import _CLEARABLE_MEMBERS, _PATCH_MEMBERS
+from presentation_mcp.assembler.refusals import FETCH_AGAIN_FIX
 from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import (
@@ -68,8 +69,8 @@ _DATASET = "spec_" + "1" * 32
 _DATASET_REF = {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
 _VERSION = "cv_" + "2" * 32
 _COMPONENT_PATH = f"/v2/components/{_COMPONENT}"
-# The validator of a component's stored state, as its problems and a 204 state it. The
-# doubles of a read state it alone too.
+# The validator of a component's stored state, as its problems and a write's answer state
+# it. The doubles of a read state it alone too.
 _ETAG = '"' + "0a1b2c3d" * 2 + '"'
 # The validator the component has after another write.
 _NEW_ETAG = '"' + "0b2c3d4e" * 2 + '"'
@@ -1074,6 +1075,37 @@ async def test_a_version_taken_down_is_never_built_again(code: str) -> None:
     assert [request.url.path for request in requests] == ["/v2/components"]
 
 
+def _missing(code: str) -> httpx2.Response:
+    """dfo-apis' 404 `code` for a dataset or version it does not hold."""
+    body = {**problem_response("dataset_unknown").json(), "code": code}
+    return off_contract(
+        httpx2.Response(404, json=body), reason="the recorded contract states no version_unknown"
+    )
+
+
+@pytest.mark.parametrize("code", ["not_found", "dataset_unknown", "version_unknown"])
+async def test_a_frame_with_no_stored_version_is_read_on_the_earlier_route(code: str) -> None:
+    earlier = {"dimensions": []}
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/internal/"):
+            return _missing(code)
+        assert request.url.path == f"/api/presentation/frames/{_DATASET}/{_VERSION}"
+        return httpx2.Response(200, json=earlier)
+
+    async with _client(reply) as client:
+        assert await client.get_frame_view(frame_ref=_FRAME) == earlier
+
+
+async def test_a_chart_on_a_version_nobody_stores_asks_for_another_fetch() -> None:
+    async with _client(lambda _request: _missing("version_unknown")) as client:
+        refused = await client.create_component(intent=_INTENT, caller=Caller.EXTERNAL)
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == ("version_unknown", RetryMode.CORRECT_AND_RETRY)
+    assert refused.fix == FETCH_AGAIN_FIX
+
+
 _RETRY_MODES = {
     "retry": RetryMode.RETRY_AFTER_DELAY,
     "fix": RetryMode.CORRECT_AND_RETRY,
@@ -1144,8 +1176,8 @@ _SELECTED = {"select": _INTENT["select"], "window": _INTENT["window"]}
             id="set-field",
         ),
         pytest.param(
-            {"published": False, "fix": True, "kind": "line"},
-            {"published": False, "fix": True, "kind": "line"},
+            {"published": False, "kind": "line"},
+            {"published": False, "kind": "line"},
             id="native-members",
         ),
         pytest.param(
@@ -1317,47 +1349,8 @@ async def test_a_chart_create_whose_drawing_cannot_be_read_names_the_stored_comp
     assert [r.levelname for r in caplog.records if "code=not_found" in r.message] == ["WARNING"]
 
 
-@pytest.mark.parametrize("stated", ["etag", "current"])
-@pytest.mark.parametrize("rebuild", [False, True])
-@pytest.mark.parametrize(
-    ("code", "retry"),
-    [
-        ("version_expired", RetryMode.DO_NOT_RETRY),
-        ("service_unavailable", RetryMode.RETRY_AFTER_DELAY),
-    ],
-)
-async def test_a_create_refused_with_a_validator_is_stored(
-    code: str, retry: RetryMode, rebuild: bool, stated: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    """An owner's create that dfo-apis stored and could not read back answers a problem with
-    the component's validator. It is neither a plain refusal nor drawn again on a rebuilt
-    version."""
-    sent: list[str] = []
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request.url.path)
-        if stated == "current":
-            return problem_response(code, current=_ETAG)
-        return problem_response(code, headers={"ETag": _ETAG})
-
-    async with _client(reply) as client:
-        client._max_attempts = 1
-        with _visitor(_jwt("user", 120)):
-            created = await client.create_component(
-                intent=_INTENT, caller=Caller.FIRST_PARTY, rebuild_lost_frames=rebuild
-            )
-
-    assert isinstance(created, Refusal)
-    assert (created.error, created.retry) == ("component_stored_unread", retry)
-    asks_to_repeat = "identical write_component call" in f"{created.detail} {created.fix}"
-    assert asks_to_repeat is (retry is RetryMode.RETRY_AFTER_DELAY)
-    assert ("get_data" in str(created.fix)) is (code == "version_expired")
-    assert sent == ["/v2/components"]
-    assert [r.levelname for r in caplog.records if f"code={code}" in r.message] == ["WARNING"]
-
-
 @pytest.mark.parametrize("read_after", ["drawn", "unreadable"])
-async def test_a_patch_answered_204_is_a_stored_change_read_back(
+async def test_a_stored_change_is_read_back_once(
     read_after: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     sent: list[tuple[str, str, dict[str, str]]] = []
@@ -1368,27 +1361,17 @@ async def test_a_patch_answered_204_is_a_stored_change_read_back(
             if read_after == "unreadable":
                 return problem_response("not_found", detail="No drawing.")
             return httpx2.Response(200, json=_drawing(revision=2))
-        if request.method == "PATCH":
-            return httpx2.Response(204, headers={"ETag": _NEW_ETAG})
-        revision = 2 if any(method == "PATCH" for method, _, _ in sent) else 1
-        return httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": _ETAG})
+        revision, tag = (2, _NEW_ETAG) if request.method == "PATCH" else (1, _ETAG)
+        return httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": tag})
 
     async with _client(reply) as client:
-        with _visitor(_jwt("user", 120)):
-            edited = await client.revise_component(
-                component_id=_COMPONENT,
-                patch={"title": "Debt"},
-                write_token="",
-                caller=Caller.FIRST_PARTY,
-            )
+        edited = await _revise(client, {"title": "Debt"})
 
-    assert [(method, path) for method, path, _ in sent] == [
-        ("GET", _COMPONENT_PATH),
-        ("PATCH", _COMPONENT_PATH),
-        ("GET", _COMPONENT_PATH),
-        ("GET", _DRAWING_PATH),
+    assert sent == [
+        ("GET", _COMPONENT_PATH, {}),
+        ("PATCH", _COMPONENT_PATH, {}),
+        ("GET", _DRAWING_PATH, {"revision": "2"}),
     ]
-    assert sent[-1][2] == {"revision": "2"}
     if read_after == "unreadable":
         _stored_unread_envelope(edited, tool="write_component")
         logged = [r.levelname for r in caplog.records if "code=not_found" in r.message]
@@ -1399,6 +1382,109 @@ async def test_a_patch_answered_204_is_a_stored_change_read_back(
     assert edited.changed == (
         {"field": "title", "prior": _INTENT["title"], "new": "Debt", "disclosed": True},
     )
+
+
+async def _revise(client: PlatformAssembler, patch: dict[str, Any]) -> WriteReply | Refusal:
+    """The owner's revise of `_COMPONENT` by `patch`."""
+    with _visitor(_jwt("user", 120)):
+        return await client.revise_component(
+            component_id=_COMPONENT, patch=patch, write_token="", caller=Caller.FIRST_PARTY
+        )
+
+
+@pytest.mark.parametrize("write", ["create", "revise"])
+@pytest.mark.parametrize(
+    ("kind", "members", "reads"),
+    [("note", {"text": "A note"}, 0), ("table", {"select": {"limit": 5}}, 1)],
+    ids=["note", "table"],
+)
+async def test_a_component_that_shows_data_answers_with_its_warnings(
+    kind: str, members: dict[str, Any], reads: int, write: str
+) -> None:
+    """A write's answer states no warnings, so the read after it gives them. A note shows
+    no data and is not read. Neither draws a catalogue chart."""
+    stored = component(_COMPONENT, kind=kind, **members)
+    warnings = [{"code": "not_kept", "level": "notice", "detail": "Kept for 30 days."}]
+    read: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _DRAWING_PATH:
+            read.append(request)
+            return off_contract(
+                httpx2.Response(200, json={**stored, "warnings": warnings}),
+                reason="a warning stated by its code, level and detail alone",
+            )
+        headers = {"ETag": _ETAG}
+        if request.method != "POST":
+            return httpx2.Response(200, json=stored, headers=headers)
+        return httpx2.Response(201, json=stored, headers={**headers, "Location": _COMPONENT_PATH})
+
+    async with _client(reply) as client:
+        if write == "create":
+            source = {} if kind == "note" else {"source": {"dataset": _DATASET}}
+            answer = await client.create_component(
+                intent={"kind": kind, **members, **source}, caller=Caller.EXTERNAL
+            )
+        else:
+            answer = await _revise(client, {"title": "New"})
+
+    assert isinstance(answer, WriteReply), answer
+    assert len(read) == reads
+    assert answer.warnings == (warnings if reads else None)
+
+
+_FIX_PATH = f"{_COMPONENT_PATH}/fix"
+
+
+@pytest.mark.parametrize("refused", [None, _FIX_PATH, _DRAWING_PATH], ids=["ok", "fix", "read"])
+@pytest.mark.parametrize("change", [{}, {"title": "Debt"}], ids=["fix-alone", "change-and-fix"])
+async def test_a_fix_is_sent_after_the_change_under_the_validator_the_change_answered(
+    change: dict[str, Any], refused: str | None
+) -> None:
+    """The refusal says what is stored: nothing where the fix alone was refused, the change
+    where the fix after it was, and both where only the read after them failed."""
+    sent: list[httpx2.Request] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        path = request.url.path
+        if path == refused:
+            answer = problem_response("version_expired", detail="Its files aged out.")
+        elif path == _DRAWING_PATH:
+            answer = httpx2.Response(200, json=_drawing(revision=3))
+        else:
+            revision, tag = {"GET": (1, _ETAG), "PATCH": (2, _NEW_ETAG)}.get(
+                request.method, (3, '"fixed"')
+            )
+            answer = httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": tag})
+        if path == _FIX_PATH:
+            return off_contract(answer, reason="the recorded contract states no fix route")
+        return answer
+
+    async with _client(reply) as client:
+        edited = await _revise(client, {**change, "fix": True})
+
+    read, *patches, fix = [r for r in sent if r.url.path != _DRAWING_PATH]
+    assert (read.method, read.url.path) == ("GET", _COMPONENT_PATH)
+    assert [(r.method, r.headers["if-match"], json.loads(r.content)) for r in patches] == (
+        [("PATCH", _ETAG, change)] if change else []
+    )
+    assert (fix.method, fix.url.path, json.loads(fix.content)) == ("POST", _FIX_PATH, {})
+    assert fix.headers["if-match"] == (_NEW_ETAG if change else _ETAG)
+    assert fix.headers["content-type"] == "application/json"
+    assert "idempotency-key" not in fix.headers
+    drawings = [dict(r.url.params) for r in sent if r.url.path == _DRAWING_PATH]
+    assert drawings == ([] if refused == _FIX_PATH else [{"revision": "3"}])
+    if refused is None:
+        assert isinstance(edited, WriteReply), edited
+        assert edited.revision == 3
+    elif refused == _DRAWING_PATH:
+        _stored_unread_envelope(edited, tool="write_component")
+    else:
+        assert isinstance(edited, Refusal)
+        assert edited.error == "version_expired"
+        assert "Its files aged out." in edited.detail
+        assert (_COMPONENT in edited.detail) is bool(change)
 
 
 _DESCRIBED = json.loads(
@@ -1483,33 +1569,6 @@ async def test_a_cards_description_rides_beside_the_card_and_in_no_text(
     broken = isinstance(given.get("description"), str)
     assert [_COMPONENT in line for line in logged] == [True] * broken
     assert not any("Aid to Kenya" in line for line in logged)
-
-
-async def test_a_204_that_leaves_a_chart_with_no_intent_reads_no_drawing() -> None:
-    """What the PATCH left decides the read after it: a chart whose intent gave way to a
-    native selection draws no catalogue chart."""
-    selected = {"limit": 5}
-    after = {**_chart(revision=2), "select": selected}
-    sent: list[tuple[str, str]] = []
-
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        sent.append((request.method, request.url.path))
-        if request.method == "PATCH":
-            return httpx2.Response(204, headers={"ETag": _NEW_ETAG})
-        body = _chart() if len(sent) == 1 else after
-        return httpx2.Response(200, json=body, headers={"ETag": _ETAG})
-
-    async with _client(reply) as client:
-        with _visitor(_jwt("user", 120)):
-            edited = await client.revise_component(
-                component_id=_COMPONENT,
-                patch={"select": selected},
-                write_token="",
-                caller=Caller.FIRST_PARTY,
-            )
-
-    assert isinstance(edited, WriteReply), edited
-    assert sent == [("GET", _COMPONENT_PATH), ("PATCH", _COMPONENT_PATH), ("GET", _COMPONENT_PATH)]
 
 
 @pytest.mark.parametrize("validated", [True, False])
@@ -1669,7 +1728,8 @@ async def test_a_native_create_posts_a_body_the_contract_takes(intent: dict[str,
 def test_the_patch_members_are_the_contracts() -> None:
     stated = contract()["components"]["schemas"]["ComponentPatch"]["properties"]
 
-    assert stated.keys() - {"select"} == _PATCH_MEMBERS
+    # A fix is a request of its own, so no patch carries its members.
+    assert stated.keys() - {"select", "fix", "require_snapshot"} == _PATCH_MEMBERS
     assert {
         name
         for name, member in stated.items()
