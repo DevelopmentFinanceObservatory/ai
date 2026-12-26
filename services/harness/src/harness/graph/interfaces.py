@@ -24,7 +24,8 @@ class PlannerModel(Protocol):
     caller that tells refusals apart; a planner that planned nothing also says, under
     `asks_planned`, what each ask came to (`harness.agents.host.answers.asks_said`). It returns
     `{"asked": {"call_id", "args"}}` when the planner's run ended on a question for the user, which
-    the node pauses on; the resume calls the planner again with the user's `answer` to it. The node
+    the node pauses on; the resume calls the planner again with the user's `answer` to it. A
+    draft whose card opens with a sentence of the planner's own carries it under `note`. The node
     validates a drafted plan itself, so a malformed one fails here rather than at the
     approve gate. A refusal never writes `ctx.state["plan"]`, so whatever plan
     was already there is what this call leaves behind. Where that record is a

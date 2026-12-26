@@ -38,6 +38,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_BRIEF_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
+    ORCHESTRATOR_LEFT_ASKS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
     ORCHESTRATOR_RETRY_NOTE_SLOT,
     PICK_REPLAN_SLOT,
@@ -128,7 +129,8 @@ async def _draft(
     The first draft after `plan_done` gave the plan call back carries the
     note it left (`ORCHESTRATOR_RETRY_NOTE_KEY`) as `refusal_note`, naming the
     step the approved plan stopped at, after `UNREADABLE_PLAN_NOTE` where both
-    apply.
+    apply. A `note` the planner gives with its plan, as what the user agreed to
+    leave out, goes before it.
 
     A first draft's plan also carries `"new_plan": True`, which starts a new
     plan card lineage in the turn. A re-offer of the plan on record does not
@@ -295,6 +297,8 @@ async def _draft(
     if pick is not None:
         _end_pick_entry(ctx)
     notes = [STALE_WHOLE_NOTE if stale_whole else UNREADABLE_PLAN_NOTE] if unreadable else []
+    if note := drafted.get("note"):
+        notes.append(str(note))
     if is_first_draft and (retry := ORCHESTRATOR_RETRY_NOTE_SLOT.read(ctx.state)):
         # `plan_done` gave the plan call back after an approved plan stopped.
         # The card says which step stopped and why it needs approving again.
@@ -472,8 +476,13 @@ async def _plan_start(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> N
     break down by under `ASK_BREAKDOWNS_STATE_KEY`, and the numbers of the
     asks across years under `ASKS_ACROSS_YEARS_STATE_KEY`. The last two are
     cleared when the call lists none, so no plan is held to an earlier
-    call's, and no earlier call's kept asks or amendments are listed. The
+    call's, and no earlier call's kept asks or amendments are listed. An ask the
+    user agreed to go on without stays one until a call lists it again. The
     planner's first-draft entry is an empty payload."""
+    left = ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)
+    ORCHESTRATOR_LEFT_ASKS_SLOT.write(
+        ctx.state, [each for each in left if each["ask"] not in node_input["asks"]]
+    )
     ORCHESTRATOR_BRIEF_SLOT.write(ctx.state, node_input["brief"])
     ASKS_SLOT.write(ctx.state, node_input["asks"])
     ASK_BREAKDOWNS_SLOT.write(ctx.state, node_input.get("ask_breakdowns") or None)

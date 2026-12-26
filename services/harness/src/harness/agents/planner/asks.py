@@ -11,16 +11,22 @@ also fails the asks that the refused step serves.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from harness.agents.planner.carried import from_draft, proposal_arguments
-from harness.agents.planner.draft.lower import lowered_for
+from harness.agents.planner.carried import from_draft, mapping, proposal_arguments
+from harness.agents.planner.draft.lower import Lowered, lowered_for
 from harness.agents.planner.draft.model import Draft, DraftError, Readings, asks_served
 from harness.agents.planner.prompt.refusals import CAUSE, admission_problems
+from harness.cards.plan_card.sentence_tables import (
+    DECLINE_REASONS,
+    referral_reason,
+    refusal_clause,
+)
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.stated_drop import clear_stated_drop
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
@@ -35,18 +41,21 @@ logger = logging.getLogger(__name__)
 Admit = Callable[[dict[str, Any], dict[str, Any]], Awaitable[Mapping[str, Any]]]
 # The code of an ask whose part of a draft could not be judged.
 NOT_JUDGED = "not_judged"
+# Why an ask failed, as the user reads it, where the draft itself was refused.
+NOT_DRAFTED_WHY = refusal_clause({"code": ProblemCode.INVALID_PLAN.value})
 
 
 @dataclass
 class SentDraft:
     """One program the planner sent and what refused it: the `draft` as lowering took it,
     `None` where it was no program; the `problems` it was answered with, each with its
-    `CAUSE` where it has one; and whether they came after admission took the whole draft
-    (`admitted`)."""
+    `CAUSE` where it has one; whether they came after admission took the whole draft
+    (`admitted`); and `why`, the refusal as the user reads it (`user_why`)."""
 
     draft: Draft | None = None
     problems: list[dict[str, Any]] = field(default_factory=list)
     admitted: bool = False
+    why: str = NOT_DRAFTED_WHY
 
 
 @dataclass(frozen=True)
@@ -54,17 +63,28 @@ class AskOutcome:
     """What ask number `ask` of an entry came to. With no `code` it is sound in `draft`,
     whose part answering it `harness.agents.planner.draft.lower.lowered_for` gives. Else it
     failed: on `code`, at the draft's `step`, empty where the refusal names none, for
-    `reason`, empty where the planner declined the ask."""
+    `reason`, empty where the planner declined the ask. `why` is the reason as the user reads
+    it, a clause naming no step, code or field."""
 
     ask: int
     draft: Draft | None = None
     code: str | None = None
     step: str = ""
     reason: str = ""
+    why: str = NOT_DRAFTED_WHY
 
     @property
     def sound(self) -> bool:
         return self.code is None
+
+
+def user_why(answer: Mapping[str, Any]) -> str:
+    """Why `answer`, admission's or a translation's to a proposal, refused it, as a clause
+    for the user (`harness.cards.plan_card.sentence_tables`)."""
+    translation = mapping(answer.get("translation"))
+    if translation and translation.get("outcome") != Outcome.OK.value:
+        return referral_reason(translation.get("kind"), translation.get("constraint"))
+    return refusal_clause(mapping(answer.get("submission")) or answer)
 
 
 async def ask_outcomes(
@@ -84,7 +104,44 @@ def refused_asks(sent: Sequence[SentDraft]) -> tuple[AskOutcome, ...]:
         return ()
     last = sent[-1]
     named = {ask: found for found in reversed(last.problems) for ask in found.get("asks") or ()}
-    return tuple(_failed(ask, last.draft, found) for ask, found in sorted(named.items()))
+    return tuple(_failed(ask, last, found, last.why) for ask, found in sorted(named.items()))
+
+
+async def soundest(
+    outcomes: Sequence[AskOutcome],
+    sent: Sequence[SentDraft],
+    state: Mapping[str, Any],
+    admit: Admit,
+) -> tuple[Draft, tuple[int, ...]] | None:
+    """The draft of `sent` that settles most asks, the latest of equals, with the asks sound
+    in it; `None` where no ask of `outcomes` is sound."""
+    last = {
+        outcome.ask: index
+        for outcome in outcomes
+        if outcome.sound
+        for index, each in enumerate(sent)
+        if each.draft is outcome.draft
+    }
+    best: tuple[Draft, tuple[int, ...]] | None = None
+    for index, each in reversed(list(enumerate(sent))):
+        if each.draft is None:
+            continue
+        # An ask is judged from the last draft back, so none is sound past its own.
+        asks = tuple(
+            [
+                ask
+                for ask, settled in last.items()
+                if index == settled
+                or (
+                    index < settled
+                    and any(ask in step.ask for step in each.draft.steps)
+                    and await _judged(ask, each, each.draft, state, admit) is None
+                )
+            ]
+        )
+        if asks and (best is None or len(asks) > len(best[1])):
+            best = each.draft, asks
+    return best
 
 
 async def _outcome(
@@ -96,87 +153,125 @@ async def _outcome(
     for each in reversed(sent):
         if each.draft is None:
             if unread is None and each.problems:
-                unread = _failed(ask, None, each.problems[0])
+                unread = _failed(ask, each, each.problems[0], each.why)
             continue
         if not any(ask in step.ask for step in each.draft.steps):
             why = next((d.why for d in each.draft.declined if d.ask == ask), None)
             if declined is None and why is not None:
-                declined = AskOutcome(ask, each.draft, code=why)
+                declined = AskOutcome(ask, each.draft, code=why, why=_declined_why(why))
             continue
-        try:
-            refused = await _refusal(ask, each, each.draft, state, admit)
-        except Exception:
-            # The entry has ended; a fault here leaves the ask with no reason to state.
-            logger.exception("ask %d could not be judged", ask)
-            refused = {"code": NOT_JUDGED}
+        refused = await _judged(ask, each, each.draft, state, admit)
         if refused is None:
             return AskOutcome(ask, each.draft)
-        failed = failed or _failed(ask, each.draft, refused)
+        failed = failed or _failed(ask, each, *refused)
     unanswered = AskOutcome(
         ask, code=ProblemCode.ASKS_UNACCOUNTED.value, reason="no draft answered or declined it"
     )
     return failed or declined or unread or unanswered
 
 
-def _failed(ask: int, draft: Draft | None, found: Mapping[str, Any]) -> AskOutcome:
+def _declined_why(why: str) -> str:
+    """The user's reading of `why` the planner declined an ask: a decline code's, or, for
+    words of its own, that of the code lowering gives them."""
+    known = {code.value: code for code in UnsupportedOperation}
+    return DECLINE_REASONS[known.get(why, UnsupportedOperation.NO_OPERATION_COVERS)]
+
+
+async def _judged(
+    ask: int, sent: SentDraft, draft: Draft, state: Mapping[str, Any], admit: Admit
+) -> tuple[Mapping[str, Any], str] | None:
+    """The problem with the part of `draft` that answers `ask`, and why as the user reads it;
+    `None` where it is sound."""
+    try:
+        return await _refusal(ask, sent, draft, state, admit)
+    except Exception:
+        # The entry has ended; a fault here leaves the ask with no reason to state.
+        logger.exception("ask %d could not be judged", ask)
+        return {"code": NOT_JUDGED}, NOT_DRAFTED_WHY
+
+
+def _failed(ask: int, sent: SentDraft, found: Mapping[str, Any], why: str) -> AskOutcome:
     return AskOutcome(
         ask,
-        draft,
+        sent.draft,
         code=str(found["code"]),
         step=str(found.get("step") or ""),
         reason=str(found.get(CAUSE) or found.get("say") or ""),
+        why=why,
     )
 
 
 async def _refusal(
     ask: int, sent: SentDraft, draft: Draft, state: Mapping[str, Any], admit: Admit
-) -> Mapping[str, Any] | None:
-    """The problem with the part of `draft` that answers `ask`; `None` where it is sound."""
+) -> tuple[Mapping[str, Any], str] | None:
     serves = asks_served(draft)
     if sent.admitted:
         for found in sent.problems:
             if not found["step"] or ask in serves.get(found["step"], ()):
-                return found
+                return found, sent.why
+    # The whole draft's own problems with the ask know its other steps.
+    own = [each for each in sent.problems if ask in each.get("asks", ())]
     try:
-        part = lowered_for(draft, Readings.from_state(dict(state)), {ask})
+        part, arguments = asked_part(draft, state, (ask,))
     except DraftError as exc:
-        return from_draft(exc.problems[0])
-    arguments = proposal_arguments(part.proposal)
-    [answered] = arguments["answered"]
-    answer = await admit(_narrowed(state, ask), {**arguments, "answered": [{**answered, "ask": 0}]})
+        return (own[0], sent.why) if own else (from_draft(exc.problems[0]), NOT_DRAFTED_WHY)
+    answer = await admit(narrowed(state, (ask,)), arguments)
     if answer.get("outcome") == Outcome.OK.value:
         return None
     ids = tuple(step.id for step in draft.steps)
     [found, *_] = admission_problems(answer, arguments, ids, unkeyed=part.unkeyed, serves=serves)
-    # The whole draft's own problem with the ask, where it is this one, knows its other steps.
-    return next(
-        (
-            each
-            for each in sent.problems
-            if each["code"] == found["code"] and ask in each.get("asks", ())
-        ),
-        found,
-    )
+    found = next((each for each in own if each["code"] == found["code"]), found)
+    return found, user_why(answer)
 
 
-def _narrowed(state: Mapping[str, Any], ask: int) -> dict[str, Any]:
-    """A copy of `state` whose one ask is `ask`, holding no plan and no earned decline."""
+def asked_part(
+    draft: Draft, state: Mapping[str, Any], asks: Collection[int]
+) -> tuple[Lowered, dict[str, Any]]:
+    """The part of `draft` that answers `asks` (`lowered_for`), and its `propose_plan`
+    arguments on `state` narrowed to them (`narrowed`), which numbers them afresh.
+
+    Raises:
+        DraftError: If the part does not lower.
+    """
+    part = lowered_for(draft, Readings.from_state(dict(state)), asks)
+    arguments = proposal_arguments(part.proposal)
+    number = {ask: index for index, ask in enumerate(sorted(asks))}
+    answered = [{**each, "ask": number[each["ask"]]} for each in arguments["answered"]]
+    return part, {**arguments, "answered": answered}
+
+
+def narrowed(state: Mapping[str, Any], asks: Collection[int]) -> dict[str, Any]:
+    """A copy of `state` whose asks are `asks` alone, numbered afresh in order, holding no
+    plan and no earned decline."""
+    number = {ask: index for index, ask in enumerate(sorted(asks))}
     alone = dict(state)
     clear_plan(alone)
     clear_unsupported(alone)
     clear_stated_drop(alone)
-    ASKS_SLOT.write(alone, [ASKS_SLOT.read(state)[ask]])
+    listed = ASKS_SLOT.read(state)
+    ASKS_SLOT.write(alone, [listed[ask] for ask in number])
     ASK_BREAKDOWNS_SLOT.write(
         alone,
         [
-            each.model_copy(update={"ask": 0}).model_dump(mode="json")
+            each.model_copy(update={"ask": number[each.ask]}).model_dump(mode="json")
             for each in ASK_BREAKDOWNS_SLOT.read(state)
-            if each.ask == ask
+            if each.ask in number
         ]
         or None,
     )
-    ASKS_ACROSS_YEARS_SLOT.write(alone, [0] if ask in ASKS_ACROSS_YEARS_SLOT.read(state) else None)
+    across = [number[ask] for ask in ASKS_ACROSS_YEARS_SLOT.read(state) if ask in number]
+    ASKS_ACROSS_YEARS_SLOT.write(alone, across or None)
     return alone
 
 
-__all__ = ["NOT_JUDGED", "AskOutcome", "SentDraft", "ask_outcomes", "refused_asks"]
+__all__ = [
+    "NOT_JUDGED",
+    "AskOutcome",
+    "SentDraft",
+    "ask_outcomes",
+    "asked_part",
+    "narrowed",
+    "refused_asks",
+    "soundest",
+    "user_why",
+]

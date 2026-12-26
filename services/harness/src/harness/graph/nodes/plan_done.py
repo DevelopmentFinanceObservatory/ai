@@ -48,6 +48,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
+    ORCHESTRATOR_LEFT_ASKS_SLOT,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
@@ -473,6 +474,13 @@ def _ask_status(
 
 # What `_ask_status` says of an ask the user's amendment removed.
 _DROPPED = "The user's amendment removed this ask from the plan; nothing computes it."
+
+
+# What every hand-back of a plan the user agreed to have without some asks tells the agent.
+_LEFT_OUT_OPENING = (
+    "The user agreed to go on without the asks in asks_left_out. Open the reply with what "
+    "was not answered and why, as each entry's reason says."
+)
 
 
 def _dropped_status(ask: str) -> dict[str, Any]:
@@ -1018,6 +1026,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             if (words := ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state))
             else {}
         )
+        left = [dict(each) for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)]
+        left_asks = {"asks_left_out": left} if left else {}
+        opening = f" {_LEFT_OUT_OPENING}" if left else ""
         hand_back = HandBack(
             executor,
             summaries=[StepSummary.of(stored) for stored in node_input.get("step_summaries", [])],
@@ -1114,10 +1125,13 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 # The refusal's code, which words the failed step the user sees.
                 failure={"code": node_input.get("code")},
                 text="The planner could not make a plan: "
-                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
+                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}"
+                + after
+                + opening,
                 body={
                     **listing,
                     **amendments,
+                    **left_asks,
                     **(
                         {
                             "asks_planned": [
@@ -1245,8 +1259,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         ran_back = AgentHandBack(
             answers="plan",
             status=ORCHESTRATOR_PLAN_RAN_STATUS,
-            text=lead,
-            body={**result, **record, **amendments},
+            text=lead + opening,
+            body={**result, **record, **amendments, **left_asks},
         )
         if delivery is not None:
             ctx.after_commit(delivery.acknowledge)

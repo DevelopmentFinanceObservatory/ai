@@ -11,7 +11,9 @@ from harness.agents.host import adapter as planner_adapter
 from harness.agents.host.answers import RunEnd, ended
 from harness.agents.planner.prompt.refusals import SAY_CHARS, translation_problems
 from harness.agents.planner.run import MinimalRun
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.tools.asks import AskedOutput
 
 from ...support.agents.planner_entry import run_minimal
@@ -150,6 +152,7 @@ async def test_an_entry_records_what_each_of_its_asks_came_to(
     assert [step.ask for step in drop.draft.steps if step.id == "total"] == [()]
     assert (gap.code, gap.step) == ("operation_unsupported", "gap_drop")
     assert "computes from gap" in gap.reason
+    assert gap.why == DECLINE_REASONS[UnsupportedOperation.CALCULATION_OVER_COMBINED]
     assert end.plan is None
     assert [said["could_be_planned"] for said in end.asks] == [True, True, False]
     assert end.asks[2] | {"reason": gap.reason} == end.asks[2]

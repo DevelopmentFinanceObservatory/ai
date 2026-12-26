@@ -1,0 +1,228 @@
+"""Going on with the asks that can be planned, once the user agrees, when a planner entry ends
+without a plan (`harness.agents.planner.offer`)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from evals.planner_entry import recordings
+from harness.agents.planner import run as minimal_agent
+from harness.agents.planner.offer import (
+    GO_ON,
+    OFFER_SLOT,
+    STALE_NOTE,
+    STOP,
+)
+from harness.graph.nodes.plan_done import plan_done_node
+from harness.graph.nodes.planning import plan_start
+from harness.plan.model.plan import Plan
+from harness.plan.state.plan_slots import ASKS_SLOT
+from harness.studio.translate.questions import planner_question
+from harness.turn.node import Next, Pause
+from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
+
+from ...support.agents.minimal_planner import _Turn
+
+# A reading open on the donor side: what each donor gave Kenya, year by year.
+_TASK = "rank-donor-each-year-kenya"
+_TOTAL, _GAP, _CHANGE = (
+    "The total given each year",
+    "How the gap to the largest donor changed",
+    "The change in the total from 2018 to 2022",
+)
+_ASKS = [_TOTAL, _GAP, _CHANGE]
+_WHY = "the system cannot calculate further on a comparison or a combined table"
+
+
+def _steps(*, total: int | None = 0, gap: int = 1, change: int | None = 2) -> dict[str, Any]:
+    """A program of a total, the change of a gap, which nothing computes, and the change of
+    the total, each marked with the ask it answers."""
+    [spec] = {
+        word
+        for word in str(recordings.load_recording(_TASK)).replace("'", " ").split()
+        if word.startswith("spec_d8a6cf4") and len(word) == 37
+    }
+    over = {"op": "change_over", "change": "absolute", "from": "2018", "to": "2022"}
+
+    def ask(number: int | None) -> dict[str, Any]:
+        return {} if number is None else {"ask": [number]}
+
+    return {
+        "steps": [
+            {"id": "oda", "op": "read", "spec": spec},
+            {"id": "total", "op": "aggregate", "of": "oda", **ask(total)},
+            {"id": "peak", "op": "aggregate", "of": "oda", "how": "max"},
+            {"id": "gap", "op": "compare", "of": "total", "with": "peak"},
+            {"id": "gap_change", "of": "gap", **over, "ask": [gap]},
+            {"id": "change", "of": "total", **over, **ask(change)},
+        ]
+    }
+
+
+async def _turn(*programs: dict[str, Any], asks: list[str] = _ASKS) -> _Turn:
+    """A turn whose planner sends `programs`, one to a generation, for `asks`."""
+    turn = await _Turn.open(_TASK)
+    breakdowns = [{"ask": number, "over": ["donor"]} for number in range(len(asks))]
+    call = {"brief": turn.task.question, "asks": asks, "ask_breakdowns": breakdowns}
+    await plan_start.run(turn.ctx, call)
+    await turn.script([[("plan", program)] for program in programs])
+    return turn
+
+
+def _pick(option: str) -> dict[str, Any]:
+    return {"answers": {"q1": {"kind": "option", "spec_id": option}}}
+
+
+async def _offered() -> tuple[_Turn, Pause]:
+    turn = await _turn(*[_steps()] * minimal_agent.MAX_PLAN_CALLS)
+    paused = await turn.run()
+    assert isinstance(paused, Pause)
+    return turn, paused
+
+
+async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> None:
+    turn, paused = await _offered()
+
+    question = planner_question(paused.payload)
+    assert question.question == (
+        f'"{_GAP}" cannot be planned: {_WHY}. Go on with "{_TOTAL}" and "{_CHANGE}" only?'
+    )
+    assert [option.id for option in question.options or ()] == [GO_ON, STOP]
+    assert not turn.state.get("plan")
+
+    done = await turn.resume({}, _pick(GO_ON))
+
+    assert isinstance(done, Next) and done.label == "ok"
+    assert len(turn.model.requests) == minimal_agent.MAX_PLAN_CALLS
+    plan = Plan.model_validate_json(turn.state["plan"])
+    assert plan.asks == (_TOTAL, _CHANGE)
+    assert {step for answer in plan.answered for step in answer.outputs} == {"total", "change"}
+    assert done.output["refusal_note"] == f'"{_GAP}" cannot be planned: {_WHY}.'
+
+    done_node = plan_done_node(executor=None, run_ledger=None)  # ty: ignore[invalid-argument-type]
+    handed = await done_node.run(turn.ctx, {})
+    assert isinstance(handed, Next)
+    assert handed.output["body"]["asks_left_out"] == [{"ask": _GAP, "reason": _WHY}]
+
+
+@pytest.mark.parametrize("answer", [_pick(STOP), {}], ids=["no", "unanswered"])
+async def test_any_other_answer_ends_on_the_refusal_and_offers_no_more(
+    answer: dict[str, Any],
+) -> None:
+    turn, _ = await _offered()
+
+    done = await turn.resume({}, answer)
+
+    assert isinstance(done, Next) and done.label == "refused"
+    assert [said["could_be_planned"] for said in done.output["asks_planned"]] == [True, False, True]
+    assert not turn.state.get("plan")
+    assert list(ASKS_SLOT.read(turn.state)) == _ASKS
+
+    await turn.script([[("plan", _steps())]] * minimal_agent.MAX_PLAN_CALLS)
+    again = await turn.run()
+    assert isinstance(again, Next) and again.label == "refused"
+
+
+@pytest.mark.parametrize("changed", ["asks", "draft-vocabulary"])
+async def test_an_offer_that_no_longer_stands_says_so_and_plans_again(changed: str) -> None:
+    turn, _ = await _offered()
+    held = OFFER_SLOT.read(turn.state)
+    assert held is not None
+    asked = _GAP
+    if changed == "asks":
+        asked = "Which donor gave most"
+        ASKS_SLOT.write(turn.state, [_TOTAL, asked, _CHANGE])
+    else:
+        steps = [{**step, "op": "retired_op"} for step in held["draft"]["steps"]]
+        OFFER_SLOT.write(turn.state, {**held, "draft": {"steps": steps}})
+    await turn.script([[("plan", _steps())]] * minimal_agent.MAX_PLAN_CALLS)
+
+    again = await turn.resume({}, _pick(GO_ON))
+
+    assert isinstance(again, Pause)
+    assert len(turn.model.requests) == minimal_agent.MAX_PLAN_CALLS
+    assert again.message.startswith(f'{STALE_NOTE} "{asked}" cannot be planned')
+    assert not turn.state.get("plan")
+
+
+async def test_the_draft_that_settles_most_asks_is_offered() -> None:
+    """The last draft drops an ask the two before it settle, so the latest of those is offered."""
+    turn = await _turn(_steps(), _steps(), _steps(change=None))
+
+    paused = await turn.run()
+
+    assert isinstance(paused, Pause)
+    held = OFFER_SLOT.read(turn.state)
+    assert held is not None and held["asks"] == [0, 2]
+
+
+@pytest.mark.parametrize("entry", ["amendment", "none-sound"])
+async def test_no_offer_is_made(entry: str) -> None:
+    amending = entry == "amendment"
+    asks = _ASKS if amending else [_GAP]
+    program = _steps() if amending else _steps(total=None, gap=0, change=None)
+    turn = await _turn(*[program] * minimal_agent.MAX_PLAN_CALLS, asks=asks)
+    node_input = {"plan": {}, "answer": {"amendment": "Add the gap."}} if amending else {}
+
+    done = await turn.run(node_input)
+
+    assert isinstance(done, Next) and done.label == "refused"
+    assert OFFER_SLOT.read(turn.state) is None
+    if not amending:
+        [said] = done.output["asks_planned"]
+        assert not said["could_be_planned"] and said["reason"]
+
+
+def _refusing(step: str) -> Any:
+    async def refuse(call: Any) -> dict[str, object]:
+        del call
+        return {
+            "outcome": "invalid_input",
+            "kind": "requirement_needs_repair",
+            "reason": "the period cannot be read",
+            "requirement_id": step,
+            "constraint": "periods_disjoint",
+        }
+
+    return refuse
+
+
+async def test_a_part_that_no_longer_compiles_after_a_yes_ends_refused_naming_it() -> None:
+    turn, _ = await _offered()
+    assert turn.adapter is not None
+    turn.adapter._translate = _refusing("change")
+
+    done = await turn.resume({}, _pick(GO_ON))
+
+    assert isinstance(done, Next) and done.label == "refused"
+    assert [said["could_be_planned"] for said in done.output["asks_planned"]] == [
+        True,
+        False,
+        False,
+    ]
+    assert len(turn.model.requests) == minimal_agent.MAX_PLAN_CALLS
+    assert not turn.state.get("plan") and not ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)
+    assert list(ASKS_SLOT.read(turn.state)) == _ASKS
+
+
+async def test_an_ask_that_does_not_compile_is_left_out_of_the_offer() -> None:
+    """The change of the total fails in translation before the question is put, so the total
+    alone is offered."""
+    turn = await _turn(*[_steps()] * minimal_agent.MAX_PLAN_CALLS)
+    assert turn.adapter is not None
+    translate, refuse = turn.adapter._translate, _refusing("change")
+
+    async def translating(call: Any) -> dict[str, object]:
+        plan = json.loads(call.state["planner:plan"])
+        held = {requirement["id"] for requirement in plan["evidence_requirements"]}
+        return await (refuse if "change" in held else translate)(call)
+
+    turn.adapter._translate = translating
+
+    paused = await turn.run()
+
+    assert isinstance(paused, Pause)
+    assert f'"{_CHANGE}" cannot be planned: the figures being compared' in paused.message
+    assert paused.message.endswith(f'Go on with "{_TOTAL}" only?')

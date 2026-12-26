@@ -73,6 +73,7 @@ from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
+from harness.agents.planner.offer import GO_ON
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
@@ -15627,15 +15628,15 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
 
 @pytest.mark.parametrize(
     ("option_id", "user_words"),
-    [("prices:constant", True), (SERVED_READING, False)],
-    ids=["prices-option", "stated-drop-reading"],
+    [("prices:constant", True), (SERVED_READING, False), (GO_ON, False)],
+    ids=["prices-option", "stated-drop-reading", "going-on-with-some-asks"],
 )
 def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
     option_id: str, user_words: bool
 ) -> None:
     """A pick of a prices option is the user's words in the turn's record. A pick of a
-    reading of the question about a stated choice Search left out names a label code
-    wrote, which Search would read as scope the user stated, so it is none."""
+    reading of the question about a stated choice Search left out, or of going on with some
+    asks, names a label code wrote, which Search would read as scope the user stated, so it is none."""
     label = "bilateral flows to countries and regions, in constant 2024 USD"
     pending = PendingInterrupt(
         adk_id="int_1",

@@ -194,7 +194,8 @@ class RunEnd(NamedTuple):
     closed bound of the turn's budget, else on `not_ready`. `served` is an answer in
     the graph's own shape the run made with no model call (a pick the server
     revised), returned as it is. `asks` says what each ask of a run that planned
-    nothing came to (`asks_said`)."""
+    nothing came to (`asks_said`). `note` is what the card opens with, or, on a
+    refusal, what follows its sentence."""
 
     plan: Plan | None = None
     summary: Mapping[str, Any] | None = None
@@ -202,6 +203,7 @@ class RunEnd(NamedTuple):
     not_ready: dict[str, Any] | None = None
     served: dict[str, Any] | None = None
     asks: Sequence[Mapping[str, Any]] = ()
+    note: str = ""
 
 
 def open_entry(

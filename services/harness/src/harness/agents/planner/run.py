@@ -90,7 +90,14 @@ from harness.agents.models.gemini_wire import StreamResumedError, added_usage, r
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.models.usage import log_usage
 from harness.agents.planner import tools as planner_tools
-from harness.agents.planner.asks import AskOutcome, SentDraft, ask_outcomes, refused_asks
+from harness.agents.planner.asks import (
+    AskOutcome,
+    SentDraft,
+    ask_outcomes,
+    refused_asks,
+    soundest,
+    user_why,
+)
 from harness.agents.planner.call import Step
 from harness.agents.planner.carried import (
     DECLARED,
@@ -152,7 +159,7 @@ from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
-from harness.cards.plan_card.sentence_tables import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode, referral_reason
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.contracts import resolver_digest
@@ -161,6 +168,7 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
     clear_stated_drop,
@@ -261,7 +269,9 @@ class MinimalRun:
     answer's outcome and first problem code (`_unadmitted`); `None` for a call cut off before it
     answered. `ask_outcomes` says, for a run that ended refused, what each ask came to: sound
     in a draft, which it holds, or failed, with the code, the step and why
-    (`harness.agents.planner.asks.AskOutcome`, `_Run.judge`).
+    (`harness.agents.planner.asks.AskOutcome`, `_Run.judge`), and `sound_part` the draft that
+    settles most of them with the asks sound in it, on a first draft where any is
+    (`harness.agents.planner.asks.soundest`).
     `problems` counts the codes every `plan` answer listed, and `answers` keeps
     each answer's problems whole, with their `say` and `fix`. `unknown_calls` names
     each call of a tool the planner does not declare, in order, each answered with
@@ -296,6 +306,7 @@ class MinimalRun:
     picks_not_held: list[str] = field(default_factory=list)
     proposals: list[dict[str, Any] | None] = field(default_factory=list)
     ask_outcomes: tuple[AskOutcome, ...] = ()
+    sound_part: tuple[Draft, tuple[int, ...]] | None = None
     problems: Counter[str] = field(default_factory=Counter)
     answers: list[list[dict[str, Any]]] = field(default_factory=list)
     unknown_calls: list[str] = field(default_factory=list)
@@ -769,6 +780,7 @@ class _Run:
             )
 
         record.ask_outcomes = await ask_outcomes(self.sent, self.state, admit)
+        record.sound_part = await soundest(record.ask_outcomes, self.sent, self.state, admit)
 
     def _take(self, item: PlannerItem, deps: PlannerDeps, budget: TurnBudget | None) -> None:
         """Read one item of the Pydantic AI run: a model response, or its calls'
@@ -984,6 +996,8 @@ class _Run:
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
         outcome = answer.get("outcome")
         translation = mapping(answer.get("translation")) or {}
+        if "summary" not in answer:
+            self.sent[-1].why = user_why(answer)
         if "summary" not in answer and outcome == Outcome.OK.value:
             self.sent[-1].admitted = True
             self.sent[-1].problems = self._naming_asks(
@@ -1210,6 +1224,7 @@ class _Run:
                 continue
             window = await self._searched_window(part)
             if window is None:
+                self.sent[-1].why = referral_reason(ReferralKind.NO_DATA)
                 problems.append(
                     problem(
                         step.id,
