@@ -99,11 +99,9 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Final, Literal
 
-from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
 from common.apis.errors import LiveApisError, LiveApisTransportError
 from common.apis.identity_view import identity_window as stated_window
-from common.apis.recipe import recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.records.record_lookup import frame_lookup_client, record_lookup_client
@@ -121,7 +119,6 @@ from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populat
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
 
-from harness.cards.frames.legacy.derived import derived_recipe
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 
@@ -606,40 +603,6 @@ ReadStored = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 _FrameKey = tuple[str, str]
 
 
-async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
-    """The recipe dfo-apis' analysis runner stored with the derived frame `frame`
-    (`harness.cards.frames.legacy.derived.derived_recipe`).
-
-    Raises:
-        DerivedUnread: dfo-apis does not serve the frame, or stored it without a
-            recipe (`recipe_not_found`).
-    """
-    recipe = await derived_recipe(frame)
-    if recipe is None:
-        raise DerivedUnread(
-            code="recipe_not_found",
-            retryable=False,
-            detail="dfo-apis stored the frame without a recipe",
-        )
-    return recipe
-
-
-def _settled(recipe: Mapping[str, Any]) -> bool:
-    """Whether `recipe` is in the form dfo-apis' recipe migration makes canonical
-    (`common.apis.recipe.recipe_migration`), which no later migration run rewrites. A
-    recipe in any other form, `frozen` included, may be rewritten under its pair."""
-    return recipe_migration(recipe) == "migrated"
-
-
-def _log_no_recipe(frame: FrameRef, exc: Exception) -> None:
-    logger.warning(
-        "no recipe for %s at %s, so its cards are written as fixed: %s",
-        frame.spec_id,
-        frame.content_version,
-        exc,
-    )
-
-
 def _refuse_title(title: object, frame: RollingFrame) -> None:
     """Raise `CardWithheld` for a title naming one of `frame`'s resolved periods."""
     if (refusal := title_refusal(title, frame.periods)) is not None:
@@ -651,11 +614,6 @@ def _resolved_later(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return dict(card) if card is not None and holds_relative_period(card) else None
 
 
-# The codes dfo-apis refuses a version read with when it holds the version no longer, or
-# never did: each its own window refusal.
-_VERSION_UNHELD = frozenset(
-    {"snapshot_not_found", "spec_not_found", "snapshot_revoked", "artifact_expired"}
-)
 # A refused token, which a held token that expired in flight earns and the next call mends.
 _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
@@ -683,28 +641,6 @@ def _unread_code(exc: LiveApisError, what: str) -> str:
         return _UNAVAILABLE
     logger.error("dfo-apis refused %s: %r", what, exc)
     return _FRAME_UNAVAILABLE
-
-
-async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
-    """The identity of the definition the dataset version `dataset` was minted under, as
-    dfo-apis' manifest of the version states it, read through the process's dfo-apis
-    client (`common.materialisation.records.record_lookup.record_lookup_client`). `None` when the process holds
-    no client. A failed read answers the code a card refuses with when no other stored
-    object states the window: dfo-apis' own code for a version it does not hold
-    (`_VERSION_UNHELD`), else `_unread_code`'s."""
-    client = record_lookup_client()
-    if client is None:
-        return None
-    try:
-        definition = await client.read_version_definition(
-            spec_id=dataset.spec_id, content_version=dataset.content_version
-        )
-    except LiveApisError as exc:
-        if exc.code in _VERSION_UNHELD:
-            logger.warning("dfo-apis holds no version %s: %s", dataset, exc.code)
-            return exc.code
-        return _unread_code(exc, f"the version {dataset}")
-    return definition["identity"]
 
 
 async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
@@ -869,7 +805,7 @@ class RollingCards:
                 raise held.raised()
             return None if isinstance(held, _Fixed) else held
         if frame.spec_id.startswith(_DERIVED_PREFIX):
-            return await self._recipe_frame(frame)
+            raise _refused_frame()
         return await self._version_frame(frame)
 
     async def _version_frame(self, frame: FrameRef) -> RollingFrame | None:
@@ -901,52 +837,6 @@ class RollingCards:
         self._frames[key] = found
         while len(self._frames) > MAX_FRAMES_KEPT:
             self._frames.popitem(last=False)
-
-    async def _recipe_frame(self, frame: FrameRef) -> RollingFrame | None:
-        """`frame` of an `ops_` pair, from the recipe dfo-apis' analysis runner stored with
-        it. One dfo-apis' recipe migration may still rewrite is read again on each write."""
-        key = (frame.spec_id, frame.content_version)
-        try:
-            recipe = await _recipe_of(frame)
-        except DerivedUnread as exc:
-            if exc.retryable:
-                # The same read may succeed shortly, so whether the frame rolls is
-                # unknown, and a card written now would be fixed or refused wrongly.
-                raise recipe_pending(frame.spec_id) from exc
-            # Not kept, because dfo-apis may hold the missing part on a later read.
-            _log_no_recipe(frame, exc)
-            # An empty recipe records that dfo-apis holds none (`recipe_not_found`), so the
-            # window read finds no root to read the window from and treats it as unknown;
-            # any other code is kept as the reason the read failed.
-            self._keep_fixed(key, {} if exc.code == _RECIPE_NOT_FOUND else {"unread": exc.code})
-            return None
-        found: RollingFrame | _Withheld | None = None
-        try:
-            # A tree with no rolling op-spec carries no population.
-            populations = _rolling_populations(recipe["tree"])
-            if populations and recipe["anchor"] is not None:
-                found = RollingFrame(
-                    ref=frame,
-                    periods=frame_periods(recipe),
-                    populations=populations,
-                    recipe=recipe,
-                )
-            elif populations:
-                logger.warning("the rolling recipe of %s has no anchor", frame.spec_id)
-                found = _Withheld(refusal=_refused_frame().refusal, recipe=recipe)
-        except Exception as exc:
-            # Broad on purpose: the tree is stored JSON that any member of can be unreadable.
-            found = _Withheld(refusal=_walk_withheld(exc).refusal, recipe=recipe)
-        if _settled(recipe):
-            self._keep(key, _Fixed(recipe=recipe) if found is None else found)
-        elif not isinstance(found, RollingFrame):
-            # Read again on every call, so kept only for the call that is reading it. A
-            # refusal of the recipe keeps it too: a card that gets past it, a revise of the
-            # title alone, is judged on the window the recipe's root states.
-            self._keep_fixed(key, recipe)
-        if isinstance(found, _Withheld):
-            raise found.raised()
-        return found
 
     async def kept_window(
         self,
@@ -1183,10 +1073,7 @@ class RollingCards:
         if identity is False:
             return False
         if identity is None:
-            read = await _apis_definition(record.dataset)
-            if read is None or isinstance(read, str):
-                return read
-            identity = read
+            return None
         return _Stated(window=identity_window(identity))
 
     @staticmethod

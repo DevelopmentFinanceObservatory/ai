@@ -65,10 +65,9 @@ to 4 with `max_rows` as the claim, and decodes it. `get` is `open` then
 `read` with this store's row ceiling as the claim.
 
 Every object this store keeps sits under the layout version `_LAYOUT`
-(`v5`): frames under `frames/v5/`, mint records under `mints/v5/` and anchor
-records under `anchors/v5/`. A layout version fixes which bytes a pair names (an
+(`v5`): frames under `frames/v5/`, and mint records under `mints/v5/`. A layout version fixes which bytes a pair names (an
 apis service pair holds that version's canonical frame, not a rendering), and a mint
-or anchor record describes the frames of the pairs it names, so the records share the
+record describes the frames of the pairs it names, so the records share the
 frames' version. Under `v5` a converted unit keeps its `recipe` and `deflation_basis`.
 A `v4` frame, decoded from apis' text `unit` column, holds neither, so donor- and
 recipient-deflated units read as one unit and no read can restore them; the frame is
@@ -89,9 +88,9 @@ legacy column once, after the content-version check (`_with_party_kind_columns`)
 An object that passes all four checks and still has another schema raises
 `FrameIntegrityError`.
 
-An object under another layout version's `frames/`, `mints/` or `anchors/`
+An object under another layout version's `frames/` or `mints/`
 prefix is a plain miss for `open`, `get`, `get_trace`,
-`get_mint_record` and `get_anchor_record`, and `list_frames` leaves it out, as
+`get_mint_record`, and `list_frames` leaves it out, as
 it would an object the lifecycle rule has deleted; the bucket's lifecycle rule
 deletes it on the schedule it deletes any object. A root whose mint record is
 held only under another version's `mints/` prefix therefore has none, as one whose record was lost.
@@ -148,14 +147,6 @@ its next mint. A stored record that does not decode, or whose `frame` is not the
 reference it was read under, raises `FrameIntegrityError`. The bucket's lifecycle
 rule deletes it on the schedule it deletes any object.
 
-An anchor record (`common.materialisation.records.legacy.anchor_record`) is one object per
-`anchor_key`, `anchors/v5/{anchor_key}.json`, holding `encode_anchor_record`'s
-bytes. It is uploaded with `if_generation_match=0`, and a 412 means a record is
-already held, which stands. A stored record that does not decode, or whose
-populations, roots and rule hash to another key, raises
-`AnchorRecordIntegrityError`. The bucket's lifecycle rule deletes it on the
-schedule it deletes any object.
-
 `list_frames` lists the object names under `frames/v5/` with each object's creation
 time and downloads nothing. A name that is not a frame's is skipped.
 
@@ -190,12 +181,6 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import (
-    AnchorRecord,
-    AnchorRecordIntegrityError,
-    decode_anchor_record,
-    encode_anchor_record,
-)
 from common.materialisation.records.mint_record import (
     MintRecord,
     decode_mint_record,
@@ -303,7 +288,6 @@ class _StorageClient(Protocol):
 _LAYOUT = "v5"
 _FRAMES_PREFIX = f"frames/{_LAYOUT}"
 _MINT_RECORD_PREFIX = f"mints/{_LAYOUT}"
-_ANCHOR_RECORD_PREFIX = f"anchors/{_LAYOUT}"
 
 
 def _with_party_kind_columns(frame: Frame) -> Frame:
@@ -339,10 +323,6 @@ def _frame_object_name(ref: FrameRef) -> str:
 
 def _mint_record_object_name(ref: FrameRef) -> str:
     return f"{_MINT_RECORD_PREFIX}/{ref.spec_id}/{ref.content_version}.json"
-
-
-def _anchor_record_object_name(anchor_key: str) -> str:
-    return f"{_ANCHOR_RECORD_PREFIX}/{anchor_key}.json"
 
 
 class GcsMaterialisationStore:
@@ -693,42 +673,6 @@ class GcsMaterialisationStore:
             ) from exc
         if record.frame != ref:
             raise FrameIntegrityError(ref, reason="stored mint record names a different reference")
-        return record
-
-    async def put_anchor_record(self, record: AnchorRecord) -> None:
-        await self._calls.run(self._put_anchor_record, record)
-
-    def _put_anchor_record(self, record: AnchorRecord) -> None:
-        blob = self._client.bucket(self._bucket_name).blob(
-            _anchor_record_object_name(record.anchor_key)
-        )
-        # A record already under this name stands (see the module docstring).
-        with contextlib.suppress(PreconditionFailed):
-            blob.upload_from_string(
-                encode_anchor_record(record),
-                content_type=_RECORD_CONTENT_TYPE,
-                if_generation_match=0,
-            )
-
-    async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        return await self._calls.run(self._anchor_record_of, anchor_key)
-
-    def _anchor_record_of(self, anchor_key: str) -> AnchorRecord | None:
-        blob = self._client.bucket(self._bucket_name).blob(_anchor_record_object_name(anchor_key))
-        try:
-            data = blob.download_as_bytes()
-        except NotFound:
-            return None
-        try:
-            record = decode_anchor_record(data)
-        except ValueError as exc:
-            raise AnchorRecordIntegrityError(
-                anchor_key, reason=f"stored anchor record does not decode: {exc}"
-            ) from exc
-        if record.anchor_key != anchor_key:
-            raise AnchorRecordIntegrityError(
-                anchor_key, reason="stored anchor record hashes to a different key"
-            )
         return record
 
     async def aclose(self) -> None:

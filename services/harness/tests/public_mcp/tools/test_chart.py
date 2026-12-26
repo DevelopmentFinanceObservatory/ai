@@ -16,7 +16,6 @@ import asyncio
 import contextlib
 import dataclasses
 import gc
-import io
 import json
 import logging
 import re
@@ -30,7 +29,6 @@ from unittest.mock import AsyncMock
 
 import httpx2
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.digest.shared import LEAD_CHARS, cell_label, key_text
 from analysis_mcp.runner.derived import (
@@ -103,9 +101,13 @@ from harness.cards.charts.facts import (
     previous_period,
 )
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, PlacementQuery
-from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.rolling import cards as rolling_cards
-from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
+from harness.cards.rolling.cards import (
+    RollingCards,
+    RollingFrame,
+    WindowUnread,
+    holds_relative_period,
+)
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import (
@@ -957,31 +959,56 @@ async def test_a_chart_without_a_whole_frame_pair_is_refused_before_any_call(
 _MEMBERS = [f"country/C{n:02d}" for n in range(30)]
 
 
-def _serve_derived(
-    monkeypatch: pytest.MonkeyPatch, dimension: str, members: list[str], stat_var: str
-) -> None:
-    """Serve every derived frame's file as dfo-apis' analysis runner would, holding
-    each of `members` of `dimension` from 2015 to 2022, its value its place in
-    `members`, so the chart's rows are counted."""
-    rows = [
-        {
-            "stat_var": stat_var,
-            dimension: member,
-            "time_period": str(year),
-            "value": float(number + 1),
-            "unit": "USDollar",
-        }
-        for number, member in enumerate(members)
-        for year in range(2015, 2023)
-    ]
-    buffer = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows), buffer)
-    served = DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
+_VERSION_DERIVED = {"spec_id": "spec_" + "f" * 32, "content_version": "cv_" + "f" * 32}
 
-    async def derived(_: FrameRef) -> DerivedFile:
-        return served
 
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
+async def _store_calculation(store: InMemoryMaterialisationStore, frame: Frame) -> None:
+    ref = FrameRef(**_VERSION_DERIVED)
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+    )
+    await store.put(ref, frame=frame, trace=trace, writer="tests")
+
+
+async def _calculation_rows(
+    monkeypatch: pytest.MonkeyPatch,
+    dimension: str,
+    members: list[str],
+    stat_var: str,
+    *,
+    rolling: bool = False,
+) -> FrameRef:
+    """Store a calculation's own rows and state whether its window moves."""
+    store = InMemoryMaterialisationStore()
+    await _store_calculation(
+        store,
+        Frame.build(
+            role_keys=[dimension],
+            rows=[
+                {
+                    "stat_var": stat_var,
+                    dimension: member,
+                    "time_period": str(year),
+                    "value": float(number + 1),
+                    "unit": "USDollar",
+                }
+                for number, member in enumerate(members)
+                for year in range(2015, 2023)
+            ],
+        ),
+    )
+    set_store(store)
+    if rolling:
+
+        async def version_frame(self: RollingCards, ref: FrameRef) -> RollingFrame:
+            return RollingFrame(ref=ref, periods=frozenset({"2019", "2022"}))
+
+        monkeypatch.setattr(RollingCards, "_version_frame", version_frame)
+    return FrameRef(**_VERSION_DERIVED)
 
 
 def _view(
@@ -3684,14 +3711,13 @@ class _BrokenDefinitions:
 
 
 async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_write(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Studio cuts no select over the cap on a rolling frame, since a list of the largest
     values picked today would not follow a period that moves. `/mcp` refuses it
     `show_over_cap` with no write."""
     admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
-    _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
-    ref, _ = await rolling_scene.rolling()
+    ref = await _calculation_rows(monkeypatch, "reporter", list(REPORTERS), STAT_VAR, rolling=True)
     cards = RollingCards(surface=MCP_SURFACE)
     arguments = {"frame_ref": ref.model_dump(), "recipe": "trend", "compare": "reporter"}
     executor = _Rolling()
@@ -3704,12 +3730,9 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
     assert [tool for tool, _ in executor.calls if tool == "write_component"] == []
 
 
-async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_read() -> None:
-    """Studio reads whether a frame rolls from its `describe_frame` view. An `ops_` frame
-    whose view rolls and whose recipe dfo-apis does not hold (`DerivedUnread` that is not
-    retryable) is refused over the cap, its rows counting thirty providers, as Studio
-    refuses it, though `RollingCards.frame` finds it fixed."""
-    frame = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
+async def test_a_frame_whose_view_rolls_is_not_cut_though_its_definition_cannot_be_read() -> None:
+    """The chart view says the calculation rolls even when there is no definition reader."""
+    frame = _VERSION_DERIVED
     view = {
         "rolling": True,
         "dimensions": [
@@ -3727,12 +3750,8 @@ async def test_a_frame_whose_view_rolls_is_not_cut_though_its_recipe_cannot_be_r
         ]
     )
 
-    async def unheld(ref: FrameRef) -> None:
-        raise DerivedUnread(code="recipe_not_found", retryable=False, detail=ref.spec_id)
-
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(rolling_cards, "derived_recipe", unheld)
-        _serve_derived(patch, "financingProvider", _MEMBERS, ODA)
+        await _calculation_rows(patch, "financingProvider", _MEMBERS, ODA)
         result = await run_chart(
             {"frame_ref": frame, "recipe": "trend"},
             executor,
@@ -4083,7 +4102,7 @@ def test_the_period_before_one_keeps_its_grain(period: str, before: str | None) 
 @pytest.mark.parametrize("latest", [False, True], ids=["fixed-periods", "latest-periods"])
 @pytest.mark.parametrize("rolling", [True, False], ids=["rolling-frame", "fixed-frame"])
 async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
-    rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch, rolling: bool, latest: bool
+    monkeypatch: pytest.MonkeyPatch, rolling: bool, latest: bool
 ) -> None:
     """A compare past the cap may be cut to its largest members on a frame whose period
     does not move (Studio's `decide`), and `/mcp` cuts and writes it. Neither cuts a
@@ -4092,8 +4111,9 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     any write, once its rows count more members than it draws. A window counted from
     the latest on a rolling frame is left uncounted, so both write it as asked."""
     admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
-    _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
-    ref, _ = await rolling_scene.rolling() if rolling else await rolling_scene.fixed()
+    ref = await _calculation_rows(
+        monkeypatch, "reporter", list(REPORTERS), STAT_VAR, rolling=rolling
+    )
     frame = ref.model_dump()
     view = {
         "rolling": rolling,
@@ -5164,9 +5184,7 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     assert (result.refusal or {}).get("retry_after_s") == retry_after_s
 
 
-async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read() -> None:
     """`/mcp`'s `get_data` always asks for the type columns
     (`test_combined_mcp.test_a_public_get_data_always_asks_for_the_type_columns`), so
     its frame's rows carry each provider's kind. dfo-apis' analysis engine keeps them
@@ -5192,23 +5210,17 @@ async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(
     summed = run_aggregate(
         fetched, group_by=["financingProvider", "time_period"], aggregation="sum"
     ).frame
-    rows = [row | {"unit": row["unit"]["ref"]} for row in summed.table.to_pylist()]
-    assert {row[_KIND] for row in rows} == {"party", "total"}
-    buffer = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows), buffer)
-    served = DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
-
-    async def derived(_: FrameRef) -> DerivedFile:
-        return served
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    assert {row[_KIND] for row in summed.table.to_pylist()} == {"party", "total"}
+    store = InMemoryMaterialisationStore()
+    await _store_calculation(store, summed)
+    set_store(store)
     executor = _KindsAnswers(
         describe_frame=[_view(members, coverage=["2015", "2022"])],
         write_component=[_WROTE],
     )
 
     result = await run_chart(
-        {"frame_ref": _DERIVED_KIND_FRAME, "recipe": "trend", "compare": "financingProvider"},
+        {"frame_ref": _VERSION_DERIVED, "recipe": "trend", "compare": "financingProvider"},
         executor,
     )
 
@@ -5262,8 +5274,8 @@ _PARTY_KINDS = dict.fromkeys(_MEMBERS[:12], "party")
         (DEU, DEFAULT_MINT_OPTIONS, _PARTY_KINDS, True),
         (DEU, DEFAULT_MINT_OPTIONS, {**_PARTY_KINDS, _MEMBERS[11]: "untyped"}, True),
         (DEU, None, _PARTY_KINDS, True),
-        (_DERIVED_KIND_FRAME, None, None, False),
-        (_DERIVED_KIND_FRAME, None, _PARTY_KINDS, True),
+        (_VERSION_DERIVED, None, None, False),
+        (_VERSION_DERIVED, None, _PARTY_KINDS, True),
     ],
     ids=[
         "dataset",
@@ -5288,7 +5300,7 @@ async def test_every_cut_a_refusal_offers_is_drawn(
     draws the cut."""
     store = InMemoryMaterialisationStore()
     trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
-    derived = frame["spec_id"].startswith("ops_")
+    derived = frame == _VERSION_DERIVED
     if not derived:
         if record is None:
             await store.put(FrameRef(**DEU), frame=_twelve(None), trace=trace, writer="tests")
@@ -5300,15 +5312,9 @@ async def test_every_cut_a_refusal_offers_is_drawn(
             FrameRef(**_KINDS_SERVED), frame=_twelve(served), trace=trace, writer="tests"
         )
     else:
-        rows = _twelve(served).table.to_pylist()
-        buffer = io.BytesIO()
-        pq.write_table(pa.Table.from_pylist([row | {"unit": "USDollar"} for row in rows]), buffer)
-        file = DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
-
-        async def derived_file(_: FrameRef) -> DerivedFile:
-            return file
-
-        monkeypatch.setattr(frame_rows, "derived_file", derived_file)
+        await _store_calculation(store, _twelve(served))
+        if served is None:
+            monkeypatch.setattr(frame_rows, "kind_read_arguments", lambda _: None)
     view = _view(_MEMBERS[:12], coverage=["2015", "2022"])
     if derived and served:
         listed = json.loads(view.content[0].text)

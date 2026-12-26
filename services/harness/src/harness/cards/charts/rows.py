@@ -38,7 +38,6 @@ from typing import Any, Literal
 import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import StoreUnread, stored_dataset
@@ -78,7 +77,6 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
-from harness.cards.frames.legacy.derived import DerivedFile, derived_file
 
 logger = logging.getLogger(__name__)
 
@@ -129,15 +127,6 @@ class _Readable:
 # rows back, as a read outside a block does.
 _unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=None)
 
-# The derived files one `frame_reads_once` block has read from dfo-apis, by
-# frame pair, or no mapping outside a block, so each pass decodes a derived
-# frame's file without asking dfo-apis again. The compressed Parquet bytes sit
-# outside the row budget, which counts decoded rows: a 250,000-row file is
-# about 3 MB.
-_derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextVar(
-    "derived_files", default=None
-)
-
 # The failures of decoding a frame's columns: the same file fails the same way
 # again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
 _UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
@@ -147,26 +136,13 @@ class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `Derived
     """A frame read whole whose columns do not decode (`_UNDECODABLE`)."""
 
 
-# The derived frame pairs whose read failed once for a cause that may pass (a
-# timeout, a transport error, a retryable refusal): the next pass asks dfo-apis
-# once more, and a second failure leaves the pair unread for the block.
-_derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
-    "derived_retried", default=None
-)
-
-
 @contextmanager
 def frame_reads_once() -> Generator[None]:
-    """Inside the block, read each derived file from dfo-apis once, and each
-    frame pair that fails for good once, or for a cause that may pass twice."""
+    """Inside the block, skip repeats of frame reads that fail permanently."""
     unread_token = _unread.set(set())
-    files_token = _derived_files.set({})
-    retried_token = _derived_retried.set(set())
     try:
         yield
     finally:
-        _derived_retried.reset(retried_token)
-        _derived_files.reset(files_token)
         _unread.reset(unread_token)
 
 
@@ -212,22 +188,14 @@ async def frame_work[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
 
 
 async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | FrameUnread:
-    """What `work` makes of the rows of the frame `ref` names, or why they
-    cannot be read. The store holds a frame `get_data` fetched. A derived
-    (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.cards.frames.legacy.derived`), once inside `frame_reads_once`
-    (`_derived_files`). dfo-apis is the authority for a derived frame, so the
-    store is not read for one: a bucket copy that dfo-apis revoked or never
-    published charts no rows, and a card on such a pair shows its select as
-    written. A copy that has expired is served again once a refresh restores it
-    from the recipe dfo-apis holds. Each pass claims the frame's rows on the
-    process's row budget, decodes them and runs `work` in a worker thread, off
-    the event loop, and the rows stay claimed until that thread returns, also
-    when the task awaiting it is cancelled first or the process shuts down
-    (`RowClaim.hold_through`). Anything `work` raises propagates."""
-    derived = _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX)
-    find = _open_derived if derived else _open_stored
-    claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+    """What `work` makes of the frame store's rows, or why the frame is unreadable.
+
+    This store cannot establish whether a saved `ops_` frame is still servable.
+    The rows stay claimed until the worker thread finishes, including on cancellation.
+    """
+    if _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX):
+        return FrameUnread(reason="not_held")
+    claimed = await _read_span(ref, _open_stored, kind="stored")
     if isinstance(claimed, FrameUnread):
         return claimed
     claim, rows = claimed
@@ -325,53 +293,6 @@ async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
         return columns, marker is not None and marker.ordinal
 
     return _Readable(num_rows=num_rows, load=load)
-
-
-async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
-    """The derived frame `ref` names as dfo-apis serves its file, read once
-    inside `frame_reads_once` (`_derived_files`), or why it could not be read.
-
-    dfo-apis alone decides whether the frame exists, as `read_frame` says. A
-    read that recurs (`DerivedUnread` not retryable, or a file that does not
-    decode) leaves the pair unread for the block; a timeout, a transport error
-    or a retryable refusal is asked once more on the next pass, and a second
-    failure leaves the pair unread for the block."""
-    pair, files = _pair(ref), _derived_files.get()
-    derived = None if files is None else files.get(pair)
-    if derived is None:
-        try:
-            derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-        except Exception as error:
-            # As an unread stored frame: the select stays as written. A refusal
-            # that recurs is kept for the block. A timeout, a transport error or
-            # a retryable refusal is asked again once, on the next pass.
-            unread, retried = _unread.get(), _derived_retried.get()
-            reason: UnreadReason = "failed"
-            passes = False
-            if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
-                # `derived_file` reads the file's footer: a file that does not
-                # parse fails the same way again.
-                _undecoded(ref)
-                reason, recurs = "undecoded", True
-            else:
-                logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-                if isinstance(error, DerivedUnread) and not error.retryable:
-                    recurs = True
-                else:
-                    recurs = retried is not None and pair in retried
-                    passes = True
-                    if retried is not None:
-                        retried.add(pair)
-            if unread is not None and recurs:
-                unread.add(pair)
-            return FrameUnread(reason=reason, passes=passes)
-        if files is not None:
-            files[pair] = derived
-
-    async def load() -> tuple[FrameColumns, bool]:
-        return await _decoded(lambda: FrameColumns(derived.frame())), derived.rank_positions
-
-    return _Readable(num_rows=derived.num_rows, load=load)
 
 
 def _undecoded(ref: Mapping[str, Any]) -> None:

@@ -52,7 +52,6 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.assembler.holder import held_release
-from presentation_mcp.assembler.legacy.client import LegacyPresentationClient
 from presentation_mcp.assembler.native import (
     chart_create,
     native_create,
@@ -73,7 +72,6 @@ from presentation_mcp.assembler.refusals import (
     frame_ref_or_refusal,
     resolves_alone,
     verdict_refusal,
-    write_token_refusal,
 )
 from presentation_mcp.assembler.v2_client import V2PresentationClient, _validator
 from presentation_mcp.settings import Settings
@@ -156,7 +154,7 @@ def _render_fix(exc: PlatformError) -> str | None:
 
 
 def _checked_create_frame_ref(
-    frame_ref: object, *, content_keyed: bool, v2_enabled: bool
+    frame_ref: object, *, content_keyed: bool
 ) -> tuple[str, str | None] | Refusal | None:
     """Check a create's frame reference and return the pair used for v2 routing when enabled.
 
@@ -172,7 +170,7 @@ def _checked_create_frame_ref(
         return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
     if isinstance(spec_id, str) and content_version is None and not resolves_alone(spec_id):
         return frame_ref_incomplete(spec_id)
-    if v2_enabled and isinstance(frame_ref, Mapping):
+    if isinstance(frame_ref, Mapping):
         return frame_ref_or_refusal(frame_ref)
     return None
 
@@ -187,8 +185,26 @@ def _legacy_frame(spec_id: str, content_version: str | None, sent: Sent | None) 
     )
 
 
+def _retired_frame() -> Refusal:
+    return Refusal(
+        error="frame_unavailable",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail="This frame has no version 2 dataset version.",
+        pointer="/frame_ref",
+    )
+
+
+def _retired_component() -> Refusal:
+    return Refusal(
+        error="not_found",
+        retry=RetryMode.DO_NOT_RETRY,
+        detail="This component has no version 2 component revision.",
+        pointer="/component_id",
+    )
+
+
 class PlatformAssembler:
-    """`Assembler` implementation calling apis' `/api/presentation/*` surface.
+    """`Assembler` implementation calling dfo-apis' version 2 component and drawing routes.
 
     Use as an async context manager or call `aclose()` directly to release
     the connection pool.
@@ -215,10 +231,7 @@ class PlatformAssembler:
             transport: `httpx2` transport override, `httpx2.MockTransport` in
                 tests.
         """
-        self._legacy = LegacyPresentationClient(self)
         self._v2 = V2PresentationClient(self)
-        self._v2_presentation_enabled = settings.v2_presentation_enabled
-        self._v2_components_enabled = settings.v2_components_enabled
         self._retry_budget_s = settings.upstream_retry_budget_s
         self._max_attempts = settings.upstream_max_attempts
         self._backoff_base_s = settings.upstream_backoff_base_s
@@ -320,7 +333,7 @@ class PlatformAssembler:
         reply. A content-keyed rebuild names the replacement by its whole pair,
         so its token is derived from the version it draws.
         """
-        if self._v2_components_enabled and "kind" in intent:
+        if "kind" in intent:
             if content_keyed:
                 return frame_pair_required(None)
             return await self._v2.create_component(native_create(intent), caller=caller)
@@ -334,7 +347,6 @@ class PlatformAssembler:
         checked = _checked_create_frame_ref(
             intent.get("frame_ref"),
             content_keyed=content_keyed,
-            v2_enabled=self._v2_components_enabled,
         )
         if isinstance(checked, Refusal):
             return checked
@@ -342,24 +354,13 @@ class PlatformAssembler:
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
-        legacy = not self._v2_components_enabled or (
-            checked is not None and _legacy_frame(*checked, sent)
-        )
+        if checked is not None and _legacy_frame(*checked, sent):
+            return _retired_frame()
         latest = None
-        if not legacy and checked is not None and checked[1] is None:
-            latest = await self._v2.resolve_bare_frame(checked[0])
+        if checked is not None and checked[1] is None:
+            latest = await self._resolve_bare_frame(checked[0])
             if isinstance(latest, Refusal):
                 return latest
-            legacy = latest is None
-        if legacy:
-            return await self._legacy.create_component(
-                body,
-                intent=intent,
-                sent=sent,
-                caller=caller,
-                rebuild=rebuild,
-                content_keyed=content_keyed,
-            )
         native = chart_create(body)
         if native is None:
             return Refusal(
@@ -383,17 +384,9 @@ class PlatformAssembler:
         # `caller` picks the headers that name who the card counts against
         # (`_card_write_headers`). A repeated identical patch is the platform's
         # structural no-op, so a revise is safe to retry.
-        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+        if COMPONENT_ID.fullmatch(component_id):
             return await self._v2.revise_component(component_id, patch)
-        refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
-        if refusal is not None:
-            return refusal
-        try:
-            return await self._legacy.revise_component(
-                component_id=component_id, patch=patch, write_token=write_token, caller=caller
-            )
-        except PlatformError as exc:
-            return self._refusal(exc)
+        return component_id_refusal(component_id) or _retired_component()
 
     def _card_write_headers(self, caller: Caller) -> dict[str, str]:
         """The headers that tell dfo-apis whose card allowance a create or revise spends.
@@ -423,38 +416,33 @@ class PlatformAssembler:
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        if self._v2_components_enabled and "dataset" in frame_ref:
+        if "dataset" in frame_ref:
             return await self._v2.read_dataset_facts(frame_ref, dimension=dimension, query=query)
         checked = frame_ref_or_refusal(frame_ref)
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
         sent = None
-        if self._v2_components_enabled:
-            if content_version is not None:
-                sent = await self._platform_pair(spec_id, content_version)
-                if isinstance(sent, Refusal):
-                    return sent
-            if not _legacy_frame(spec_id, content_version, sent):
-                pair = sent.pair if sent is not None else await self._v2.resolve_bare_frame(spec_id)
-                if isinstance(pair, Refusal):
-                    return pair
-                if pair is not None:
-                    return await self._v2.read_frame_view(
-                        *pair,
-                        dimension=dimension,
-                        query=query,
-                        rebuild_lost_frames=rebuild_lost_frames,
-                        remember_bare=sent is None,
-                    )
-        return await self._legacy.read_frame_view(
-            spec_id,
-            content_version,
+        if content_version is not None:
+            sent = await self._platform_pair(spec_id, content_version)
+            if isinstance(sent, Refusal):
+                return sent
+        if _legacy_frame(spec_id, content_version, sent):
+            return _retired_frame()
+        pair = sent.pair if sent is not None else await self._resolve_bare_frame(spec_id)
+        if isinstance(pair, Refusal):
+            return pair
+        return await self._v2.read_frame_view(
+            *pair,
             dimension=dimension,
             query=query,
             rebuild_lost_frames=rebuild_lost_frames,
-            sent=sent,
+            remember_bare=sent is None,
         )
+
+    async def _resolve_bare_frame(self, spec_id: str) -> tuple[str, str] | Refusal:
+        pair = await self._v2.resolve_bare_frame(spec_id)
+        return _retired_frame() if pair is None else pair
 
     async def get_component(
         self,
@@ -462,18 +450,12 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
-        if self._v2_components_enabled and COMPONENT_ID.fullmatch(component_id):
+        if COMPONENT_ID.fullmatch(component_id):
             try:
                 return await self._v2.draw_component(component_id, revision=revision)
             except PlatformError as exc:
                 return self._refusal(exc)
-        refusal = component_id_refusal(component_id)
-        if refusal is not None:
-            return refusal
-        try:
-            return await self._legacy.get_component(component_id=component_id, revision=revision)
-        except PlatformError as exc:
-            return self._refusal(exc)
+        return component_id_refusal(component_id) or _retired_component()
 
     async def release(self) -> Mapping[str, Any]:
         """The platform's release document, fetched fresh every call.
@@ -483,8 +465,7 @@ class PlatformAssembler:
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
         """
-        client = self._v2 if self._v2_presentation_enabled else self._legacy
-        document = await client.release()
+        document = await self._v2.release()
         retry_modes = document.get("retry_modes")
         if isinstance(retry_modes, Mapping):
             parsed = {code: self._parse_retry_mode(mode) for code, mode in retry_modes.items()}

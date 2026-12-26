@@ -9,9 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
-from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
-from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RefusalEnvelope, refusal_code
@@ -23,7 +21,6 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 
-from harness.cards.frames.legacy.derived import derived_warnings
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
@@ -535,30 +532,18 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
     if not (isinstance(spec_id, str) and isinstance(content_version, str) and content_version):
         return CalculatedFrame()
-    if not spec_id.startswith(_DERIVED_PREFIX):
-        derivation = await stored_derivation(spec_id, content_version, logger=logger)
-        built = derivation.get("data_built_at")
-        return CalculatedFrame(
-            warnings=[
-                {**warning, "message": warning["detail"]}
-                for warning in derivation.get("warnings") or ()
-                if warning.get("detail")
-            ],
-            data_date=None if built is None else datetime.fromisoformat(built).date(),
-        )
-    try:
-        ref = FrameRef(spec_id=spec_id, content_version=content_version)
-        return CalculatedFrame(warnings=await derived_warnings(ref))
-    except DerivedUnread as exc:
-        logger.warning(
-            "card over derived frame spec_id=%r content_version=%r states no frame "
-            "warnings: its derived manifest was not read (%s): %s",
-            spec_id,
-            content_version,
-            exc.code,
-            exc.detail,
-        )
+    if spec_id.startswith(_DERIVED_PREFIX):
         return CalculatedFrame()
+    derivation = await stored_derivation(spec_id, content_version, logger=logger)
+    built = derivation.get("data_built_at")
+    return CalculatedFrame(
+        warnings=[
+            {**warning, "message": warning["detail"]}
+            for warning in derivation.get("warnings") or ()
+            if warning.get("detail")
+        ],
+        data_date=None if built is None else datetime.fromisoformat(built).date(),
+    )
 
 
 def _wire_warnings(

@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any, get_args
 
-import httpx2
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
-from analysis_mcp.runner.legacy.client import refusal_for
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import RetryMode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
@@ -532,8 +531,21 @@ async def test_a_runner_refusal_passed_through_reads_a_5xx_as_the_runners_fault(
     runner's code, and the stop it ends reads the status the runner answered
     it with: a 5xx is the system's, unless its code or its stated retry mode
     names a recovery of its own."""
-    problem = {"code": code, "detail": "d", "retryable": False, "retry_mode": retry_mode}
-    refusal = await refusal_for(httpx2.Response(status, json=problem), refs_by_root={})
+    mode = (
+        RetryMode(retry_mode)
+        if retry_mode
+        else (
+            RetryMode.REFRESH_THEN_RETRY
+            if code == "upstream_version_changed"
+            else RetryMode.DO_NOT_RETRY
+        )
+    )
+    refusal = AnalysisRefusal(
+        code=code,
+        message="d",
+        fix={"kind": "service_failure"} if status >= 500 else {},
+        runner_retry_mode=mode,
+    )
     assert str(refusal.code) == code
 
     assert stop_remedy(failed_step(_tool_stop(_served(refusal)))) is past

@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.store import FrameExpired, FrameListing, FrameTooLarge, HeldFrame
 from common.materialisation.trace import StoredFrameTrace
@@ -34,11 +33,6 @@ DEFAULT_MAX_ENTRIES = 256
 # recipe needs its roots' records after the root frames themselves are evicted, so
 # records get a cap of their own, well above the frame cap.
 MAX_MINT_RECORDS = 8_192
-
-# The most anchor records held. A record is read by each rolling verb call of the
-# recipe it was resolved for and by the recipe built when that recipe's frame is
-# published, so it has a cap of its own, apart from the frames'.
-MAX_ANCHOR_RECORDS = 8_192
 
 
 def _utcnow() -> datetime:
@@ -83,8 +77,7 @@ class InMemoryMaterialisationStore:
 
     Mint records sit in a dict of their own, apart from `_entries`. Evicting or
     expiring a frame leaves its record, and the oldest-written record goes first
-    once `MAX_MINT_RECORDS` are held. Anchor records sit in a third dict, keyed by
-    their own `anchor_key`, under the same rule with `MAX_ANCHOR_RECORDS`.
+    once `MAX_MINT_RECORDS` are held.
     """
 
     def __init__(
@@ -94,7 +87,6 @@ class InMemoryMaterialisationStore:
         self._max_entries = max_entries
         self._entries: OrderedDict[tuple[str, str], _StoredEntry] = OrderedDict()
         self._mint_records: dict[tuple[str, str], MintRecord] = {}
-        self._anchor_records: dict[str, AnchorRecord] = {}
 
     async def put(
         self, ref: FrameRef, *, frame: Frame, trace: StoredFrameTrace, writer: str
@@ -168,17 +160,6 @@ class InMemoryMaterialisationStore:
 
     async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
         return self._mint_records.get((ref.spec_id, ref.content_version))
-
-    async def put_anchor_record(self, record: AnchorRecord) -> None:
-        key = record.anchor_key
-        if key in self._anchor_records:
-            return
-        if len(self._anchor_records) >= MAX_ANCHOR_RECORDS:
-            del self._anchor_records[next(iter(self._anchor_records))]
-        self._anchor_records[key] = record
-
-    async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        return self._anchor_records.get(anchor_key)
 
     def _live_entry(self, ref: FrameRef) -> _StoredEntry | None:
         key = (ref.spec_id, ref.content_version)

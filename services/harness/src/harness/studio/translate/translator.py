@@ -47,7 +47,6 @@ it.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -82,7 +81,6 @@ from harness.cards.units.card import (
     SummedFrame,
     UnitCard,
     encoded,
-    read_summed_frame,
     unit_card,
 )
 from harness.cards.units.changes import card_changes, card_unit_change, kept_card
@@ -172,14 +170,6 @@ from harness.wire.frames import (
 )
 
 logger = logging.getLogger(__name__)
-
-# How long a drain waits, in all, for the recipes of the sums its landing
-# cards rest on (`read_summed_frame`), read together. A recorded read of a
-# derived frame's manifest took 0.14 to 0.95 s. A card whose read misses it
-# is stored and sent as resting on no sum, with no `UnitCard`, so it offers
-# no years, places or unit change for as long as it stays on the canvas, since
-# no later read builds one.
-SUMMED_READ_DEADLINE_S = 4.0
 
 # What a running status line shows while a skill read runs beside it, for
 # the agent's and the planner's reads alike. The skill's id and description
@@ -1006,7 +996,6 @@ class Translator:
         )
         if releases:
             frames.extend(self._held_removal())
-        totals = await self._summed_frames(records)
         for record in records:
             if self._unshown(record):
                 continue
@@ -1066,7 +1055,6 @@ class Translator:
                         intent=record.args.get("intent"),
                         # A card on a sum of one retrieval changes as one on
                         # the retrieval's frame does (`harness.cards.units.card`).
-                        total=totals.get(id(record)),
                     )
                     if lands
                     else None
@@ -1087,36 +1075,6 @@ class Translator:
         if releases:
             self._removal_held = False
         return frames
-
-    async def _summed_frames(
-        self, records: Sequence[ExecutorRecord]
-    ) -> dict[int, SummedFrame | None]:
-        """The sum each card of `records` that lands a block rests on, by the
-        record's `id`, read together within `SUMMED_READ_DEADLINE_S`. A read
-        that misses the deadline is cancelled and its card reads as resting
-        on no sum (`read_summed_frame` answers `None` for most cards at once)."""
-        if not self._conversation.auto_add:
-            return {}
-        reads = {
-            id(record): asyncio.ensure_future(read_summed_frame(record.card_lineage))
-            for record in records
-            if record.land and isinstance(record.result.get("component"), dict)
-        }
-        if not reads:
-            return {}
-        _, late = await asyncio.wait(reads.values(), timeout=SUMMED_READ_DEADLINE_S)
-        for read in late:
-            read.cancel()
-        if late:
-            await asyncio.gather(*late, return_exceptions=True)
-            logger.warning(
-                "studio stream: %d of %d sum reads missed the %.1f s deadline, so "
-                "their cards offer no change",
-                len(late),
-                len(reads),
-                SUMMED_READ_DEADLINE_S,
-            )
-        return {key: None if read in late else read.result() for key, read in reads.items()}
 
     def _changeable_card(
         self,

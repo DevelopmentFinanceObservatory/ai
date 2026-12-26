@@ -10,7 +10,6 @@ from typing import Any, cast, get_args
 
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
-from analysis_mcp.runner.legacy.client import RUNNER_CODES
 from common.mcp.refusal import RefusalEnvelope, RetryMode, _tolerant_code, refusal_code
 from common.mcp.refusal_result import refusal_result
 from data_mcp.refusals.codes import CeilingKind
@@ -46,8 +45,9 @@ from harness.studio.clients.summaries import (
 )
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
+from testkit.stored_runner import STORED_RUNNER_CODES
 
-from .conftest import runner_refused
+from .conftest import refusal
 
 _PLACED = (
     METHOD_CHOICE_CODES,
@@ -59,20 +59,32 @@ _PLACED = (
 
 
 @pytest.mark.parametrize(
-    ("status", "code", "title", "retryable", "decision"),
+    ("status", "code", "title", "retry_mode", "decision"),
     [
         (
             503,
             "upstream_version_changed",
             "Upstream Version Changed",
-            True,
+            RetryMode.REFRESH_THEN_RETRY,
             Disposition.REDISCOVER,
         ),
         # dfo-apis marks it retryable when a second member walk can settle members the
         # first left unsettled; the stated mode outranks the code's stop bucket.
-        (422, "member_not_resolvable", "Member Not Resolvable", True, Disposition.RETRY_LATER),
-        (422, "member_not_resolvable", "Member Not Resolvable", False, Disposition.STOP),
-        (504, "timeout", "Gateway Timeout", True, Disposition.RETRY_LATER),
+        (
+            422,
+            "member_not_resolvable",
+            "Member Not Resolvable",
+            RetryMode.RETRY_AFTER_DELAY,
+            Disposition.RETRY_LATER,
+        ),
+        (
+            422,
+            "member_not_resolvable",
+            "Member Not Resolvable",
+            RetryMode.DO_NOT_RETRY,
+            Disposition.STOP,
+        ),
+        (504, "timeout", "Gateway Timeout", RetryMode.RETRY_AFTER_DELAY, Disposition.RETRY_LATER),
     ],
     ids=[
         "upstream-version-changed",
@@ -82,11 +94,16 @@ _PLACED = (
     ],
 )
 async def test_a_runner_refusal_reaches_the_executors_decision_for_its_code(
-    status: int, code: str, title: str, retryable: bool, decision: Disposition
+    status: int, code: str, title: str, retry_mode: RetryMode, decision: Disposition
 ) -> None:
-    """A runner refusal's `retryable` decides its mode only where its code carries
-    no fixed one, and the refusal analysis-mcp returns reaches that decision."""
-    refused = await runner_refused(status=status, code=code, title=title, retryable=retryable)
+    """The executor honours the mode of a saved analysis tool refusal."""
+    refused = refusal(
+        code,
+        retry_mode.value,
+        message=title,
+        fix={"kind": "service_failure"} if status >= 500 else {},
+        **({"retry_after_s": 1} if retry_mode is RetryMode.RETRY_AFTER_DELAY else {}),
+    )
     payload = refused.structured_content
     assert payload is not None
 
@@ -97,7 +114,9 @@ def test_every_code_either_server_can_answer_with_is_placed_exactly_once() -> No
     # A new server code must be placed here deliberately, not fall into the
     # stop bucket by omission: this fails until someone picks a side.
     served = (
-        {code.value for code in DataCode} | {code.value for code in AnalysisCode} | RUNNER_CODES
+        {code.value for code in DataCode}
+        | {code.value for code in AnalysisCode}
+        | STORED_RUNNER_CODES
     )
     placed = frozenset().union(*_PLACED)
 

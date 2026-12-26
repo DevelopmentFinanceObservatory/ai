@@ -22,7 +22,6 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
 from harness.cards.charts import binding as chart_binding
-from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,
@@ -1765,26 +1764,17 @@ def _sum_recipe(**changed: Any) -> dict[str, Any]:
         "input-names-another-frame",
     ],
 )
-async def test_only_one_sum_by_year_of_one_retrieval_can_change(
-    monkeypatch: pytest.MonkeyPatch, recipe: dict[str, Any], summed: bool
+def test_only_one_sum_by_year_of_one_retrieval_can_change(
+    recipe: dict[str, Any], summed: bool
 ) -> None:
     """A card on a derived frame reads its recipe once, and changes only when
     the recipe is one `aggregate` sum by year over the card's one retrieval:
     the card then reads the retrieval as a plain card does, keeping the sum,
     and stores it where a release that reads no sum finds no arguments."""
-    read: list[object] = []
-
-    async def recipe_of(ref: object) -> dict[str, Any]:
-        read.append(ref)
-        return recipe
-
-    monkeypatch.setattr(card_unit, "derived_recipe", recipe_of)
     lineage = _lineage(_OPS)
-
-    total = await card_unit.read_summed_frame(lineage)
+    total = card_unit.summed_frame(recipe, _OPS)
     card = unit_card(_component(_OPS[0]), lineage, total=total)
 
-    assert len(read) == 1
     assert (card is not None) is summed
     if card is not None:
         assert (card.spec_id, card.args, card.total) == (
@@ -1904,9 +1894,7 @@ _RECORDED_SUM = json.loads(
 )
 
 
-async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year() -> None:
     """The recorded manifest of the sum by year and recipient of health aid
     to Kenya. Its tree names each node's frame, the root node's
     among them, and its root is stored under a pair of its own beside the
@@ -1923,11 +1911,6 @@ async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
     stored = (root["frame"]["spec_id"], root["frame"]["content_version"])
     served = (root["dataset"]["spec_id"], root["dataset"]["content_version"])
 
-    async def manifest_of(ref: Any) -> dict[str, Any]:
-        assert (ref.spec_id, ref.content_version) == ops
-        return manifest
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
     retrieval = version_result(version_facts(dataset=served[0], version=served[1]))
     keyed = (served[0], "cv_28dd5e9a76102736b2088a5eb928979a")
     assert keyed not in {stored, served}
@@ -1935,8 +1918,9 @@ async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
         component_id="cmp_1", frame=ops, lineage=(ProvenanceInput(*keyed, retrieval),)
     )
 
-    total = await card_unit.read_summed_frame(lineage)
+    total = card_unit.summed_frame(manifest["recipe"], ops)
 
+    assert lineage.lineage[0].served_ref == root["dataset"]
     assert total == card_unit.SummedFrame(
         frame=ops, root=stored, served=served, parameters=tree["op_spec"]["parameters"]
     )
@@ -1953,9 +1937,7 @@ _PLAN_SUM_CARD = json.loads(
     "pair its retrieval was served under, which a converted lineage serves under the /v2 "
     "dataset; sums on /v2 are a route 5 derive, not yet built",
 )
-async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient() -> None:
     """A plan run drew the sum by year of health aid to Kenya. The runner
     recorded the retrieval it summed under a frame pair of its own, which
     differs from the lineage's frame key and from the store's, and all three
@@ -1980,11 +1962,6 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     assert member.served_ref == root["dataset"]
     ops = (manifest["spec_id"], manifest["content_version"])
 
-    async def manifest_of(ref: Any) -> dict[str, Any]:
-        assert (ref.spec_id, ref.content_version) == ops
-        return manifest
-
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
     component = recorded["component"]
     lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
     # The recorded resolve block's dataset, its recipient and the years it holds, as
@@ -2010,7 +1987,7 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
         lineage,
         created=created,
         intent=recorded["stored_intent"],
-        total=await card_unit.read_summed_frame(lineage),
+        total=card_unit.summed_frame(manifest["recipe"], ops),
     )
 
     assert card is not None and created.card_changes is not None
@@ -2026,20 +2003,6 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
 
 async def _no_call(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
     raise AssertionError(f"no tool call expected, got {tool}")
-
-
-async def test_a_card_on_its_retrievals_own_frame_reads_no_recipe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Only a derived frame resting on one retrieval has its recipe read."""
-
-    async def recipe_of(ref: object) -> dict[str, Any]:
-        raise AssertionError(f"read the recipe of {ref}")
-
-    monkeypatch.setattr(card_unit, "derived_recipe", recipe_of)
-
-    assert await card_unit.read_summed_frame(_lineage((_SPEC, _CV))) is None
-    assert await card_unit.read_summed_frame(_lineage(_OPS, members=2)) is None
 
 
 def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit.UnitCard:

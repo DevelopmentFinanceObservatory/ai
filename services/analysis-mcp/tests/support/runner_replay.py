@@ -40,7 +40,6 @@ import pytest
 import rfc8785
 from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
-from common.apis.legacy.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
@@ -57,6 +56,7 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import problem_response
 
+ANALYSIS_PATH = "/api/datasets/analysis"
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
 # The path of a `/v2` dataset read (route 6).
 _V2_DATASET = re.compile(r"/v2/datasets/[^/]+")

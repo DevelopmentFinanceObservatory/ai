@@ -8,22 +8,18 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping
-from typing import Any, cast
+from typing import Any
 
 import httpx2
 import pytest
 from analysis_mcp.frames.seed import seed_fixture_store
-from analysis_mcp.runner.legacy.tree import root_node
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
-from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.records.record_lookup import FrameNotNamed, set_record_lookup
+from common.materialisation.records.record_lookup import set_record_lookup
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
-from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
@@ -43,7 +39,6 @@ from harness.public_mcp.ops.executor import ChildExecutor, OpResult, op_result, 
 from harness.public_mcp.ops.refusals import narrowed, public_envelope, public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, _phrase, resolve
 from harness.public_mcp.server.middleware import public_tool
-from harness.public_mcp.server.parent import _RecordReads
 from harness.public_mcp.tools.steps import macros
 from harness.public_mcp.tools.steps import run as steps_run
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
@@ -1636,36 +1631,6 @@ async def test_a_macro_over_a_v2_frame_answers_the_derived_dataset(
     assert "/internal/graph/nodes" in paths
 
 
-async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
-    records: InMemoryMaterialisationStore,
-) -> None:
-    """A public `get_data` frame is held under a pair of its own: the enrichment columns
-    it names give its `content_version`. Every verb sends it to apis as the dataset pair
-    its mint record names (`holder.frame_mint_record`, `analysis_mcp.runner.legacy.tree.root_node`), so without
-    the record no verb can send apis a pair it holds, and `stated_facts` has no facts
-    for a macro to offer."""
-    rendering = frame_ref_for(
-        spec_id=ETH["spec_id"], content_version=ETH["content_version"], columns=(PROVIDER,)
-    ).model_dump()
-    assert rendering != ETH
-
-    root = await root_node(FrameRef.model_validate(rendering))
-    assert isinstance(root, tuple)
-    unrecorded = await frame_mint_record(
-        rendering["spec_id"], rendering["content_version"], logger=_LOGGER
-    )
-    await records.put_mint_record(rendering_record(rendering, DIGEST))
-    held = await frame_mint_record(
-        rendering["spec_id"], rendering["content_version"], logger=_LOGGER
-    )
-
-    assert unrecorded == FrameNotNamed()
-    assert root[1] == tuple(rendering.values())
-    assert isinstance(held, MintRecord)
-    assert held.dataset == FrameRef(**ETH)
-    assert await stated_facts(rendering) is None
-
-
 @pytest.mark.parametrize(
     ("stated", "state"),
     [
@@ -1810,88 +1775,6 @@ def test_an_unresolved_side_word_is_echoed_capped() -> None:
     assert isinstance(refusal, PickRefusal)
     assert "...(truncated)" in refusal.message
     assert len(refusal.message) < MAX_LABEL_CHARS + 200
-
-
-class _ShareRunsTheRoot(RecordingExecutor):
-    """`_share_executor(None)`, whose `share_of` child writes a mint record of the part's
-    frame mid-call, then reads the frame's root as analysis-mcp's in-process verb does
-    (`analysis_mcp.runner.legacy.tree.root_node`), keeping the pair the root names."""
-
-    def __init__(self, store: InMemoryMaterialisationStore, written: MintRecord) -> None:
-        super().__init__(_share_executor(None).answers)
-        self.store = store
-        self.written = written
-        self.roots: list[object] = []
-
-    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool == "share_of":
-            await self.store.put_mint_record(self.written)
-            root = await root_node(FrameRef.model_validate(arguments["frame_ref"]))
-            self.roots.append(root[1] if isinstance(root, tuple) else root)
-        return await super().call(tool, arguments)
-
-
-async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
-    records: InMemoryMaterialisationStore, snapshot: Any
-) -> None:
-    """The macro's facts read and its in-process `share_of` child read one verdict under
-    the public call's `lookups_for_call`: dfo-apis names the frame once, and a record
-    written between the two reads leaves the verdict as first read."""
-    part = frame_ref_for(
-        spec_id=ETH["spec_id"],
-        content_version=ETH["content_version"],
-        columns=(PROVIDER,),
-        artifact_digest=DIGEST,
-    )
-    name = {
-        "spec_id": part.spec_id,
-        "frame_version": part.content_version,
-        "content_version": ETH["content_version"],
-        "rendering": {"columns": [PROVIDER]},
-        "artifact_digest": DIGEST,
-        "enrichment_stamp": None,
-        "artifact_rendering": {
-            "format": "parquet",
-            "bundle": False,
-            "layout": "frame",
-            "columns": [PROVIDER],
-        },
-        "current": True,
-        "created_at": None,
-    }
-    asked: list[str] = []
-
-    def apis_name(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path.startswith("/v2/datasets/"):
-            # The `/v2` version route, asked first of a pair the store lacks, serves no
-            # version under the pair.
-            return problem_response("not_found")
-        asked.append(request.url.path)
-        return httpx2.Response(200, json=name)
-
-    set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test",
-            transport=StubTransport(apis_name, apis="http://apis.test"),
-            max_attempts=1,
-        )
-    )
-    snapshot(snapshot_body([snapshot_entry(DIGEST, stated_move_facts())]))
-    other = FrameRef(spec_id=ETH["spec_id"], content_version="cv_" + "b" * 32)
-    executor = _ShareRunsTheRoot(
-        records, MintRecord(frame=part, dataset=other, options={"columns": [PROVIDER]})
-    )
-    handler = macro_handlers(facts_of=stated_facts)["share_of_total"]
-
-    async def call_next(_: object) -> OpResult:
-        return await handler({**SHARE, "frame_ref": part.model_dump()}, executor)
-
-    result = await _RecordReads().on_call_tool(cast(Any, None), cast(Any, call_next))
-
-    assert isinstance(result, OpResult)
-    assert result.expansion == ("describe_frame", "share_of")
-    assert executor.roots == [(ETH["spec_id"], ETH["content_version"])]
-    assert len(asked) == 1
 
 
 @pytest.mark.parametrize(

@@ -75,7 +75,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from typing import Any
 
-from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import (
     COMPONENT_REPLY_META_KEY,
@@ -97,7 +96,6 @@ from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
 from harness.cards.charts.rows import VERSION_TYPES_TOOL
-from harness.cards.frames.legacy.derived import derived_recipe
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -183,31 +181,6 @@ def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:
         window=drawn_period_window(drawn, (component.get("fact_summary") or {}).get("window")),
         basis=resolved_basis(component.get("payload")),
     )
-
-
-# The codes of a derived frame dfo-apis does not hold, or holds no rows of any more.
-_UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "artifact_expired"})
-
-
-async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
-    """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.legacy.derived.derived_recipe`), or why it holds
-    none: no such frame (`replay_unavailable`), a frame stored without a recipe
-    (`recipe_unbuildable`), and any other failed read under its own code,
-    retryable when dfo-apis says so."""
-    try:
-        recipe = await derived_recipe(frame)
-    except DerivedUnread as exc:
-        if exc.code in _UNHELD_DERIVED_CODES:
-            return _replay_unavailable(frame, f"dfo-apis holds no such frame ({exc.code})")
-        return PublishFault(code=exc.code, reason=exc.detail, retryable=exc.retryable)
-    if recipe is None:
-        return PublishFault(
-            code=HarnessCode.RECIPE_UNBUILDABLE.value,
-            reason=f"dfo-apis stored {frame.spec_id}/{frame.content_version} without a recipe",
-            retryable=False,
-        )
-    return FramePublished(replay_key=recipe["replay_key"])
 
 
 def _refused_load(result: Any) -> str | None:
@@ -345,14 +318,8 @@ class McpExecutor:
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
 
     async def publish_result(self, frame: FrameRef) -> FramePublished | PublishFault:
-        """See that the derived `frame` is published to apis with its replay
-        recipe: the completion gate's publisher
-        (`harness.pipeline.execution.completion.ResultPublisher`).
-
-        dfo-apis' analysis runner computed `frame` and stored it with its recipe,
-        so its replay key is read back from dfo-apis (`_runner_publication`).
-        """
-        return await _runner_publication(frame)
+        """Refuse replay publication for a saved calculation without a v2 version."""
+        return _replay_unavailable(frame, "the frame has no version 2 replay recipe")
 
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None

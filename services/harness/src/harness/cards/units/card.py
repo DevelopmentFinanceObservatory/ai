@@ -62,10 +62,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
-from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.identity_view import identity_window, is_version_2
-from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
     FLOW_ROLE_COLUMNS,
@@ -76,7 +73,6 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
-from harness.cards.frames.legacy.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
 from harness.pipeline.window_copy import EDIT_ARG
@@ -201,34 +197,6 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
     if not isinstance(scope, Mapping) or set(scope) - _ROOT_SCOPE_MEMBERS:
         return None
     return SummedFrame(frame=frame, root=pair, served=served, parameters=dict(parameters))
-
-
-async def read_summed_frame(lineage: CardLineage | None) -> SummedFrame | None:
-    """The sum a card drawn from `lineage` shows (`summed_frame`), read from
-    the recipe dfo-apis' analysis runner stored with its frame: one read, made
-    only for a derived (`ops_`) frame resting on one retrieval, which must be
-    the sum's root. The two are matched by the pair the data API serves the
-    retrieval under (`SummedFrame.served`), since the runner records the
-    frame it read under a pair of its own, which differs from the lineage's
-    frame key and from the store's pair. `None` for any other card, and when the
-    recipe cannot be read, so such a card offers no change."""
-    if lineage is None or len(lineage.lineage) != 1:
-        return None
-    frame = _pair(list(lineage.frame))
-    if frame is None or not frame[0].startswith(OP_SPEC_HASH_PREFIX):
-        return None
-    try:
-        recipe = await derived_recipe(FrameRef(spec_id=frame[0], content_version=frame[1]))
-    except DerivedUnread as exc:
-        logger.info("the recipe of %s was not read, so its card offers no change: %s", frame, exc)
-        return None
-    if recipe is None:
-        return None
-    summed = summed_frame(recipe, frame)
-    (member,) = lineage.lineage
-    if summed is None or summed.served != _pair(member.served_ref):
-        return None
-    return summed
 
 
 def role_column(role: str) -> str:

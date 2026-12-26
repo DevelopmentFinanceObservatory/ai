@@ -115,10 +115,6 @@ async def _placed(
         return (None, dataset) if isinstance(dataset, ToolRefusal) else (dataset, None)
     if ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
         read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
-        if read.verdict in {Verdict.GONE, Verdict.REVOKED}:
-            # Only the legacy name lookup returns these verdicts. Its runner adapter
-            # preserves the lost-frame refusal and the rebuild note.
-            return None, None
         if (
             read.verdict is Verdict.SEND_AS_GIVEN
             and read.version is None

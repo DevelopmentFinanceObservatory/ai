@@ -34,6 +34,7 @@ from analysis_mcp.derive.sources import (
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.server import mcp
 from common.apis.client import LiveApisClient
 from common.apis.derive import DATASET_MOVED
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
@@ -1186,17 +1187,11 @@ async def test_an_unread_frame_beside_a_v2_frame_is_retried(
     assert (refusal["code"], refusal["retry_mode"]) == ("service_unavailable", "retry_after_delay")
 
 
-async def test_an_anchor_over_a_v2_frame_is_refused_for_relative_years(
-    apis: RecordedDerives, store: InMemoryMaterialisationStore
-) -> None:
-    refusal = _refused(
-        await verbs.resolve_anchor(
-            populations=[{"spec_id": _AID, "bindings": {}}], roots=[_AID_FRAME]
-        )
-    )
+async def test_v2_analysis_does_not_offer_the_retired_anchor_tool() -> None:
+    tools = {tool.name for tool in await mcp.list_tools(run_middleware=False)}
 
-    assert refusal["code"] == "derived_dataset_unavailable"
-    assert '{"anchor": "latest", "offset": 0}' in refusal["message"]
+    assert "resolve_anchor" not in tools
+    assert {"growth", "calculate"} <= tools
 
 
 async def test_a_place_level_is_a_filter_that_a_refusal_names_by_its_argument(

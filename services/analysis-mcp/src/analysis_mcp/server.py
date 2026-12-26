@@ -2,17 +2,11 @@
 
 Holds infrastructure: the FastMCP instance, the `/healthz` liveness route,
 the fixture-store lifespan, and the console-script entry point (settings,
-logging, telemetry, transport). Registers the closed nine-verb set, one
-tool per verb, each under an explicit wire name, and `resolve_anchor`, which
-finds the latest period rolling calls follow and computes no frame. Every
-registered tool (`verbs`) computes in dfo-apis' analysis runner. `filter` needs
-the explicit name because the Python function backing it cannot be called
-`filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
+logging, telemetry, transport). Registers the nine verbs and `calculate`, which compute
+versioned derived datasets through dfo-apis. `filter` uses an explicit wire name to avoid
+shadowing the Python builtin.
 
-Refusal policy: every anticipated failure gets its own typed refusal, built
-and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`analysis_mcp.runner.legacy.tree`), and each runner refusal
-(`analysis_mcp.runner.legacy.client`). Underneath all nine sits the
+Anticipated failures go through `to_tool_result`. Each registered tool also sits behind a
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -58,10 +52,6 @@ from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
-from analysis_mcp.runner.legacy.resolve_anchor import (
-    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-    RESOLVE_ANCHOR_VERSION,
-)
 from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
@@ -73,7 +63,6 @@ from analysis_mcp.runner.verbs import (
     join,
     quotient_of,
     rank,
-    resolve_anchor,
     share_of,
     sum_of,
 )
@@ -145,9 +134,8 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     skips building, and with it fixture seeding, rather than replace the
     installed store.
 
-    The store serves `get_data`'s mint records, which name each root the
-    runner reads, and `resolve_anchor`'s anchor records. The dfo-apis client that
-    resolves a frame the store holds no mint record for, and reads the definitions of
+    The dfo-apis client that resolves a version the frame store does not hold, and reads
+    the definitions of
     `/v2` datasets, is installed with a durable store and without one
     (`common.materialisation.records.record_lookup.install_record_lookup`) and
     released on shutdown, which closes it once no service of the process holds
@@ -225,21 +213,6 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` returns no frame, so it declares its own result schema and version in place
-# of the verbs'. `calculate` answers as the last verb it runs does.
-mcp.add_tool(
-    declared_tool(
-        Tool.from_function(
-            _with_internal_error_backstop(resolve_anchor, "resolve_anchor"),
-            name="resolve_anchor",
-            version=RESOLVE_ANCHOR_VERSION,
-            title="Find the latest period",
-            annotations=READ_ONLY_CATALOGUE,
-            output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-        )
-    )
-)
-
 mcp.add_tool(
     declared_tool(
         Tool.from_function(
@@ -254,11 +227,7 @@ mcp.add_tool(
 )
 
 
-# The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
-# it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
-# `anchor_key`, and only the harness calls `resolve_anchor` and `calculate`. Every public verb lets
-# a derived input's rolling years follow the call's tree, and rebuilds a frame the
-# runner no longer holds.
+# The public arguments the combined MCP server accepts for the analysis verbs.
 _PUBLIC_FLAGS = {FOLLOWS_TREE: True, REBUILD_LOST_FRAMES: True}
 _PUBLIC_VERB = PublicShape(hidden=frozenset(_PUBLIC_FLAGS), forced=_PUBLIC_FLAGS)
 _PUBLIC_ROLLING_VERB = PublicShape(

@@ -22,9 +22,9 @@ import pyarrow as pa
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.store import MaterialisationStore
+from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import StoredFrameTrace
 from dfo_frame_grammar import Frame, canonical_frame_bytes
-from harness.cards.frames.legacy.derived import derived_file
 
 
 def dataset_version(ref: FrameRef, frame: Frame) -> FrameRef:
@@ -62,4 +62,6 @@ async def result_table(ref: Mapping[str, Any] | FrameRef) -> pa.Table:
         if isinstance(ref, FrameRef)
         else FrameRef(spec_id=ref["spec_id"], content_version=ref["content_version"])
     )
-    return (await derived_file(frame)).frame().table
+    held = await get_store().get(frame)
+    assert held is not None, f"The store holds no rows for {frame.spec_id}/{frame.content_version}"
+    return held[0].table

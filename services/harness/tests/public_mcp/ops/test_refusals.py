@@ -8,7 +8,7 @@ constructors where it does not:
 - data-mcp's `describe`, `get_skill` and `sources`, which `describe` calls: its
   `ToolErrorCode`;
 - analysis-mcp's verbs, which `run_steps` runs and the macros and `chart` call: its
-  `ToolErrorCode`, and `RUNNER_CODES`, the codes the platform code registry maps to the
+  `ToolErrorCode`, and `STORED_RUNNER_CODES`, the codes the platform code registry maps to the
   analysis runner, which a verb passes through;
 - presentation-mcp's `describe_frame`, `describe_component` and `write_component`, which
   `chart` and `describe` call: every `Refusal(error=...)` its source builds, and the
@@ -36,12 +36,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import httpx2
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
-from analysis_mcp.runner.legacy.client import RUNNER_CODES, refusal_for
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
@@ -101,6 +99,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
+from testkit.stored_runner import STORED_RUNNER_CODES
 from testkit.v2_contract import contract, route_codes
 
 from ...support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
@@ -182,70 +181,15 @@ def _emitted() -> dict[str, set[str]]:
         ToolRefusal.spec_not_registered(tool="t", spec_id="s", upstream_code=None, detail=None).code
     )
     data = {str(code) for code in DataCode} | executor
-    analysis = {str(code) for code in AnalysisCode} | set(RUNNER_CODES) | executor | {unregistered}
+    analysis = (
+        {str(code) for code in AnalysisCode} | set(STORED_RUNNER_CODES) | executor | {unregistered}
+    )
     presentation = _presentation_codes() | executor | {unregistered}
     return {
         **dict.fromkeys(DATA_TOOLS, data),
         **dict.fromkeys(VERBS, analysis),
         **dict.fromkeys(PRESENTATION_TOOLS, presentation),
     }
-
-
-def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
-    """Each refusal dfo-apis' runner answered in the recorded replies, with the verb
-    the request ran."""
-    found = []
-    for path in sorted(_SERVICES.glob("*/tests/fixtures/runner_replies.json")):
-        for key, reply in json.loads(path.read_text()).items():
-            route, _, body = key.partition(" ")
-            if route != "/api/datasets/analysis" or not isinstance(reply, Mapping):
-                continue
-            if reply.get("status", 200) < 400 or not isinstance(reply.get("body"), Mapping):
-                continue
-            verb = json.loads(body)["tree"]["verb"]
-            found.append((verb, httpx2.Response(reply["status"], json=reply["body"])))
-    return found
-
-
-# The keys of each recorded runner refusal's `fix` its row does not carry: prose, the
-# child's own argument names and pointers, and values a caller already holds.
-_NOT_CARRIED = {
-    "composed_unit_sum_unsupported": {"side", "verb"},
-    "growth_gap_year": set(),
-    "place_levels_mixed": set(),
-    "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
-    "role_ambiguous": {"parameter"},
-    "snapshot_not_found": {"spec_id", "content_version", "latest"},
-    "unit_heterogeneous": {"parameter", "disambiguation"},
-    "coverage_insufficient": set(),
-}
-
-
-async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() -> None:
-    """Each data key a code's row names reaches the op's public refusal whole, labels
-    with spaces in them included, and the keys of the recorded refusals it leaves out
-    are the ones `_NOT_CARRIED` lists, so a new recorded key fails here until it is
-    placed. A runner verb `/mcp` runs no op of, such as `quotient_of`, is served as
-    `rank`: the op names the message, not the data."""
-    recorded = _recorded_runner_refusals()
-    left_out: dict[str, set[str]] = {}
-    for verb, response in recorded:
-        child = analysis_result(await refusal_for(response, refs_by_root={}))
-        op = verb if verb in VERBS else "rank"
-        served = public_refusal(await verb_handler(op)({}, _Answering(child)), name=op)
-        child_fix = (child.structured_content or {})["fix"]
-        code = (child.structured_content or {})["code"]
-        public_fix = (served.refusal or {})["fix"]
-        data = PUBLIC_REFUSALS[(op, code)].data
-        # A place type column and its types cross as the levels they name, in nouns.
-        worded = {"column", "types"} if "place_levels" in public_fix else set()
-        for key in data:
-            if key in child_fix and key not in worded:
-                assert public_fix[key] == child_fix[key], (verb, key)
-        left_out.setdefault(code, set()).update(set(child_fix) - set(data))
-
-    assert len(recorded) >= 10
-    assert left_out == _NOT_CARRIED
 
 
 # Values for the constructor arguments whose value picks a branch, each tried.

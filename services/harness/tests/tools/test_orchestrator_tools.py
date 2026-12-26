@@ -6,7 +6,6 @@ import asyncio
 import copy
 import dataclasses
 import inspect
-import io
 import json
 import logging
 import re
@@ -19,15 +18,12 @@ from typing import Any, Literal, cast, override
 
 import httpx2
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.runner import verbs
-from analysis_mcp.runner.derived import DerivedUnread, RunnerClient, runner_holder
+from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
-from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
@@ -59,12 +55,10 @@ from harness.cards.charts.cuts import Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
-from harness.cards.frames.legacy import derived as derived_frames
-from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
-from harness.cards.rolling.cards import CardWithheld, RollingCards
+from harness.cards.rolling.cards import CardWithheld, RollingCards, RollingFrame
 from harness.cards.units import card as card_unit
 from harness.cards.units import changes as changes_
 from harness.cards.units import moves
@@ -196,7 +190,6 @@ from ..support.cards import row_binding
 from ..support.cards.rolling_cards import (
     REPORTERS,
     Platform,
-    one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
     top_donors_plan,
@@ -204,7 +197,6 @@ from ..support.cards.turn_records import (
 from ..support.pipeline.converted_blocks import open_axis
 from ..support.pipeline.unreachable_surface import unreachable_surface
 from ..support.resolved_revision import resolved_revision
-from ..support.runner_frames import hold_root
 from ..support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -2948,8 +2940,8 @@ async def test_a_redraw_is_judged_against_every_series_of_every_card_on_the_canv
 
 
 FOURTEEN_DONORS = {f"donor/{number:02d}": {"2024": float(number + 76)} for number in range(14)}
-NAMED_STORE_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
-REPLAYED_REF = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
+NAMED_STORE_REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
+REPLAYED_REF = {"spec_id": "spec_" + "b" * 32, "content_version": "cv_" + "b" * 32}
 
 
 class ReplayingPlatform(FakeExecutor):
@@ -2972,28 +2964,23 @@ class ReplayingPlatform(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-def _runner_file(rows: list[dict[str, Any]]) -> DerivedFile:
-    """`rows` as dfo-apis' analysis runner serves a derived frame, a Parquet
-    file whose `unit` column is text."""
-    buffer = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows), buffer)
-    return DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
-
-
-async def two_derived_files(ref: FrameRef) -> DerivedFile:
-    """dfo-apis' derived files. The replayed frame holds `FOURTEEN_DONORS`, and
-    the frame the intent named holds the same donors one value lower."""
-    shift = {REPLAYED_REF["content_version"]: 0.0, NAMED_STORE_REF["content_version"]: 1.0}
-    rows = [
-        {
-            **drawn_cards.coordinates(code),
-            "time_period": period,
-            "value": value - shift[ref.content_version],
-        }
-        for code, points in FOURTEEN_DONORS.items()
-        for period, value in points.items()
-    ]
-    return _runner_file(rows)
+async def _store_calculation(
+    store: InMemoryMaterialisationStore,
+    pair: dict[str, str],
+    *,
+    rows: list[dict[str, Any]],
+    roles: list[str],
+) -> None:
+    ref = FrameRef(**pair)
+    frame = Frame.build(role_keys=roles, rows=rows)
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        dataset_content_version=ref.content_version,
+        v2_version=True,
+    )
+    await store.put(ref, frame=frame, trace=trace, writer="tests")
 
 
 async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
@@ -3002,7 +2989,15 @@ async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
     """A card the rolling-card rules moved to a replayed frame draws that
     frame's values, so a series the platform's summary states no coordinates
     for is placed by its rows, not by those of the frame the intent named."""
-    monkeypatch.setattr(frame_rows, "derived_file", two_derived_files)
+    store = InMemoryMaterialisationStore()
+    for pair, shift in ((REPLAYED_REF, 0.0), (NAMED_STORE_REF, 1.0)):
+        rows = [
+            {**drawn_cards.coordinates(code), "time_period": period, "value": value - shift}
+            for code, points in FOURTEEN_DONORS.items()
+            for period, value in points.items()
+        ]
+        await _store_calculation(store, pair, rows=rows, roles=["observationAbout"])
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     tools, ctx = _tools(executor=ReplayingPlatform())
     await tools["fetch"](SPEC_LIFE, ctx)
     # The card's select names the donors it draws, as dfo-apis matches them
@@ -3016,105 +3011,6 @@ async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
 
     assert "not_matched" not in card
     assert ("12", 88.0, "2024") in _figures(card)
-
-
-async def _held_per_capita_sides(store: InMemoryMaterialisationStore) -> tuple[FrameRef, FrameRef]:
-    """Aid to Kenya in US dollars and Kenya's population, 2020 to 2022, each held as
-    `get_data` holds a fetched frame."""
-    sides = []
-    for spec, stat_var, unit, values in (
-        (
-            "d",
-            "dcid:OfficialDevelopmentAssistanceNet_Disbursement",
-            "dcid:USDollar",
-            (100.0, 120.0, 150.0),
-        ),
-        ("e", "dcid:Count_Person", None, (50.0, 50.0, 60.0)),
-    ):
-        frame = Frame.build(
-            role_keys=["observationAbout"],
-            rows=[
-                {
-                    "stat_var": stat_var,
-                    "observationAbout": "country/KEN",
-                    "time_period": period,
-                    "value": value,
-                    "unit": unit,
-                }
-                for period, value in zip(("2020", "2021", "2022"), values, strict=True)
-            ],
-        )
-        ref = FrameRef(spec_id="spec_" + spec * 32, content_version="cv_" + spec * 32)
-        await hold_root(
-            store,
-            ref,
-            frame=frame,
-            trace=MaterialisationTrace(
-                upstream_trace={"graph_revision": "rev_test", "facets": []},
-                spec_id=ref.spec_id,
-                content_version=ref.content_version,
-            ),
-        )
-        sides.append(ref)
-    return sides[0], sides[1]
-
-
-async def test_make_charts_reads_a_derived_frame_once_a_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two cards on one quotient each read its rows for a covering select and a
-    drawn period, and dfo-apis serves the file once for the whole call. A
-    quotient's rows carry a composed unit, which dfo-apis serves as the JCS text
-    of its object, so a quotient make_charts could not decode would be refused as
-    unread; read, each empty select is written as one naming every series."""
-    reads: list[Any] = []
-    read_file = frame_rows.derived_file
-
-    async def counting(ref: Any) -> Any:
-        reads.append(ref)
-        return await read_file(ref)
-
-    monkeypatch.setattr(frame_rows, "derived_file", counting)
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    try:
-        aid, population = await _held_per_capita_sides(store)
-        result = await verbs.quotient_of(
-            frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
-        )
-        assert result.is_error is False, result.content[0].text
-        quotient = {
-            "spec_id": result.structured_content["spec_id"],
-            "content_version": result.structured_content["content_version"],
-        }
-        series = f"dcid:{quotient['spec_id']}"
-        view = {"dimensions": [{"name": "stat_var", "values": [series], "plural": False}]}
-        executor = FakeExecutor()
-        tools, ctx = _tools(executor=executor)
-        register_frames(ctx.state, [(quotient, view, None)])
-
-        drawn = await tools["make_charts"](
-            [
-                {
-                    "frame": frame_id_for(quotient),
-                    "type": chart_type,
-                    "title": "Aid per person",
-                    "select_json": "{}",
-                }
-                for chart_type in ("line_chart", "table")
-            ],
-            ctx,
-        )
-    finally:
-        set_store(None)
-
-    assert all("error" not in chart for chart in drawn["charts"]), drawn
-    assert len(reads) == 1
-    # The quotient sums each side per period, so its one series is its own stat_var.
-    writes = [
-        args["intent"]["select"] for tool, args in executor.calls if tool == "write_component"
-    ]
-    assert writes == [{"stat_var": series}] * 2
 
 
 async def test_make_charts_refuses_an_empty_list_and_says_it_cannot_clear_the_canvas():
@@ -6073,112 +5969,7 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
     assert held.opens == opens
 
 
-_DERIVED_REF = {"spec_id": "ops_" + "d" * 32, "content_version": "ocv_" + "d" * 32}
-_THREE_DERIVED_ROWS = [
-    {
-        "stat_var": "dcid:x",
-        "observationAbout": f"country/{code}",
-        "time_period": "2024",
-        "value": 1.0,
-    }
-    for code in ("KEN", "NGA", "GHA")
-]
-_UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=False)
-
-
-_CORRUPT_FOOTER = b"PAR1 not a footer"
-
-
-@pytest.mark.parametrize(
-    ("first", "later_fails", "errors", "reads", "recurs"),
-    [
-        pytest.param(TimeoutError("dfo-apis timeout"), False, 0, [None, 3, 3, 3], 2, id="timeout"),
-        pytest.param(
-            ConnectionError("dfo-apis unreachable"), False, 0, [None, 3, 3, 3], 2, id="transport"
-        ),
-        pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            False,
-            0,
-            [None, 3, 3, 3],
-            2,
-            id="retryable",
-        ),
-        pytest.param(
-            TimeoutError("dfo-apis timeout"), True, 0, [None] * 4, 2, id="timeout-persistent"
-        ),
-        pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            True,
-            0,
-            [None] * 4,
-            2,
-            id="retryable-persistent",
-        ),
-        pytest.param(
-            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
-            False,
-            0,
-            [None] * 4,
-            1,
-            id="not-retryable",
-        ),
-        pytest.param(_UNDECODABLE_FILE, False, 1, [None] * 4, 1, id="undecodable"),
-        pytest.param(_CORRUPT_FOOTER, False, 1, [None] * 4, 1, id="corrupt-footer"),
-    ],
-)
-async def test_a_failed_derived_read_is_asked_again_once_when_it_may_pass(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    first: Exception | DerivedFile | bytes,
-    later_fails: bool,
-    errors: int,
-    reads: list[int | None],
-    recurs: int,
-) -> None:
-    """Four passes of one make_charts call read a derived frame whose first
-    read fails. A refusal dfo-apis marks not retryable, a file that does not
-    decode and a file whose Parquet footer does not parse (read by
-    `derived_file` itself) leave the frame unread for the call after one
-    request, logged at error. A timeout, a transport error or a retryable
-    refusal is asked once more: a second failure leaves the frame unread for
-    the call, two requests in all, and a success charts it."""
-    served: list[FrameRef] = []
-
-    async def read_file(ref: FrameRef) -> bytes:
-        served.append(ref)
-        assert isinstance(first, bytes)
-        return first
-
-    async def derived(ref: FrameRef) -> DerivedFile:
-        if isinstance(first, bytes):
-            return await derived_frames.derived_file(ref)
-        served.append(ref)
-        if len(served) > 1 and not later_fails:
-            return _runner_file(_THREE_DERIVED_ROWS)
-        if isinstance(first, Exception):
-            raise first
-        return first
-
-    async def manifest(_: FrameRef) -> dict[str, Any]:
-        return {}
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
-    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
-    monkeypatch.setattr(derived_frames, "read_derived_file", read_file)
-
-    with (
-        caplog.at_level(logging.ERROR, logger=frame_rows.logger.name),
-        frame_rows.frame_reads_once(),
-    ):
-        read = [
-            await frame_rows.frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
-            for _ in range(4)
-        ]
-
-    assert read == reads
-    assert len(served) == recurs
-    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == errors
+_DERIVED_REF = {"spec_id": "spec_" + "d" * 32, "content_version": "cv_" + "d" * 32}
 
 
 class _WorkError(Exception):
@@ -6191,12 +5982,14 @@ async def test_a_failure_of_the_work_on_a_read_frame_propagates(
 ) -> None:
     """A stored or a derived frame read and decoded, whose work raises, raises
     that error to the pass. Only a failed read or decode answers None."""
-    monkeypatch.setattr(frame_rows, "get_frame_store", FirstReadFails)
-
-    async def derived(_: FrameRef) -> DerivedFile:
-        return _runner_file(_THREE_DERIVED_ROWS)
-
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    if ref == _DERIVED_REF:
+        store = InMemoryMaterialisationStore()
+        await _store_calculation(
+            store, ref, rows=HeldFrames().rows(), roles=["financingProvider", "financingRecipient"]
+        )
+        monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    else:
+        monkeypatch.setattr(frame_rows, "get_frame_store", FirstReadFails)
 
     def work(_: Any) -> None:
         raise _WorkError
@@ -6237,13 +6030,13 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
         for member in members
         for period in ("2023", "2024")
     ]
-    served = _runner_file(rows)
-    reads: list[Any] = []
+    store = InMemoryMaterialisationStore()
+    roles = ["financingProvider", "financingRecipient"]
+    if carried:
+        roles.append("financingProvider_party_kind")
+    await _store_calculation(store, _DERIVED_REF, rows=rows, roles=roles)
+    reads = _Counted(store)
     kind_reads: list[Any] = []
-
-    async def derived(ref: FrameRef) -> DerivedFile:
-        reads.append(ref)
-        return served
 
     member_cells = charts_._member_cells
 
@@ -6251,8 +6044,7 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
         kind_reads.append(args[1])
         return await member_cells(*args)
 
-    monkeypatch.setattr(frame_rows, "derived_file", derived)
-    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=20))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: reads)
     monkeypatch.setattr(charts_, "_member_cells", reading_kinds)
     executor = WideFrameExecutor(providers=20, view=copy.deepcopy(WIDE_VIEW))
     chart = charts_.Chart.model_validate(
@@ -6260,7 +6052,13 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     )
     frame_id = frame_id_for(_DERIVED_REF)
     state = {
-        ORCHESTRATOR_FRAMES_KEY: {frame_id: {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}}
+        ORCHESTRATOR_FRAMES_KEY: {
+            frame_id: {
+                "ref": _DERIVED_REF,
+                "view": copy.deepcopy(WIDE_VIEW),
+                "store_ref": _DERIVED_REF,
+            }
+        }
     }
     frame = state[ORCHESTRATOR_FRAMES_KEY][frame_id]
     request = charts_._chart_request(chart, {"financingRecipient": "country/KEN"})
@@ -6268,12 +6066,14 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     with frame_rows.frame_reads_once():
         plan = await charts_._decided(chart, request, frame, state, executor)
 
-    assert len(reads) == 1
+    assert reads.opens == (1 if carried else 2)
     get_data = [args for tool, args in executor.calls if tool == "get_data"]
-    assert (kind_reads, get_data) == ([], [])
+    assert get_data == []
     if not carried:
+        assert len(kind_reads) == 1
         assert isinstance(plan, ChartRefusal), plan
         return
+    assert kind_reads == []
     assert isinstance(plan, ChartIntent), plan
     assert plan.cut is not None
     assert plan.cut.other_kinds == (1 if computed else 0)
@@ -6315,12 +6115,15 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
             view["dimensions"].append(
                 {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1}
             )
-        served = _runner_file(rows)
-
-        async def derived(_: FrameRef) -> DerivedFile:
-            return served
-
-        monkeypatch.setattr(frame_rows, "derived_file", derived)
+        store = InMemoryMaterialisationStore()
+        roles = ["financingProvider", "financingRecipient"]
+        if carried:
+            roles.append("financingProvider_party_kind")
+        await _store_calculation(store, ref, rows=rows, roles=roles)
+        monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+        stored = {"store_ref": ref}
+        if not carried:
+            monkeypatch.setattr(frame_rows, "kind_read_arguments", lambda _: None)
     executor = WideFrameExecutor(view=copy.deepcopy(WIDE_VIEW))
     frame = {"ref": ref, "view": view, **stored}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(ref): frame}}
@@ -6402,7 +6205,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
     chart = charts_.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
-    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW), "store_ref": _DERIVED_REF}
     request = charts_._chart_request(chart, {})
 
     with caplog.at_level(logging.ERROR, logger=charts_.__name__):
@@ -6673,35 +6476,37 @@ class RollingPlatform(FakeExecutor):
 
 
 async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is_cut(
-    runner: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A frame the rolling-card rules call rolling is described as rolling,
     so a select over the cap on it is not cut: its empty select names no
     series the view lists in full, and no write reaches those rules. They would refuse the title a cut writes, for
     naming the frame's latest period, and would admit a window of that period
     under a title that leaves it out."""
-    async with one_reporter_ahead(runner) as scene:
-        ref, recipe = await scene.rolling()
-        cards = RollingCards()
-        platform = RollingPlatform(cards, ref.model_dump())
-        tools, ctx = _tools(executor=platform)
-        await tools["fetch"](SPEC_LIFE, ctx)
-        chart = {"frame": frame_id_for(ref.model_dump()), "type": "bar_chart", "title": "Growth"}
+    ref = FrameRef(**_DERIVED_REF)
+    period = "2022"
 
-        (refused,) = (await tools["make_charts"]([chart | {"select_json": "{}"}], ctx))["charts"]
+    async def rolling(self: RollingCards, frame: FrameRef) -> RollingFrame:
+        assert frame == ref
+        return RollingFrame(ref=frame, periods=frozenset({period}))
 
-        period = recipe["anchor"]["period"]
-        every = {"reporter": list(REPORTERS)}
-        cut = {"type": "bar_chart", "frame_ref": ref.model_dump(), "select": every}
-        titled = await platform(
-            tool="write_component",
-            args={"intent": cut | {"title": f"Growth (3 largest of 3 in {period})"}},
-        )
-        pinned = await platform(
-            tool="write_component",
-            args={"intent": cut | {"title": "Growth", "window": {"start": period, "end": period}}},
-        )
-
+    monkeypatch.setattr(RollingCards, "_version_frame", rolling)
+    cards = RollingCards()
+    platform = RollingPlatform(cards, ref.model_dump())
+    tools, ctx = _tools(executor=platform)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    chart = {"frame": frame_id_for(ref.model_dump()), "type": "bar_chart", "title": "Growth"}
+    (refused,) = (await tools["make_charts"]([chart | {"select_json": "{}"}], ctx))["charts"]
+    every = {"reporter": list(REPORTERS)}
+    cut = {"type": "bar_chart", "frame_ref": ref.model_dump(), "select": every}
+    titled = await platform(
+        tool="write_component",
+        args={"intent": cut | {"title": f"Growth (3 largest of 3 in {period})"}},
+    )
+    pinned = await platform(
+        tool="write_component",
+        args={"intent": cut | {"title": "Growth", "window": {"start": period, "end": period}}},
+    )
     assert _stated(refused) == (HarnessCode.SELECT_INVALID, "correct_and_retry")
     assert _writes(platform) == 2
     assert titled["refusal"]["code"] == HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
@@ -8421,9 +8226,6 @@ class _Cut:
     type_: str = "line_chart"
     # The select of the write the platform refused, where the cell pins it.
     refused_select: dict[str, Any] | None = None
-    # Whether the frame is one dfo-apis' analysis runner computed, served as
-    # its derived file from `make`'s rows without opening the store.
-    derived: bool = False
 
 
 _SIX_OF_TWELVE = {
@@ -8621,31 +8423,6 @@ _CUT_CASES = {
         0,
         1,
     ),
-    # A derived frame carries no kinds and none are read for it, so a chart of
-    # twenty providers is not cut and is refused before any write.
-    "derived-frame": _Cut(
-        lambda: HeldFrames(providers=20),
-        20,
-        None,
-        {"financingRecipient": "country/KEN"},
-        _OVER_CAP,
-        0,
-        0,
-        derived=True,
-    ),
-    # A derived frame carries no kinds and none are read for it, so the
-    # covering select of ten providers is no cut, and the chart is refused
-    # before any write.
-    "derived-frame-empty-select": _Cut(
-        lambda: HeldFrames(providers=10),
-        10,
-        _TEN_LISTED_VIEW,
-        {},
-        _OVER_CAP,
-        0,
-        0,
-        derived=True,
-    ),
     "continued-estimates": _Cut(
         lambda: ContinuedFrames(providers=20, carried=True),
         20,
@@ -8771,18 +8548,6 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     monkeypatch.setattr(frame_rows, "read_frame", reading_rows)
     refusal = _LINE_SERIES_REFUSAL if cell.type_ == "line_chart" else _TABLE_ROWS_REFUSAL
     monkeypatch.setattr(frame_rows, "read_derived_marker", _marker_of)
-    derived_reads: list[Any] = []
-    if cell.derived:
-        rows = cell.make().rows()
-
-        async def derived(ref: FrameRef) -> DerivedFile:
-            derived_reads.append(ref)
-            return _runner_file(rows)
-
-        for module in (budgets, frame_rows):
-            monkeypatch.setattr(module, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
-        monkeypatch.setattr(frame_rows, "derived_file", derived)
-
     executor, result = await _draw_capped(
         monkeypatch,
         refused=cell.type_,
@@ -8810,7 +8575,6 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
         if cell.refused_select is not None:
             assert refused == cell.refused_select
     assert store.opens == cell.opens
-    assert len(derived_reads) == (1 if cell.derived else 0)
     assert not any(_holds_rows(value) for value in returned)
 
 

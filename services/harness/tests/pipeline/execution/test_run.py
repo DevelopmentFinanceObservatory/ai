@@ -15,7 +15,6 @@ import random
 from collections import deque
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Any, override
 
@@ -131,7 +130,6 @@ from .conftest import (
     ScriptedSurface,
     ok,
     refusal,
-    runner_refused,
     with_raw_schema_pins,
 )
 
@@ -983,8 +981,8 @@ async def test_a_runner_upstream_version_change_on_an_analysis_step_is_posted_on
     version met an upstream refresh mid-load. No `EvidenceBinding` names the aggregate
     step, so there is nothing to rediscover; the same tree posted again reads the
     refreshed version, so the step is called once more, at once."""
-    refused = await runner_refused(
-        status=503, code="upstream_version_changed", title="Upstream Version Changed"
+    refused = refusal(
+        "upstream_version_changed", "refresh_then_retry", fix={"kind": "service_failure"}
     )
     surface = _surface(real_schemas, manifest(), aggregate=[refused, ok(RESULT_FRAME)])
     sleeps = _Sleeps()
@@ -1002,8 +1000,11 @@ async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
 ) -> None:
     """dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
     Retry-After, which only an operator's step outlasts, so no wait comes first."""
-    refused = await runner_refused(
-        status=503, code="recipe_not_migrated", title="Recipe Not Migrated", retry_after=3600
+    refused = refusal(
+        "recipe_not_migrated",
+        "retry_after_delay",
+        retry_after_s=3600,
+        fix={"kind": "service_failure"},
     )
     assert (refused.structured_content or {})["retry_after_s"] == 3600
     surface = _surface(real_schemas, manifest(), aggregate=[refused])
@@ -1143,16 +1144,20 @@ async def _definition_not_held() -> ToolCallResult:
     )
 
 
+async def _saved_upstream_version_changed() -> ToolCallResult:
+    return refusal(
+        "upstream_version_changed",
+        "refresh_then_retry",
+        message="Upstream Version Changed: the run could not finish.",
+        fix={"kind": "service_failure"},
+    )
+
+
 @pytest.mark.parametrize(
     ("answer", "calls"),
     [
         pytest.param(
-            partial(
-                runner_refused,
-                status=503,
-                code="upstream_version_changed",
-                title="Upstream Version Changed",
-            ),
+            _saved_upstream_version_changed,
             2,
             id="upstream-version-changed-twice",
         ),

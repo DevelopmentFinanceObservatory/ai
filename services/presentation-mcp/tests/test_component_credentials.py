@@ -14,7 +14,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.client import LiveApisClient
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.echoed_text import MAX_DETAIL_CHARS, MAX_LABEL_CHARS
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY
@@ -36,7 +35,6 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError
 from presentation_mcp.assembler.holder import set_assembler
-from presentation_mcp.assembler.legacy.client import _COMPONENTS_ROUTE
 from presentation_mcp.assembler.native import _CLEARABLE_MEMBERS, _PATCH_MEMBERS
 from presentation_mcp.assembler.refusals import FETCH_AGAIN_FIX
 from presentation_mcp.assembler.tool_schema import ARGUMENT_OF_PARAMETER
@@ -452,32 +450,26 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
 
 
 @pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
-async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bool) -> None:
+async def test_a_registered_bare_legacy_spec_is_refused_without_a_version(create: bool) -> None:
     asked = f"/v2/datasets/{_DATASET}"
-    legacy = _COMPONENTS_ROUTE if create else f"/api/presentation/frames/{_DATASET}"
-    paths: list[str] = []
 
     def reply(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
-        if request.url.path == asked:
-            return httpx2.Response(200, json=dataset(_DATASET))
-        assert request.url.path == legacy
-        if create:
-            return httpx2.Response(201, json={"component_id": "cmp_old", "revision": 1})
-        return httpx2.Response(200, json={"dimensions": []})
+        assert request.url.path == asked
+        return httpx2.Response(200, json=dataset(_DATASET))
 
-    async with _client(reply) as client:
-        bare = {"spec_id": _DATASET}
-        if create:
-            written = await client.create_component(
-                intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
-            )
-            assert isinstance(written, WriteReply)
-            assert written.component_id == "cmp_old"
-        else:
-            assert await client.get_frame_view(frame_ref=bare) == {"dimensions": []}
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client:
+            bare = {"spec_id": _DATASET}
+            if create:
+                result = await client.create_component(
+                    intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
+                )
+            else:
+                result = await client.get_frame_view(frame_ref=bare)
 
-    assert paths == [asked, legacy]
+    assert isinstance(result, Refusal)
+    assert (result.error, result.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
+    assert paths == [asked]
 
 
 @pytest.mark.parametrize(
@@ -738,7 +730,7 @@ async def test_component_text_is_fenced_and_has_structured_caller_origin() -> No
     assert result.content[0].text.endswith("«Keep  the note .»")
 
 
-async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
+async def test_workload_proof_and_visitor_ownership_coexist_on_v2_drawings() -> None:
     """A component drawing carries the live-refresh principal, the
     workload's service-token proof and the visitor's token on one call."""
     invoker = "gcp.header.signature"
@@ -756,20 +748,11 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
             assert request.headers["x-dfo-service-token"] == invoker
             assert request.headers["x-dfo-principal"] == "legacy-refresh"
             return httpx2.Response(200, json=_drawing())
-        if request.url.path.startswith("/v2/"):
-            assert request.headers["authorization"] == f"Bearer {visitor}"
-            assert "x-dfo-service-token" not in request.headers
-            assert "x-dfo-principal" not in request.headers
-            return _created(status=200)
-        assert request.headers["x-dfo-service-token"] == invoker
-        assert "authorization" not in request.headers
-        if request.url.path == _COMPONENTS_ROUTE:
-            assert request.headers["x-dfo-principal"] == "legacy-publisher"
-            return httpx2.Response(
-                201, json={"component_id": "cmp_old", "revision": 1, "fact_summary": {}}
-            )
-        assert request.headers["x-dfo-principal"] == "legacy-refresh"
-        return httpx2.Response(200, json={"status": "current", "frame": _FRAME})
+        assert request.url.path == "/v2/components"
+        assert request.headers["authorization"] == f"Bearer {visitor}"
+        assert "x-dfo-service-token" not in request.headers
+        assert "x-dfo-principal" not in request.headers
+        return _created(status=200)
 
     transport = StubTransport(reply, apis=Settings().dfo_apis_url)
     config = Settings(
@@ -778,21 +761,13 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
         datasets_first_party_principal="legacy-publisher",
         live_refresh_principal=SecretStr("legacy-refresh"),
     )
-    async with (
-        PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler,
-        LiveApisClient(
-            base_url="http://apis",
-            auth=auth,
-            transport=transport,
-            live_refresh_principal="legacy-refresh",
-            caller_principal="relay",
-        ) as live,
-    ):
+    async with PlatformAssembler(settings=config, auth=auth, transport=transport) as assembler:
         set_supplied_caller("conversation:" + "4" * 32)
         marker = current_visitor_token.set(visitor)
         try:
-            await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
-            await assembler.create_component(
+            written = await assembler.create_component(intent=_INTENT, caller=Caller.FIRST_PARTY)
+            assert isinstance(written, WriteReply)
+            refused = await assembler.create_component(
                 intent={
                     **_INTENT,
                     "frame_ref": {
@@ -802,17 +777,13 @@ async def test_legacy_workload_proof_and_visitor_ownership_coexist() -> None:
                 },
                 caller=Caller.FIRST_PARTY,
             )
-            await live.refresh_frame(spec_id=_DATASET, content_version=_VERSION)
+            assert isinstance(refused, Refusal)
+            assert refused.error == "frame_unavailable"
         finally:
             current_visitor_token.reset(marker)
             set_supplied_caller(None)
 
-    assert observed == [
-        "/v2/components",
-        _DRAWING_PATH,
-        _COMPONENTS_ROUTE,
-        "/api/datasets/frames/refresh",
-    ]
+    assert observed == ["/v2/components", _DRAWING_PATH]
 
 
 async def _public_creates(
@@ -878,13 +849,16 @@ async def test_identical_public_creates_post_one_native_request_under_one_caller
         assert reply.write_token is None
 
 
-async def test_a_public_create_the_native_route_cannot_hold_keeps_its_content_key() -> None:
+async def test_a_public_create_for_a_saved_ops_frame_refuses_without_a_write() -> None:
     derived = {"spec_id": "ops_" + "8" * 32, "content_version": "ocv_" + "9" * 32}
-    requests, _ = await _public_creates({**_INTENT, "frame_ref": derived}, times=2)
+    with only_v2_apis_requests() as paths:
+        requests, results = await _public_creates({**_INTENT, "frame_ref": derived}, times=2)
 
-    assert [request.url.path for request in requests] == [_COMPONENTS_ROUTE] * 2
-    first, second = (json.loads(request.content)["write_token"] for request in requests)
-    assert first == second
+    assert requests == paths == []
+    assert len(results) == 2
+    for result in results:
+        assert isinstance(result, Refusal)
+        assert (result.error, result.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
 
 
 @pytest.mark.parametrize(

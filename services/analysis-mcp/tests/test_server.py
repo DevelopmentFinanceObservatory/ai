@@ -15,11 +15,6 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.frames.seed import SeededFixtures, seed_fixture_store
 from analysis_mcp.runner import verbs
-from analysis_mcp.runner.legacy import resolve_anchor as tools_resolve_anchor
-from analysis_mcp.runner.legacy.resolve_anchor import (
-    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-    RESOLVE_ANCHOR_VERSION,
-)
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
@@ -69,11 +64,8 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
     """
     tools = {tool.name: tool for tool in await mcp.list_tools(run_middleware=False)}
     # Each tool that is no verb states its own result and version.
-    anchor_tool = tools.pop("resolve_anchor")
     calculation_tool = tools.pop("calculate")
 
-    assert anchor_tool.version == RESOLVE_ANCHOR_VERSION
-    assert anchor_tool.output_schema == RESOLVE_ANCHOR_OUTPUT_SCHEMA
     assert calculation_tool.version == CALCULATE_VERSION
     assert calculation_tool.output_schema == VERB_OUTPUT_SCHEMA
     assert set(tools) == set(IMPLEMENTATION_VERSIONS)
@@ -364,10 +356,9 @@ _IN_PROCESS_TWINS = {
     "sum_of": tools_sum_of.sum_of,
     "quotient_of": tools_quotient_of.quotient_of,
     "calculate": tools_calculate.calculate,
-    "resolve_anchor": tools_resolve_anchor.resolve_anchor,
 }
 # The tools that run no verb of their own, so take none of the verbs' flags.
-_NO_VERBS = {"calculate", "resolve_anchor"}
+_NO_VERBS = {"calculate"}
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a

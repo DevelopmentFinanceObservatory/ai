@@ -17,7 +17,6 @@ from analysis_mcp.frames.trace import AppliedPolicy, ExecutionRecord, Trace
 from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.opspec.models import AggregateOpSpec
 from analysis_mcp.summary.checks import VerbSummary
-from common.apis.legacy.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.reading.figures import unit_reading
@@ -26,7 +25,7 @@ from dfo_frame_grammar.grammar import unit_cell_from_json
 from fastmcp import Client
 
 from ..support.engine_identity import EXECUTION_IDENTITY
-from ..support.runner_replay import ReplayedRunner, frame_digest, request_key
+from ..support.runner_replay import ANALYSIS_PATH, ReplayedRunner, frame_digest, request_key
 
 # A constant-price cell names whose prices deflated it, as every conversion
 # writes it, and dfo-apis refuses a constant-price pin that names no basis.

@@ -12,9 +12,9 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.legacy.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
+from testkit.stored_runner import STORED_RUNNER_CODES
 from testkit.v2_contract import contract, problem_codes
 
 
@@ -288,7 +288,7 @@ def test_every_factory_has_a_fix_sample_and_every_code_a_source() -> None:
         getattr(ToolRefusal, name)(**kwargs).code for name, (_, kwargs) in _FIX_SAMPLES.items()
     }
     causes = contract()["x-problem-registry"]["derive_step_invalid"]["causes"]
-    arriving = RUNNER_CODES | set(problem_codes()) | set(causes)
+    arriving = STORED_RUNNER_CODES | set(problem_codes()) | set(causes)
     assert {code for code in ToolErrorCode if code not in built} <= arriving
 
 
@@ -300,8 +300,12 @@ async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: s
     schemas = {tool.name: tool.parameters for tool in await server.mcp.list_tools()}
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
     tool, kwargs = _FIX_SAMPLES[factory]
-    properties = schemas[tool]["properties"]
     refusal = getattr(ToolRefusal, factory)(**kwargs)
+    if tool == "resolve_anchor":
+        assert tool not in schemas
+        assert refusal.envelope().fix == refusal.fix
+        return
+    properties = schemas[tool]["properties"]
 
     for key, value in refusal.fix.items():
         if key in arguments:

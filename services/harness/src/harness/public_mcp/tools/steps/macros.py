@@ -65,7 +65,6 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import label_cells
 from common.reading.role_nouns import role_nouns
-from data_mcp.settings import settings as data_settings
 from mcp.types import ContentBlock, TextContent
 
 from harness.cards.charts.rows import FrameRows, FrameUnread, read_frame
@@ -91,7 +90,6 @@ from harness.public_mcp.ops.stated import (
     resolve,
 )
 from harness.public_mcp.tools.chart.words import FrameView
-from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts, read_spec_facts
 from harness.public_mcp.tools.steps.run import (
     FactsOf,
     FrameNotHeld,
@@ -113,7 +111,7 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("spec_") and content_version.startswith("cv_"):
         return await _read_spec_frame_facts(spec_id, content_version, earlier_step=held is not None)
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-        return None if held is not None else await read_derived_facts(spec_id, content_version)
+        return None if held is not None else FrameNotHeld()
     return FrameNotHeld()
 
 
@@ -127,9 +125,7 @@ async def _read_spec_frame_facts(
         return None
     if read.verdict in REFUSING_VERDICTS:
         return read
-    if read.record is None and not read.legacy and data_settings().v2_graph_enabled:
-        return FrameNotHeld()
-    return await read_spec_facts(spec_id, content_version, read)
+    return FrameNotHeld()
 
 
 def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:

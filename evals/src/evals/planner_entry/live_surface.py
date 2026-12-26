@@ -60,7 +60,6 @@ from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents.host.surface import child_executor, studio_deadlines
-from harness.cards.frames.legacy.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
@@ -311,7 +310,9 @@ class LiveSurface:
         """
         self.watchdog.raise_if_down()
         if ref.spec_id.startswith(OP_SPEC_HASH_PREFIX):
-            return (await derived_file(ref)).frame()
+            raise LookupError(
+                f"the saved frame {ref.spec_id}/{ref.content_version} has no version 2 data"
+            )
         held = await get_frame_store().get(ref)
         if held is None:
             raise LookupError(f"the store holds no frame under {ref.spec_id}/{ref.content_version}")

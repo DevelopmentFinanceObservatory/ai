@@ -25,10 +25,6 @@ object under the same pair, written by `put_mint_record` and read by
 `get_mint_record`. It is held apart from the frame: it can be written for a frame the
 store already holds, and it outlives an in-memory frame's eviction.
 
-An anchor record (`common.materialisation.records.legacy.anchor_record`) is a third kind of
-object, one resolution of a recipe's latest period, keyed by its own `anchor_key`
-(`put_anchor_record`, `get_anchor_record`).
-
 `list_frames` names every frame held with the time its object was first written,
 oldest first, for a job that walks the whole store. It reads no frame.
 """
@@ -41,7 +37,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import StoredFrameTrace
 
@@ -188,17 +183,6 @@ class MaterialisationStore(Protocol):
         """The mint record held under `ref`, or `None` when none was written. Raises
         `FrameIntegrityError` for a stored record that does not decode or that names
         another pair."""
-        ...
-
-    async def put_anchor_record(self, record: AnchorRecord) -> None:
-        """Keep `record` under `record.anchor_key`. First writer wins: a record
-        already held under that key stays as written. It reads and writes no frame."""
-        ...
-
-    async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        """The anchor record held under `anchor_key`, or `None` when none was
-        written. Raises `AnchorRecordIntegrityError` for a stored record that does
-        not decode or that hashes to another key."""
         ...
 
     async def aclose(self) -> None:

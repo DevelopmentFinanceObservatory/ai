@@ -147,6 +147,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
+from testkit.apis_clients import only_v2_apis_requests
 from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
@@ -172,6 +173,7 @@ from testkit.v2_contract import job as v2_job
 from ..support.public_mcp.presentation_refusal_codes import presentation_refusal_codes
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
+    RECORDED_RELEASE,
     STUB_RELEASE,
     TOKEN,
     StubPlatform,
@@ -1872,8 +1874,8 @@ class _NativeComponents(_CardUnits):
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET" and request.url.path in self.drawings:
             return httpx2.Response(200, json=self.drawings[request.url.path])
-        if request.url.path == "/api/presentation/release":
-            return super().answer(request)
+        if request.url.path == "/internal/presentation/catalogue":
+            return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_text()))
         assert (request.method, request.url.path) == ("POST", "/v2/components")
         body = json.loads(request.content)
         check_body("ComponentCreateRequest", body)
@@ -1932,11 +1934,15 @@ async def test_two_identical_public_charts_are_one_native_component(
     monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        listed = {t.name: t for t in await client.list_tools()}
-        await _store_native_drawn_frame()
-        results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
+    with only_v2_apis_requests() as paths:
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+            listed = {t.name: t for t in await client.list_tools()}
+            await _store_native_drawn_frame()
+            results = [
+                await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)
+            ]
 
+    assert paths.count("/v2/components") == 2
     schema = listed["chart"].input_schema["properties"]
     assert not {"component_id", "write_token"} & set(schema)
     component_id = f"comp_{1:026d}"
@@ -1962,8 +1968,8 @@ class _RefusedCredential(_CardUnits):
 
     @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/presentation/release":
-            return super().answer(request)
+        if request.url.path == "/internal/presentation/catalogue":
+            return httpx2.Response(200, json=json.loads(RECORDED_RELEASE.read_text()))
         assert (request.method, request.url.path) == ("POST", "/v2/components")
         self.requests.append(request)
         return problem_response(self.code, detail="No credential.")
@@ -1985,10 +1991,12 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
     monkeypatch.setattr(server, "apis_auth_provider", lambda **_: auth)
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
-    async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        await _store_native_drawn_frame()
-        result = await client.call_tool("chart", _DRAWN_CHART, raise_on_error=False)
+    with only_v2_apis_requests() as paths:
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+            await _store_native_drawn_frame()
+            result = await client.call_tool("chart", _DRAWN_CHART, raise_on_error=False)
 
+    assert paths.count("/v2/components") == 1
     (request,) = units.requests
     assert request.headers[TOKEN_HEADER] == credential
     assert "Authorization" not in request.headers

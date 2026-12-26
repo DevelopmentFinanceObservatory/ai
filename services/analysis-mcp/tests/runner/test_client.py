@@ -29,9 +29,6 @@ from analysis_mcp.runner.derived import (
     read_graph_nodes,
     runner_holder,
 )
-from analysis_mcp.runner.legacy import tree as runner_tree
-from analysis_mcp.runner.legacy.client import refusal_for, run_tree
-from analysis_mcp.runner.legacy.derived import read_derived_manifest
 from analysis_mcp.summary.checks import VerbSummary
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
@@ -40,7 +37,6 @@ from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation import rendering
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import set_record_lookup
 from common.materialisation.rendering import record_bare_read
@@ -358,26 +354,6 @@ _POPULATIONS = [{"spec_id": _SPEC, "bindings": {}}, {"spec_id": _OTHER_SPEC, "bi
 _OTHER_DATASET = {"spec_id": _OTHER_SPEC, "content_version": _DATASET_CV}
 
 
-async def _anchor_over_both(store: InMemoryMaterialisationStore) -> AnchorRecord:
-    """An anchor record over `_FRAME` and `_OTHER_FRAME`, the second a fetched frame
-    of the dataset version `_OTHER_DATASET` read with an enrichment column."""
-    await store.put_mint_record(
-        MintRecord(
-            frame=FrameRef(**_OTHER_FRAME),
-            dataset=FrameRef(**_OTHER_DATASET),
-            options={"format": "parquet", "columns": ["observationAbout_type"]},
-        )
-    )
-    record = AnchorRecord(
-        populations=_POPULATIONS,
-        roots=(FrameRef(**_FRAME), FrameRef(**_OTHER_FRAME)),
-        rule="half1",
-        period="2022",
-    )
-    await store.put_anchor_record(record)
-    return record
-
-
 async def _rolling_growth(frame_ref: dict[str, str], anchor_key: str) -> Any:
     return await verbs.growth(
         frame_ref=frame_ref,
@@ -388,245 +364,9 @@ async def _rolling_growth(frame_ref: dict[str, str], anchor_key: str) -> Any:
     )
 
 
-@pytest.mark.parametrize("frame_ref", [_FRAME, _DERIVED], ids=["fetched-frame", "derived-input"])
-async def test_a_rolling_call_sends_its_op_spec_and_its_anchor_records_roots(
-    store: InMemoryMaterialisationStore, frame_ref: dict[str, str]
-) -> None:
-    # The record was resolved over a second root beside the call's own frame, as
-    # over both sides of a pairing whose one side the call grows. The second was
-    # fetched with columns, which its rendering carries.
-    record = await _anchor_over_both(store)
-    anchor_roots = [
-        {**_FRAME, "rendering": {"without_party_totals": False, "columns": []}},
-        {
-            "spec_id": _OTHER_SPEC,
-            "content_version": _DATASET_CV,
-            "rendering": {"without_party_totals": False, "columns": ["observationAbout_type"]},
-        },
-    ]
-    ready = _reading(_recorded_ready("growth", resolved=True), _FRAME, _OTHER_DATASET)
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        sent = sorted(body.get("anchor_roots", ()), key=lambda root: root["spec_id"])
-        if sent == anchor_roots:
-            return httpx2.Response(200, json=ready)
-        return _problem(422, "op_spec_invalid")
-
-    runner = _install(answer)
-    result = await _rolling_growth(frame_ref, record.anchor_key)
-
-    assert result.is_error is False, result.content
-    # The harness's step states its populations, which a derived input's own
-    # overlay keeps: the request leaves the input's rolling years as stored, so no
-    # input's manifest is read and none is named as computed again.
-    assert "rolling" not in runner.body
-    assert [request.method for request in runner.requests] == ["POST"]
-    assert "Rolling: the latest year is" in result.content[0].text
-    assert "computed its rolling inputs again" not in result.content[0].text
-    tree = runner.body["tree"]
-    assert tree["verb"] == "growth"
-    assert tree["arguments"]["window_start"] == "2021"
-    assert tree["arguments"]["rolling"]["window_end"] == _ROLLING["window_end"]
-    assert "anchor_key" not in tree["arguments"]
-    assert "frame_ref" not in tree["arguments"]
-
-
-@pytest.mark.parametrize(
-    "frame_ref",
-    # A frame of other data, and a derived input the runner computes from it.
-    [{"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}, _DERIVED],
-    ids=["fetched-frame", "derived-input"],
-)
-async def test_a_rolling_call_that_read_data_outside_its_anchor_record_refuses(
-    store: InMemoryMaterialisationStore, frame_ref: dict[str, str]
-) -> None:
-    # The runner takes the latest period over the anchor roots alone, so it
-    # answers a call over other data with a window that ends at their period.
-    record = await _anchor_over_both(store)
-    outside = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
-    _install(
-        httpx2.Response(
-            200, json=_reading(_recorded_ready("growth"), outside, _FRAME, _OTHER_DATASET)
-        )
-    )
-
-    result = await _rolling_growth(frame_ref, record.anchor_key)
-
-    structured = _structured(result)
-    assert structured["code"] == "rolling_anchor_unresolved"
-    assert structured["fix"] == {
-        "detail": "root_not_in_record",
-        "anchor_key": record.anchor_key,
-        "root": outside,
-    }
-
-
 # A version the runner rendered from `_FRAME`'s dataset: a sum over its StatVars,
 # or a party-totals cut.
 _SUMMED = {"spec_id": _SPEC, "content_version": "cv_" + "a" * 32}
-
-
-@pytest.mark.parametrize(
-    ("base", "covered"),
-    [(_CV, True), ("cv_" + "b" * 32, False), (None, False)],
-    ids=[
-        "sum-of-the-anchored-version",
-        "sum-of-another-version",
-        # dfo-apis names no base for a cut, which can drop periods (C121f).
-        "cut-of-the-anchored-version",
-    ],
-)
-async def test_a_rolling_call_that_read_a_rendering_is_checked_by_its_base_version(
-    store: InMemoryMaterialisationStore, base: str | None, covered: bool
-) -> None:
-    # The record holds `_FRAME`'s dataset version; the runner read a version of its
-    # own rendered from it, and names the version a sum derives from.
-    record = await _anchor_over_both(store)
-    ready = _reading(_recorded_ready("growth"), _SUMMED, _OTHER_DATASET)
-    derived = [] if base is None else [{**_SUMMED, "base_content_version": base}]
-    _install(httpx2.Response(200, json={**ready, "derived_roots": derived}))
-
-    result = await _rolling_growth(_FRAME, record.anchor_key)
-
-    structured = _structured(result)
-    if covered:
-        assert result.is_error is False, result.content
-        return
-    assert structured["code"] == "rolling_anchor_unresolved"
-    assert structured["fix"] == {
-        "detail": "root_not_in_record",
-        "anchor_key": record.anchor_key,
-        "root": _SUMMED,
-    }
-
-
-async def test_a_rolling_call_over_other_populations_than_its_record_refuses_before_any_call(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    record = await _anchor_over_both(store)
-    runner = _install(_problem(422, "op_spec_invalid"))
-
-    result = await verbs.growth(
-        frame_ref=_FRAME,
-        window_start="2021",
-        window_end="2022",
-        rolling=_ROLLING,
-        anchor_key=record.anchor_key,
-    )
-
-    structured = _structured(result)
-    assert structured["code"] == "rolling_anchor_unresolved"
-    assert structured["fix"]["detail"] == "populations_differ"
-    assert runner.requests == []
-
-
-@pytest.mark.parametrize("code", ["snapshot_not_found", "artifact_expired"])
-async def test_a_lost_anchor_root_refuses_the_anchor_not_a_frame_the_call_never_passed(
-    store: InMemoryMaterialisationStore, code: str
-) -> None:
-    record = await _anchor_over_both(store)
-    _install(_problem(410, code, fix={**_OTHER_DATASET, "latest": True}))
-
-    result = await _rolling_growth(_FRAME, record.anchor_key)
-
-    structured = _structured(result)
-    assert (structured["code"], structured["retry_mode"]) == (
-        "rolling_anchor_unresolved",
-        "correct_and_retry",
-    )
-    assert structured["fix"] == {
-        "detail": "anchor_root_lost",
-        "anchor_key": record.anchor_key,
-        "root": _OTHER_DATASET,
-    }
-    assert "resolve_anchor" in structured["message"]
-
-
-async def test_an_anchor_root_pinned_to_another_file_of_a_passed_frames_version_refuses_the_anchor(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    # The record was resolved over a frame of the call's own dataset version read from
-    # a file since replaced; the frame the call passed pins the file linked now.
-    await store.put_mint_record(_record_pinned())
-    old = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "c" * 32}
-    await store.put_mint_record(
-        MintRecord(
-            frame=FrameRef(**old),
-            dataset=FrameRef(spec_id=_SPEC, content_version=_DATASET_CV),
-            options={"format": "parquet", "columns": ["observationAbout_type"]},
-            artifact_digest=_LINKED_DIGEST,
-        )
-    )
-    record = AnchorRecord(
-        populations=_POPULATIONS,
-        roots=(FrameRef(**_FRAME), FrameRef(**old)),
-        rule="half1",
-        period="2022",
-    )
-    await store.put_anchor_record(record)
-    replaced = {
-        "call": "fetch",
-        "advice": "same_version",
-        "spec_id": _SPEC,
-        "content_version": _DATASET_CV,
-        "artifact_digest": _LINKED_DIGEST,
-        "linked": _PINNED_DIGEST,
-    }
-    _install(_problem(410, "artifact_expired", fix=replaced))
-
-    result = await _rolling_growth(_FRAME, record.anchor_key)
-
-    structured = _structured(result)
-    assert structured["code"] == "rolling_anchor_unresolved"
-    assert structured["fix"] == {
-        "detail": "anchor_root_lost",
-        "anchor_key": record.anchor_key,
-        "root": {"spec_id": _SPEC, "content_version": _DATASET_CV},
-    }
-
-
-async def _anchor_over_a_derived_root(store: InMemoryMaterialisationStore) -> str:
-    record = AnchorRecord(
-        populations=[{"spec_id": _SPEC, "bindings": {}}],
-        roots=(FrameRef(**_FRAME), FrameRef(**_DERIVED)),
-        rule="half1",
-        period="2022",
-    )
-    await store.put_anchor_record(record)
-    return record.anchor_key
-
-
-async def _no_record(store: InMemoryMaterialisationStore) -> str:
-    return "rak_" + "6" * 32
-
-
-@pytest.mark.parametrize(
-    ("anchor", "detail"),
-    [
-        (_no_record, "anchor_record_missing"),
-        (_anchor_over_a_derived_root, "anchor_record_unreadable"),
-    ],
-    ids=["no-record", "derived-root"],
-)
-async def test_a_rolling_call_whose_anchor_record_cannot_be_sent_refuses_before_any_call(
-    store: InMemoryMaterialisationStore,
-    anchor: Callable[[InMemoryMaterialisationStore], Awaitable[str]],
-    detail: str,
-) -> None:
-    anchor_key = await anchor(store)
-    runner = _install(_problem(422, "op_spec_invalid"))
-    result = await verbs.growth(
-        frame_ref=_FRAME,
-        window_start="2021",
-        window_end="2022",
-        rolling=_ROLLING,
-        anchor_key=anchor_key,
-    )
-
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "rolling_anchor_unresolved"
-    assert result.structured_content["fix"]["detail"] == detail
-    assert runner.requests == []
 
 
 # The root a frame ref becomes ------------------------------------------------------
@@ -1078,55 +818,6 @@ _SECOND_FRAME = FrameRef(spec_id="spec_" + "f" * 32, content_version="cv_" + "f"
 
 
 @pytest.mark.parametrize(
-    ("upstream", "fix", "refs_by_pin"),
-    [
-        (
-            "artifact_expired",
-            {
-                "call": "fetch",
-                "advice": "same_version",
-                "spec_id": _SPEC,
-                "content_version": _DATASET_CV,
-                "artifact_digest": _LINKED_DIGEST,
-                "linked": None,
-            },
-            {(_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),)},
-        ),
-        (
-            "artifact_expired",
-            _NEWEST_FIX,
-            {(_OTHER_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_OTHER_FRAME),)},
-        ),
-        (
-            "artifact_expired",
-            _NEWEST_FIX,
-            {
-                (_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),),
-                (_SPEC, _OTHER_DATASET_CV, _LINKED_DIGEST): (_SECOND_FRAME,),
-            },
-        ),
-        (
-            "recipe_not_found",
-            _NEWEST_FIX,
-            {(_SPEC, _DATASET_CV, _PINNED_DIGEST): (FrameRef(**_FRAME),)},
-        ),
-    ],
-    ids=["digest-of-no-pin", "dataset-of-no-pin", "dataset-over-two-versions", "recipe-missing"],
-)
-async def test_a_pinned_fix_naming_no_single_pinned_version_maps_as_an_unpinned_root(
-    upstream: str, fix: dict[str, Any], refs_by_pin: dict[Any, tuple[FrameRef, ...]]
-) -> None:
-    # The pins say nothing of a fix that names none of them, nor of one whose dataset
-    # holds pins of two versions, since it cannot say which version it refused.
-    refs_by_root = {(pin[0], pin[1]): refs for pin, refs in refs_by_pin.items()}
-    response = _problem(410, upstream, fix=fix)
-
-    pinned = await refusal_for(response, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin)
-
-    assert pinned == await refusal_for(response, refs_by_root=refs_by_root, refs_by_pin={})
-
-
-@pytest.mark.parametrize(
     ("status", "upstream", "code"),
     [(404, "snapshot_not_found", "frame_not_held"), (410, "snapshot_revoked", "snapshot_revoked")],
     ids=["not-stored", "revoked"],
@@ -1218,29 +909,6 @@ async def test_a_frame_dfo_apis_names_no_frame_by_is_sent_as_given(
             "rendering": {"without_party_totals": False, "columns": []},
         }
     }
-
-
-@pytest.mark.usefixtures("_lookup_cleared")
-@pytest.mark.parametrize(
-    ("name", "code", "service"),
-    [
-        (httpx2.ConnectError("refused"), "service_unavailable", "dfo-apis"),
-        (_apis_problem(410, "artifact_expired"), "frame_expired", None),
-    ],
-    ids=["unreachable", "file-gone"],
-)
-async def test_a_lost_frame_whose_name_dfo_apis_cannot_give_refuses_as_it_says(
-    store: InMemoryMaterialisationStore,
-    name: httpx2.Response | Exception,
-    code: str,
-    service: str | None,
-) -> None:
-    _naming_apis(name)
-
-    refusal = await runner_tree.spec_root(_NAMED_FRAME)
-
-    assert isinstance(refusal, ToolRefusal)
-    assert (refusal.code, refusal.fix.get("service")) == (code, service)
 
 
 @pytest.mark.usefixtures("_lookup_cleared")
@@ -2904,9 +2572,7 @@ async def test_a_bare_spec_id_is_sent_as_its_spec_and_the_frame_it_read_is_recor
 async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call(
     store: InMemoryMaterialisationStore, served: bool
 ) -> None:
-    """A bare `spec_id` dfo-apis serves as a `/v2` dataset is read by no runner Spec root,
-    so the verb asks for its latest version and sends the runner nothing; one it serves no
-    `/v2` dataset under goes to the runner as its Spec."""
+    """Read the newest version of a v2 dataset and refuse an uncarried v1 Spec."""
     runner = _install(_reading_spec)
     if served:
         runner.v2_datasets.add(_SPEC)
@@ -2920,8 +2586,10 @@ async def test_a_bare_spec_id_naming_a_v2_dataset_is_derived_with_no_runner_call
         assert runner.requests == []
     else:
         assert derived == []
-        assert result.is_error is False, _text(result)
-        assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
+        assert result.is_error is True, _text(result)
+        assert _structured(result)["code"] == "frame_not_held"
+        assert _structured(result)["fix"] == {"spec_ids": [_SPEC]}
+        assert runner.requests == []
 
 
 async def test_an_unknown_bare_id_refuses_in_v2_mode() -> None:
@@ -3808,47 +3476,6 @@ async def test_a_public_call_is_sent_once_more_only_when_its_deadline_leaves_tim
     )
 
 
-async def test_a_second_send_that_outruns_the_deadline_answers_the_first_refusal(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A public call sent once more runs only until the work after it would no longer fit
-    the call's deadline, so a slow second send answers the first refusal, which the
-    caller may retry, before the combined server cancels the call."""
-    sends = 0
-
-    async def slow_second(*args: Any, **kwargs: Any) -> Any:
-        nonlocal sends
-        sends += 1
-        if sends == 2:
-            await asyncio.sleep(2.0)
-        return await run_tree(*args, **kwargs)
-
-    monkeypatch.setattr(pipeline, "run_tree", slow_second)
-
-    def answer(body: dict[str, Any]) -> httpx2.Response:
-        if "get" in body:
-            return _problem(404, "snapshot_not_found")
-        return _problem(503, "upstream_version_changed", retryable=True)
-
-    _install(answer)
-    started = time.monotonic()
-    # The deadline's clock stands still, so the first send takes no time on it and the
-    # second gets 0.2 s of real time before the work after it is due.
-    deadline = CallDeadline(expires_at=pipeline._AFTER_ANSWER_S + 0.2, clock=lambda: 0.0)
-    with use_call_deadline(deadline):
-        result = await verbs.aggregate(
-            frame_ref={"spec_id": _SPEC},
-            aggregation="sum",
-            rebuild_lost_frames=True,
-            rolling_follows_tree=True,
-        )
-
-    assert time.monotonic() - started < 1.0
-    assert sends == 2
-    structured = _structured(result)
-    assert structured["code"] == "upstream_version_changed"
-
-
 async def test_recording_a_spec_read_gives_way_to_the_deadline_and_the_answer_stands(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4401,28 +4028,6 @@ async def test_a_share_across_two_unit_refs_refuses_naming_the_quotient_form(
 # Derived frame reads --------------------------------------------------------------
 
 
-async def test_a_derived_frame_read_waits_the_read_timeout_not_the_compute_timeout() -> None:
-    reads: list[httpx2.Request] = []
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        reads.append(request)
-        return httpx2.Response(200, json={"roots": []})
-
-    runner_holder.set(
-        RunnerClient(
-            base_url="http://runner.test",
-            timeout_s=130.0,
-            read_timeout_s=7.0,
-            caller_principal=None,
-            auth=_no_token,
-            transport=StubTransport(handle, apis="http://runner.test"),
-        )
-    )
-    await read_derived_manifest(FrameRef(**_DERIVED))
-
-    assert reads[0].extensions["timeout"]["read"] == 7.0
-
-
 async def test_the_typed_node_batch_is_read_under_the_live_refresh_principal() -> None:
     """With the v2 graph on, a node batch is `GET /internal/graph/nodes?id=` carrying the
     live-refresh principal, and each held item's `detail` is the entry."""
@@ -4528,43 +4133,6 @@ async def test_a_refused_graph_names_read_can_be_repeated_when_its_problem_says_
         await read_graph_nodes(["country/KEN"])
 
     assert (raised.value.code, raised.value.retryable) == (code, retryable)
-
-
-# resolve_anchor --------------------------------------------------------------------
-
-
-async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    runner = _install(
-        httpx2.Response(
-            200,
-            json={
-                "period": "2022",
-                "rule": "half1",
-                "left_out": [{"root": 0, "coordinates": {"observationAbout": "country/KEN"}}],
-                "roots": [_FRAME],
-            },
-        )
-    )
-    result = await verbs.resolve_anchor(
-        populations=[{"spec_id": _SPEC, "bindings": {}}], roots=[_FRAME]
-    )
-
-    assert runner.requests[-1].url.path == "/api/datasets/analysis/anchor"
-    assert runner.body == {
-        "roots": [{**_FRAME, "rendering": {"without_party_totals": False, "columns": []}}],
-        "populations": [{"spec_id": _SPEC, "bindings": {}}],
-        "latest": False,
-    }
-    structured = _structured(result)
-    assert structured["period"] == "2022"
-    assert structured["left_out"] == [
-        {"root": 0, "coordinates": {"observationAbout": "country/KEN"}}
-    ]
-    record = await store.get_anchor_record(structured["anchor_key"])
-    assert record is not None
-    assert record.period == "2022"
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

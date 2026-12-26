@@ -1,6 +1,6 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
-(`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, presentation-mcp's send, the `run_steps` macros, `chart`, and the
+(`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's
+selection, presentation-mcp's send, the `run_steps` macros, `chart`, and the
 window both surfaces judge a card's relative period by (`RollingCards.window`).
 A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
 `test_every_reader_of_a_verdict_is_in_the_table`."""
@@ -17,7 +17,6 @@ import httpx2
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.runner import frames
-from analysis_mcp.runner.legacy import tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -33,9 +32,6 @@ from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.settings import Settings as DataMcpSettings
-from data_mcp.upstream import holder as client_holder
-from data_mcp.upstream.client import UpstreamClient
 from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
@@ -60,9 +56,7 @@ _RAD = "retry_after_delay"
 _DNR = "do_not_retry"
 
 _READERS = (
-    "analysis_root",
     "analysis_selection",
-    "analysis_rebuild",
     "presentation_send",
     "macros",
     "chart",
@@ -80,11 +74,9 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             artifact_digest=_DIGEST,
         ),
         {
-            "analysis_root": None,
-            "analysis_rebuild": None,
+            "analysis_selection": None,
             "presentation_send": None,
-            # dfo-apis states no facts for the file here.
-            "macros": ("facts_unavailable", _CAR),
+            "macros": ("frame_not_held", _CAR),
             "chart": None,
             "card_window": None,
         },
@@ -97,8 +89,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             artifact_digest=_DIGEST,
         ),
         {
-            "analysis_root": ("rendering_not_recorded", _CAR),
-            "analysis_rebuild": ("rendering_not_recorded", _CAR),
+            "analysis_selection": ("rendering_not_recorded", _CAR),
             "presentation_send": ("rendering_not_recorded", _CAR),
             "macros": ("rendering_not_recorded", _CAR),
             "chart": ("rendering_not_recorded", _CAR),
@@ -106,46 +97,20 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "card_window": None,
         },
     ),
-    # dfo-apis states facts for the file in the rows below: a record that reads reads
-    # them, and one naming an option no read carries refuses all the same.
-    "read-stated": (
-        MintRecord(
-            frame=_REF,
-            dataset=_DATASET,
-            options=dict(DEFAULT_MINT_OPTIONS),
-            artifact_digest=_DIGEST,
-        ),
+    "version": (
+        FrameNotNamed(version=_DATASET),
         {
-            "analysis_root": None,
-            "analysis_rebuild": None,
+            "analysis_selection": None,
             "presentation_send": None,
-            # The facts read: they state no sum, which only facts read can say.
-            "macros": ("sum_unstated", _CAR),
+            "macros": None,
             "chart": None,
-            "card_window": None,
-        },
-    ),
-    "unknown-rendering-stated": (
-        MintRecord(
-            frame=_REF,
-            dataset=_DATASET,
-            options={**DEFAULT_MINT_OPTIONS, "currency": "EUR"},
-            artifact_digest=_DIGEST,
-        ),
-        {
-            "analysis_root": ("rendering_not_recorded", _CAR),
-            "analysis_rebuild": ("rendering_not_recorded", _CAR),
-            "presentation_send": ("rendering_not_recorded", _CAR),
-            "macros": ("rendering_not_recorded", _CAR),
-            "chart": ("rendering_not_recorded", _CAR),
             "card_window": None,
         },
     ),
     "not-named": (
         FrameNotNamed(),
         {
-            "analysis_root": None,
-            "analysis_rebuild": ("frame_not_held", _CAR),
+            "analysis_selection": None,
             "presentation_send": None,
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
@@ -157,8 +122,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "outside-contract": (
         NameOutsideContract(),
         {
-            "analysis_root": None,
-            "analysis_rebuild": ("frame_not_held", _CAR),
+            "analysis_selection": None,
             "presentation_send": None,
             # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
             # dfo-apis here holds no frame under it.
@@ -170,10 +134,9 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "undecodable": (
         RecordUndecodable(reason="sha256 mismatch"),
         {
-            "analysis_root": ("frame_integrity_failed", _DNR),
-            "analysis_rebuild": ("frame_integrity_failed", _DNR),
+            "analysis_selection": ("frame_integrity_failed", _DNR),
             "presentation_send": None,
-            "macros": ("facts_unavailable", _CAR),
+            "macros": ("frame_not_held", _CAR),
             "chart": None,
             # With no record to read, the frame's own stored definition states the window.
             "card_window": None,
@@ -182,8 +145,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "store-unread": (
         StoreUnread(),
         {
-            "analysis_root": ("service_unavailable", _RAD),
-            "analysis_rebuild": ("service_unavailable", _RAD),
+            "analysis_selection": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
@@ -193,8 +155,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "name-unread": (
         NameUnread(),
         {
-            "analysis_root": ("service_unavailable", _RAD),
-            "analysis_rebuild": ("service_unavailable", _RAD),
+            "analysis_selection": ("service_unavailable", _RAD),
             "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
@@ -204,8 +165,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "gone": (
         FrameGone(),
         {
-            "analysis_root": ("frame_expired", _CAR),
-            "analysis_rebuild": ("frame_expired", _CAR),
+            "analysis_selection": ("frame_expired", _CAR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
@@ -215,8 +175,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
     "revoked": (
         FrameRevoked(),
         {
-            "analysis_root": ("snapshot_revoked", _CAR),
-            "analysis_rebuild": ("snapshot_revoked", _CAR),
+            "analysis_selection": ("snapshot_revoked", _CAR),
             "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
@@ -228,12 +187,8 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
 
 # A chart over a frame an earlier step stated facts over reads the frame's verdict as a new
 # chart does.
-for _outcome, (_, _answers) in _TABLE.items():
+for _, _answers in _TABLE.values():
     _answers |= {"chart_held": _answers["chart"]}
-    # A missing or revoked legacy frame reaches the old runner, which supplies the refusal.
-    _answers["analysis_selection"] = (
-        None if _outcome in {"gone", "revoked"} else _answers["analysis_root"]
-    )
 
 
 def _analysis(answer: object) -> Answer:
@@ -245,14 +200,6 @@ def _analysis(answer: object) -> Answer:
 async def _analysis_selection() -> Answer:
     _, refusal = await frames._placed(_REF, newest=())
     return _analysis(refusal)
-
-
-async def _analysis_root() -> Answer:
-    return _analysis(await tree.root_node(_REF))
-
-
-async def _analysis_rebuild() -> Answer:
-    return _analysis(await tree.spec_root(_REF))
 
 
 async def _presentation_send() -> Answer:
@@ -343,9 +290,7 @@ async def _card_window() -> Answer:
 
 
 _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
-    "analysis_root": _analysis_root,
     "analysis_selection": _analysis_selection,
-    "analysis_rebuild": _analysis_rebuild,
     "presentation_send": _presentation_send,
     "macros": _macros,
     "chart": _chart,
@@ -354,39 +299,12 @@ _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
 }
 
 
-def _snapshot(stated: bool) -> httpx2.Response:
-    """dfo-apis's answer to a snapshot read: the dataset version listing `_DIGEST` with
-    facts when `stated`, else 404."""
-    if not stated:
-        return httpx2.Response(404, json={"code": "snapshot_not_found"})
-    facts = {"version": 2}
-    return httpx2.Response(
-        200, json={"artifacts": [{"artifact_digest": _DIGEST, "move_facts": facts}]}
-    )
-
-
-@pytest.fixture
-def _snapshots() -> Any:
-    yield
-    client_holder.set_client(None)
-
-
-@pytest.mark.usefixtures("_snapshots")
 @pytest.mark.parametrize("reader", _READERS)
 @pytest.mark.parametrize("outcome", list(_TABLE))
 async def test_every_reader_answers_every_outcome_as_the_table_says(
     monkeypatch: pytest.MonkeyPatch, outcome: str, reader: str
 ) -> None:
     read, answers = _TABLE[outcome]
-    stated = outcome.endswith("-stated")
-    client_holder.set_client(
-        UpstreamClient(
-            settings=DataMcpSettings(),
-            transport=StubTransport(
-                lambda _: _snapshot(stated), apis=DataMcpSettings().dfo_apis_url
-            ),
-        )
-    )
 
     async def mint_record(spec_id: str, content_version: str, **_: object) -> RecordOutcome:
         assert (spec_id, content_version) == (_REF.spec_id, _REF.content_version)
@@ -422,7 +340,6 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
 
     assert store_readers == {"packages/common/src/common/materialisation/stores/holder.py"}
     assert readers == {
-        "services/analysis-mcp/src/analysis_mcp/runner/legacy/tree.py",
         "services/analysis-mcp/src/analysis_mcp/runner/frames.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
@@ -432,6 +349,5 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
     }
     assert outcome_readers == {
         "packages/common/src/common/materialisation/stores/holder.py",
-        "packages/common/src/common/materialisation/records/record_lookup.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",
     }

@@ -74,11 +74,8 @@ from common.apis.errors import (
     absent_route_group,
 )
 from common.apis.identity_view import is_version_2
-from common.apis.legacy.datasets import LegacyDatasetsClient
 from common.apis.models import (
     PlaceListing,
-    RefreshResult,
-    RenderingName,
     StatedScopeReading,
 )
 from common.apis.parsers import (
@@ -157,7 +154,6 @@ class LiveApisClient:
             backoff_base_s: The first retry waits up to this long, each later one twice as long.
             sleep: Backoff sleep, replaced in tests.
         """
-        self._legacy = LegacyDatasetsClient(self._send, live_headers=self._live_headers)
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
         self._caller_principal = caller_principal
@@ -231,22 +227,6 @@ class LiveApisClient:
                     )
         except TimeoutError as exc:
             raise LiveApisTransportError(detail=f"{method} {route} outlasted its call") from exc
-
-    # Refresh and render routes, called with the live-refresh principal.
-
-    async def refresh_frame(self, *, spec_id: str, content_version: str) -> RefreshResult:
-        """Refresh a frame through the version 1 Datasets service."""
-        return await self._legacy.refresh_frame(spec_id=spec_id, content_version=content_version)
-
-    # No credential.
-
-    async def read_version_definition(
-        self, *, spec_id: str, content_version: str
-    ) -> dict[str, Any]:
-        """Read the definition a version 1 frame was minted under."""
-        return await self._legacy.read_version_definition(
-            spec_id=spec_id, content_version=content_version
-        )
 
     async def read_dataset(self, *, dataset_id: str) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
@@ -491,12 +471,6 @@ class LiveApisClient:
         if not isinstance(answer.get("parts"), list):
             raise invalid(response, "answer")
         return answer
-
-    async def read_rendering_name(
-        self, *, spec_id: str, frame_version: str
-    ) -> RenderingName | None:
-        """Read the stored rendering of a version 1 frame."""
-        return await self._legacy.read_rendering_name(spec_id=spec_id, frame_version=frame_version)
 
     async def read_search_doors(self) -> frozenset[str]:
         """The names of the doors Search's capabilities document lists as live

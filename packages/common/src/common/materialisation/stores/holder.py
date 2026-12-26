@@ -23,7 +23,6 @@ from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NamedRecord,
     NameUnread,
-    named_record,
     served_version,
 )
 from common.materialisation.store import (
@@ -96,11 +95,9 @@ async def frame_mint_record(
     `/v2` frame, and every record is written through `rendering.write_mint_record`,
     which asks `version_of` of the record's dataset pair and writes none for a `/v2`
     version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
-    Without one, `version_of` tells a `/v2` version's pair, which no version 1 route
-    reads, before dfo-apis' renderings route is asked:
+    Without one, `_frame_version` reads the held trace or asks the v2 version route:
 
-    - the `MintRecord` the store keeps, or the one dfo-apis names
-      (`record_lookup.named_record`);
+    - the `MintRecord` the store keeps;
     - `FrameNotNamed` with its `version` for a pair with no record that stands for a
       `/v2` version (`version_of`);
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
@@ -124,10 +121,7 @@ async def frame_mint_record(
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
-    named = await named_record(ref, logger=logger)
-    if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
-        return version
-    return named
+    return version if isinstance(version, FrameNotNamed) else FrameNotNamed()
 
 
 async def version_of(

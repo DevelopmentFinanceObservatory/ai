@@ -28,11 +28,9 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.legacy.client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import LATEST_YEAR_META_KEY
 from data_mcp.server import mcp as data_mcp
@@ -80,7 +78,6 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
-from mcp.types import TextContent
 
 from ...support.pipeline.version_results import (
     stub_frame_series_statistics,
@@ -206,54 +203,6 @@ def refusal(code: str, retry_mode: str, **extra: Any) -> ToolCallResult:
         structured_content={"code": code, "retry_mode": retry_mode, **extra},
         text=f"refused: {code}",
     )
-
-
-def runner_problem(
-    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
-) -> httpx2.Response:
-    """A refusal as dfo-apis' analysis route renders one its own handling does not
-    name (`datasets_api.doors.analysis._refused`, through `Envelope.render`): the
-    problem document with `retryable` and no `retry_mode` or `fix`, and a
-    `Retry-After` of `retry_after` seconds when given."""
-    body = {
-        "type": f"/codes/{code}",
-        "title": title,
-        "status": status,
-        "detail": f"{title}: the run could not finish.",
-        "code": code,
-        "trace_id": "0af7651916cd43dd8448eb211c80319c",
-        "capability_version": "cap_2026_11",
-        "retryable": retryable,
-    }
-    return httpx2.Response(
-        status,
-        json=body,
-        headers={
-            "content-type": "application/problem+json",
-            "cache-control": "no-store",
-            **({} if retry_after is None else {"retry-after": str(retry_after)}),
-        },
-    )
-
-
-async def runner_refused(
-    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
-) -> ToolCallResult:
-    """The result an analysis-mcp tool returns for `runner_problem`'s refusal."""
-    served = to_tool_result(
-        await refusal_for(
-            runner_problem(
-                status=status,
-                code=code,
-                title=title,
-                retryable=retryable,
-                retry_after=retry_after,
-            ),
-            refs_by_root={},
-        )
-    )
-    text = "".join(part.text for part in served.content if isinstance(part, TextContent))
-    return ToolCallResult(is_error=True, structured_content=served.structured_content, text=text)
 
 
 @pytest.fixture
