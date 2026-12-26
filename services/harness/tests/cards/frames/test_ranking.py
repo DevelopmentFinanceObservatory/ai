@@ -12,13 +12,14 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.trace import MaterialisationTrace
 from harness.cards.frames import ranking
 from harness.cards.frames.ranking import PlanRanking, plan_ranking
+from testkit.identity_v2 import edited, made
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import as_input, dataset, version_facts
 
 _APIS = "http://apis.test"
 
 _BASE, _PLACES, _CHANGES, _RANKED, _FRAME = ("spec_" + digit * 32 for digit in "abcde")
-_AMOUNTS = {"identity_version": 2, "shape": {"measure": "aid"}}
+_AMOUNTS = made()
 _LOWEST = {
     "as": "s1",
     "op": "rank",
@@ -81,11 +82,11 @@ def _of(dataset: str) -> FrameRef:
 
 def _definition(*steps: dict[str, Any], **inputs: str) -> dict[str, Any]:
     sources = inputs or {"in0": _BASE, "in1": _PLACES}
-    return {
-        "identity_version": 2,
-        "inputs": {name: _input(of) for name, of in sources.items()},
-        "steps": list(steps),
-    }
+    return edited(
+        "groupby-level",
+        inputs={name: _input(of) for name, of in sources.items()},
+        steps=list(steps),
+    )
 
 
 _HIGHEST = {**_LOWEST, "as": "s2", "order": "desc"}
