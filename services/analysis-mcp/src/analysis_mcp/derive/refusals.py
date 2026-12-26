@@ -1,16 +1,16 @@
 """The refusal of a verb over `/v2` frames, in the words of the call that was made.
 
 dfo-apis refuses a derive by the step and member of the posted definition, whose inputs and
-steps the compiler named and whose columns are a definition's words. `CallWords` turns those
-back: a pointer into the argument it was written from, and the names in a text into the
-call's frames, sides and columns.
+steps the compiler named and whose columns are a definition's words. `CallWords` says what those
+are in the call: the argument a pointer was written from, and the frame, side or column each
+name stands for. `common.reading.v2_refusals` words each cause with them.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from string import Template
 from typing import Any
 
 from common.apis.derive import RowsOverCeiling
@@ -31,8 +31,8 @@ from common.mcp.refusal import (
     fenced_detail,
     relayed_problem,
 )
+from common.reading.v2_refusals import RANK_POSITIONS, calculation_words, quoted, search_again
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
 from analysis_mcp.derive.lines import column_word
@@ -151,44 +151,28 @@ class CallWords:
         datasets = (self.derive.inputs.get(name), self.derive.within.get(name))
         return next((arguments[each] for each in datasets if each in arguments), None)
 
-    def text(self, text: str) -> str:
-        """`text` with the derive's names and column words as the call states them."""
-        names = {name: self._frame(name) or "the frame" for name in self.derive.inputs}
+    @property
+    def known_as(self) -> dict[str, str]:
+        """What each name dfo-apis can give a frame, a side, a column or an argument of the posted
+        definition is in the call."""
+        names = {
+            name: self._frame(name) or "data behind the frame of the call"
+            for name in self.derive.inputs
+        }
         names |= {step["as"]: "the frame's rows" for step in self.derive.steps}
         last = self.derive.steps[-1]
-        sides = SIDES.get(self.op_spec.verb)
-        if sides is not None and last["input"] != last["of"]:
+        verb = self.op_spec.verb
+        if verb in SIDES and last["input"] != last["of"]:
+            sides = SIDES[verb]
             names |= {last["input"]: f"the {sides[0]}", last["of"]: f"the {sides[1]}"}
-        names[last["as"]] = str(self.op_spec.verb)
-        names["allow_sparse"] = "allow_sparse_breakdowns"
+        names[last["as"]] = f"the {verb} itself"
+        if (sparse := "allow_sparse") in _ARGUMENTS[verb]:
+            names[sparse] = _ARGUMENTS[verb][sparse]
         for source in self.sources.values():
-            names |= {word: name for word, name in source.columns.items() if word != name}
-        pattern = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
-
-        def named(found: re.Match[str]) -> str:
-            lead, name = found["lead"], names[found["name"]]
-            if lead is None or found["name"] == last["as"]:
-                return f"{lead or ''}{name}"
-            # A step the compiler added is a frame or a side of the call, and no step to name.
-            return name[0].upper() + name[1:] if lead[0] == "T" else name
-
-        text = _COLUMN_LIST.sub(
-            lambda found: re.sub(r"\bperiod\b", TIME_PERIOD_COLUMN, found[0]), text
-        )
-        for operation, argument in _OPERATIONS.items():
-            text = text.replace(operation, argument)
-        return re.sub(rf"(?P<lead>\b[Tt]he step )?(?<!\w)(?P<name>{pattern})(?!\w)", named, text)
-
-
-# The `operation` dfo-apis tells a caller to send that is another argument here, or another
-# tool.
-_OPERATIONS: Mapping[str, str] = {
-    'send operation "mean"': 'set aggregation to "mean"',
-    'send operation "difference"': "call compare",
-}
-
-# The columns a text names after the word, where `period` is one and no common noun.
-_COLUMN_LIST = re.compile(r"\bcolumns?:? \w+(?:, \w+)*")
+            names |= {
+                word: f"the column {name}" for word, name in source.columns.items() if word != name
+            }
+        return names
 
 
 def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
@@ -203,17 +187,20 @@ def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
 def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRefusal:
     """The refusal of a `/v2` `problem`. A step it refuses takes the reason, its `cause`, as
     the code where this service has it, since the runner refuses under the same codes. With
-    `words` it names the call's argument, and its text and columns are the call's."""
-    argument = None
+    `words` it names the call's argument, and says what the names dfo-apis uses are in the call."""
+    argument = None if words is None else words.argument(problem.pointer)
     amounts = _amounts_named(problem)
-    if words is not None:
-        argument = words.argument(problem.pointer)
-        problem = replace(problem, detail=problem.detail and words.text(problem.detail))
-    # Fenced once its names are the call's own.
+    known_as = {} if words is None else words.known_as
+    is_step = problem.action == "fix" and problem.cause in _CODES
+    told = calculation_words(problem, names=_NAMES, known_as=known_as)
+    detail = quoted(problem, known_as=known_as) if words is not None else None
     problem = relayed_problem(problem)
     if problem.code == ALLOWANCE_EXHAUSTED:
         return ToolRefusal.allowance_exhausted(builds=True, wait_s=problem.retry_after_s)
-    detail = problem.detail or problem.title or problem.code
+    if is_step and told.reason is not None:
+        detail = told.reason
+    elif detail is None:
+        detail = problem.detail or problem.title or problem.code
     if words is not None and problem.code == "request_invalid":
         # The compiler wrote the body, so dfo-apis has no form for what the call asks.
         form = argument or "this combination of arguments"
@@ -226,11 +213,11 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         **({"alternatives": list(problem.alternatives)} if problem.alternatives else {}),
         **({"amounts": amounts} if amounts else {}),
     }
-    if problem.action == "fix" and problem.cause in _CODES:
+    if is_step:
         code = ToolErrorCode(problem.cause)
         return ToolRefusal(
             code=code,
-            message=f"{detail} {_edit(code, argument, words=words)}",
+            message=f"{detail} {_edit(code, told.edit, argument, words=words)}",
             fix={"detail": detail, **fix},
             runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
         )
@@ -249,11 +236,11 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
             fix={"detail": detail, **fix, "kind": BUILD_OVER_ANONYMOUS_CAP},
         )
     if words is not None and problem.code == "request_invalid":
-        detail = f"{detail.rstrip('.')}. Change {argument or 'the arguments named'}"
+        detail = f"{detail} Change {argument or 'the arguments named'}"
     retry = problem.action == "retry"
     return ToolRefusal.upstream_error(
         upstream_code=problem.cause or problem.code,
-        detail=detail,
+        detail=detail.rstrip("."),
         retry_after_s=(problem.retry_after_s or RETRY_AFTER_S) if retry else None,
         service_failure=retry,
         fix=fix,
@@ -288,43 +275,26 @@ _READ_AGAIN = (
 # The verbs whose tools take `place_level`.
 _LEVELLED = frozenset({Verb.AGGREGATE, Verb.RANK, Verb.SHARE_OF})
 
-# Each way past a figure that counts amounts twice answers another question.
-_ASK_WHICH = "When the question does not say which it wants, ask the user."
-
-# The change that mends a step refused under each code, where it is the same for every call.
-_EDITS: Mapping[ToolErrorCode, str] = {
-    ToolErrorCode.COVERAGE_INSUFFICIENT: (
-        "Filter the frame to the members or years that have data, then pass that result's "
-        "frame_ref."
-    ),
-    ToolErrorCode.PERIOD_ENDS_BEFORE_IT_STARTS: (
-        "Change window_start or window_end, then call again."
-    ),
-    ToolErrorCode.SERIES_COUNTED_TWICE: (
-        "Give the series that includes the others alone, or the ones inside it without it. "
-        f"{_ASK_WHICH}"
-    ),
-    ToolErrorCode.STOCK_ADDED_OVER_YEARS: (
-        f"Read one year, or call growth for the change between two. {_ASK_WHICH}"
-    ),
-    ToolErrorCode.SHARE_PART_OUTSIDE: (
-        "Pass as denominator_frame_ref data that includes the numerator, for the same places "
-        "and years, then call again."
-    ),
+# The argument of the tools that each part of an edit is (`common.reading.v2_refusals`).
+_NAMES: Mapping[str, str] = {
+    "by": "on",
+    "denominator": "denominator_frame_ref",
+    "start": "window_start",
+    "end": "window_end",
 }
 
 
-def _edit(code: ToolErrorCode, argument: str | None, *, words: CallWords | None) -> str:
-    """The change that mends a step refused under `code`. A derive has no step that picks a
-    unit, so the data is read again in one."""
+def _edit(
+    code: ToolErrorCode, edit: str | None, argument: str | None, *, words: CallWords | None
+) -> str:
+    """The change that mends a step refused under `code`: `edit`, where the cause has one that is
+    the same for every call, else the one this call's verb takes."""
+    if edit is not None:
+        return edit
     if code is ToolErrorCode.PLACE_LEVELS_MIXED:
         return _one_level_edit(words)
-    if code in _EDITS:
-        return _EDITS[code]
     if code is ToolErrorCode.DERIVED_INPUT_ORDINAL and words is not None:
         return _amounts_edit(words.op_spec.verb)
-    if code is ToolErrorCode.UNIT_HETEROGENEOUS:
-        return _searched("with one unit")
     if argument is None and words is not None and code is ToolErrorCode.ROLE_AMBIGUOUS:
         # Said of a whole step, whose columns are what tells its rows apart.
         argument = words.columns_argument
@@ -409,10 +379,7 @@ def refusal_of_compile(
     what `stated_by` reads of the dataset the refusal names."""
     columns = {**refused.called, **columns_of(sources.values())}
     if refused.reason is Reason.POSITIONS:
-        detail = (
-            "The frame holds rank positions, or differences of them, and no measured values. "
-            "They can be subtracted, and not ranked, divided or read as a relative change."
-        )
+        detail = RANK_POSITIONS
         return ToolRefusal(
             code=ToolErrorCode.DERIVED_INPUT_ORDINAL,
             message=f"{detail} {_amounts_edit(op_spec.verb)}",
@@ -420,9 +387,10 @@ def refusal_of_compile(
         )
     if refused.reason in _TOO_LONG:
         return ToolRefusal.calculation_too_long(detail=refused.detail, reason=str(refused.reason))
-    detail = refused.detail
-    for word, name in columns.items():
-        detail = re.sub(rf"\b{re.escape(word)}\b", name, detail)
+    named = Template(refused.detail)
+    detail = named.safe_substitute(
+        {word: columns.get(word, word) for word in named.get_identifiers()}
+    )
     fix: dict[str, Any] = {"reason": str(refused.reason)}
     # A side the data never had is one no search gives it.
     roles = [role for role in refused.columns if role in behind]
@@ -455,7 +423,7 @@ def refusal_of_compile(
     else:
         again = None
     if again is not None:
-        detail = f"{detail.rstrip('.')}. {_searched(again)}"
+        detail = f"{detail.rstrip('.')}. {search_again(again)}"
     refusal = ToolRefusal.op_spec_invalid(detail=detail.rstrip("."))
     return replace(refusal, fix={**refusal.fix, **fix})
 
@@ -464,10 +432,3 @@ def refusal_of_compile(
 _TOO_LONG = frozenset(
     {Reason.TOO_DEEP, Reason.TOO_MANY_INPUTS, Reason.TOO_MANY_NODES, Reason.TOO_MANY_STEPS}
 )
-
-
-def _searched(again: str) -> str:
-    return (
-        f"Search for the data again {again}, call get_data on the dataset it finds, and pass "
-        "that frame_ref."
-    )

@@ -18,7 +18,6 @@ calculation cannot keep apart are refused, since groups of places overlap.
 from __future__ import annotations
 
 import asyncio
-import re
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
@@ -29,7 +28,6 @@ from common.apis.dcid import bare_dcid
 from common.apis.definition_roles import ROLE_WORDS, axis_of, kept_apart, word_of
 from common.apis.derive import (
     DerivedVersion,
-    InputVersion,
     PostedDerive,
     derived_version,
     post_derived,
@@ -37,6 +35,8 @@ from common.apis.derive import (
 )
 from common.apis.v2_problem import V2Problem
 from common.mcp.refusal import SERIES_COUNTED_TWICE, fenced_detail
+from common.reading.v2_refusals import quoted, total_words
+from common.reading.version_notes import moved_note, unstated_side_note
 from common.service.call_limit import CallDeadline
 from dfo_analysis_engine.vocabulary.place_type import enrichment_role
 from dfo_frame_grammar import unit_cell_to_json
@@ -88,8 +88,20 @@ _SEARCH_GROUPS = (
     "dataset down"
 )
 
-# A sentence of a dfo-apis detail that tells an API caller which route to call.
-_FOR_API_CALLERS = re.compile(r"/v2/|\b(?:GET|POST)\b")
+# The argument each part of an edit is (`common.reading.v2_refusals`), and the pointer of each
+# part a cause names as the one at fault.
+_NAMES: Mapping[str, str] = {
+    "places": "scope.entities",
+    "window": "scope.window",
+    "unit": "unit in scope.facets",
+    "source": "provenance",
+    "method": "measurementMethod in scope.facets",
+}
+_AT: Mapping[str, str] = {
+    "scope": "/scope",
+    "facets": "/scope/facets",
+    "unit": "/scope/facets/unit",
+}
 
 
 def changes_dataset(
@@ -383,7 +395,7 @@ def _unstated_notes(
     if not reads_parties_alone(facts):
         return []
     return [
-        f"Note: the dataset names no {word}, so each figure adds up every {word} in the data."
+        unstated_side_note(word, does="adds up")
         for entry in _added_up(made_from, by)
         if (word := word_of(str(entry.get("name")))) in _GROUP_TOTALS
     ]
@@ -529,7 +541,7 @@ def _calculated(
         frame,
         told=told,
         notes=[
-            *_moved_notes(version.moved),
+            *([moved_note([each.dataset_id for each in version.moved])] if version.moved else ()),
             *notes,
             *_unstated_notes(made_from, calculation.by, facts=facts),
         ],
@@ -541,16 +553,6 @@ def _calculated(
             "added_up": _left_out(made_from, calculation.by),
         },
     )
-
-
-def _moved_notes(moved: Sequence[InputVersion]) -> list[str]:
-    return [
-        f"The source data was updated while this was prepared: the total uses the newer version "
-        f"of {source.dataset_id}, so it can differ from figures read from that dataset before. "
-        "Tell the user the data was updated, and read that dataset again before setting its "
-        "figures beside this total."
-        for source in moved
-    ]
 
 
 def _opened_notes(base: BaseDataset) -> list[str]:
@@ -649,76 +651,27 @@ def _apart(argument: str) -> str:
     return "Leave breakdown out to read each series"
 
 
-# Why an `aggregate` cannot add up a dataset, by the cause dfo-apis states: the argument at
-# fault, `None` for the one that asked for the total, the reason, and an edit that works. An
-# edit left `None` is to read each series.
-_NO_TOTAL: Mapping[str, tuple[str | None, str, str | None]] = {
-    "role_ambiguous": (
-        None,
-        "the platform cannot keep the places of this dataset apart while it adds up the series",
-        "Name the places in scope.entities",
-    ),
-    "coverage_insufficient": (
-        "/scope",
-        "too few of the providers, recipients or places have data in every year for one total",
-        "Name fewer of them in scope.entities, or a shorter scope.window",
-    ),
-    "unit_heterogeneous": (
-        "/scope/facets/unit",
-        "the figures are in more than one unit, which cannot be added up",
-        "Name one unit under unit in scope.facets, or places that share one in scope.entities",
-    ),
-    "facet_heterogeneous": (
-        "/scope/facets",
-        "the figures come from more than one source or measurement method, which cannot be "
-        "added up",
-        "Name one under provenance or measurementMethod in scope.facets",
-    ),
-    "stat_var_unresolved": (
-        None,
-        "this dataset holds several variables that the platform cannot put into one total",
-        None,
-    ),
-    "mixed_time_grain": (
-        None,
-        "the figures cover periods of different lengths, such as years and months, which cannot "
-        "be added up",
-        None,
-    ),
-    "composed_unit_sum_unsupported": (
-        None,
-        "the figures are ratios, and ratios cannot be added up",
-        None,
-    ),
-}
-
-
 def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = None) -> ToolRefusal:
     """`get_data`'s refusal of a `/v2` problem, with its reason in the tool's own arguments.
 
-    A calculation dfo-apis cannot add up refuses by its cause (`_NO_TOTAL`), or
+    A calculation dfo-apis cannot add up refuses by its cause (`total_words`), or
     `rollup_not_summable` for any other, without dfo-apis' detail, which names steps and inputs
-    a `get_data` caller does not have. A code with a refusal of its own keeps it. Any other problem the caller can mend refuses
-    `request_invalid` at the argument at fault, with an edit that works."""
+    a `get_data` caller does not have. A code with a refusal of its own keeps it. Any other problem
+    the caller can mend refuses `request_invalid` at the argument at fault, with what dfo-apis
+    answered and an edit that works."""
     pointer = _argument_pointer(problem.pointer, argument=argument)
-    detail = " ".join(
-        sentence
-        for sentence in re.split(r"(?<=[.!?])\s+", problem.detail or "")
-        if not _FOR_API_CALLERS.search(sentence)
-    )
     if problem.code == DERIVE_STEP_INVALID and pointer != "/breakdown/level":
-        if (fault := _NO_TOTAL.get(problem.cause or "")) is None:
+        if (fault := total_words(problem.cause, names=_NAMES)) is None:
             return ToolRefusal.rollup_not_summable(
                 axes=[],
                 detail=None,
                 counted_twice=problem.cause == SERIES_COUNTED_TWICE,
                 trace_id=problem.trace_id,
             )
-        at, reason, edit = fault
         return ToolRefusal.request_invalid(
             tool=_TOOL,
-            pointer=at or f"/{argument}",
-            detail=f"{reason}. {edit or _apart(argument)}",
+            pointer=f"/{argument}" if fault.at is None else _AT[fault.at],
+            detail=f"{fault.reason}. {fault.edit or _apart(argument)}",
             trace_id=problem.trace_id,
         )
     if problem.action != "fix" or (
@@ -727,10 +680,9 @@ def _refusal(problem: V2Problem, *, argument: str, exc: UpstreamError | None = N
         told = relayed(problem, exc=exc, pointer_of=lambda stated: pointer or stated)
         return from_upstream_error(told, tool=_TOOL)
     at = pointer or "/scope"
-    reason = fenced_detail(detail.rstrip(".")) if detail else "the platform cannot serve this"
     return ToolRefusal.request_invalid(
         tool=_TOOL,
         pointer=at,
-        detail=f"{reason}. {_advice(at)}",
+        detail=f"{quoted(problem)} {_advice(at)}",
         trace_id=problem.trace_id,
     )

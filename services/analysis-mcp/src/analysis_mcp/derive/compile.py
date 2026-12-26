@@ -222,7 +222,8 @@ class Derive:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeriveRefusal:
-    """Why a unit has no derived definition. `step` is the result of the verb that stops
+    """Why a unit has no derived definition. `detail` is a `string.Template` whose fields are the
+    words of columns, which the frame's own columns fill. `step` is the result of the verb that stops
     it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
     roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
     not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
@@ -588,8 +589,8 @@ class _Compiler:
         lacking = PARTIES.intersection(words) - held.names - held.unbound
         self.refuse(
             Reason.COLUMN_UNKNOWN,
-            f"The frame has no role column {_listed(words)}. Its role columns: "
-            f"{_listed(node.lines.names) or 'none'}.",
+            f"The frame has no role column {_columns(words)}. Its role columns: "
+            f"{_columns(node.lines.names) or 'none'}.",
             columns=lacking,
             dataset_id=self.ends[origin] if lacking else None,
         )
@@ -607,7 +608,7 @@ class _Compiler:
         # of the dataset the inputs lead back to.
         self.refuse(
             Reason.ROLE_NOT_OPEN,
-            f"The dataset's definition leaves {_listed(words)} unbound, so no step can name it.",
+            f"The dataset's definition leaves {_columns(words)} unbound, so no step can name it.",
             columns=words,
             dataset_id=self.ends[self.origin(node)],
         )
@@ -619,7 +620,7 @@ class _Compiler:
             self.refuse(
                 Reason.SEVERAL_SERIES,
                 f"The frame has several series for each group, which differ in "
-                f"{_listed(others)}. Aggregate them or name one first.",
+                f"{_columns(others)}. Aggregate them or name one first.",
             )
 
     def in_unit(self, node: _Node, pin: UnitCell | None) -> None:
@@ -1009,6 +1010,11 @@ def _pair(ref: FrameRef) -> Pair:
 
 def _listed(words: Iterable[str]) -> str:
     return ", ".join(sorted(words))
+
+
+def _columns(words: Iterable[str]) -> str:
+    """`words` as the fields of a refusal's `detail` that stand for the frame's columns."""
+    return ", ".join(f"${{{word}}}" for word in sorted(words))
 
 
 def _span(start: object, end: object) -> dict[str, object]:

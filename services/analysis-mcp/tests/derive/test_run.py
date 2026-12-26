@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import replace
 from typing import Any
@@ -732,6 +733,7 @@ async def test_a_side_an_earlier_calculation_added_up_is_read_from_the_dataset_t
     assert refused["fix"].get("open_roles") == (None if named else ["provider"])
     assert refused["fix"].get("spec_ids") == ([_AID] if named else None)
     assert ("open_roles" in refused["message"]) is not named
+    assert f"no role column {_PROVIDER}. Its role columns: {_RECIPIENT}." in refused["message"]
     assert "get_data" in refused["message"]
 
 
@@ -794,23 +796,61 @@ async def test_a_result_is_stored_beside_the_rest_of_its_answer(
 ) -> None:
     """The write waits for the rest of the answer to start, and the answer for the write."""
     monkeypatch.setattr(run, "STORE_WRITE_TIMEOUT_S", 2.0)
-    covering, put, started = run.with_covering_figure, store.put, asyncio.Event()
+    put, started = store.put, asyncio.Event()
 
-    async def figure(*args: Any, **by: Any) -> Any:
+    async def positions(*_: Any, **__: Any) -> dict[Any, Any]:
         started.set()
-        return await covering(*args, **by)
+        return {}
 
     async def late(*args: Any, **by: Any) -> None:
         await started.wait()
         await asyncio.sleep(0.01)
         await put(*args, **by)
 
-    monkeypatch.setattr(run, "with_covering_figure", figure)
+    monkeypatch.setattr(run, "moves_places", lambda _words: True)
+    monkeypatch.setattr(run, "positions_of", positions)
     monkeypatch.setattr(store, "put", late)
 
     answer = _answered(await verbs.filter_verb(**_FILTER))
 
     assert await store.get(FrameRef(**_pair(answer))) is not None
+
+
+async def test_a_sum_that_counts_a_place_twice_gives_the_figure_that_covers_both(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    asia, india = {"id": "DACAsia", "label": "Asia"}, {"id": "country/IND", "label": "India"}
+    detail = (
+        "Asia's own figure for 2022, US$47.1 billion, covers both. The two overlap: Asia includes "
+        "India, so the same amounts are counted twice."
+    )
+    warning = {
+        "code": "places_or_donors_overlap",
+        "severity": "warn",
+        "detail": detail,
+        "params": {
+            "period": "2022",
+            "shared": india,
+            "members": [asia, india],
+            "covering": {"member": asia, "value": 47.07e9, "unit": "US dollars"},
+        },
+    }
+    held = recording("call_compare")
+    facts = _facts("call_compare", f"/v2/datasets/{held.dataset_id}/versions")
+    # The sum of the two sides is answered as their difference is, but for the warning.
+    [stored] = [
+        each["reply"]["body"]
+        for each in held.exchanges
+        if (each["method"], each["path"]) == _POST and each["reply"]["status"] < 300
+    ]
+    apis.answer_next(*_POST, httpx2.Response(200, json=stored))
+    apis.answer_next("POST", _VERSIONS, _facts_reply({**facts, "warnings": [warning]}))
+
+    result = await verbs.sum_of(**_COMPARE)
+
+    [stated] = _answered(result)["warnings"]
+    assert stated["message"] == detail
+    assert detail in _text(result)
 
 
 async def test_an_input_that_moved_is_stated(
@@ -1162,8 +1202,13 @@ async def test_a_refused_step_names_the_calls_own_argument(
 
     assert (refusal["code"], refusal["retry_mode"]) == ("role_ambiguous", "correct_and_retry")
     assert refusal["fix"]["parameter"] == argument
-    assert _PROVIDER in refusal["fix"]["detail"]
-    assert "in0" not in refusal["message"]
+    assert f"recipient is the column {_RECIPIENT}" in refusal["fix"]["detail"]
+    # What dfo-apis says stands as it is, with what its names are in the call.
+    assert f"«{_NO_COLUMN}»" in refusal["message"]
+    assert re.search(r"in0 is ((denominator_)?frame_ref|data behind)\b", refusal["message"])
+
+
+_NO_COLUMN = "in0 has no column crsPurpose. Its columns: provider, recipient."
 
 
 def _step_refused(cause: str, *, pointer: str) -> httpx2.Response:
@@ -1171,7 +1216,7 @@ def _step_refused(cause: str, *, pointer: str) -> httpx2.Response:
         "derive_step_invalid",
         cause=cause,
         pointer=pointer,
-        detail="in0 has no column crsPurpose. Its columns: provider, recipient.",
+        detail=_NO_COLUMN,
     )
 
 
@@ -1333,7 +1378,7 @@ _PART_OUTSIDE = {
             _AGGREGATE,
             _COUNTED_TWICE,
             ["call compare", "ask the user"],
-            ["operation"],
+            ["growth"],
             id="series",
         ),
         pytest.param(
@@ -1341,14 +1386,14 @@ _PART_OUTSIDE = {
             _AGGREGATE,
             _YEARS_ADDED,
             ['aggregation to "mean"', "growth", "ask the user"],
-            ["operation"],
+            ["compare"],
             id="stock",
         ),
         pytest.param(
             "share_of",
             _SHARE,
             _PART_OUTSIDE,
-            ["denominator_frame_ref", 'operation "quotient"'],
+            ["denominator_frame_ref", "quotient_of"],
             ["ask the user"],
             id="share",
         ),
@@ -1378,6 +1423,7 @@ async def test_a_wrong_figure_says_which_amounts_and_what_to_change(
     assert refusal["fix"].get("amounts") == ([f"«{each}»" for each in amounts] if named else None)
     assert all(each in refusal["message"] for each in told), refusal["message"]
     assert not any(each in refusal["message"] for each in untold), refusal["message"]
+    assert f"«{fault['detail']}»" in refusal["message"]
 
 
 async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(
@@ -1398,7 +1444,7 @@ async def test_too_sparse_a_side_is_refused_with_the_filter_that_mends_it(
     refusal = _refused(await verbs.compare(**_COMPARE))
 
     assert refusal["code"] == "coverage_insufficient"
-    assert "The left side would read" in refusal["message"]
+    assert "step3 is the left side" in refusal["message"]
     assert "Filter the frame" in refusal["message"]
 
 
