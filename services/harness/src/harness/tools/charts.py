@@ -119,8 +119,8 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
-# some of its members at one period also holds "cut": True, one whose order the call
-# stated its "record" (`CardRecord.as_json`), and a card the harness
+# some of its members at one period also holds "cut": True, one cut or drawn in an
+# order the call stated its "record" (`CardRecord.as_json`), and a card the harness
 # could not read back holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
