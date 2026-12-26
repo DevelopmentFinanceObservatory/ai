@@ -50,6 +50,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.cards.charts.cuts import CutTitle
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.arguments import (
@@ -96,6 +97,7 @@ class ToolContext:
     recall_part: Callable[..., Awaitable[dict[str, Any]]] | None
     canvas_series: Callable[[], list[str]] | None
     canvas_cards: Callable[[], list[dict[str, Any]]] | None
+    cut_titles: Callable[[], list[CutTitle]] | None
     remove_cards: Callable[..., Awaitable[CardRemoval]] | None
     stated_scope: StatedScopeReader | None
     chart_locks: weakref.WeakValueDictionary[str, asyncio.Lock]
@@ -113,6 +115,7 @@ def build_orchestrator_tools(
     recall_part: Callable[..., Awaitable[dict[str, Any]]] | None = None,
     canvas_series: Callable[[], list[str]] | None = None,
     canvas_cards: Callable[[], list[dict[str, Any]]] | None = None,
+    cut_titles: Callable[[], list[CutTitle]] | None = None,
     remove_cards: Callable[..., Awaitable[CardRemoval]] | None = None,
     stated_scope: StatedScopeReader | None = None,
     early: EarlyFetch | None = None,
@@ -133,7 +136,9 @@ def build_orchestrator_tools(
     `harness.turn.conversation.store.live.make_canvas_series` returns; left unset, no series
     counts as on the canvas. `canvas_cards` is the callable
     `harness.turn.conversation.store.live.make_canvas_cards` returns; left unset, only the
-    cards drawn this turn are known to be on the canvas. `remove_cards` is the callable
+    cards drawn this turn are known to be on the canvas. `cut_titles` is the callable
+    `harness.turn.conversation.store.live.make_cut_titles` returns; left unset, a title
+    copied from a cut card is known by the cards drawn this turn alone. `remove_cards` is the callable
     `harness.turn.conversation.store.live.make_remove_cards` returns; left unset, the tool
     says it is not available. `stated_scope` reads the turn's words for the
     licence a `fetch` window's `include` is computed from (`harness.tools.budgets.licensed_window`);
@@ -169,6 +174,7 @@ def build_orchestrator_tools(
         recall_part=recall_part,
         canvas_series=canvas_series,
         canvas_cards=canvas_cards,
+        cut_titles=cut_titles,
         remove_cards=remove_cards,
         stated_scope=stated_scope,
         chart_locks=chart_locks,

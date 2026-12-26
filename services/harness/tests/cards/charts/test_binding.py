@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -13,10 +14,10 @@ from harness.cards.charts.binding import (
     TopMembers,
     chart_draws,
     comparable_members,
-    cut_title,
     top_members,
     window_periods,
 )
+from harness.cards.charts.cuts import CutTitle, Ranking, cut_title
 from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_binding import (
@@ -160,7 +161,8 @@ def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
     words: str,
 ) -> None:
     """Changes of either sign rank by size unless the request names an order, and a
-    title already stating a cut states this one in its place."""
+    title already stating this cut, or the one its card keeps, states this one in its
+    place."""
     rows = _provider_rows({member: {"2025": value} for member, value in values.items()})
 
     top = top_members(
@@ -168,13 +170,12 @@ def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
     )
 
     assert top is not None
-    assert (top.members, top.direction) == (members, drawn)
-    for title in (
-        "Aid",
-        "Aid (3 largest of 4 in 2024)",
-        "Aid (2 largest, positive or negative, of 4 in 2024)",
-    ):
-        assert cut_title(title, top) == f"Aid ({words} in 2025)"
+    assert (top.members, top.ranking.direction) == (members, drawn)
+    stated = f"Aid ({words} in 2025)"
+    assert cut_title("Aid", top.cut).text == cut_title(stated, top.cut).text == stated
+    for ranking in (Ranking.LARGEST, Ranking.LARGEST_OF_EITHER_SIGN):
+        held = CutTitle(subject="Aid", cut=replace(top.cut, ranking=ranking, period="2024"))
+        assert cut_title(held.text, top.cut, held=held).text == stated
 
 
 def test_top_members_counts_a_row_with_no_value_as_not_held() -> None:
