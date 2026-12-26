@@ -1038,6 +1038,66 @@ async def test_the_draft_a_result_scope_refusal_advises_is_admitted(fix: int) ->
     assert answer["outputs"] == [problem["fix"][fix]["id"]]
 
 
+_EACH_DONOR = {"id": "each", "op": "aggregate", "of": "aid", "by": "donor"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "ask", "answered", "by"),
+    [
+        ([_EACH_DONOR | {"ask": [0]}], {"over": ["donor"]}, ["each"], None),
+        ([_EACH_DONOR | {"ask": [0]}], {"by": ["donor"]}, ["each"], "donor"),
+        (
+            [_EACH_DONOR | {"ask": [0]}, {"id": "all", "op": "aggregate", "of": "aid", "ask": [0]}],
+            {"over": ["donor"]},
+            ["each", "all"],
+            "donor",
+        ),
+        (
+            [
+                _EACH_DONOR,
+                {"id": "top", "op": "top_n", "of": "each", "by": "donor", "n": 3, "ask": [0]},
+            ],
+            {"over": ["donor"]},
+            ["top"],
+            "donor",
+        ),
+    ],
+    ids=["total-asked", "list-asked", "list-beside-its-total", "ranked"],
+)
+async def test_a_sum_by_a_side_its_ask_totals_across_is_one_total(
+    steps: list[dict[str, Any]], ask: dict[str, Any], answered: list[str], by: str | None
+) -> None:
+    """The server leaves out the `by` of a lone answer the ask wants totalled, and keeps the
+    list where the ask wants it, holds its total too, or has it ranked."""
+    task_id, spec = _MALAWI_AID
+    taken, sent, drafted = await _proposed(
+        task_id, [_read("aid", task_id, spec), *steps], AskedOutput(text="aid to Malawi", **ask)
+    )
+
+    assert taken["outcome"] == "ok", taken
+    assert {step.id: step.by for step in drafted}["each"] == by
+    assert sent["answered"] == [{"ask": 0, "outputs": answered}]
+
+
+async def test_a_change_of_a_list_its_ask_totals_across_is_refused_with_the_total() -> None:
+    """A step reads the list, so the server leaves it as drafted; the refusal gives the total
+    to compute from, and the change of that total is admitted."""
+    task_id, spec = ("rank-donor-each-year-kenya", "spec_af1bf0f")
+    read = _read("aid", task_id, spec)
+    change = {"id": "change", "op": "change_over", "of": "each", "ask": [0]}
+    ask = AskedOutput(text="the change in aid", over=["donor"])
+    refused, arguments_, drafted = await _proposed(task_id, [read, _EACH_DONOR, change], ask)
+    assert refused["code"] == "result_scope_unstated"
+
+    ids = tuple(step.id for step in drafted)
+    [problem] = admission_problems(refused, arguments_, ids, drafted)
+    [total] = problem["fix"]
+    taken, *_ = await _proposed(task_id, [read, total, change | {"of": total["id"]}], ask)
+
+    assert problem["step"] == "change"
+    assert taken["outcome"] == "ok", taken
+
+
 async def test_a_difference_of_one_agencys_totals_answers_an_ask_by_donor() -> None:
     """An agency is no set: its own figure is the whole list, so the comparison needs no word."""
     task_id, spec = _IDA_AID

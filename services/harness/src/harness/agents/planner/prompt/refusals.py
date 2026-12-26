@@ -543,7 +543,7 @@ def admission_problems(  # noqa: PLR0911 -- one return per kind of refusal
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (
-        scoped := _scope_problems(detail, arguments, ids)
+        scoped := _scope_problems(detail, arguments, ids, steps)
     ):
         return scoped
     if code == ProblemCode.ASK_ROLE_DROPPED and (
@@ -987,8 +987,39 @@ def _sent(step: Step) -> dict[str, Any]:
     return step.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
 
+def _listed_total_problem(
+    output: str, listing: str, side: str, answered: Sequence[int], steps: Sequence[Step]
+) -> dict[str, Any]:
+    """The problem of a result `output` that step `listing` totals by `side` for asks that
+    total across it: its fix is the same total by no side, a step of its own since another
+    ask or step may use the list."""
+    ids = [step.id for step in steps]
+    why = (
+        f"{output} answers {_asks(answered)} with one figure per {side}, since {listing} totals "
+        f"by {side}, and {_asks(answered)} totals across every {side}."
+    )
+    step = next((step for step in steps if step.id == listing), None)
+    total = f"an aggregate like {listing} with no `by`"
+    fix = None
+    if step is not None:
+        total = _added_total(listing, ids)
+        held = {"ask": list(answered)} if output == listing else {}
+        kept = {name: value for name, value in _sent(step).items() if name not in ("by", "ask")}
+        fix = [kept | {"id": total} | held]
+    remedy = (
+        f"Take {_asks(answered)} off {output} and put {_asks(answered)} on {total}."
+        if output == listing
+        else f"Add {total} and compute {output} from it."
+    )
+    code = ProblemCode.RESULT_SCOPE_UNSTATED.value
+    return problem(output, "", code, why, fix, remedy=remedy, cause=why, asks=answered)
+
+
 def _scope_problems(
-    detail: Mapping[str, Any], arguments: Mapping[str, Any], ids: Sequence[str]
+    detail: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str],
+    steps: Sequence[Step] = (),
 ) -> list[dict[str, Any]]:
     """A `result_scope_unstated` refusal in the draft's words: for each result kept
     per member of a side nobody named, the two programs that settle it, a total of
@@ -996,6 +1027,8 @@ def _scope_problems(
     through a whole ranking. Where the program totals the read already, a read
     answering an ask leaves the ask to that total, and a step computed from
     the read computes from the total. A result with a gap for several asks is one problem.
+    A result listed by a party its asks total across has one program, the total
+    (`_listed_total_problem`).
 
     The rule reads the step an ask is on, so a step added beside a read or a result that
     keeps its ask leaves the draft refused. Each fix that ends the calculation holds the
@@ -1015,6 +1048,10 @@ def _scope_problems(
         output = draft_step(str(gap.get("requirement_id") or ""), ids)
         read = draft_step(str(gap.get("dataset_requirement_id") or ""), ids)
         side = str(gap.get("role") or "")
+        if gap.get("listed_at"):
+            listing = draft_step(str(gap["listed_at"]), ids)
+            problems.append(_listed_total_problem(output, listing, side, answered, steps))
+            continue
         each: dict[str, Any] = (
             {"id": f"{read}_by_{side}", "op": "aggregate", "of": read, "by": side}
             if side == "sector"
