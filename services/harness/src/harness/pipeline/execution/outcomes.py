@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, overload
 
 from common.materialisation.frame_ref import FrameRef
+from common.reading.one_year import OneYearChange
 from pydantic import Field, JsonValue, TypeAdapter
 
 from harness.pipeline.evidence.check import errors
@@ -116,16 +117,21 @@ class AnalysisWarning(StrictModel):
     its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
-    organisations whose accounts may overlap."""
+    organisations whose accounts may overlap. `leave_out_notes` says what the reader of a
+    sum that leaves members out must know, one for each sum. `one_year_members` says a change rests on
+    members with a figure in one of its two years alone, and `changes` are the facts of each
+    (`common.reading.one_year`), which the answer's notes word again under the plan's names."""
 
     code: str
     severity: str
     message: str
+    changes: tuple[OneYearChange, ...] = Field(default=(), exclude_if=lambda held: not held)
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
     """`warnings` with each code and message kept once, at its first place. One code can
-    state several things, as `members_left_out` does for each reason a member is left out."""
+    state several things, as `members_left_out` does for each reason a member is left out, and `leave_out_notes`
+    for each sum."""
     kept: dict[tuple[str, str], AnalysisWarning] = {}
     for warning in warnings:
         kept.setdefault((warning.code, warning.message), warning)
@@ -939,6 +945,10 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "derived_input_ordinal": Remedy.REPLAN,
     "rolling_reanchor_unavailable": Remedy.REPLAN,
     "quotient_of_side_unit_unsupported": Remedy.REPLAN,
+    # What to leave out is the user's to change: the data holds it in no row of its own.
+    "left_out_member_absent": Remedy.USER,
+    "left_out_group_without_members": Remedy.USER,
+    "left_out_member_held": Remedy.USER,
     "rendering_not_recorded": Remedy.REPLAN,
     "rolling_grain_unsupported": Remedy.REPLAN,
     # No year half of the series hold, or a pairing whose sides share no key.

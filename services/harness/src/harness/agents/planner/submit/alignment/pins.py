@@ -217,17 +217,32 @@ class WindowWanted(NamedTuple):
     (`harness.agents.planner.reads.source_reads.mint_window`). `party_totals` is the
     definition's `party_totals` the copy sets, `left_out` where a step ranks or
     aggregates a dataset that keeps them, and `None` where the copy keeps the
-    dataset's own."""
+    dataset's own. `open_roles` lists every role the copy's definition opens, where a
+    step names members of a side the dataset's definition does not open, and is empty
+    where the copy keeps the dataset's own."""
 
     spec_id: str
     requirement_id: str
     window: dict[str, Any]
     party_totals: str | None = None
+    open_roles: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
         """The key `MINTED_WINDOWS_SLOT` holds route 5's answer under (`minted_window_key`)."""
-        return minted_window_key(self.spec_id, self.window, party_totals=self.party_totals)
+        return minted_window_key(
+            self.spec_id,
+            self.window,
+            party_totals=self.party_totals,
+            open_roles=self.open_roles,
+        )
+
+    def detail(self) -> dict[str, Any]:
+        """This copy as a refusal's detail states it, `open_roles` only when set."""
+        stated: dict[str, Any] = {**self._asdict(), "open_roles": list(self.open_roles)}
+        if not self.open_roles:
+            del stated["open_roles"]
+        return stated
 
 
 class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
@@ -250,6 +265,7 @@ def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
             requirement_id=entry["requirement_id"],
             window=dict(entry["window"]),
             party_totals=entry.get("party_totals"),
+            open_roles=tuple(entry.get("open_roles") or ()),
         )
         for entry in detail.get("window") or ()
     ]

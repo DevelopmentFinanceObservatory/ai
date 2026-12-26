@@ -12,6 +12,7 @@ from harness.agents.planner.draft.lower_ops import (
     Lowering,
     add,
     derived_breakdown,
+    feeds,
     free_id,
     input_id,
     keep_latest_years,
@@ -34,6 +35,7 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.pipeline.evidence.matching import names_source
+from harness.plan.terms.parties import COUNTRY
 from harness.turn.price_gate import DraftedRead
 from harness.wire.units import UnitChoice
 
@@ -240,9 +242,9 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> lis
     (`harness.agents.planner.carried._settled_alone`), unless another field says otherwise.
     The model settles the others, since the fix would change what the user is shown:
 
-    - `party_not_in_reading`: `who` names a party the reading does not. A filter keeps only
-      the parties a read names (`_members_unnamed`), so the model adds a read naming them or
-      declines the asks that need them.
+    - `party_not_in_reading`: `who` names a party the reading does not. Where the reading holds
+      their side member by member, a filter of the read keeps them, else the model adds a read
+      naming them or declines the asks that need them.
     - `unit_not_in_reading`: a unit the plan would not read the reading in (`_reads_in`).
     - `split_not_in_reading`: a split by sector that no step over the read makes.
     - `measure_not_in_reading`, `code_not_in_reading`, `source_not_in_reading`, and a side or a
@@ -261,12 +263,18 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> lis
 
     own = [party.name for party in reading.parties]
     if names := [party.name for party in step.who if party.name not in own]:
+        missing = joined(names, oxford=False)
+        sides = {party.role or COUNTRY for party in step.who if party.name in names}
+        remedy = (
+            f"keep {missing} in a filter of {step.id}, which holds each {next(iter(sides))}"
+            if len(sides) == 1 and sides <= set(reading.across)
+            else f"add a read naming {missing}, or decline the asks that need them"
+        )
         told(
             "who",
             f"{step.spec} names {joined(own, oxford=False) if own else 'no party'}, not "
-            f"{joined(names, oxford=False)}; a read of a reading takes its parties from it: read it "
-            f"without {joined(list(stated), oxford=False)}, and add a read naming "
-            f"{joined(names, oxford=False)}, or decline the asks that need them",
+            f"{missing}; a read of a reading takes its parties from it: read it "
+            f"without {joined(list(stated), oxford=False)}, and {remedy}",
             what="party",
         )
     if step.unit is not None and not _reads_in(state, step, step.unit):
@@ -661,15 +669,40 @@ def collapses_years(state: Lowering, step: Step) -> bool:
 
 def keeps_years(state: Lowering, step: Step) -> bool:
     """Whether the nearest aggregate to asks all marked across years keeps its years for
-    a change after it, which compares two of them. It keeps none where another step
-    after it answers an ask with no change between, since that ask would get a figure per
-    year; where it totals a share, since yearly shares add up to no share; nor where a
-    share reads its average or peak, which is no whole or part of one."""
+    a change after it, which compares two of them (`_years_compared`). It keeps none where
+    another step after it answers an ask with no change between, since that ask would get a
+    figure per year; such a step reads a total over the years beside it where it can
+    (`reads_total_beside`)."""
+    return _years_compared(state, step) and not _answered_beside_change(state, step)
+
+
+def reads_total_beside(state: Lowering, step: Step) -> list[Step]:
+    """The steps that read aggregate `step` over all its years while a change reads it per
+    year (`_years_compared`): where a step after it answers an ask with no change between,
+    each step reading it that no change follows. Empty where one step both answers such an
+    ask and feeds the change, since it needs one figure and the years at once."""
+    if not (_years_compared(state, step) and _answered_beside_change(state, step)):
+        return []
+    beside: list[Step] = []
+    for consumer in state.consumers.get(step.id, ()):
+        if consumer.op is Op.CHANGE_OVER:
+            continue
+        if not feeds(state, consumer, Op.CHANGE_OVER):
+            beside.append(consumer)
+        elif consumer.ask or _answered_beside_change(state, consumer):
+            return []
+    return beside
+
+
+def _years_compared(state: Lowering, step: Step) -> bool:
+    """Whether a change after aggregate `step`, the nearest to asks all marked across years,
+    can compare its years. It cannot where the aggregate totals a share, since yearly shares
+    add up to no share, nor where a share reads its average or peak, which is no whole or
+    part of one."""
     return (
         step.over != YEARS
         and _nearest_to_marked(state, step)
         and feeds(state, step, Op.CHANGE_OVER)
-        and not _answered_beside_change(state, step)
         and not _rests_on_share(state, step)
         and not (step.how in ("mean", "max") and feeds(state, step, *_SHARES))
     )
@@ -680,15 +713,6 @@ def _nearest_to_marked(state: Lowering, step: Step) -> bool:
     after it that reduces rows itself: an aggregate, or a ranking, which sums each
     entity's years first."""
     return state.marked(state.asks_reached(step)) and not feeds(state, step, Op.AGGREGATE, Op.TOP_N)
-
-
-def feeds(state: Lowering, step: Step, *ops: Op) -> bool:
-    """Whether a step of one of `ops` reads the result of `step`, directly or through
-    other steps."""
-    return any(
-        consumer.op in ops or feeds(state, consumer, *ops)
-        for consumer in state.consumers.get(step.id, ())
-    )
 
 
 def change_asks(state: Lowering, step: Step) -> set[int]:

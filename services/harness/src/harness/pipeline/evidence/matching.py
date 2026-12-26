@@ -174,6 +174,8 @@ def source_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
+    *,
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """`SOURCE_PIN_MISMATCH` when the evidence is not the definition the requirement pins.
 
@@ -182,7 +184,7 @@ def source_issues(
     the pin by the approved id.
     """
     issues: list[EvidenceIssue] = []
-    as_approved = approved is not None and reads_as_asked(requirement, evidence, approved)
+    as_approved = approved is not None and reads_as_asked(evidence, approved, breakdown=breakdown)
     read = approved.spec_id if approved is not None and as_approved else evidence.spec_id
     if requirement.source_spec_id is not None and read != requirement.source_spec_id:
         issues.append(

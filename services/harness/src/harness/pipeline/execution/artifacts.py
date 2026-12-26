@@ -256,8 +256,9 @@ def declared_warnings(
     structured_content: Mapping[str, object] | None,
 ) -> tuple[AnalysisWarning, ...]:
     """The warnings a successful call's answer raised
-    (`analysis_mcp.summary.result.VerbResult.warnings`), each code and message once, or
-    `()` when it raised none. A code this harness does not name is kept as sent. An
+    (`analysis_mcp.summary.result.VerbResult.warnings`), each once
+    (`unique_warnings`), or `()` when it raised none. A code this harness does not name is
+    kept as sent. An
     entry `AnalysisWarning` does not read is left out and logged."""
     entries = (structured_content or {}).get("warnings")
     if not isinstance(entries, list | tuple):

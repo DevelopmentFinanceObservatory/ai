@@ -65,7 +65,7 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
             "parts.open_roles",
         }
     ),
-    "plan": frozenset({"asks", "asks.by", "asks.over", "asks.across_years"}),
+    "plan": frozenset({"asks", "asks.by", "asks.over", "asks.across_years", "left_out"}),
 }
 
 MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -109,7 +109,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "charts.frame": "Id of a frame returned this turn.",
         "charts.latest_periods": "Show the N latest periods, e.g. 5.",
         "charts.period": "The one period to draw, e.g. 2019.",
-        "charts.order_by_value": "True to draw largest first.",
+        "charts.order": "Only an order the user asked for.",
         "charts.state_values_for": "Series the user asked to be told a value of.",
         "charts.state_span": "True to return first and last values.",
         "charts.state_period": "One earlier period to return values at.",
@@ -120,7 +120,11 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year.",
+        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
+        "left_out": "Each part of the user's question no ask covers, as with no data; else [].",
+        "left_out.text": "The part in the user's words, one line.",
+        "left_out.why": "Why, as a short clause the user reads.",
+        "left_out.search": "Variable a search sent for it, as sent.",
     },
     "sources": {
         "ref": "A catalogue ref; unset for the catalogue.",

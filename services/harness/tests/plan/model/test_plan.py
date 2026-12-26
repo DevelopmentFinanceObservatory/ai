@@ -6,6 +6,7 @@ import copy
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -135,6 +136,8 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     GrowthChange,
+    LeftOut,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -2041,6 +2044,21 @@ def _countries(input_id: str, **overrides: Any) -> FilterRequirement:
         "predicates": (PlaceLevel(level=PlaceType.COUNTRY),),
     }
     return FilterRequirement(**(fields | overrides))
+
+
+@pytest.mark.parametrize(
+    ("role", "admits"), [("donor", True), ("recipient", False)], ids=["open", "named"]
+)
+def test_a_filter_keeps_members_only_of_a_side_its_input_holds_open(
+    decision: DecisionFactory, requirement: RequirementFactory, role: str, admits: bool
+) -> None:
+    dataset = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
+    kept = _countries(
+        dataset.id, predicates=(MemberIn(members=(LeftOut(name="France", role=role),)),)
+    )
+
+    with nullcontext() if admits else pytest.raises(ValidationError, match="does not hold each"):
+        _plan(_population_decision(decision), evidence_requirements=[dataset, kept])
 
 
 def _every_place(requirement: RequirementFactory, **overrides: Any) -> DatasetRequirement:
@@ -4138,7 +4156,7 @@ def test_the_json_schema_advertises_kind_as_required(tagged: type[TaggedModel]) 
 
 
 def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> None:
-    # Ten requirements, the five predicates a filter carries, and the ten
+    # Ten requirements, the six predicates a filter carries, and the ten
     # operations a plan's `translation` holds.
     definitions = Plan.model_json_schema()["$defs"]
     tagged = {
@@ -4147,7 +4165,7 @@ def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> 
         if "kind" in schema.get("properties", {})
     }
 
-    assert len(tagged) == 25
+    assert len(tagged) == 26
     assert all(schema["required"][0] == "kind" for schema in tagged.values())
 
 
@@ -6069,6 +6087,32 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
     assert [cause.dropped for cause in causes if isinstance(cause, AskRoleDroppedError)] == [
         {0: ("creditor",)}
     ]
+
+
+def test_a_list_two_asks_share_is_a_gap_for_the_one_that_totals_it(
+    decision: DecisionFactory,
+) -> None:
+    """An ask to total across creditors is answered by no list of them, though another ask
+    wants that list; a plan stored with the answer has no gap when it is amended."""
+    single = _creditor_plan(decision, ("creditor",))
+    summed = aggregate_of("summed", "debt_service", GroupBy.ENTITY, GroupBy.PERIOD, by="creditor")
+    plan = Plan.model_validate(
+        single.model_dump()
+        | {
+            "evidence_requirements": [*single.evidence_requirements, summed],
+            "asks": [*_BY_CREDITOR_ASKS, "Total debt service"],
+            "ask_breakdowns": [
+                AskBreakdown(ask=0, by=("creditor",)),
+                AskBreakdown(ask=1, over=("creditor",)),
+            ],
+            "answered": [AskAnswer(ask=ask, outputs=("summed",)) for ask in (0, 1)],
+        }
+    )
+
+    [gap] = unstated_result_scopes(plan)
+
+    assert (gap.output_id, gap.ask, gap.role, gap.listed_at) == ("summed", 1, "creditor", "summed")
+    assert unstated_result_scopes(plan, previous=plan) == []
 
 
 _AFRICA = Entity(name="Africa")

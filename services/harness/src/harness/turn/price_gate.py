@@ -22,6 +22,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
 
+from common.apis.definition_roles import kept_apart, open_roles, word_of
 from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.refusal import RetryMode
 from common.mcp.search_gap import Gap
@@ -105,6 +106,7 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     dataset_window,
     definition_unit_request,
+    recorded_identity,
     requested_window,
     scope_unread,
     windowed_origins,
@@ -508,15 +510,17 @@ def _link_key(link: Mapping[str, Any]) -> str:
 
 
 # What discovery adds to a source beyond its block: the entities and groups
-# its places were asked for as, the entity refs and bound refs it resolved,
-# and the code paths it climbed. A source moved to the series serving its part
-# in another unit keeps these, and takes everything else from the series' block.
+# its places were asked for as, the entity refs and bound refs it resolved, the
+# nodes of the members a step leaves out or keeps, and the code paths it climbed.
+# A source moved to the series serving its part in another unit keeps these, and
+# takes everything else from the series' block.
 _DISCOVERED_FIELDS = (
     "searched_as",
     "entities",
     "groups",
     "entity_refs",
     "bound_refs",
+    "left_out_nodes",
     "code_paths",
     "leaf_codes",
 )
@@ -1985,7 +1989,8 @@ async def _series_wanted(
 ) -> dict[str, Any]:
     """The route 5 edit that stores the series serving `read`'s part in `unit` over its
     source's window. In the part's `searched` unit it is the part itself with the
-    window of a `/v2` source set, `include` kept on every kind. Else it is the source's
+    window of a `/v2` source set, `include` kept on every kind, and the source's
+    `open_roles` where the part's definition leaves one of them unstated. Else it is the source's
     dataset in `unit` (`harness.cards.units.series.read_unit_edit`, over `currencies`, the held map): the
     ready edit route 7 lists for the source's dataset in `unit`, a base year other than
     the one an unnamed one completes to read from route 7 then, else the ready edit of
@@ -2002,7 +2007,12 @@ async def _series_wanted(
     windowed = {"set": {"window": dataset_window(window)}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
-        # source is a series in another unit, a pricing copy among them.
+        # source is a series in another unit, a pricing copy among them. A side the read's
+        # dataset opens and the part's definition does not state stays open.
+        part = recorded_identity(read.part.spec_id)
+        opened = list(open_roles(identity))
+        if part is not None and {word_of(role) for role in opened} - set(kept_apart(part.identity)):
+            windowed = {"set": {**windowed.get("set", {}), "open_roles": opened}}
         return {"base": read.part.spec_id, **windowed}
     own = read.source.spec_id == read.part.spec_id and read.block and not by_request
     target = read.block if own and read.block else {"spec_id": read.source.spec_id}

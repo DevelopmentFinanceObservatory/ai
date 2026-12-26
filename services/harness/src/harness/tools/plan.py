@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 from harness.tools.asks import (
     AskedOutput,
+    LeftOutPart,
     ask_breakdowns,
     asks_across_years,
     asks_refusal,
     breakdowns_missing,
+    parts_left_out,
     pend,
 )
 from harness.tools.budgets import spend
@@ -27,7 +29,12 @@ if TYPE_CHECKING:
 def build_plan(ctx: ToolContext) -> FunctionType:
     """The orchestrator's `plan` tool over `ctx`."""
 
-    def plan(brief: str, asks: list[AskedOutput], call: OrchestratorCall) -> dict[str, Any]:
+    def plan(
+        brief: str,
+        asks: list[AskedOutput],
+        left_out: list[LeftOutPart],
+        call: OrchestratorCall,
+    ) -> dict[str, Any]:
         """Hand a question to the planner, which builds a plan that
         constructs the answer from the data. The user approves the plan
         before it runs.
@@ -47,6 +54,10 @@ def build_plan(ctx: ToolContext) -> FunctionType:
         Each ask is `{"text", "by", "over", "across_years"}`. Every party a
         search this turn held open goes in some ask's `by` or `over`, and the
         plan keeps the parties each ask lists in `by` together in one output.
+        `left_out` lists each part of the user's question no ask covers, such
+        as one search found no data for, and is empty when the asks cover the
+        whole question. The plan card tells the user of each before they
+        approve. A search you made to explore is no part of the question.
         End your turn after calling it; the plan's result comes back as this
         call's result.
         """
@@ -54,7 +65,8 @@ def build_plan(ctx: ToolContext) -> FunctionType:
         if pinned and pinned.get("asks"):
             # The call `plan_done` gave back after a stop may change the brief
             # only, so the plan keeps the stopped plan's asks in the words the
-            # user asked them in, and the asks sent here are not read.
+            # user asked them in, and the asks sent here are not read. The parts
+            # the stopped plan's call left out stand too.
             spent = spend(call, "plan")
             if spent:
                 return spent
@@ -73,6 +85,7 @@ def build_plan(ctx: ToolContext) -> FunctionType:
                 asks=[text.strip() for text in texts],
                 ask_breakdowns=ask_breakdowns(asks),
                 asks_across_years=asks_across_years(asks),
+                left_out=parts_left_out(call.state, left_out),
             ),
         )
 

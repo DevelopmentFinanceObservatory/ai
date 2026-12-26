@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from common.apis.definition_roles import axis_of
+
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import (
     SINGLE_INPUT,
@@ -15,12 +17,18 @@ from harness.pipeline.compilation.readings import (
     axis_phrases,
     denoted_unit,
     frame_unit,
-    keyed_axes,
 )
-from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
+from harness.pipeline.compilation.shapes import (
+    ResolvedRole,
+    ResolvedShape,
+    operation_inputs,
+    retrieved_with_a_fixed_end,
+    rolls,
+)
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
-from harness.plan.model.plan import stated_names, unknown_names
+from harness.plan.model.keys import keyed_axes, roles_apart
+from harness.plan.model.plan import answering_results, authored, stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import (
     FamilyOverlap,
@@ -48,6 +56,7 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    MemberIn,
     Period,
     Severity,
 )
@@ -59,6 +68,7 @@ if TYPE_CHECKING:
 class OperationChecks(BuildBase):
     def _check_operations(self: Build) -> None:
         for operation in self.operations.values():
+            self._check_sides_read(operation)
             if isinstance(operation, RetrieveOperation):
                 continue
             if isinstance(operation, AggregateOperation):
@@ -91,7 +101,8 @@ class OperationChecks(BuildBase):
                     any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
-                self._check_share_holds_part(operation)
+                if not self._check_left_out_of_both(operation):
+                    self._check_share_holds_part(operation)
                 self._check_ratio_sides(operation)
             elif isinstance(operation, QuotientOfOperation):
                 self._check_two_sided(
@@ -110,6 +121,35 @@ class OperationChecks(BuildBase):
             else:
                 self._check_filter(operation)
             self._check_rolling_reads_open_periods(operation)
+
+    def _check_sides_read(self, operation: Operation) -> None:
+        """Report `MEMBERS_NOT_READ` for each side of a flow `operation` reads a row per
+        member of (`roles_apart`), or lists as an answer (`answering_results`), that the sum read
+        for it drops (`_drops`): the frame has no such column."""
+        output = self.shapes.get(operation.id)
+        inputs = [self.shapes.get(input_id) for input_id in operation_inputs(operation)]
+        if output is None or None in inputs:
+            return
+        roles: tuple[ResolvedRole, ...] = roles_apart(
+            operation,
+            output=output.columns,
+            inputs=[shape.columns for shape in inputs if shape is not None],
+        )
+        if operation.id in {
+            self.satisfied_by.get(one) for one in answering_results(authored(self.plan))
+        }:
+            roles += tuple(role for role in output.columns if role.open)
+        for role in dict.fromkeys(roles):
+            if axis_of(role.column) in ("origin", "destination") and self._drops(role):
+                self._issue(
+                    CompileIssueCode.MEMBERS_NOT_READ,
+                    f"operation {operation.id!r} needs a row per {role.role}, and the sum read "
+                    f"for {role.requirement_id!r} adds every {role.role} together, since its "
+                    "source's definition does not open that side; read that side member by "
+                    "member",
+                    operation_id=operation.id,
+                    requirement_id=role.requirement_id,
+                )
 
     def _check_rolling_reads_open_periods(self, operation: Operation) -> None:
         """Report `ROLLING_NEEDS_OPEN_PERIOD` for a rolling operation over a dataset with a fixed end.
@@ -160,6 +200,7 @@ class OperationChecks(BuildBase):
             )
 
     def _check_aggregate(self, operation: AggregateOperation) -> None:
+        self._left_out_nodes(operation, report=True)
         if GroupBy.ENTITY not in operation.group_by:
             return
         source = self._source_upstream(operation.input)
@@ -469,6 +510,8 @@ class OperationChecks(BuildBase):
 
     def _check_filter(self: Build, operation: FilterOperation) -> None:
         for predicate in operation.predicates:
+            if isinstance(predicate, MemberIn):
+                self._kept_nodes(operation, predicate, report=True)
             if not isinstance(predicate, EntityIn):
                 continue
             if not self._check_names_known(

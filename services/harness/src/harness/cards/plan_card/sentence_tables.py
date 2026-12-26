@@ -114,6 +114,7 @@ REFERRAL_REASONS: Mapping[ReferralKind, str] = {
     ReferralKind.PINNED_SOURCE_NOT_FOUND: "the dataset the plan named could not be found again",
     ReferralKind.ASK_NOT_UNDERSTOOD: "part of the request could not be matched to data",
     ReferralKind.DISCOVERY_UNAVAILABLE: "the data service did not answer in time",
+    ReferralKind.SEARCH_REFUSED: "the data service could not carry out the search",
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: (
         "the plan asked for its data in a form the calculation cannot use"
     ),
@@ -181,6 +182,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
         "a calculation needs one country or entity on each side, and the plan named several"
     ),
     CompileIssueCode.UNKNOWN_ENTITY: "the plan names a country or entity the data does not hold",
+    CompileIssueCode.MEMBER_UNKNOWN: "the plan names a country or entity the data does not hold",
     CompileIssueCode.ENTITY_AMBIGUOUS: (
         "a country or entity named could be more than one in the data"
     ),
@@ -223,7 +225,9 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
 
 DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
     UnsupportedOperation.CALCULATION_OVER_COMBINED: _OVER_COMBINED,
-    UnsupportedOperation.NO_OPERATION_COVERS: _NO_CALCULATION,
+    # The code the planner may decline a first draft's ask by with no answer of the system's
+    # behind it (`harness.plan.state.plan_slots.OPTIONAL_DECLINES_SLOT`), so it claims no cause.
+    UnsupportedOperation.NO_OPERATION_COVERS: "the planner found no way to answer this",
     UnsupportedOperation.UNSUPPORTED_ASK: _CANNOT_ANSWER,
     UnsupportedOperation.BREAKDOWN_NOT_KEPT: _NO_BREAKDOWN,
 }
@@ -430,6 +434,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "A rank, total, share or ratio{at} would count the data's group totals as parties, "
         "so nothing was recorded."
     ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "The data the plan reads{at} does not list each member of a side the question "
+        "asks about one by one, so nothing was recorded."
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
         "for, so nothing was recorded."
@@ -514,6 +522,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
     ProblemCode.PARTY_TOTALS_KEPT: (
         "{lead}a rank, total, share or ratio would count the data's group totals as parties"
+    ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "{lead}the data does not list each member of a side the question asks about one by one"
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"
@@ -638,6 +649,19 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     return (template or _UNKNOWN_REFUSAL).format_map(_refusal_fields(refused, None))
 
 
+def refusal_clause(
+    refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
+) -> str:
+    """Why `refused` refused, as `refusal_reason` words it, as a clause a longer
+    sentence can hold."""
+    code = refused.get("code")
+    template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
+    fields = _refusal_fields(refused, words)
+    if switched and fields["why"] == _NOT_COVERED:
+        fields["why"] = _NOT_SWITCHED
+    return template.format_map(fields)
+
+
 def refusal_reason(
     refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS, switched: bool = False
 ) -> str:
@@ -647,12 +671,7 @@ def refusal_reason(
     about why. `switched` is a revision a switch on the plan card made in code,
     whose `requirement_unmeetable` refusal states that the option was not
     applied (`_NOT_SWITCHED`) and nothing about the data."""
-    code = refused.get("code")
-    template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
-    fields = _refusal_fields(refused, words)
-    if switched and fields["why"] == _NOT_COVERED:
-        fields["why"] = _NOT_SWITCHED
-    reason = template.format_map(fields)
+    reason = refusal_clause(refused, words=words, switched=switched)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
 
@@ -781,11 +800,13 @@ def _unsupported_reason(operation: object, basis: Mapping[Any, object] | None) -
     """Why an `operation_unsupported` refusal's calculation cannot be made.
 
     One whose input cannot be counted on its calculation's options (`basis`)
-    names the axis those options are on; any other reads the declined
-    operation it names.
+    names the axis those options are on; any other reads the operation
+    it names, which the system itself found it cannot carry out.
     """
     if basis is not None:
         return _UNALIGNED[_option_axis(basis)]
+    if operation == UnsupportedOperation.NO_OPERATION_COVERS:
+        return _NO_CALCULATION
     if isinstance(operation, str):
         with suppress(ValueError):
             return DECLINE_REASONS[UnsupportedOperation(operation)]
@@ -976,6 +997,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "excluded_by_registry",
             "rate_coverage_gap",
             "share_of_key_unmatched",
+            "left_out_member_absent",
+            "left_out_group_without_members",
+            "left_out_member_held",
             "share_of_grain_mismatch",
             "rolling_anchor_unresolved",
             "open_role_unavailable",
@@ -1051,6 +1075,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.STATED_SCOPE_UNATTRIBUTED,
             ProblemCode.SHARE_OF_ITSELF,
             ProblemCode.PARTY_TOTALS_KEPT,
+            ProblemCode.SIDE_NOT_OPENED,
         }
     ),
     FailureClass.SOURCE_GONE: frozenset(
@@ -1352,6 +1377,18 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         PART_OUTSIDE_WHOLE[0].upper() + PART_OUTSIDE_WHOLE[1:],
         "so ask for a share of a total that includes it",
         filled_pair="{one} is no part of {other}",
+    ),
+    "left_out_member_absent": FailureText(
+        "What you asked to leave out has no figures of its own in this data",
+        "so ask for the total with it included",
+    ),
+    "left_out_group_without_members": FailureText(
+        "The members of the group you asked to leave out are not known",
+        "so name the members to leave out",
+    ),
+    "left_out_member_held": FailureText(
+        "What you asked to leave out is counted inside a larger group here",
+        "so ask to leave out that whole group",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"

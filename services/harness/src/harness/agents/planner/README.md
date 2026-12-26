@@ -94,7 +94,9 @@ answer under `summary`. The rest of this document calls that admission
 `propose_plan`. A compiled program ends the run with no further model call. Any
 other answer goes back to the model as every problem found at that stage, each
 `{step, field, code, say, fix}` in the draft's words (`harness.agents.planner.prompt.refusals`),
-and the model sends the whole program again. After `MAX_PLAN_CALLS` drafts that do
+and the model sends the whole program again. An ask declined for a reason no code states is
+asked about once a run, while a `plan` call is left; a draft that compiled with one is
+the run's plan where no later draft compiles. After `MAX_PLAN_CALLS` drafts that do
 not compile, or `MAX_GENERATIONS` model calls, the run ends refused.
 
 An entry is a first draft, an amendment of the plan on the card, a repair after a
@@ -297,6 +299,21 @@ releases an earlier pick, and a message the user types or an amendment of the
 approval card releases every pick. An ask the tool refused offered
 nothing. An entity nobody asked about, or one
 the user answered in their own words, the planner settles.
+
+A name an aggregate step leaves out (`without`) or a filter keeps of an open side
+can fit several nodes too
+(`harness.pipeline.translation.discovery.definitions.resolve_left_out`). The
+referral holds each such name of the plan once, with every node it fits and all of
+them together as one more choice, and only the user settles it. The server writes
+the nodes they picked on the name in every step that states it, so it means the same
+bodies in a sum that leaves it out and in a filter that keeps it, and
+`propose_plan` refuses any other statement of it
+(`harness.agents.planner.submit.pins._left_out_dcid_unpicked`). A filter keeping
+several nodes for one name yields a row for each, so a share, a comparison, or a change
+that feeds one, reads their total per period, which the server adds
+(`harness.agents.planner.draft.lower_ops.bodies_totalled`).
+A name that is no one body of its side, such as a sector or a town, is refused
+before approval as `member_unknown`.
 
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the
@@ -643,7 +660,7 @@ stable across a JSON round trip and across approval, and changes whenever any
 reviewed content does.
 
 **A saved plan keeps its revision when a model gains a field.** A field added to
-any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.hashed_fields`) in its
+any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.spec.hashed_fields`) in its
 annotation and declares a default. `revision_content()`, which `plan_revision()`
 and `harness.pipeline.translation.discovery.describe.requirement_revision()` hash, leaves such a field out
 while it holds that default, so a plan saved without the field hashes as it did,

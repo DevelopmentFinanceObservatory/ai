@@ -54,6 +54,39 @@
           },
           "type": "array"
         },
+        "leave_out": {
+          "default": [],
+          "description": "Members a sum adds up without: aid from every donor but the United States is [{\"column\": \"origin\", \"values\": [\"country/USA\"]}]. Takes aggregation sum only, on a column the frame holds member by member; where group_by names it too, every other member keeps its own row. A donor takes its agencies with it, a sector its sub-sectors, and a group its current members, in every year. Use this, not a difference of two totals.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Members of one column a sum leaves out.",
+            "properties": {
+              "column": {
+                "description": "The column the members are on, such as origin, destination or crsPurpose.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "values": {
+                "description": "The members, by dcid: country/USA, or CRSPurposeCode120 for a sector.",
+                "items": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "column",
+              "values"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "place_level": {
           "description": "Keep only the places at this level before the call, such as Country. A frame get_data returns, or one made from it, refuses this: filter it with a category_match that names the places to keep.",
           "enum": [
@@ -135,8 +168,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -228,6 +269,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -294,6 +357,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -321,7 +633,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -509,8 +821,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -602,6 +922,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -668,6 +1010,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -695,7 +1286,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -1031,8 +1622,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -1124,6 +1723,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -1190,6 +1811,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -1217,7 +2087,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -1689,8 +2559,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -1782,6 +2660,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -1848,6 +2748,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -1875,7 +3024,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2350,8 +3499,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -2443,6 +3600,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -2509,6 +3688,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -2536,7 +3964,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2848,8 +4276,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -2941,6 +4377,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -3007,6 +4465,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -3034,7 +4741,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -3358,8 +5065,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -3451,6 +5166,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -3517,6 +5254,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -3544,7 +5530,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4056,8 +6042,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -4149,6 +6143,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -4215,6 +6231,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -4242,7 +6507,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4803,8 +7068,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -4896,6 +7169,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -4962,6 +7257,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -4989,7 +7533,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -5316,8 +7860,16 @@
     "outputSchema": {
       "$defs": {
         "AnalysisWarning": {
-          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.\n`one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and\n`changes` holds the facts its message words, left out where there are none.",
           "properties": {
+            "changes": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearChange"
+              },
+              "title": "Changes",
+              "type": "array"
+            },
             "code": {
               "title": "Code",
               "type": "string"
@@ -5409,6 +7961,28 @@
           "title": "Exclusion",
           "type": "object"
         },
+        "FrameRef": {
+          "additionalProperties": false,
+          "description": "Names one frame by the `{spec_id, content_version}` pair a tool reply gives.\n\nA data or analysis tool's reply gives both values. `spec_id` is a dataset's\n`spec_` id or an analysis result's `ops_` id, and `content_version` is the\nmatching `cv_` or `ocv_` value.",
+          "properties": {
+            "content_version": {
+              "pattern": "^(?:cv|ocv)_[0-9a-f]{32}$",
+              "title": "Content Version",
+              "type": "string"
+            },
+            "spec_id": {
+              "pattern": "^(?:spec|ops)_[0-9a-f]{32}$",
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version"
+          ],
+          "title": "FrameRef",
+          "type": "object"
+        },
         "Interval": {
           "additionalProperties": false,
           "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
@@ -5475,6 +8049,255 @@
           "title": "Observation",
           "type": "object"
         },
+        "OneYearChange": {
+          "additionalProperties": false,
+          "description": "One change over the totals in `frame`: of the one total, of `entity`, or of the\nseveral entities each role counts, where `change` is None. `unpublished` when a figure\nmissing for `window_end` may not be published yet.",
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Change"
+            },
+            "entity": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity"
+            },
+            "frame": {
+              "$ref": "#/$defs/FrameRef"
+            },
+            "roles": {
+              "items": {
+                "$ref": "#/$defs/OneYearRole"
+              },
+              "title": "Roles",
+              "type": "array"
+            },
+            "unpublished": {
+              "title": "Unpublished",
+              "type": "boolean"
+            },
+            "window_end": {
+              "title": "Window End",
+              "type": "string"
+            },
+            "window_start": {
+              "title": "Window Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame",
+            "window_start",
+            "window_end",
+            "roles",
+            "unpublished"
+          ],
+          "title": "OneYearChange",
+          "type": "object"
+        },
+        "OneYearEntities": {
+          "additionalProperties": false,
+          "description": "How many entities' changes pass the two limits, of how many (`of`, None when\nunknown): `at_least` where more may, `names` where they are few, and `in_result` when\nthey are among the result's own rows.",
+          "properties": {
+            "at_least": {
+              "title": "At Least",
+              "type": "boolean"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "in_result": {
+              "title": "In Result",
+              "type": "boolean"
+            },
+            "names": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Names",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            },
+            "share_of_change": {
+              "title": "Share Of Change",
+              "type": "string"
+            },
+            "share_of_start": {
+              "title": "Share Of Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "count",
+            "at_least",
+            "of",
+            "nouns",
+            "names",
+            "in_result",
+            "share_of_change",
+            "share_of_start"
+          ],
+          "title": "OneYearEntities",
+          "type": "object"
+        },
+        "OneYearMember": {
+          "additionalProperties": false,
+          "description": "A member by name, and its `amount` in the one year it has a figure for, None\nwhere a role is stated over several entities.",
+          "properties": {
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Amount"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "OneYearMember",
+          "type": "object"
+        },
+        "OneYearMissing": {
+          "additionalProperties": false,
+          "description": "The members with no figure for `year`: those named, and how many others there are.\nA role stated over several `entities` names its chief members and counts none.",
+          "properties": {
+            "members": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/OneYearMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "others": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Others",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "string"
+            }
+          },
+          "required": [
+            "year"
+          ],
+          "title": "OneYearMissing",
+          "type": "object"
+        },
+        "OneYearRole": {
+          "additionalProperties": false,
+          "description": "The one-year members in the column `role`, by the year they lack: the change with\nthem `set_aside` in both years, or the `entities` whose changes they alter.",
+          "properties": {
+            "entities": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OneYearEntities"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "missing": {
+              "items": {
+                "$ref": "#/$defs/OneYearMissing"
+              },
+              "title": "Missing",
+              "type": "array"
+            },
+            "nouns": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Nouns",
+              "type": "array"
+            },
+            "role": {
+              "title": "Role",
+              "type": "string"
+            },
+            "set_aside": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Aside"
+            }
+          },
+          "required": [
+            "role",
+            "nouns",
+            "missing"
+          ],
+          "title": "OneYearRole",
+          "type": "object"
+        },
         "StatVarsSummed": {
           "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
           "properties": {
@@ -5502,7 +8325,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for, after this service's\n  own `one_year_members`. Empty when there is none.",
       "properties": {
         "content_version": {
           "title": "Content Version",

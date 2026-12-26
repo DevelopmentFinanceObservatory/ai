@@ -11,7 +11,7 @@ import asyncio
 import copy
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from pathlib import Path
@@ -22,8 +22,9 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
-from data_mcp.upstream.graph_wire import CodeNode
+from data_mcp.upstream.graph_wire import CodeNode, PlaceOtherNode
 from harness.cards.records.plan import RecordedIdentity
+from harness.pipeline.evidence.entities import left_out_codes, left_out_node
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
@@ -41,6 +42,7 @@ from harness.pipeline.translation.discovery.deadline import (
 from harness.pipeline.translation.discovery.definitions import (
     fetch_code_paths,
     resolve_entity_refs,
+    resolve_left_out,
 )
 from harness.pipeline.translation.discovery.describe import (
     compact_source,
@@ -98,7 +100,9 @@ from harness.plan.model.requirements import (
     Unit,
 )
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, block_source, outcome_from_answer
+from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources, load_plan
 from harness.plan.state.plan_slots import (
@@ -126,6 +130,7 @@ from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     GroupBy,
+    LeftOut,
     Period,
     RelativePeriod,
     ResolvedSourceMention,
@@ -134,6 +139,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import (
     BoundEntity,
+    LeftOutNode,
     OpenEntityAxis,
     ResolvedEntity,
     ResolvedGroup,
@@ -3624,6 +3630,208 @@ async def test_names_no_label_matches_are_resolved_once_and_only_a_resolved_one_
     assert len(asked) == 1
 
 
+async def test_left_out_names_resolve_to_their_own_node_and_a_group_is_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A group resolves to its own node, a sector to its code, and a name the graph
+    lacks to none, which leaves the sum naming nobody for it."""
+
+    async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        assert scope == {"names": ["DAC countries", "Atlantis"]}
+        dac = resolution.ResolvedRegion(
+            dcid="groups/OECD.DAC",
+            name="DAC",
+            entity_type="group",
+            members=[resolution.RegionMember(dcid="country/USA", name="United States")],
+        )
+        near = resolution.NearMatch(name="Atlantic")
+        return {
+            "names": {"DAC countries": dac, "Atlantis": resolution.NotFound(near_matches=[near])}
+        }
+
+    async def codes(names: list[str], *, code_system: str) -> dict[str, object]:
+        assert (names, code_system) == (["health"], "CRSPurposeCodeEnum")
+        health = resolution.ResolvedEntity(
+            dcid="CRSPurposeCode120", name="Health", entity_type="code"
+        )
+        return {"health": health}
+
+    monkeypatch.setattr(resolution, "resolve_entities", entities)
+    monkeypatch.setattr(resolution, "resolve_codes", codes)
+    dac, atlantis = (LeftOut(name=name, role="donor") for name in ("DAC countries", "Atlantis"))
+    health = LeftOut(name="health", role="sector")
+
+    ((record, (updated,)),) = await resolve_left_out(
+        revision="rev",
+        left_out={"oda": (dac, atlantis, health)},
+        requirement_keys={"oda": "key"},
+        sources={"oda": _g7_members_source()},
+    )
+
+    assert not record.transport_failed
+    assert record.tool == "left_out"
+    assert updated.left_out_nodes == (
+        LeftOutNode(
+            name="DAC countries",
+            role="donor",
+            ref="groups/OECD.DAC",
+            group=True,
+            members=("country/USA",),
+        ),
+        LeftOutNode(name="Atlantis", role="donor", near=("Atlantic",)),
+        LeftOutNode(name="health", role="sector", ref="CRSPurposeCode120"),
+    )
+
+
+async def test_two_groups_left_out_of_one_side_each_stand_for_their_own_members() -> None:
+    """The source reads both groups by their members on one column, so neither name is taken
+    for the parties the source holds there."""
+    names = ("G7", "Nordic countries")
+    source = _g7_members_source().model_copy(
+        update={
+            "groups": tuple(ResolvedGroup(role="origin", label=name) for name in names),
+        }
+    )
+
+    async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        assert scope == {"names": list(names)}
+        return {
+            "names": {
+                name: resolution.ResolvedRegion(
+                    dcid=f"groups/{code}",
+                    name=name,
+                    entity_type="group",
+                    members=[resolution.RegionMember(dcid=member, name=member)],
+                )
+                for name, code, member in zip(
+                    names, ("G7", "NORDIC"), ("country/USA", "country/NOR"), strict=True
+                )
+            }
+        }
+
+    left_out = tuple(LeftOut(name=name, role="donor") for name in names)
+    ((_, (updated,)),) = await resolve_left_out(
+        revision="rev",
+        left_out={"oda": left_out},
+        requirement_keys={"oda": "key"},
+        sources={"oda": source},
+        resolve_entities=entities,
+    )
+
+    nodes = [left_out_node(one, updated) for one in left_out]
+    assert [(node.ref, node.members) for node in nodes if node is not None] == [
+        ("groups/G7", ("country/USA",)),
+        ("groups/NORDIC", ("country/NOR",)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("candidates", "labels"),
+    [
+        ((("a", "Congo, Dem. Rep.", "country"), ("b", "Congo, Rep.", "country")), None),
+        ((("a", "Congo, Rep.", "country"),), None),
+        (
+            (("a", "World Bank", "organisation"), ("b", "World Bank", "group")),
+            ["World Bank (organisation)", "World Bank (group)"],
+        ),
+        (
+            (("a", "Punjab", "state"), ("b", "Punjab", "state"), ("c", "Punjabi", "state")),
+            ["Punjab (state in India)", "Punjab (state in Pakistan)", "Punjabi"],
+        ),
+        (
+            (("x", "Punjab", "state"), ("y", "Punjab", "state"), ("z", "Punjabi", "state")),
+            ["Punjab (state), x", "Punjab (state), y", "Punjabi"],
+        ),
+    ],
+    ids=["apart", "one-candidate", "by-kind", "by-place", "alike"],
+)
+async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users_pick(
+    candidates: tuple[tuple[str, str, str], ...], labels: list[str] | None
+) -> None:
+    """Each candidate is offered under a name of its own, which holds its graph id only where
+    the graph holds nothing else to tell it apart by, and the node the user picked settles the
+    name with no more to ask."""
+    nodes = [
+        resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type=kind)
+        for dcid, name, kind in candidates
+    ]
+
+    async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        return {"names": {"it": resolution.Ambiguous(candidates=nodes)}}
+
+    async def describe_nodes(dcids: Sequence[str]) -> dict[str, Any]:
+        held = {"a": "India", "b": "Pakistan"}
+        return {
+            dcid: PlaceOtherNode.model_validate(
+                {
+                    "built_from": {},
+                    "description": None,
+                    "gaps": [],
+                    "kind": "place_other",
+                    "label": None,
+                    "links": {},
+                    "place_other": {
+                        "contained_in": [{"ref": f"country/{dcid}", "label": held[dcid]}],
+                        "membership": None,
+                    },
+                    "ref": dcid,
+                    "types": ["State"],
+                }
+            )
+            for dcid in dcids
+            if dcid in held
+        }
+
+    async def resolved(*names: LeftOut, held: SelectedSource | None = None) -> Any:
+        ((record, sources),) = await resolve_left_out(
+            revision="rev",
+            left_out={"oda": names},
+            requirement_keys={"oda": "key"},
+            sources={"oda": held or _g7_members_source()},
+            resolve_entities=entities,
+            describe_nodes=describe_nodes,
+        )
+        return record, sources
+
+    record, sources = await resolved(LeftOut(name="it", role="donor"))
+    (reading,) = record.ambiguous_entities
+    assert sources == ()
+    assert [candidate.label for candidate in reading.candidates] == (
+        labels or [name for _, name, _ in candidates]
+    )
+
+    picked = LeftOut(name="it", role="donor", dcid=candidates[-1][0])
+    settled, (updated,) = await resolved(picked)
+
+    assert not settled.ambiguous_entities
+    node = left_out_node(picked, updated)
+    assert node is not None
+    assert (node.ref, node.group) == (candidates[-1][0], candidates[-1][2] == "group")
+
+    if len(candidates) == 1:
+        return
+    # Every node picked together is held, under the label it was offered by.
+    names = tuple(LeftOut(name="it", role="donor", dcid=dcid) for dcid, _, _ in candidates)
+    _, (together,) = await resolved(*names)
+    held = [left_out_node(name, together) for name in names]
+    assert [(one.ref, one.label) for one in held if one is not None] == [
+        (candidate.ref, candidate.label) for candidate in reading.candidates
+    ]
+    # So is one the user first picked alone.
+    _, (joined_later,) = await resolved(*names, held=updated)
+    assert {(one.ref, one.label) for one in joined_later.left_out_nodes} == {
+        (one.ref, one.label) for one in together.left_out_nodes
+    }
+    # The name stated afresh over the nodes held is put to the user again.
+    unpicked = LeftOut(name="it", role="donor")
+    assert left_out_node(unpicked, together) is None
+    asked_again, _ = await resolved(unpicked, held=together)
+    assert asked_again.ambiguous_entities == record.ambiguous_entities
+    # A whole viewed with its part's names holds each of them too.
+    whole = named_by_part(_g7_members_source(), together, opened=None)
+    assert whole.left_out_nodes == together.left_out_nodes
+
+
 async def test_a_name_pinned_to_its_node_is_not_resolved_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3844,6 +4052,40 @@ def test_a_definition_that_does_not_read_as_a_source_leaves_the_source_unidentif
     unread["shape"]["slots"]["crsPurpose"] = {"absent": False}
 
     assert _with_definition(source, converted_block(answered), unread) is source
+
+
+async def test_a_breakdown_reads_the_level_of_the_sector_a_sum_leaves_out() -> None:
+    """Every sector's aid is read by top-level sector, and health (120), left out of its
+    sum, sits one level below, so the rows are read at that level."""
+
+    async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
+        return {dcid: _code_node(dcid) for dcid in dcids}
+
+    breakdown = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
+    by_sector = _sectors_requirement("by_sector", breakdown=breakdown)
+    health = LeftOut(name="health", role="sector")
+    every = _health_and_population_source().model_copy(
+        update={
+            "identity": {"slots": []},
+            "left_out_nodes": (LeftOutNode(name="health", role="sector", ref="CRSPurposeCode120"),),
+        }
+    )
+    # A read with no breakdown, whose codes tell whether a share's part holds health.
+    named = _sectors_requirement("named", breakdown=None)
+
+    ((_, (updated,)), (_, (part,))) = await fetch_code_paths(
+        revision="rev",
+        requirements=[by_sector, named],
+        requirement_keys={each.id: requirement_revision(each) for each in (by_sector, named)},
+        sources={"by_sector": every, "named": _health_and_population_source()},
+        left_out={"by_sector": (health,)},
+        describe_nodes=describe_nodes,
+    )
+
+    assert breakdown_level(breakdown, updated) == 0
+    apart = left_out_codes(updated, (health,))
+    assert breakdown_level(breakdown, updated, left_out=apart) == 1
+    assert set(part.code_paths) == {"CRSPurposeCode120", "CRSPurposeCode130"}
 
 
 async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:

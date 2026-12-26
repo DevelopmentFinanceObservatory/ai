@@ -53,6 +53,7 @@ _ARGUMENTS: Mapping[Verb, Mapping[str, str]] = {
         "operation": "aggregation",
         "period": "group_by",
         "allow_sparse": "allow_sparse_breakdowns",
+        "leave_out": "leave_out",
     },
     Verb.RANK: {
         "by": "rank_by",

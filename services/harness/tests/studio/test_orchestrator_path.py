@@ -74,8 +74,9 @@ from ..support.graph.plan_turns import approve_answer, plan_nodes
 
 
 def call(name: str, **args: Any) -> types.Part:
-    """A model turn calling the tool `name` with `args`."""
-    return call_part(name, args)
+    """A model turn calling the tool `name` with `args`, a `plan` leaving no part of the
+    question out unless they say so."""
+    return call_part(name, {"left_out": [], **args} if name == "plan" else args)
 
 
 class _Turn:
@@ -335,12 +336,17 @@ async def test_only_a_refusal_another_plan_could_get_past_offers_one(
     """A final refusal (an internal or repeated failure, or a question declined
     whole) fails the same way for any brief, so the plan call is not given back
     and the hand-back does not offer one. Either names the code the planner's
-    last draft was refused on, when it names one."""
+    last draft was refused on and says what each ask came to, in the ask's own words."""
     runner, model = orchestrator_runner(
         pg_engine,
         call("plan", brief="Kenya's aid as a share of GDP", asks=["Kenya's aid as a share of GDP"]),
         text_part("Could not be calculated."),
-        planner=RefusingPlanner(final=final, last_refusal="unknown_spec", code=code),
+        planner=RefusingPlanner(
+            final=final,
+            last_refusal="unknown_spec",
+            code=code,
+            asks_planned=[{"number": 0, "code": "unknown_spec"}],
+        ),
     )
     await open_session(runner)
 
@@ -352,7 +358,11 @@ async def test_only_a_refusal_another_plan_could_get_past_offers_one(
     read = request_text(model.requests[-1])
     assert ("planned once more" in read) is not final
     assert offered is None or offered in read
-    assert _the_hand_back(model.requests[-1], "plan")["last_refusal"] == "unknown_spec"
+    handed = _the_hand_back(model.requests[-1], "plan")
+    assert handed["last_refusal"] == "unknown_spec"
+    assert handed["asks_planned"] == [
+        {"ask": "Kenya's aid as a share of GDP", "code": "unknown_spec"}
+    ]
 
 
 @pytest.mark.parametrize(

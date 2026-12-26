@@ -14,10 +14,19 @@ from harness.pipeline.surface.frame_columns import columns_on_axes
 from harness.pipeline.surface.retrieved import SummedDataset
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
-from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
+from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
+from harness.plan.terms.parties import (
+    PARTY_ROLES,
+    Party,
+    across_party,
+    flow_side,
+    place_qualified_party,
+)
 from harness.plan.terms.records import (
+    BreakdownDimension,
     EvidenceIssue,
     EvidenceIssueCode,
+    LeftOut,
     Period,
     ResolvedSourceMention,
     Severity,
@@ -26,6 +35,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import (
     BoundEntity,
+    LeftOutNode,
     OpenEntityAxis,
     ResolvedEntity,
     ResolvedGroup,
@@ -384,6 +394,44 @@ def parties_on(
 ) -> tuple[ResolvedEntity, ...]:
     """The parties `source` binds on the role column `column`."""
     return tuple(one for one in source.entities if one.role == column)
+
+
+def left_out_node(left_out: LeftOut, source: SelectedSource) -> LeftOutNode | None:
+    """The graph node of a member a sum over `source` leaves out or a filter keeps: the one
+    resolved for its name and side (`SelectedSource.left_out_nodes`), else the one party
+    `source` binds under that name; `None` where it holds neither. It is `None` too where the
+    source holds several nodes for the name and `left_out` states no `dcid`, since only the
+    user settles which it means. A group the source reads by its members has no such party,
+    since the source holds no ref of the group's alone."""
+    held = [
+        node
+        for node in source.left_out_nodes
+        if (node.name, node.role) == (left_out.name, left_out.role)
+        and (left_out.dcid is None or left_out.dcid == node.ref)
+    ]
+    if held:
+        return held[0] if len(held) == 1 else None
+    role = next((role for role in PARTY_ROLES if role == left_out.role), None)
+    entity = Entity(name=left_out.name, role=role, dcid=left_out.dcid)
+    sector = left_out.role == BreakdownDimension.SECTOR
+    if sector or resolve_group(entity, source) is not None:
+        return None
+    party = resolve_name(entity, source)
+    if party is None:
+        return None
+    return LeftOutNode(name=left_out.name, role=left_out.role, ref=party.ref)
+
+
+def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
+    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
+    dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
+    return tuple(
+        ref
+        for one in left_out
+        if one.role in dimensions
+        and (node := left_out_node(one, source)) is not None
+        and (ref := node.ref) is not None
+    )
 
 
 def named_by_column(

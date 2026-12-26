@@ -84,6 +84,35 @@ UNSUPPORTED_SLOT: Final[Slot[frozenset[UnsupportedOperation], Iterable[Unsupport
     Slot(UNSUPPORTED_STATE_KEY, load=_operations, dump=_codes)
 )
 
+
+class OwedAsk(NamedTuple):
+    """An ask an `unsupported` answer left owed, by its text: the operation the answer named,
+    and the refused step's `calculation` (`harness.agents.planner.submit.pins.owed_asks`),
+    `None` where only a decline settles the ask."""
+
+    operation: UnsupportedOperation
+    ask: str
+    calculation: tuple[str, ...] | None
+
+
+def _owed_asks(raw: Any) -> tuple[OwedAsk, ...]:
+    """The asks `OWED_ASKS_SLOT` stores, each as its operation's code, text and calculation."""
+    return tuple(
+        OwedAsk(UnsupportedOperation(code), ask, None if parts is None else tuple(parts))
+        for code, ask, parts in raw or ()
+    )
+
+
+# The session-state slot holding the asks each operation in `UNSUPPORTED_SLOT` is owed
+# by. An operation it holds none for, as when a refusal named no ask or the session
+# stored only the operation, is owed by the plan as a whole. Unset while empty.
+OWED_ASKS_STATE_KEY = "planner:owed_asks"
+OWED_ASKS_SLOT: Final[Slot[tuple[OwedAsk, ...], Iterable[OwedAsk] | None]] = Slot(
+    OWED_ASKS_STATE_KEY,
+    load=_owed_asks,
+    dump=lambda owed: [[each.operation.value, each.ask, each.calculation] for each in owed or ()],
+)
+
 # The session-state slot saying whether the planner's current entry opened
 # with the user's own amendment of the plan at the approval card.
 # `harness.agents.host.adapter.PlannerAdapter` writes it with `PLAN_ROUNDS_STATE_KEY`
@@ -610,32 +639,44 @@ class WindowedPin(StrictModel):
 
 class MintedWindow(StrictModel):
     """dfo-apis' answer to the route 5 edit setting the window of the `/v2` dataset
-    `origin` to `window` (`dataset_window`), and its `party_totals` where it is set:
-    the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
+    `origin` to `window` (`dataset_window`), and its `party_totals` and `open_roles`
+    where they are set: the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
     or definition could not be read, no copy and the `reason`. A dataset with no copy
     over a window alone keeps its own window, as a pin with no identity on record
-    does, and a plan wanting one without its party totals is refused
+    does, and a plan wanting one without its party totals, or with a side open, is refused
     (`harness.agents.planner.submit.chain._window_pins`)."""
 
     origin: SpecId
     window: dict[str, Any]
     party_totals: str | None = Field(default=None, exclude_if=lambda totals: totals is None)
+    open_roles: tuple[str, ...] = Field(default=(), exclude_if=lambda roles: not roles)
     windowed: WindowedPin | None = None
     reason: str | None = None
 
     @property
     def key(self) -> str:
         """The key the edit is held under (`minted_window_key`)."""
-        return minted_window_key(self.origin, self.window, party_totals=self.party_totals)
+        return minted_window_key(
+            self.origin,
+            self.window,
+            party_totals=self.party_totals,
+            open_roles=self.open_roles,
+        )
 
 
 def minted_window_key(
-    origin: str, window: Mapping[str, Any], *, party_totals: str | None = None
+    origin: str,
+    window: Mapping[str, Any],
+    *,
+    party_totals: str | None = None,
+    open_roles: Sequence[str] = (),
 ) -> str:
     """The key `MINTED_WINDOWS_SLOT` holds the copy of `origin` over `window` under,
-    with `party_totals` where the edit sets it."""
+    with `party_totals` and `open_roles` where the edit sets them."""
     key = f"{origin} {json.dumps(dict(window), sort_keys=True)}"
-    return key if party_totals is None else f"{key} party_totals={party_totals}"
+    if party_totals is not None:
+        key += f" party_totals={party_totals}"
+    return f"{key} open_roles={','.join(open_roles)}" if open_roles else key
 
 
 def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:
@@ -1139,9 +1180,20 @@ class NewQuestionSource(TitlelessEnum):
     ANSWER = "answer"
 
 
-def record_unsupported(state: SessionState, operation: UnsupportedOperation) -> None:
-    """Add `operation` to the `unsupported` answers of the planner's current entry."""
-    UNSUPPORTED_SLOT.write(state, UNSUPPORTED_SLOT.read(state) | {operation})
+def record_unsupported(
+    state: SessionState, operation: UnsupportedOperation, owed: Sequence[OwedAsk] = ()
+) -> None:
+    """Add `operation` to the `unsupported` answers of the planner's current entry, owed by
+    the asks `owed`. The plan as a whole owes it once any answer naming it gave no ask."""
+    earlier = UNSUPPORTED_SLOT.read(state)
+    held = OWED_ASKS_SLOT.read(state)
+    by_ask = bool(owed) and (
+        operation not in earlier or any(each.operation is operation for each in held)
+    )
+    asks = [*held, *owed] if by_ask else [e for e in held if e.operation is not operation]
+    if tuple(asks) != held:
+        OWED_ASKS_SLOT.write(state, list(dict.fromkeys(asks)))
+    UNSUPPORTED_SLOT.write(state, earlier | {operation})
 
 
 def record_optional_decline(
@@ -1221,3 +1273,5 @@ def clear_unsupported(state: SessionState) -> None:
     TERMINAL_DECLINES_SLOT.write(state, ())
     REDUCTION_REFUSED_ASKS_SLOT.write(state, ())
     READ_GAPS_SLOT.write(state, {})
+    if OWED_ASKS_SLOT.read(state):
+        OWED_ASKS_SLOT.write(state, ())

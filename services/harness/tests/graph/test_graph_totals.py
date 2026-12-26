@@ -22,6 +22,13 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
+from common.reading.one_year import (
+    OneYearChange,
+    OneYearEntities,
+    OneYearMember,
+    OneYearMissing,
+    OneYearRole,
+)
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
 from harness.cards.frames.provenance import ProvenanceStore
@@ -34,9 +41,13 @@ from harness.graph.answer import (
     answer_notes,
     link_evidence_to_terminal_frames,
 )
+from harness.graph.nodes.execute import _kept_asks
+from harness.graph.nodes.plan_done import plan_done_node
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    AnalysisWarning,
     AnchorResult,
     EvidenceRecord,
     StepRecord,
@@ -55,10 +66,12 @@ from harness.plan.model.decisions import (
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
     AggregateRequirement,
+    AskAnswer,
     ComparisonRequirement,
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
+    GrowthRequirement,
     JoinRequirement,
     QuotientRequirement,
     RankRequirement,
@@ -66,9 +79,11 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
+from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
+    GrowthOperation,
     JoinOperation,
     Operation,
     QuotientOfOperation,
@@ -84,6 +99,7 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
     Period,
     RankAmong,
     RankDirection,
@@ -103,8 +119,12 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.studio.translate.recording import RecordingSurface
+from harness.turn.slots.frames import frame_id_for
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, ORCHESTRATOR_KEPT_ASKS_KEY
 from testkit import identity_v2
 
+from ..support.agents.planner_host import node_ctx
+from ..support.graph.plan_cards import ScriptedExecutor
 from ..support.pipeline.version_results import version_facts, version_result
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
@@ -408,6 +428,49 @@ def _two_sided(
 
 
 _G7_MEMBERS = (("country/FRA", "France"), ("country/JPN", "Japan"))
+
+
+async def test_a_sum_of_a_group_without_a_member_says_who_it_leaves_out(
+    schemas: dict[str, ToolSchema],
+) -> None:
+    source = _single("c", "Oda").model_copy(
+        update={
+            "entities": (
+                *(ResolvedEntity(role="origin", ref=ref, label=name) for ref, name in _G7_MEMBERS),
+                ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),
+            ),
+            "groups": (
+                ResolvedGroup(
+                    role="origin",
+                    label="G7",
+                    members=tuple(ref for ref, _ in _G7_MEMBERS),
+                    sum_differs=True,
+                ),
+            ),
+        }
+    )
+    oda = _dataset(
+        "oda",
+        [Entity(name="G7", role="donor", members=True), Entity(name="Kenya", role="recipient")],
+        Period(start=2015, end=2024),
+    )
+    without = (LeftOut(name="France", role="donor"),)
+    yearly, yearly_op = _yearly_total("oda", "oda_op")
+    plan = _compiled(
+        schemas,
+        [oda, yearly.model_copy(update={"without": without})],
+        [
+            RetrieveOperation(id="oda_op", requirement_id="oda", spec_id=source.spec_id),
+            yearly_op.model_copy(update={"without": without}),
+        ],
+        terminal=["yearly_total"],
+        discovered={"oda": source},
+    )
+    surface, outcome = _run(plan, summed={}, role_keys={"yearly_total": ()})
+
+    assert answer_notes(surface, outcome, plan=plan) == [
+        "The figure for G7 without France adds up its other members' figures."
+    ]
 
 
 @pytest.mark.parametrize(
@@ -990,6 +1053,244 @@ def _short(
 
 
 _ASKED = Period(start=2015, end=2024)
+
+
+def _two_changes(schemas: Mapping[str, ToolSchema], *, measures: tuple[str, str]) -> Plan:
+    """The change of two yearly totals over one pair of years, each total read apart and
+    the first of them an answer too."""
+    requirements: list[EvidenceRequirement] = []
+    operations: list[Operation] = []
+    recipients = [Entity(name=name, role="recipient") for name in _EAST_AFRICA]
+    for name, measure, char in zip(("aid", "all_aid"), measures, "ab", strict=True):
+        total: dict[str, Any] = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,)}
+        window: dict[str, Any] = {"window_start": 2015, "window_end": 2024}
+        requirements += [
+            _dataset(name, recipients, _ASKED, measure=measure),
+            AggregateRequirement(
+                id=f"{name}_total", decision_ids=["measure"], input_id=name, **total
+            ),
+            GrowthRequirement(
+                id=f"{name}_change", decision_ids=["measure"], input_id=f"{name}_total", **window
+            ),
+        ]
+        operations += [
+            RetrieveOperation(id=f"{name}_op", requirement_id=name, spec_id="spec_" + char * 32),
+            AggregateOperation(
+                id=f"{name}_total", requirement_id=f"{name}_total", input=f"{name}_op", **total
+            ),
+            GrowthOperation(
+                id=f"{name}_change",
+                requirement_id=f"{name}_change",
+                input=f"{name}_total",
+                **window,
+            ),
+        ]
+    return _compiled(
+        schemas,
+        requirements,
+        operations,
+        terminal=["aid_total", "aid_change", "all_aid_change"],
+        discovered={
+            "aid": _east_africa("a", "Aid", "recipient", "usd"),
+            "all_aid": _east_africa("b", "AllAid", "recipient", "usd"),
+        },
+    )
+
+
+def _stating(
+    outcome: Accepted,
+    *steps: str,
+    role: str = "recipient",
+    year: str = "2024",
+    named: str | None = None,
+    entity: str | None = None,
+    entities: OneYearEntities | None = None,
+) -> Accepted:
+    """`outcome` with each of `steps`, a change `{name}_change` of the total `{name}_total`,
+    raising that two members of `role`, neither named, have no figure for `year`, or that
+    the one `named` has none, of the change of `entity` or of several `entities`."""
+    missing = (
+        OneYearMissing(year=year, others=2)
+        if named is None
+        else OneYearMissing(year=year, members=(OneYearMember(name=named),))
+    )
+
+    def warning(step_id: str) -> AnalysisWarning:
+        change = OneYearChange(
+            frame=_frame(step_id.replace("_change", "_total")),
+            window_start="2015",
+            window_end="2024",
+            entity=entity,
+            change="-US$1",
+            roles=(
+                OneYearRole(
+                    role=role,
+                    nouns=("recipient", "recipients"),
+                    missing=(missing,),
+                    set_aside="-US$0.50",
+                    entities=entities,
+                ),
+            ),
+            unpublished=False,
+        )
+        return AnalysisWarning(
+            code="one_year_members", severity="warn", message="", changes=(change,)
+        )
+
+    return outcome.model_copy(
+        update={
+            "steps": tuple(
+                step.model_copy(update={"warnings": (warning(step.step_id),)})
+                if step.step_id in steps
+                else step
+                for step in outcome.steps
+            )
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("measures", "steps", "names"),
+    [
+        pytest.param(("aid", "debt"), ["aid_change"], [""], id="one-change"),
+        pytest.param(
+            ("aid", "debt"), ["aid_change", "all_aid_change"], [" in aid", " in debt"], id="two"
+        ),
+    ],
+)
+async def test_each_change_of_an_answer_opens_the_notes_under_the_plans_name_for_it(
+    schemas: dict[str, ToolSchema], measures: tuple[str, str], steps: list[str], names: list[str]
+) -> None:
+    plan = _two_changes(schemas, measures=measures)
+    surface, outcome = _run(plan, summed={}, role_keys={})
+    outcome = _stating(outcome, *steps)
+
+    notes = answer_notes(surface, outcome, plan=plan)
+
+    assert notes == [
+        f"headline: The change from 2015 to 2024{name} is -US$1, with every figure counted. "
+        "2 recipients have no figure for 2024. With these 2 recipients set aside in both years, "
+        "the change is -US$0.50."
+        for name in names
+    ]
+    assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
+
+
+_SEVERAL = OneYearEntities(
+    count=7,
+    at_least=False,
+    of=20,
+    nouns=("provider", "providers"),
+    names=(),
+    in_result=False,
+    share_of_change="10%",
+    share_of_start="1%",
+)
+
+
+@pytest.mark.parametrize(
+    ("retrieval", "reach", "stated", "note"),
+    [
+        pytest.param("aid_op", (2015, 2023), {}, None, id="counted-member"),
+        pytest.param("aid_op", (2016, 2024), {"year": "2015"}, None, id="start-year"),
+        pytest.param("aid_op", (2015, 2021), {}, "ends in 2021", id="ends-earlier"),
+        pytest.param("aid_op", (2016, 2023), {}, "2023", id="lacks-another-year"),
+        pytest.param("aid_op", (2016, 2024), {}, "starts in 2016", id="the-other-year"),
+        pytest.param("aid_op", (2015, 2023), {"role": "donor"}, "ends in 2023", id="another-role"),
+        pytest.param("all_aid_op", (2015, 2023), {}, "ends in 2023", id="another-read"),
+        pytest.param("aid_op", (2015, 2023), {"named": "Uganda"}, None, id="named-member"),
+        pytest.param(
+            "aid_op", (2015, 2023), {"named": "Kenya"}, "ends in 2023", id="another-member"
+        ),
+        pytest.param(
+            "aid_op", (2015, 2023), {"entity": "France"}, "ends in 2023", id="another-change"
+        ),
+        pytest.param(
+            "aid_op",
+            (2015, 2023),
+            {"named": "Kenya", "entities": _SEVERAL},
+            "ends in 2023",
+            id="past-the-chief-members",
+        ),
+    ],
+)
+async def test_a_note_on_a_series_gives_way_to_the_headline_line_on_its_year(
+    schemas: dict[str, ToolSchema],
+    retrieval: str,
+    reach: tuple[int, int],
+    stated: dict[str, Any],
+    note: str | None,
+) -> None:
+    """The total beside its change is an answer frame of its own, which raises no warning."""
+    plan = _two_changes(schemas, measures=("aid", "debt"))
+    surface, outcome = _run(plan, summed={}, role_keys={})
+    outcome = _with_gaps(outcome, retrieval, _short("Uganda", reach=reach), window=_ASKED)
+
+    _, *notes = answer_notes(surface, _stating(outcome, "aid_change", **stated), plan=plan)
+
+    assert len(notes) == (note is not None)
+    assert all((note or "") in one for one in notes)
+
+
+async def test_an_ask_kept_from_an_earlier_run_still_says_who_its_total_leaves_out(
+    schemas: dict[str, ToolSchema],
+) -> None:
+    """Its frames keep who they leave out and which frame each is the change of."""
+    plan = _two_changes(schemas, measures=("aid", "debt"))
+    without = (LeftOut(name="Kenya", role="recipient"),)
+    plan = plan.model_copy(
+        update={
+            "asks": ("aid without Kenya",),
+            "answered": (AskAnswer(ask=0, outputs=("aid_total", "aid_change")),),
+            "evidence_requirements": tuple(
+                step.model_copy(update={"without": without}) if step.id == "aid_total" else step
+                for step in plan.evidence_requirements
+            ),
+        }
+    )
+    surface, outcome = _run(plan, summed={}, role_keys={})
+    stopped: Any = outcome
+    kept = _kept_asks(
+        None,
+        cast("ToolSurface", surface),
+        stopped,
+        plan=plan,
+        revision="rev",
+        reasons={},
+        state={},
+    )
+    ctx = node_ctx(state={ASKS_STATE_KEY: list(plan.asks), ORCHESTRATOR_KEPT_ASKS_KEY: kept})
+    plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
+
+    await plan_done.run(ctx, {"text": "no plan avoids the failure", "final": True})
+
+    total, change = ctx.state[ORCHESTRATOR_FRAMES_KEY].values()
+    assert (total["left_out"], change["left_out"]) == ("without Kenya", "without Kenya")
+    assert change["change_of"] == frame_id_for(total["ref"])
+
+
+async def test_the_card_of_a_total_states_the_members_its_change_rests_on(
+    schemas: dict[str, ToolSchema],
+) -> None:
+    plan = _two_changes(schemas, measures=("aid", "debt"))
+    _, outcome = _run(plan, summed={}, role_keys={})
+    linked: list[dict[str, Any]] = []
+
+    class _Linker:
+        def link_evidence(self, **kwargs: Any) -> None:
+            linked.append(kwargs)
+
+    assert plan.workflow is not None
+    linker: Any = _Linker()
+    link_evidence_to_terminal_frames(
+        linker, _stating(outcome, "aid_change"), workflow=plan.workflow, plan=plan
+    )
+
+    total, change, other = (link["warnings"] for link in linked)
+    assert [set(warning) for warning in total] == [{"code", "severity", "message"}]
+    assert total == change
+    assert "2 recipients have no figure for 2024." in total[0]["message"]
+    assert other == []
 
 
 async def test_a_pooled_share_states_the_year_a_recipients_series_ends(

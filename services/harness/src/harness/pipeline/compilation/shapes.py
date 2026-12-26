@@ -88,6 +88,7 @@ from harness.plan.terms.records import (
     EntityIn,
     GroupBy,
     Identifier,
+    MemberIn,
     Period,
     PeriodThreshold,
     Predicate,
@@ -747,8 +748,8 @@ def _carry_columns(
     Every transform in `harness.plan.shapes.roles` either carries an input `RoleDimension`
     through unchanged or selects one from a single side, so `(role, requirement_id)`
     always finds its match in `previous` -- this only
-    updates `narrowed` to what the new shape says, since `filtered` is the
-    one transform that flips it. `surplus` and `open` carry unchanged.
+    updates `narrowed` and `open` to what the new shape says, since `filtered`
+    is the one transform that flips them. `surplus` carries unchanged.
     """
     by_key = {(role.role, role.requirement_id): role for role in previous}
     result: list[ResolvedRole] = []
@@ -759,6 +760,7 @@ def _carry_columns(
                 replace(
                     prior,
                     narrowed=dim.narrowed,
+                    open=dim.open,
                     mixed_levels=dim.mixed_levels,
                     levelled=dim.levelled,
                     level_filterable=dim.level_filterable,
@@ -783,6 +785,7 @@ def _aggregate_resolved(
         by_period=by_period,
         by_breakdown=by_breakdown,
         reduction=operation.reduction,
+        by=operation.by,
         kept_open=kept_open,
     )
     if reason is not None:
@@ -793,7 +796,9 @@ def _aggregate_resolved(
         by_entity=by_entity,
         by_period=by_period,
         by_breakdown=by_breakdown,
+        by=operation.by,
         kept_open=kept_open,
+        left_out_of=[one.role for one in operation.without],
         step_id=operation.id,
     )
     return ResolvedShape(shape=shape, columns=_carry_columns(upstream.columns, shape.roles))
@@ -916,6 +921,7 @@ def _filter_resolved(
         narrowed_roles=narrowed_roles,
         years=years,
         levelled_role_keys=levels.role_keys,
+        members=[one for one in operation.predicates if isinstance(one, MemberIn)],
     )
     return ResolvedShape(shape=shape, columns=_carry_columns(upstream.columns, shape.roles))
 

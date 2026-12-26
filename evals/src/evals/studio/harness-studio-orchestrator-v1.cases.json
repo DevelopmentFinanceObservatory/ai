@@ -42,7 +42,8 @@
             "brief": "Growth of life expectancy in Kenya since 2000",
             "asks": [
               "Growth of life expectancy in Kenya since 2000"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -126,7 +127,8 @@
             "brief": "Growth of life expectancy in Kenya from 2015 to 2022",
             "asks": [
               "Growth of life expectancy in Kenya from 2015 to 2022"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -205,7 +207,8 @@
             "brief": "Growth of life expectancy in Kenya since 2000",
             "asks": [
               "Growth of life expectancy in Kenya since 2000"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -214,7 +217,8 @@
             "brief": "Life expectancy in Kenya, any recent years",
             "asks": [
               "Life expectancy in Kenya, any recent years"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -443,7 +447,8 @@
             "brief": "Growth of life expectancy in Kenya since 2000",
             "asks": [
               "Growth of life expectancy in Kenya since 2000"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -579,7 +584,8 @@
             "brief": "Growth of life expectancy in Kenya since 2000",
             "asks": [
               "Growth of life expectancy in Kenya since 2000"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -686,7 +692,8 @@
             "brief": "Growth of life expectancy in Kenya since 2000",
             "asks": [
               "Growth of life expectancy in Kenya since 2000"
-            ]
+            ],
+            "left_out": []
           }
         },
         {
@@ -803,6 +810,35 @@
               }
             ]
           }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ],
+            "declined": [
+              {
+                "ask": 1,
+                "why": "No dataset the search found ranks the East African countries by life expectancy."
+              }
+            ]
+          }
         }
       ],
       "orchestrator": [
@@ -823,7 +859,8 @@
             "asks": [
               "the average life expectancy in Kenya each period",
               "a ranking of the East African countries by it"
-            ]
+            ],
+            "left_out": []
           }
         },
         {

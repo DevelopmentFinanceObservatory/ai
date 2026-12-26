@@ -55,13 +55,14 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
-from harness.cards.charts.cuts import Cut, CutTitle, Ranking
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
 from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.frames.ranking import PlanRanking
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
@@ -117,6 +118,7 @@ from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.summaries import presentation_refusal_outcome, requested_spec
+from harness.studio.edit import decide
 from harness.studio.edit.decide import record_revision
 from harness.studio.edit.gate import gated_fetch, read_change
 from harness.studio.edit.reads import Read
@@ -129,7 +131,7 @@ from harness.tools import texts as texts_
 from harness.tools.asks import AskedOutput
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.tools.charts import Chart
+from harness.tools.charts import Chart, card_records, left_out_cards
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import (
@@ -144,7 +146,14 @@ from harness.turn.conversation.store.convert import converted
 from harness.turn.conversation.store.serialize import apply_delta, serialize_durable
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
-from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
+from harness.turn.slots.asks import (
+    AskQuestion,
+    LeftPart,
+    PendingAsk,
+    PendingPlan,
+    UnitAsk,
+    unit_asks,
+)
 from harness.turn.slots.budgets import BUDGETS, pending_action
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, register_frames
 from harness.turn.slots.keys import (
@@ -666,7 +675,7 @@ async def _charts_state_too_many_with_a_number(tools: dict[str, Any], ctx: Any) 
 
 
 async def _plan_non_text_ask(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    return tools["plan"]("Kenya's aid", ["the total", 5], ctx)
+    return tools["plan"]("Kenya's aid", ["the total", 5], [], ctx)
 
 
 async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -2443,9 +2452,9 @@ async def test_the_download_surface_fetches_once_and_never_plans():
     assert "limit" in (await tools["fetch"](SPEC_LIFE, ctx))["error"]
     assert (
         "limit"
-        in tools["plan"]("Kenya's aid as a share of GDP", ["Kenya's aid as a share of GDP"], ctx)[
-            "error"
-        ]
+        in tools["plan"](
+            "Kenya's aid as a share of GDP", ["Kenya's aid as a share of GDP"], [], ctx
+        )["error"]
     )
     assert pending_action(ctx.state) is None
 
@@ -4212,7 +4221,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
-    assert charts_.cut_cards(ctx.state).keys() == ({drawn} if cap == 2 else set())
+    assert charts_.card_records(ctx.state).keys() == ({drawn} if cap == 2 else set())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -4265,20 +4274,34 @@ async def test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at(
     assert intent["title"] == "Aid to Kenya (2 largest of 10 in 2023)"
 
 
-@pytest.mark.parametrize("ordered", [False, True])
-async def test_make_charts_keeps_the_largest_fall_whether_or_not_it_orders_the_bars(
-    monkeypatch: pytest.MonkeyPatch, ordered: bool
+@pytest.mark.parametrize(
+    ("order", "members", "direction", "words"),
+    [
+        (None, ["FALL", "P9"], "descending", "largest, positive or negative,"),
+        ("largest_first", ["P9", "P8"], "descending", "highest"),
+        ("smallest_first", ["FALL", "P1"], "ascending", "lowest"),
+    ],
+)
+async def test_make_charts_keeps_the_largest_fall_unless_the_user_asks_for_an_order(
+    monkeypatch: pytest.MonkeyPatch,
+    order: str | None,
+    members: list[str],
+    direction: str,
+    words: str,
 ) -> None:
-    """`order_by_value` orders the bars drawn and does not choose them, so of nine rises
-    and one deep fall the fall is drawn, and the title says how they were chosen."""
+    """Of nine rises and one deep fall the fall is drawn, unless the user asks for the
+    largest first. The title says how the bars were chosen, and the card records the order
+    its user asked for."""
     values = {f"P{n}": {"2023": float(n)} for n in range(1, 10)} | {"FALL": {"2023": -50.0}}
 
-    executor, _ = await _draw_ten(monkeypatch, values=values, order_by_value=ordered)
+    executor, ctx = await _draw_ten(monkeypatch, values=values, order=order)
 
     (intent,) = _intents(executor)
-    assert intent["select"]["financingProvider"] == ["FALL", "P9"]
-    assert intent["order"] == {"by": "value", "direction": "descending"}
-    assert intent["title"] == "Aid to Kenya (2 largest, positive or negative, of 10 in 2023)"
+    assert intent["select"]["financingProvider"] == members
+    assert intent["order"] == {"by": "value", "direction": direction}
+    assert intent["title"] == f"Aid to Kenya (2 {words} of 10 in 2023)"
+    (record,) = charts_.card_records(ctx.state).values()
+    assert record.chosen_order == (order and direction)
 
 
 # `TEN_PROVIDERS` described as the frame apis serves them, over the years they hold.
@@ -4877,6 +4900,158 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
     (entry,) = result["charts"]
     assert intent["title"] == entry["title"] == drawn
     assert (whole in drawn) != (whole in entry.get("note", ""))
+
+
+@pytest.mark.parametrize(
+    ("title", "drawn"),
+    [
+        ("Aid to Kenya", "Aid to Kenya, without France, 2023 to 2025"),
+        (
+            "Aid to Kenya, without France, 2023 to 2025",
+            "Aid to Kenya, without France, 2023 to 2025",
+        ),
+        ("A" * 110, f"{'A' * 90}, without France, 2023 to 2025"),
+        (
+            f"{'Disbursements ' * 8}to Kenya",
+            f"{('Disbursements ' * 6).strip()}, without France, 2023 to 2025",
+        ),
+        (
+            "Change in aid to education by donor (excluding the World Bank (IBRD) and every one of its bodies)",
+            "Change in aid to education by donor, without France, 2023 to 2025",
+        ),
+    ],
+    ids=["unsaid", "copied", "long", "cut-at-a-word", "cut-in-a-bracket"],
+)
+async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
+    monkeypatch: pytest.MonkeyPatch, title: str, drawn: str
+) -> None:
+    """The frame is listed with the clause its card's title gains, the title states it
+    once, whole, and the drawn card is remembered with it."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
+    tools, ctx = _tools(executor=executor)
+    hand_back = HandBack(executor)
+    await hand_back.describe(WIDE_REF, tool="aggregate", store_ref=None, left_out="without France")
+    (listed,) = hand_back.listing(ctx.state, None)["frames"]
+    assert listed["title_adds"] == "without France"
+
+    await tools["make_charts"]([_wide_chart(title=title)], ctx)
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == drawn
+    assert list(left_out_cards(ctx.state).values()) == ["without France"]
+
+
+def test_a_title_keeps_its_subject_beside_a_long_list_of_who_is_left_out() -> None:
+    """Fiscal years and a cut's words leave a long clause no room, so the title says only
+    that members are left out."""
+    cut = Cut(drawn=24, ranking=Ranking.LOWEST, holding=53, period="2024/2025")
+
+    title, _, _ = charts_._card_title(
+        "Health aid to Africa by recipient",
+        left_out="without International Development Association",
+        whole=None,
+        period="2015/2016 to 2024/2025",
+        cut=cut,
+    )
+
+    assert title == (
+        "Health aid to Africa by recipient, some members left out, 2015/2016 to 2024/2025 "
+        "(24 lowest of 53 in 2024/2025)"
+    )
+
+
+class _NoCalls:
+    """A Studio recorder for an edit that reads everything it needs from the frame store."""
+
+    async def __call__(self, *, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError(f"the edit called {tool}({args})")
+
+
+async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studios_edits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card cut to the two members that rank first, over a total leaving one out, names
+    who is left out once: as drawn, another chart given its title, and after Studio
+    changes its years, its cut and both, or lists other members with no cut."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2, line_chart_series=2))
+    store = RowFrames(TEN_PROVIDERS, wide=WIDE_REF, carried=True)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    executor = WideFrameExecutor(providers=10, view=copy.deepcopy(TEN_VIEW))
+    tools, ctx = _tools(executor=executor)
+    hand_back = HandBack(executor)
+    await hand_back.describe(
+        WIDE_REF, tool="aggregate", store_ref=WIDE_REF, left_out="without France"
+    )
+    hand_back.listing(ctx.state, None)
+    title = "Aid to Kenya, without France, 2023 to 2025 (2 largest of 10 in 2023)"
+
+    await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
+    # The fake platform gives every card one id, so the first card's record is read here.
+    (record,) = card_records(ctx.state).values()
+    await tools["make_charts"]([_wide_chart(type="bar_chart", title=title)], ctx)
+
+    drawn, copied = _intents(executor)
+    barred = "Aid to Kenya, without France (2 largest of 10 in 2023)"
+    assert (drawn["title"], copied["title"]) == (title, barred)
+
+    async def edited(change: dict[str, Any]) -> str:
+        nonlocal drawn, record
+        draft = {**drawn, **change} if "type" in change else change
+        recreate = draft if "type" in change else None
+        studio = await decide.decided_edit(
+            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+            component_id="cmp_1",
+            stored=drawn,
+            edit=decide.drafted_edit(
+                drawn,
+                patch=None if recreate else draft,
+                recreate=recreate,
+                record=record,
+            ),
+            drafted=draft,
+            recreate=recreate is not None,
+            viewed={"outcome": "ok", "view": copy.deepcopy(TEN_VIEW)},
+            write_deadline_s=60.0,
+            record=record,
+        )
+        assert isinstance(studio, decide.EditDecided), studio
+        drawn, record = studio.written, studio.record
+        return drawn["title"]
+
+    # An edit of the title alone is written as drafted.
+    assert [
+        decide.titled_draft({"title": renamed}, record)["title"]
+        for renamed in ("Aid", "Aid, 2023 to 2025", title)
+    ] == [
+        "Aid, without France (2 largest of 10 in 2023)",
+        "Aid, without France, 2023 to 2025 (2 largest of 10 in 2023)",
+        title,
+    ]
+
+    every = {"stat_var": "dcid:aid", "financingRecipient": "country/KEN"}
+    two = {"select": every | {"financingProvider": ["C", "D"]}}
+    lowest = {"order": {"by": "value", "direction": "ascending"}}
+    said = "Aid to Kenya, without France"
+    assert [
+        await edited({"select": every, "window": {"start": "2023", "end": "2024"}}),
+        await edited({"select": every, **lowest}),
+        await edited({"type": "bar_chart", "select": every, "window": None}),
+        await edited({"select": every, "title": "Aid"}),
+        await edited({"select": every, "title": "Aid without France"}),
+        await edited({"select": every, "title": "Aid by donor " * 9}),
+        await edited(two | {"title": "Aid, 2023 to 2024"}),
+        await edited(two | {"title": "Aid to Kenya, without France"}),
+    ] == [
+        f"{said}, 2023 to 2024 (2 largest of 10 in 2023)",
+        f"{said}, 2023 to 2024 (2 smallest of 10 in 2023)",
+        f"{said} (2 smallest of 10 in 2023)",
+        "Aid, without France (2 smallest of 10 in 2023)",
+        "Aid without France (2 smallest of 10 in 2023)",
+        f"{('Aid by donor ' * 6).strip()}, without France (2 smallest of 10 in 2023)",
+        "Aid, without France, 2023 to 2024",
+        said,
+    ]
 
 
 async def test_a_card_whose_frame_is_unread_names_no_period(
@@ -5590,9 +5765,9 @@ async def test_make_charts_reads_the_figures_asked_of_a_card_on_the_canvas(
     assert [args for tool, args in executor.calls if tool == "describe_component"] == [
         {"component_id": "cmp_01"}
     ]
-    # The turn keeps the card's id and that it was cut, none of its points.
+    # The turn keeps the card's id and the record of its cut, none of its points.
     assert [set(card) for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()] == [
-        {"component_id", "revision", "cut"}
+        {"component_id", "revision", "record"}
     ]
     assert card["holds"]["series_count"] == 24
     assert _figures(card) == [("Provider donor/19", 81.0, "2023")] + (
@@ -5798,23 +5973,29 @@ _LISTED = {
 
 
 @pytest.mark.parametrize(
-    ("type_", "select", "order"),
+    ("type_", "select", "named", "order"),
     [
-        ("table", _LISTED, {"by": "value", "direction": "descending"}),
-        ("line_chart", _LISTED, {"by": "value", "direction": "descending"}),
-        ("bar_chart", _LISTED, {"by": "value", "direction": "descending"}),
+        ("table", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
+        ("line_chart", _LISTED, "smallest_first", {"by": "value", "direction": "ascending"}),
+        ("bar_chart", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
         # A stat card draws one value, and its intent takes no order.
-        ("stat_card", {"financingRecipient": "country/KEN", "financingProvider": "donor/00"}, None),
+        (
+            "stat_card",
+            {"financingRecipient": "country/KEN", "financingProvider": "donor/00"},
+            "largest_first",
+            None,
+        ),
     ],
 )
 async def test_make_charts_orders_by_value_without_reading_the_frame(
     monkeypatch: pytest.MonkeyPatch,
     type_: str,
     select: dict[str, Any],
+    named: str,
     order: dict[str, str] | None,
 ) -> None:
-    """`order_by_value` writes the select as the model listed it with an
-    `order` largest first and no period, which the platform ranks at, and
+    """A chart naming an `order` is written with the select as the model listed it and an
+    `order` in that direction with no period, which the platform ranks at, and
     reads no frame to rank it."""
     store = CountedFrames(providers=5, carried=True)
 
@@ -5823,7 +6004,7 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
         store,
         providers=5,
         type=type_,
-        order_by_value=True,
+        order=named,
         select_json=json.dumps(select),
     )
 
@@ -6282,6 +6463,123 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     ]
 
 
+_RANKED_REF = {"spec_id": "spec_" + "e" * 32, "content_version": "cv_" + "e" * 32}
+
+
+@pytest.mark.parametrize(
+    ("providers", "titles"),
+    [
+        pytest.param(
+            53,
+            (
+                "Change (24 lowest of 53 in 2024)",
+                "Change (24 of 53 in 2024, ranked by another measure)",
+                "Change (24 highest of 53 in 2024)",
+            ),
+            id="over-the-cap",
+        ),
+        pytest.param(10, ("Change, 2024",) * 3, id="under-the-cap"),
+    ],
+)
+async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_ranking(
+    monkeypatch: pytest.MonkeyPatch, providers: int, titles: tuple[str, str, str]
+) -> None:
+    """A plan ranks providers by the change of their aid, lowest first, and joins the
+    percent change beside it. Provider 00 fell the most and has the highest percent
+    change. A chart of either value keeps the members the ranking puts first and draws them
+    lowest first; the one of the other value says another measure ranked them. A chart asked
+    for largest first keeps the highest, and only its card records an order its user chose.
+    A title copied from a cut card loses its cut."""
+    members = [f"donor/{number:02d}" for number in range(providers)]
+    change = {member: float(number - 15) for number, member in enumerate(members)}
+    percent = {member: float(20 - number) for number, member in enumerate(members)}
+    served = _runner_file(
+        [
+            {
+                "stat_var": "dcid:aid",
+                "financingProvider": member,
+                "financingProvider_party_kind": "party",
+                "time_period": "2024",
+                "value": values[member],
+                "unit": unit,
+            }
+            for unit, values in (("USDollar", change), ("Percent", percent))
+            for member in members
+        ]
+    )
+    plan = PlanRanking(
+        column="provider",
+        direction="ascending",
+        ranked_column="provider",
+        ranked_frame=FrameRef(**_RANKED_REF),
+    )
+
+    async def derived(_: FrameRef) -> DerivedFile:
+        return served
+
+    async def ranking(ref: FrameRef) -> PlanRanking:
+        assert ref == FrameRef(**_DERIVED_REF)
+        return plan
+
+    store = RowFrames(
+        {member: {"2024": value} for member, value in change.items()}, wide=_RANKED_REF
+    )
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "plan_ranking", ranking)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
+            {
+                "name": "financingProvider",
+                "values": members,
+                "plural": True,
+                "total_count": providers,
+            },
+            {"name": "unit", "values": ["USDollar", "Percent"], "plural": True, "total_count": 2},
+        ],
+        "period_grain": "year",
+        "coverage": ["2024", "2024"],
+    }
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    register_frames(ctx.state, [(_DERIVED_REF, view, None)])
+    chart = {"frame": frame_id_for(_DERIVED_REF), "type": "bar_chart", "title": "Change"}
+    cut = providers > 24
+    asked = [
+        {"select_json": json.dumps({"unit": "USDollar"})},
+        {
+            "select_json": json.dumps({"unit": "Percent"}),
+            "title": titles[0] if cut else "Change",
+        },
+        {"select_json": json.dumps({"unit": "USDollar"}), "order": "largest_first"},
+    ]
+
+    result = await tools["make_charts"]([chart | one for one in asked], ctx)
+
+    lowest, other, largest = intents = _intents(executor)
+    assert [intent["title"] for intent in intents] == list(titles), result
+    directions = [intent["order"]["direction"] for intent in intents]
+    assert directions == ["ascending", "ascending", "descending"]
+    records = [
+        CardRecord.from_json(card.get("record"))
+        for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()
+    ]
+    assert [record.chosen_order for record in records] == [None, None, "descending"]
+    stated = [record.title for record in records if record.title is not None]
+    assert [title.text for title in stated] == (list(titles) if cut else [])
+    assert {title.subject for title in stated} == ({"Change"} if cut else set())
+    if not cut:
+        return
+    assert lowest["select"]["financingProvider"] == members[:24]
+    assert other["select"]["financingProvider"] == members[:24]
+    assert largest["select"]["financingProvider"] == members[:28:-1]
+    notes = [one["note"] for one in result["charts"]]
+    assert "24 lowest" in notes[0]
+    assert "ranks another value than this card shows, lowest first" in notes[1]
+    assert "24 highest" in notes[2]
+
+
 @pytest.mark.parametrize(
     ("ref", "stored", "carried", "offered"),
     [
@@ -6342,7 +6640,7 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
 
     assert isinstance(listed, ChartRefusal), listed
     assert listed.rule == "listed_over_cap"
-    assert ("unbound to draw the largest" in listed.refusal["message"]) is offered
+    assert ("unbound to draw those that rank first" in listed.refusal["message"]) is offered
     assert isinstance(unlisted, ChartIntent) is offered, unlisted
     if offered:
         assert unlisted.select["financingProvider"] == every[29:5:-1]
@@ -6816,7 +7114,7 @@ def test_ask_user_records_the_question_and_refuses_a_second_hand_off():
     assert "refusal" in tools["ask_user"]([], ctx)
     asked = tools["ask_user"](questions, ctx)
     later.state.update(ctx.state)
-    second = tools["plan"]("Congo's GDP", ["Congo's GDP"], later)
+    second = tools["plan"]("Congo's GDP", ["Congo's GDP"], [], later)
 
     assert asked[HANDED_OFF] == "ask"
     assert HANDED_OFF not in second
@@ -7196,9 +7494,13 @@ async def test_a_fetch_of_a_dataset_on_record_search_cannot_read_is_refused_with
 def test_plan_records_the_brief_once_per_turn():
     tools, ctx = _tools()
 
-    first = tools["plan"]("Kenya's aid as a share of GDP since 2010", ["the share since 2010"], ctx)
+    first = tools["plan"](
+        "Kenya's aid as a share of GDP since 2010", ["the share since 2010"], [], ctx
+    )
     ctx.state["orchestrator:pending"] = None  # the workflow took it
-    again = tools["plan"]("Kenya's aid as a share of GDP since 2010", ["the share since 2010"], ctx)
+    again = tools["plan"](
+        "Kenya's aid as a share of GDP since 2010", ["the share since 2010"], [], ctx
+    )
 
     assert first["status"].startswith("Recorded")
     assert pending_action({"orchestrator:pending": {"kind": "plan", "brief": "b"}}) == PendingPlan(
@@ -7219,16 +7521,57 @@ def test_plan_records_the_brief_once_per_turn():
 def test_plan_refuses_asks_past_the_planner_limits_without_spending_the_call(asks):
     tools, ctx = _tools()
 
-    refused = tools["plan"]("France's aid to Guatemala", asks, ctx)
-    recorded = tools["plan"]("France's aid to Guatemala", [" the total since 2010 "], ctx)
+    refused = tools["plan"]("France's aid to Guatemala", asks, [], ctx)
+    recorded = tools["plan"]("France's aid to Guatemala", [" the total since 2010 "], [], ctx)
 
     assert refused["code"] == ToolErrorCode.REQUEST_INVALID.value
     assert refused["legal"] == {"asks": [1, MAX_PLAN_ASKS], "ask_chars": [1, MAX_ASK_CHARS]}
     assert HANDED_OFF not in refused
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
-        brief="France's aid to Guatemala", asks=["the total since 2010"]
+        brief="France's aid to Guatemala", left_out=[], asks=["the total since 2010"]
     )
+
+
+@pytest.mark.parametrize(
+    ("reading", "search", "reason"),
+    [
+        (
+            {"status": "unsupported", "category": "absent", "reason": "no_observations"},
+            " Nurses hired ",
+            "search found no data for nurses hired",
+        ),
+        (
+            {"status": "no_data", "category": "unresolved"},
+            "nurses hired",
+            "search found no match for nurses hired",
+        ),
+        ({"status": "definite", "spec_id": SPEC_AID}, "nurses hired", "no way to link them"),
+        ({"status": "no_data", "category": "unresolved"}, "", "no way to link them"),
+    ],
+    ids=["no-data", "unread-words", "found", "no-search"],
+)
+async def test_plan_states_each_part_it_leaves_out_with_the_reason_search_gave(
+    reading: dict[str, Any], search: str, reason: str
+):
+    tools, ctx = _tools(_resolver(_digest({"variable": "nurses hired", **reading})))
+    await tools["search"](ctx, [{"variable": "nurses hired"}])
+    part = {"text": "How many nurses were hired. ", "why": "no way to link them.", "search": search}
+
+    tools["plan"]("Health aid", ["Health aid"], [part], ctx)
+
+    pending = pending_action(ctx.state)
+    assert isinstance(pending, PendingPlan)
+    assert pending.left_out == [LeftPart(ask="How many nurses were hired", reason=reason)]
+
+
+def test_plan_is_refused_until_it_says_what_it_leaves_out():
+    tools, ctx = _tools()
+
+    refused = tools["plan"](brief="Health aid", asks=["Health aid"], call=ctx)
+
+    assert refused["invalid"] == [{"loc": "left_out", "type": "missing"}]
+    assert pending_action(ctx.state) is None
 
 
 _BY_CREDITOR = {
@@ -7251,10 +7594,11 @@ async def _searched(part: dict[str, Any], status: str = "definite"):
 async def test_plan_refuses_asks_that_leave_out_a_party_the_search_held_open():
     tools, ctx = await _searched(_BY_CREDITOR)
 
-    refused = tools["plan"]("Debt service by creditor", ["Debt service by creditor"], ctx)
+    refused = tools["plan"]("Debt service by creditor", ["Debt service by creditor"], [], ctx)
     recorded = tools["plan"](
         "Debt service by creditor",
         [{"text": "Debt service by creditor", "by": ["creditor", "creditor"]}],
+        [],
         ctx,
     )
 
@@ -7263,6 +7607,7 @@ async def test_plan_refuses_asks_that_leave_out_a_party_the_search_held_open():
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Debt service by creditor",
+        left_out=[],
         asks=["Debt service by creditor"],
         ask_breakdowns=[AskBreakdown(ask=0, by=("creditor",))],
     )
@@ -7281,10 +7626,12 @@ async def test_plan_takes_asks_without_parties_when_no_settled_search_held_one_o
 ):
     tools, ctx = await _searched(part, status)
 
-    recorded = tools["plan"]("the brief", ["the total"], ctx)
+    recorded = tools["plan"]("the brief", ["the total"], [], ctx)
 
     assert recorded[HANDED_OFF] == "plan"
-    assert pending_action(ctx.state) == PendingPlan(brief="the brief", asks=["the total"])
+    assert pending_action(ctx.state) == PendingPlan(
+        brief="the brief", left_out=[], asks=["the total"]
+    )
 
 
 _FROM_ANY_ORIGIN = {**_BY_CREDITOR, "open_roles": ["origin"]}
@@ -7299,7 +7646,10 @@ async def test_plan_takes_an_ask_naming_the_held_side_in_another_word(parts: lis
         await tools["search"](ctx, [part])
 
     recorded = tools["plan"](
-        "Debt service by creditor", [{"text": "Debt service by creditor", "by": ["creditor"]}], ctx
+        "Debt service by creditor",
+        [{"text": "Debt service by creditor", "by": ["creditor"]}],
+        [],
+        ctx,
     )
 
     assert recorded[HANDED_OFF] == "plan"
@@ -7328,13 +7678,14 @@ async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
 
     texts = ["aid by country", "debt by country"][:asks]
     result = tools["plan"](
-        "aid by country", [{"text": text, "by": ["country"]} for text in texts], ctx
+        "aid by country", [{"text": text, "by": ["country"]} for text in texts], [], ctx
     )
 
     if not missing:
         assert result[HANDED_OFF] == "plan"
         assert pending_action(ctx.state) == PendingPlan(
             brief="aid by country",
+            left_out=[],
             asks=texts,
             ask_breakdowns=[AskBreakdown(ask=n, by=("country",)) for n in range(asks)],
         )
@@ -7361,7 +7712,7 @@ async def test_country_is_the_receiving_party_of_an_ask_and_no_party_to_total(
 ):
     tools, ctx = _tools()
 
-    result = tools["plan"]("aid", [{"text": "aid", **ask}], ctx)
+    result = tools["plan"]("aid", [{"text": "aid", **ask}], [], ctx)
 
     if by is None:
         assert [problem["loc"].startswith("asks.0") for problem in result["invalid"]] == [True]
@@ -7369,7 +7720,10 @@ async def test_country_is_the_receiving_party_of_an_ask_and_no_party_to_total(
         return
     assert AskedOutput.model_validate({"text": "aid", **ask}).by == list(by)
     assert pending_action(ctx.state) == PendingPlan(
-        brief="aid", asks=["aid"], ask_breakdowns=[AskBreakdown(ask=0, by=by, over=over)]
+        brief="aid",
+        left_out=[],
+        asks=["aid"],
+        ask_breakdowns=[AskBreakdown(ask=0, by=by, over=over)],
     )
 
 
@@ -7378,7 +7732,7 @@ async def test_plan_refuses_asks_naming_one_of_two_parties_two_flows_held_open()
     await tools["search"](ctx, [_BY_CREDITOR])
 
     refused = tools["plan"](
-        "brief", [{"text": "aid by donor", "by": ["donor"]}, "total debt service"], ctx
+        "brief", [{"text": "aid by donor", "by": ["donor"]}, "total debt service"], [], ctx
     )
 
     assert refused["invalid"] == [{"loc": "asks", "type": "breakdown_missing", "party": "creditor"}]
@@ -7389,11 +7743,12 @@ async def test_plan_refuses_an_ask_listing_two_parties_of_one_side_and_takes_an_
     await tools["search"](ctx, [_BY_CREDITOR])
 
     refused = tools["plan"](
-        "brief", [{"text": "aid by donor, debt by creditor", "by": ["donor", "creditor"]}], ctx
+        "brief", [{"text": "aid by donor, debt by creditor", "by": ["donor", "creditor"]}], [], ctx
     )
     recorded = tools["plan"](
         "brief",
         [{"text": "aid by donor", "by": ["donor"]}, {"text": "debt", "by": ["creditor"]}],
+        [],
         ctx,
     )
 
@@ -7401,6 +7756,7 @@ async def test_plan_refuses_an_ask_listing_two_parties_of_one_side_and_takes_an_
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="brief",
+        left_out=[],
         asks=["aid by donor", "debt"],
         ask_breakdowns=[
             AskBreakdown(ask=0, by=("donor",)),
@@ -7413,7 +7769,7 @@ async def test_plan_names_the_parties_of_a_side_the_search_held_open_by_its_colu
     tools, ctx = await _searched(_FROM_ANY_ORIGIN)
 
     refused = tools["plan"](
-        "Debt service by debtor", [{"text": "Debt service by debtor", "by": ["debtor"]}], ctx
+        "Debt service by debtor", [{"text": "Debt service by debtor", "by": ["debtor"]}], [], ctx
     )
 
     assert refused["invalid"] == [
@@ -7433,12 +7789,14 @@ async def test_plan_carries_the_asks_put_across_years_by_number():
             {"text": "Debt service by creditor", "by": ["creditor"]},
             {"text": "The total between 2015 and 2022", "over": ["creditor"], "across_years": True},
         ],
+        [],
         ctx,
     )
 
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Total debt service between 2015 and 2022",
+        left_out=[],
         asks=["Debt service by creditor", "The total between 2015 and 2022"],
         ask_breakdowns=[
             AskBreakdown(ask=0, by=("creditor",)),
@@ -7459,12 +7817,13 @@ async def test_plan_takes_a_party_the_search_held_open_that_an_ask_totals_across
     tools, ctx = await _searched(_BY_CREDITOR)
 
     recorded = tools["plan"](
-        "Total debt service", [{"text": "Total debt service", "over": list(over)}], ctx
+        "Total debt service", [{"text": "Total debt service", "over": list(over)}], [], ctx
     )
 
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Total debt service",
+        left_out=[],
         asks=["Total debt service"],
         ask_breakdowns=[AskBreakdown(ask=0, over=over)],
     )
@@ -7475,7 +7834,7 @@ async def test_plan_refuses_an_ask_that_lists_and_totals_one_party(by: str):
     tools, ctx = await _searched(_BY_CREDITOR)
 
     refused = tools["plan"](
-        "brief", [{"text": "Debt service", "by": [by], "over": ["creditor"]}], ctx
+        "brief", [{"text": "Debt service", "by": [by], "over": ["creditor"]}], [], ctx
     )
 
     assert refused["invalid"] == [{"loc": "asks.0", "type": "value_error"}]
@@ -7486,8 +7845,8 @@ async def test_the_breakdown_refusal_spends_the_invalid_argument_budget_not_the_
     tools, ctx = await _searched(_BY_CREDITOR)
 
     for _ in range(BUDGETS["invalid_arguments"]):
-        assert "invalid" in tools["plan"]("brief", ["Debt service"], ctx)
-    spent = tools["plan"]("brief", ["Debt service"], ctx)
+        assert "invalid" in tools["plan"]("brief", ["Debt service"], [], ctx)
+    spent = tools["plan"]("brief", ["Debt service"], [], ctx)
 
     assert "limit" in spent["error"]
     assert "plan" not in ctx.state[ORCHESTRATOR_CALLS_KEY]

@@ -10,7 +10,7 @@ fails for good is not read again.
 
 `placement_facts` reads a frame once and gives what a chart's placement needs
 of its rows (`PlacementFacts`): the select that names every series, the cut to
-the largest members of the one dimension that multiplies, and the latest
+the first members of the one dimension that multiplies, and the latest
 period every series of each select the chart may write holds. Studio's
 `make_charts` places each chart through it (`harness.tools.charts`).
 
@@ -55,6 +55,7 @@ from common.telemetry.tracing import work_span
 from data_mcp.get_data.saved_rows import read_saved_rows
 from data_mcp.settings import settings as data_settings
 from data_mcp.upstream.holder import get_client as data_client
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
@@ -63,7 +64,6 @@ from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
 
 from harness.cards.charts.binding import (
-    Direction,
     FrameColumns,
     MembersUnkinded,
     SeriesCount,
@@ -89,6 +89,8 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
+from harness.cards.charts.cuts import RankedMembers
+from harness.cards.frames.ranking import Direction, PlanRanking, plan_ranking
 from harness.cards.frames.readers import derived_file
 
 if TYPE_CHECKING:
@@ -154,6 +156,12 @@ _derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextV
     "derived_files", default=None
 )
 
+# What `frame_ranking` answered inside one `frame_reads_once` block, by frame pair, an answer
+# a later read could mend left out, or no mapping outside a block.
+_rankings: ContextVar[dict[tuple[str, str], RankedMembers | None] | None] = ContextVar(
+    "rankings", default=None
+)
+
 # The failures of decoding a frame's columns: the same file fails the same way
 # again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
 _UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
@@ -173,14 +181,16 @@ _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
 
 @contextmanager
 def frame_reads_once() -> Generator[None]:
-    """Inside the block, read each derived file from dfo-apis once, and each
-    frame pair that fails for good once, or for a cause that may pass twice."""
+    """Inside the block, read each derived file and each plan's ranking from dfo-apis once,
+    and each frame pair that fails for good once, or for a cause that may pass twice."""
     unread_token = _unread.set(set())
     files_token = _derived_files.set({})
     retried_token = _derived_retried.set(set())
+    rankings_token = _rankings.set({})
     try:
         yield
     finally:
+        _rankings.reset(rankings_token)
         _derived_retried.reset(retried_token)
         _derived_files.reset(files_token)
         _unread.reset(unread_token)
@@ -545,7 +555,7 @@ def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
 
 @dataclass(frozen=True)
 class Unranked:
-    """Why a select's largest members were not picked: a cut of a typed role
+    """Why the members of a select that rank first were not picked: a cut of a typed role
     whose cells hold no kind or type for a member they rank, which the frame's
     kind read may settle (`kinds_needed`), values of unknown meaning (`values_unknown`),
     or anything else (`not_ranked`)."""
@@ -595,10 +605,12 @@ def plan_cut(
     within: Within | None = None,
     kept: Mapping[str, Any] | None = None,
     direction: Direction | None = None,
+    ranked: RankedMembers | None = None,
 ) -> Narrowed | Unranked:
-    """`select` cut to the largest members of `dimension`, or those `direction` and
-    the signs of their values rank first (`top_members`), a `type_` chart
-    draws under `limits` over the `periods` its window draws (`chart_draws`)
+    """`select` cut to the members of `dimension` that rank first (`top_members`), by the
+    plan's ranking `ranked` where it ranks that dimension, by `direction` where one is asked
+    for, and else largest first, as many as a `type_`
+    chart draws under `limits` over the `periods` its window draws (`chart_draws`)
     among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
     plan's rank positions, rows that give no ranking and members with no anchor
     period; and for a place or flow party dimension, `kinds_needed` when neither its
@@ -614,12 +626,12 @@ def plan_cut(
     column the select leaves unbound. Each facet the select leaves unbound and
     the view finds splitting a series (`unsplit_facets`) is kept, so values in
     two units or by two methods give no ranking. Rows count at the periods
-    inside `within`, so the members drawn are the largest of the periods a
-    stated window shows. The members drawn are the largest whose series
+    inside `within`, so the members drawn are the first of the periods a
+    stated window shows. The members drawn are the first whose series
     (`member_series`) fit the series the chart draws, a member keyed by two
     cells of a column the key keeps counting as two. With `kept`, the window
     a table on a frame keeping a selection in each period counts its rows
-    over, they are also the largest whose kept points (`kept_points`) fit the
+    over, they are also the first whose kept points (`kept_points`) fit the
     table's rows."""
     if held.rank_positions is not False:
         return Unranked("values_unknown" if held.rank_positions is None else "not_ranked")
@@ -653,6 +665,9 @@ def plan_cut(
             limit=draws,
             cells=cells,
             direction=direction,
+            ranked=ranked
+            if ranked is not None and ranked.column == column_word(dimension)
+            else None,
         )
     except RollingError:
         return Unranked("not_ranked")
@@ -744,7 +759,8 @@ class PlacementQuery:
     series a stat card draws (`PlacementFacts.values`). `compare` is the
     chart's named compare, the dimension a cut lists (`cut_dimension_of`), None
     for a select that names none. `direction` is the order by value the request
-    names, None for none, which a cut ranks by (`top_members`). `limits`, given for a chart whose series are
+    names, None for none, and `ranked` the plan's ranking the chart follows, None for none,
+    by which a cut ranks (`top_members`). `limits`, given for a chart whose series are
     counted, asks for the count of each select it may write uncut
     (`PlacementFacts.counts`), and a cut is planned only for a select over
     them; `table_periods` is the periods a table's window draws, by which its
@@ -773,6 +789,7 @@ class PlacementQuery:
     values: bool = False
     compare: str | None = None
     direction: Direction | None = None
+    ranked: RankedMembers | None = None
     limits: ChartLimits | None = None
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
@@ -874,6 +891,71 @@ async def placement_facts(
         return _placement(held, query=query)
 
     return await read_frame(ref, place_figures, native=native)
+
+
+async def frame_ranking(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread | None:
+    """How the plan behind the frame `ref` ranks its members
+    (`harness.cards.frames.ranking.plan_ranking`), None for a plan with no one ranking to
+    follow, or why it could not be read where a later read may pass (`FrameUnread.passes`).
+
+    Where the frame holds other values than those ranked, the members' order is read from
+    the version that holds them. A read that would fail again leaves no ranking to follow,
+    or, of that version, the direction alone."""
+    pair, held = _pair(ref), _rankings.get()
+    if held is not None and pair in held:
+        return held[pair]
+    try:
+        plan = await plan_ranking(FrameRef(spec_id=pair[0], content_version=pair[1]))
+    except ValidationError:
+        plan = None
+    except ApisCallError as error:
+        logger.warning("could not read the ranking of %s", ref, exc_info=True)
+        if error.retryable:
+            return FrameUnread(reason="failed", passes=True, upstream_code=error.code)
+        plan = None
+    ranked = None
+    if plan is not None:
+        ranked = RankedMembers(column=plan.column, direction=plan.direction)
+        if plan.ranked_frame is not None:
+            order = await _members_ranked(plan.ranked_frame, plan)
+            if isinstance(order, FrameUnread) and order.passes:
+                return order
+            if not isinstance(order, FrameUnread):
+                ranked = replace(ranked, members=order)
+    if held is not None:
+        held[pair] = ranked
+    return ranked
+
+
+async def _members_ranked(
+    ranked_frame: FrameRef, plan: PlanRanking
+) -> tuple[str, ...] | FrameUnread | None:
+    """The members `plan` ranks in the order of the values `ranked_frame` holds, or why its
+    rows were not read."""
+    claimed = await _read_certified(ranked_frame, required_columns=())
+    if isinstance(claimed, FrameUnread):
+        return claimed
+    claim, rows = claimed
+    with claim:
+        return await claim.hold_through(asyncio.to_thread(_in_order, rows, plan=plan))
+
+
+def _in_order(held: FrameRows, *, plan: PlanRanking) -> tuple[str, ...] | None:
+    """The members of `held`, the version that holds the values `plan` ranked, by value in
+    its direction, a tie by name; None for rows without the column it ranked."""
+    ranked = [name for name in held.frame.columns if column_word(name) == plan.ranked_column]
+    if not ranked:
+        return None
+    names = held.frame.texts(ranked[0])
+    sign = 1 if plan.direction == "ascending" else -1
+    places = sorted(
+        (sign * value, str(names.cells[code]))
+        for code, value in zip(
+            names.codes.to_pylist(), held.frame.column(VALUE_COLUMN).to_pylist(), strict=True
+        )
+        if value is not None and names.cells[code] is not None
+    )
+    return tuple(dict.fromkeys(member for _, member in places))
 
 
 async def _dataset_rank_positions(canonical: FrameRef) -> bool | None:
@@ -981,6 +1063,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 within=window,
                 kept=query.kept_window,
                 direction=query.direction,
+                ranked=query.ranked,
             )
         if isinstance(cut, Narrowed):
             counts[_select_key(cut.select)] = _counted(

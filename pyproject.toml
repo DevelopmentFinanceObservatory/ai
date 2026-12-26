@@ -409,7 +409,8 @@ name = "planner interior"
 type = "layers"
 containers = ["harness.agents.planner"]
 layers = [
-    "run",
+    "run | offer",
+    "asks",
     "tools | carried",
     "prompt",
     "draft | translate",

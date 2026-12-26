@@ -78,7 +78,7 @@ from pydantic import BaseModel, ValidationError
 from analysis_mcp.derive.compile import VerbStep
 from analysis_mcp.derive.run import Read, SavedRead, run_derived
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, together
-from analysis_mcp.digest.header import digest_cells, render_summary_digest
+from analysis_mcp.digest.header import digest_cells, render_summary_digest, stating_one_year
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
@@ -458,6 +458,7 @@ async def _run_on_runner(
         if sentence is not None
     ]
     labels = await _read_labels(cells)
+    answer = stating_one_year(answer, labels=labels)
     if labels.labels:
         with stating_caveats() as caveats, listing(lists):
             digest = render_summary_digest(answer, labels=labels, decided=True)
@@ -549,6 +550,7 @@ async def _run_on_versions(
         digest=unlabelled,
     )
     labels = await _read_labels(answer.cells)
+    answer = answer.stating_one_year(labels)
     with stating_caveats() as caveats, listing(lists):
         digest, list_lines = answer.written(labels)
     if caveats:

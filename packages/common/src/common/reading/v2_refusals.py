@@ -165,6 +165,21 @@ _CAUSES: Mapping[str, _Cause] = {
             edit="Join two different variables.",
         )
     ),
+    # Each names the member, which dfo-apis alone can say.
+    "left_out_member_absent": _Cause(
+        calculation=Words(
+            edit="Pass a frame with a row for each member left out, or drop leave_out from the call."
+        )
+    ),
+    "left_out_group_without_members": _Cause(
+        calculation=Words(edit="Name each member of the group in leave_out.")
+    ),
+    "left_out_member_held": _Cause(
+        calculation=Words(
+            edit="Filter the frame to rows that do not include one another, then pass that "
+            "result's frame_ref."
+        )
+    ),
     "mixed_time_grain": _Cause(
         calculation=Words(
             reason="The frame has periods of different lengths, such as years and months.",

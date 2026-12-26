@@ -284,8 +284,9 @@ class PlanProposed(WireModel):
     # re-offered after a switch that did not apply.
     summary: str | None = None
     switch_failed: PlanSwitchFailed | None = None
-    # The plan's decisions that qualify the answer, one
-    # reader sentence each, which `plan.approved` carries once it is approved.
+    # The parts of the question the plan leaves out, with why, then the plan's
+    # decisions that qualify the answer, one reader sentence each, which
+    # `plan.approved` carries once it is approved.
     caveats: list[str] = []
     # True on a plan card that starts a new plan after an earlier plan in the
     # same turn (a second `plan` call). Left out of a dump while unset or false,
@@ -356,9 +357,9 @@ class PlanApproved(WireModel):
     """The plan the user approved. Emitted once, on the approve answer to
     POST /api/studio/interrupt, before the first frame of the resumed run
     (delta 22). The client attaches it to the message that stream
-    produces. `caveats` are the plan's decisions that qualify the answer,
-    such as a share whose two sides count different providers, each one
-    sentence for a reader, as the approved card stated them (delta 23)."""
+    produces. `caveats` are the parts of the question the plan leaves out and the plan's
+    decisions that qualify the answer, such as a share whose two sides count different
+    providers, each one sentence for a reader, as the approved card stated them (delta 23)."""
 
     event: Literal["plan.approved"]
     seq: int = Field(ge=0)

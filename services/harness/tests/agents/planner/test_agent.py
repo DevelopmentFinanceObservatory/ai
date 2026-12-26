@@ -219,6 +219,7 @@ from harness.plan.state.plan_slots import (
     MINTED_WINDOWS_SLOT,
     MINTED_WINDOWS_STATE_KEY,
     OPTIONAL_DECLINES_SLOT,
+    OWED_ASKS_SLOT,
     PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
     PIN_VERDICTS_SLOT,
@@ -233,6 +234,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     FullHistory,
     MintedWindow,
+    OwedAsk,
     PinSource,
     RefusedSpec,
     WindowedPin,
@@ -277,6 +279,8 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
+    MemberIn,
     Period,
     PeriodThreshold,
     RankAmong,
@@ -3346,6 +3350,7 @@ def _hold_window(ctx: _FakeToolContext, wanted: WindowWanted, copy: WindowedPin 
         origin=wanted.spec_id,
         window=wanted.window,
         party_totals=wanted.party_totals,
+        open_roles=wanted.open_roles,
         windowed=copy,
         reason=None if copy is not None else "route 5 refused the window",
     )
@@ -3672,6 +3677,194 @@ def test_a_refused_copy_without_party_totals_refuses_the_plan_where_a_step_colla
                 "reason": "route 5 refused the window",
             }
         ]
+    finally:
+        current_recorded_identity.reset(token)
+
+
+_USA = LeftOut(name="United States", role="donor")
+
+
+def _reads_each_donor(reader: str, read: DatasetRequirement) -> EvidenceRequirement:
+    """A step over `read` that needs a row per donor: it ranks them, takes each one's share
+    of the total `all`, computes each one's change, or matches them to another read's."""
+    cited: dict[str, Any] = {"id": "each", "decision_ids": ["measure"]}
+    start, end = read.period.start, read.period.end
+    match reader:
+        case "ranks":
+            return RankRequirement(
+                **cited,
+                input_id=read.id,
+                direction=RankDirection.HIGHEST_FIRST,
+                among=RankAmong.POPULATION,
+                axis="donor",
+                reduction=Reduction.MEAN,
+                window_start=end,
+                window_end=end,
+            )
+        case "shares":
+            return ShareOfRequirement(
+                id="each",
+                decision_ids=["measure", "scope"],
+                numerator=RequirementSide(input_id=read.id),
+                denominator=RequirementSide(input_id="all"),
+                axis="donor",
+                denominator_scope=DenominatorScope.POOLED,
+            )
+        case "changes":
+            return GrowthRequirement(**cited, input_id=read.id, window_start=start, window_end=end)
+        case _:
+            return JoinRequirement(**cited, left_id=read.id, right_id="everyone")
+
+
+@pytest.mark.parametrize(
+    ("reader", "stated", "answer"),
+    [
+        ("leaves out", {}, "opened"),
+        ("keeps", {}, "opened"),
+        ("leaves out", {}, "closed"),
+        ("leaves out", {}, "refused"),
+        ("leaves out", {"open_roles": ["provider"]}, None),
+        ("totals", {}, None),
+        ("ranks", {}, "opened"),
+        ("ranks", {}, "refused"),
+        ("groups", {}, "opened"),
+        ("shares", {}, "asked"),
+        ("changes", {}, "asked"),
+        ("joins", {}, "asked"),
+        ("lists", {}, "opened"),
+        ("lists", {}, "refused"),
+        ("lists", {"open_roles": ["provider"]}, None),
+        ("leaves out unsummed", {}, None),
+        ("lists unsummed", {}, None),
+    ],
+    ids=[
+        "left-out",
+        "kept",
+        "copy-not-open",
+        "copy-refused",
+        "open-already",
+        "nobody-left-out",
+        "ranked",
+        "ranked-copy-refused",
+        "grouped",
+        "shared",
+        "changed",
+        "joined",
+        "listed",
+        "listed-copy-refused",
+        "listed-open-already",
+        "rows-as-listed",
+        "listed-as-rows",
+    ],
+)
+def test_a_pin_opens_the_side_a_step_reads_member_by_member(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    derived_requirement: DerivedRequirementFactory,
+    reader: str,
+    stated: dict[str, Any],
+    answer: str | None,
+) -> None:
+    """A dataset whose definition states no provider sums its providers away, so a read of
+    every donor that a step leaves one out of, keeps one of, needs a row per donor of, or
+    lists as the answer is pinned to route 5's copy opening that side, and a read of the
+    same dataset with everyone in it is pinned to the same copy. With no such copy the plan
+    is refused. A read whose variables are not summed lists every donor already, so it keeps
+    its pin."""
+    identity: dict[str, Any] = identity_v2.made(
+        roles={"recipient": ["country/KEN"]}, window=_FLOWS_V2_WINDOW, **stated
+    )
+    recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
+    token = current_recorded_identity.set(recorded.get)
+    try:
+        tools = planner_tools(mints_windows=False)
+        ctx = _FakeToolContext()
+        decisions = [pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)]
+        if reader == "shares":
+            decisions.append(
+                pinning_decision(
+                    _FLOWS_V2_SPEC,
+                    slot="scope",
+                    options=["pooled", "per_axis"],
+                    chosen="pooled",
+                    fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED),
+                )
+            )
+        read = requirement(
+            source_spec_id=_FLOWS_V2_SPEC,
+            measure="ODA",
+            entities=[Entity(name="Kenya", role="recipient")],
+            across=("donor",),
+            stat_vars=(
+                StatVarReading.SEPARATE if reader.endswith("unsummed") else StatVarReading.SUM
+            ),
+        )
+        everyone = read.model_copy(update={"id": "everyone"})
+        steps: list[EvidenceRequirement] = [read, everyone]
+        steps.append(derived_requirement(id="all", input_id="everyone"))
+        if reader == "keeps":
+            steps.append(
+                FilterRequirement(
+                    id="kept",
+                    decision_ids=["measure"],
+                    input_id=read.id,
+                    predicates=(MemberIn(members=(_USA,)),),
+                )
+            )
+        elif reader in ("ranks", "shares", "changes", "joins"):
+            steps.append(_reads_each_donor(reader, read))
+        elif reader == "groups":
+            by_donor = (GroupBy.ENTITY, GroupBy.PERIOD)
+            steps.append(derived_requirement(group_by=by_donor, by="donor"))
+        elif not reader.startswith("lists"):
+            without = (_USA,) if reader.startswith("leaves out") else ()
+            steps.append(derived_requirement(without=without))
+
+        def propose() -> dict[str, object]:
+            return call_planner_tool(
+                tools["propose_plan"],
+                question="q",
+                answer_mode=(
+                    AnswerMode.SERIES if reader.startswith("lists") else AnswerMode.COMPUTED
+                ),
+                decisions=drafts(decisions),
+                evidence_requirements=list(steps),
+                tool_context=ctx,
+            )
+
+        def pins() -> set[str | None]:
+            plan = load_plan(ctx.state)
+            assert plan is not None
+            return {
+                r.source_spec_id
+                for r in plan.evidence_requirements
+                if isinstance(r, DatasetRequirement)
+            }
+
+        first = propose()
+        if answer is None:
+            assert first["outcome"] == Outcome.OK.value, first
+            assert pins() == {_FLOWS_V2_SPEC}
+            return
+        (wanted,) = _windows_wanted(first)
+        assert (wanted.window, wanted.open_roles) == (_FLOWS_V2_WINDOW, ("provider",))
+        if answer == "asked":
+            return
+        opened = {"open_roles": ["provider"]} if answer == "opened" else {}
+        copy = WindowedPin(
+            spec_id=_FLOWS_V2_COPY,
+            identity={**identity, **opened},
+            windowed_from=_FLOWS_V2_SPEC,
+            block={"spec_id": _FLOWS_V2_COPY},
+        )
+        _hold_window(ctx, wanted, None if answer == "refused" else copy)
+        result = propose()
+        if answer == "opened":
+            assert result["outcome"] == Outcome.OK.value, result
+            assert pins() == {_FLOWS_V2_COPY}
+            return
+        assert result["code"] == ProblemCode.SIDE_NOT_OPENED.value, result
+        assert {one["spec_id"] for one in result["detail"]["closed"]} == {_FLOWS_V2_SPEC}
     finally:
         current_recorded_identity.reset(token)
 
@@ -4931,7 +5124,10 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": TOTAL,
@@ -5827,7 +6023,10 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": None,
@@ -15768,7 +15967,8 @@ def test_a_calculation_over_a_join_answers_unsupported(
 
     assert result["outcome"] == Outcome.UNSUPPORTED.value
     assert result["code"] == ProblemCode.OPERATION_UNSUPPORTED.value
-    assert result["detail"] == {"operation": UnsupportedOperation.CALCULATION_OVER_COMBINED.value}
+    assert result["detail"]["operation"] == UnsupportedOperation.CALCULATION_OVER_COMBINED.value
+    assert result["detail"]["requirement_ids"] == ["total"]
     assert PLAN_STATE_KEY not in ctx.state
 
 
@@ -15868,6 +16068,32 @@ def test_a_translate_unsupported_answer_has_to_be_declined_too(
     else:
         assert result["code"] == ProblemCode.DECLINE_MISSING.value
         assert result["detail"] == {"operations": [operation.value]}
+
+
+@pytest.mark.parametrize(
+    ("earlier", "whole"),
+    [(None, False), ("by-ask", False), ("stored-operation", True)],
+)
+def test_an_operation_is_owed_ask_by_ask_only_where_each_refusal_named_one(
+    earlier: str | None, whole: bool
+) -> None:
+    """A session stored before the asks were kept holds the operation alone, which the plan
+    as a whole owes, whatever a later refusal names; a refusal naming no ask does the same."""
+    operation = UnsupportedOperation.CALCULATION_OVER_COMBINED
+    owed = OwedAsk(operation, "the share", ("share_of", "", "growth:absolute"))
+    state: dict[str, Any] = {}
+    if earlier == "by-ask":
+        record_unsupported(state, operation, [owed])
+    elif earlier is not None:
+        state["planner:unsupported"] = [operation.value]
+
+    record_unsupported(state, operation, [owed])
+
+    state = json.loads(json.dumps(state))
+    assert UNSUPPORTED_SLOT.read(state) == {operation}
+    assert OWED_ASKS_SLOT.read(state) == (() if whole else (owed,))
+    record_unsupported(state, operation)
+    assert OWED_ASKS_SLOT.read(state) == ()
 
 
 def _drafted_arguments(decision: DecisionFactory, requirements: RequirementPair) -> dict[str, Any]:

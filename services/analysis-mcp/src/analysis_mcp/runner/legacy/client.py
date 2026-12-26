@@ -11,7 +11,9 @@ answer, or the `ToolRefusal` its reply maps to:
   summed over its StatVars (`stat_vars_summed`) and each warning the runner
   raised for the whole answer (`warnings`, `result.AnalysisWarning`), whichever
   step of the tree it holds for. A warning code this service does not name is
-  kept as stated. From the anchor route it is `AnchorAnswer`.
+  kept as stated. The members behind a change with a figure in one of its two years
+  (`one_year_members`) come with it, and a runner that states none reads as one with
+  no such member. From the anchor route it is `AnchorAnswer`.
 - 202 is a root dataset still building, `ToolRefusal.analysis_pending` with the
   runner's `retry_after_s`.
 - A problem document keeps the runner's `code`, `detail`, `fix` and
@@ -137,6 +139,7 @@ from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.runner.derived import DerivedUnread, runner_holder
 from analysis_mcp.runner.legacy.derived import read_derived_manifest
 from analysis_mcp.summary.checks import RecomputedInput, ResolvedPeriod, Rolling, VerbSummary
+from analysis_mcp.summary.one_year import OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed
 
 logger = logging.getLogger(__name__)
@@ -203,10 +206,14 @@ _PAIRED_NO_KEY_CODES = frozenset(
 )
 _RESPONSE_INVALID = "response_invalid"
 
-# An answer's `stat_vars_summed`, one entry per dataset version read summed.
-_STAT_VARS_SUMMED: TypeAdapter[tuple[StatVarsSummed, ...]] = TypeAdapter(tuple[StatVarsSummed, ...])
-# An answer's `warnings`, each raised for the whole answer.
-_WARNINGS: TypeAdapter[tuple[AnalysisWarning, ...]] = TypeAdapter(tuple[AnalysisWarning, ...])
+# What an answer states beside its summary, each member with the `VerbSummary` field that
+# holds it: `stat_vars_summed`, one entry per dataset version read summed; `warnings`,
+# each raised for the whole answer; and `one_year_members`, one per change and pooled role.
+_BESIDE_SUMMARY: Mapping[str, tuple[str, TypeAdapter[Any]]] = {
+    "stat_vars_summed": ("stat_vars_summed", TypeAdapter(tuple[StatVarsSummed, ...])),
+    "warnings": ("answer_warnings", TypeAdapter(tuple[AnalysisWarning, ...])),
+    "one_year_members": ("one_year_members", TypeAdapter(tuple[OneYearMembers, ...])),
+}
 # An answer's `resolved_periods`, one entry per relative period of the recipe.
 _RESOLVED_PERIODS: TypeAdapter[tuple[ResolvedPeriod, ...]] = TypeAdapter(
     Annotated[tuple[ResolvedPeriod, ...], Field(min_length=1)]
@@ -780,17 +787,14 @@ def _ready_summary(
     except (ValidationError, KeyError) as exc:
         logger.warning("analysis runner summary unreadable: %s", _unread_summary(exc))
         return _unusable(f"the analysis summary does not fit this service: {_unread_summary(exc)}")
-    try:
-        summed = _STAT_VARS_SUMMED.validate_python(body.get("stat_vars_summed") or ())
-    except ValidationError as exc:
-        logger.warning("analysis runner stat_vars_summed unreadable: %s", exc)
-        return _unusable("the analysis answer's stat_vars_summed do not fit this service")
-    try:
-        warnings = _WARNINGS.validate_python(body.get("warnings") or ())
-    except ValidationError as exc:
-        logger.warning("analysis runner warnings unreadable: %s", exc)
-        return _unusable("the analysis answer's warnings do not fit this service")
-    return summary.model_copy(update={"stat_vars_summed": summed, "answer_warnings": warnings})
+    beside: dict[str, Any] = {}
+    for member, (held, adapter) in _BESIDE_SUMMARY.items():
+        try:
+            beside[held] = adapter.validate_python(body.get(member) or ())
+        except ValidationError as exc:
+            logger.warning("analysis runner %s unreadable: %s", member, exc)
+            return _unusable(f"the analysis answer's {member} do not fit this service")
+    return summary.model_copy(update=beside)
 
 
 async def replay_derived(ref: FrameRef) -> FrameRef | ToolRefusal:

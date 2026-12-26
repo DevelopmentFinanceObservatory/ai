@@ -1,7 +1,7 @@
 """Compute the verb summaries `test_bounded_summaries.py` renders, with dfo-apis' engine.
 
 Runs in a dfo-apis checkout, from its root. Each case builds its frames, admits
-them, and runs one op-spec through `dfo_analysis_engine.run.calls.call_verb`, the call
+them, and runs one op-spec through `dfo_analysis_engine.run.checked_calls.call_verb`, the call
 dfo-apis' analysis runner makes; the case's summary is that call's summary stated whole
 (`full_summary`), the form a dfo-apis from before bounded summaries served. Every case holds
 more than `LIST_CAP` entries in each list its verb's digest caps, so a summary

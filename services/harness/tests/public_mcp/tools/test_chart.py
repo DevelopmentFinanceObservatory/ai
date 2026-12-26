@@ -40,6 +40,7 @@ from analysis_mcp.runner.derived import (
     runner_holder,
 )
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -97,6 +98,7 @@ from harness.cards.charts.binding import (
     frame_latest_shared_period,
     window_periods,
 )
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -109,6 +111,7 @@ from harness.cards.charts.facts import (
 )
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, PlacementQuery
 from harness.cards.frames.legacy.derived import DerivedFile
+from harness.cards.frames.ranking import PlanRanking
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -502,7 +505,7 @@ async def test_a_trend_over_its_cap_draws_the_largest_at_the_period_most_hold(
     ("title", "written"),
     [
         ("Change in aid", "Change in aid ({cut})"),
-        ("Change in aid" * 9, "Change in aid" * 5 + "Chang ({cut})"),
+        ("Change in aid" * 9, "Change in aid" * 4 + "Change in ({cut})"),
         (None, "Providers ({cut})"),
     ],
     ids=["titled", "long", "untitled"],
@@ -965,15 +968,22 @@ _MEMBERS = [f"country/C{n:02d}" for n in range(30)]
 
 
 def _serve_derived(
-    monkeypatch: pytest.MonkeyPatch, dimension: str, members: list[str], stat_var: str
+    monkeypatch: pytest.MonkeyPatch,
+    dimension: str,
+    members: list[str],
+    stat_var: str,
+    *,
+    kinds: bool = False,
 ) -> None:
     """Serve every derived frame's file as dfo-apis' analysis runner would, holding
     each of `members` of `dimension` from 2015 to 2022, its value its place in
-    `members`, so the chart's rows are counted."""
+    `members`, so the chart's rows are counted. With `kinds` each row holds its member's
+    kind."""
     rows = [
         {
             "stat_var": stat_var,
             dimension: member,
+            **({f"{dimension}_party_kind": "party"} if kinds else {}),
             "time_period": str(year),
             "value": float(number + 1),
             "unit": "USDollar",
@@ -1900,6 +1910,156 @@ def _pinned_late() -> dict[str, dict[str, float]]:
     values = _growing(_MEMBERS[:10], _years(2015, 2022))
     values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
     return values
+
+
+@pytest.mark.parametrize("count", [30, 5], ids=["over-the-cap", "under-the-cap"])
+@pytest.mark.parametrize("ranking", ["ascending", "descending", None])
+async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
+    monkeypatch: pytest.MonkeyPatch, ranking: Any, count: int
+) -> None:
+    """A ranked bar names no order, so it keeps and orders the donors its frame's plan
+    ranks, lowest first for one that ranks the lowest first, and draws the largest first
+    with no ranking. Studio's change of its type keeps those donors in that order,
+    whichever order DFO stored on the card. An order the user picks wins, a later change
+    of type keeps it, and a card naming no donors is cut to the ones it puts first, which
+    its title then states. A user who removes the order gets none, kept by a later change
+    of type. A chart whose ranking cannot be read for now is refused, to be drawn again,
+    and one whose frame's definition is gone is drawn largest first."""
+    ref = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
+    members = _MEMBERS[:count]
+    _serve_derived(monkeypatch, "financingProvider", members, ODA, kinds=True)
+
+    async def held(_: FrameRef) -> PlanRanking | None:
+        return ranking and PlanRanking(
+            column="provider", direction=ranking, ranked_column="provider"
+        )
+
+    monkeypatch.setattr(frame_rows, "plan_ranking", held)
+    raw = json.loads(_view(members, coverage=["2015", "2022"]).content[0].text)
+    kind = {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1}
+    raw["dimensions"].append(kind)
+    view = ToolResult(content=[TextContent(type="text", text=json.dumps(raw))])
+    view.structured_content = raw
+    executor = _Answers(describe_frame=[view], write_component=[_WROTE])
+
+    result = await run_chart({"frame_ref": ref, "recipe": "ranked_bar"}, executor)
+
+    assert result.ok, result.text
+    drawn = _write_of(executor)["intent"]
+    lowest_first = ranking == "ascending"
+    cap = CAPS["ranked_bar"]
+    kept = members[:cap] if lowest_first else members[-cap:]
+    first = ranking or "descending"
+    assert sorted(drawn["select"]["financingProvider"]) == kept
+    assert drawn["order"]["direction"] == first
+    if count > cap:
+        assert f"the {cap} {'smallest' if lowest_first else 'largest'} of the 30" in result.text
+
+    async def edited(
+        stored: dict[str, Any], change: dict[str, Any], record: CardRecord
+    ) -> tuple[dict[str, Any], CardRecord]:
+        retyped = "type" in change
+        draft = {**stored, **change} if retyped else change
+        studio = await decide.decided_edit(
+            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+            component_id="cmp_1",
+            stored=stored,
+            edit=decide.drafted_edit(
+                stored,
+                patch=None if retyped else draft,
+                recreate=draft if retyped else None,
+                record=record,
+            ),
+            drafted=draft,
+            recreate=retyped,
+            viewed={"outcome": "ok", "view": raw},
+            write_deadline_s=60.0,
+            record=record,
+        )
+        assert isinstance(studio, decide.EditDecided), studio
+        return studio.written, studio.record
+
+    for stored_direction in ("ascending", "descending") if ranking else ("descending",):
+        stored = {**drawn, "order": {"by": "value", "direction": stored_direction}}
+        table, record = await edited(stored, {"type": "table"}, NO_RECORD)
+        assert sorted(table["select"]["financingProvider"]) == kept
+        assert (table["order"]["direction"], record) == (first, NO_RECORD)
+
+    other = "descending" if lowest_first else "ascending"
+    pick = {"order": {"by": "value", "direction": other}}
+    picked, record = await edited(drawn, pick, NO_RECORD)
+    assert (picked["order"]["direction"], record.chosen_order) == (other, other)
+    named = {key: value for key, value in drawn["select"].items() if key != "financingProvider"}
+    recut, _ = await edited(drawn, {"type": "table", "select": named, **pick}, NO_RECORD)
+    ends = members[-cap:] if lowest_first else members[:cap]
+    if count > cap:
+        assert sorted(recut["select"]["financingProvider"]) == ends
+    assert recut["order"]["direction"] == other
+    for change in ({"type": "table"}, {"window": {"start": "2018", "end": "2020"}}):
+        later, record = await edited(picked, change, record)
+        assert sorted(later["select"]["financingProvider"]) == kept
+        assert (later["order"]["direction"], record.chosen_order) == (other, other)
+
+    if count > cap:
+        was, now = ("smallest", "largest") if lowest_first else ("largest", "smallest")
+        user = "Aid by donor (24 largest of 53 in 2024)"
+        title = CutTitle(
+            subject=user, cut=Cut(drawn=cap, ranking=Ranking(was), holding=30, period="2022")
+        )
+        kept_title = CardRecord.from_json(CardRecord(title=title).as_json())
+        titled = {**drawn, "title": title.text}
+        recuts = {"type": "bar_chart", "select": named, **pick}
+        fewer = {"select": {**drawn["select"], "financingProvider": members[:2]}}
+        now_cut = f"({cap} {now} of 30 in 2022)"
+        retitled, record = await edited(titled, recuts, kept_title)
+        assert retitled["title"] == f"{user} {now_cut}"
+        assert record.title is not None and record.title.text == retitled["title"]
+        tabled, record = await edited(
+            titled, {**recuts, "type": "table", "window": None}, kept_title
+        )
+        assert tabled["title"] == f"{user}, 2015 to 2022 {now_cut}"
+        # The bar it is changed back to leaves out the years the table states.
+        named_again = {**recuts, "order": drawn["order"]}
+        barred, _ = await edited(tabled, named_again, record)
+        assert barred["title"] == f"{user} ({cap} {was} of 30 in 2022)"
+        uncut, record = await edited(titled, fewer, kept_title)
+        assert (uncut["title"], record.title) == (user, None)
+
+        # A card with no record states the cut its own members and period make, or its
+        # title is its user's, which gains the new cut.
+        old = {**drawn, "title": f"Aid by donor ({cap} largest of 30 in 2022)"}
+        retitled, record = await edited(old, recuts, NO_RECORD)
+        assert retitled["title"] == f"Aid by donor {now_cut}"
+        assert record.title is not None and record.title.subject == "Aid by donor"
+        for change, stated in ((recuts, f"{user} {now_cut}"), (fewer, user)):
+            unstated, record = await edited({**drawn, "title": user}, change, NO_RECORD)
+            assert unstated["title"] == stated
+            assert (record.title is not None) == (change is recuts)
+
+    plain, record = await edited(drawn, {"order": None}, NO_RECORD)
+    assert CardRecord.from_json(record.as_json()).chosen_order == "unordered"
+    if ranking or count <= cap:
+        assert "order" not in plain
+    later, record = await edited(plain, {"type": "table"}, record)
+    assert ("order" in later, record.chosen_order) == ("order" in plain, "unordered")
+
+    async def gone(_: FrameRef) -> Any:
+        raise LiveApisError(status=410, code="dataset_gone", detail="gone", retryable=False)
+
+    monkeypatch.setattr(frame_rows, "plan_ranking", gone)
+    unranked = _Answers(describe_frame=[view], write_component=[_WROTE])
+    result = await run_chart({"frame_ref": ref, "recipe": "ranked_bar"}, unranked)
+    assert result.ok, result.text
+    assert _write_of(unranked)["intent"]["order"]["direction"] == "descending"
+
+    async def unheld(_: FrameRef) -> Any:
+        raise LiveApisError(status=503, code="upstream_error", detail="busy", retryable=True)
+
+    monkeypatch.setattr(frame_rows, "plan_ranking", unheld)
+    unread = await run_chart(
+        {"frame_ref": ref, "recipe": "ranked_bar"}, _Answers(describe_frame=[view])
+    )
+    assert (unread.refusal or {})["code"] == "service_unavailable"
 
 
 @pytest.mark.parametrize(
@@ -4491,6 +4651,14 @@ _TWO_DIMENSIONS = words.FrameView.parse(
             "retry_after_delay",
             {},
             id="rows-unread",
+        ),
+        pytest.param(
+            "ranking_unread",
+            {"code": "transient_unavailable", "retry_mode": "retry_after_delay", "message": "x"},
+            "service_unavailable",
+            "retry_after_delay",
+            {},
+            id="ranking-unread",
         ),
         pytest.param(
             "reads_exhausted",

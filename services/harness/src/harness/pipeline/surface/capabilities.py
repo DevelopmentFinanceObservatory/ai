@@ -142,7 +142,7 @@ _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 # The nine analysis verbs declare one output schema (`analysis_mcp.summary.result.VERB_OUTPUT_SCHEMA`),
 # so they share this one pin.
-_VERB_RESULT_HASH = "103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40"
+_VERB_RESULT_HASH = "9df9ac6f1d48818d0fa8afe4d0b959edfb0d4a760caf4384e5932d156accc73c"
 
 # A verb's call waits while dfo-apis builds its result. The bound sits above
 # analysis-mcp's `Settings.analysis_runner_timeout_s` (130 s), the labels and the store
@@ -225,7 +225,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN,),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="aa9b6a3fc69d67d413fdf6ad88d55976dfe6f04f3b6794d0e6bfba31413a105f",
+        input_schema_hash="aebe66533dd9e04e1a36f0d7d3455ffda725d9f48d9067753ea53e2fa0499564",
         output_schema_hash=_VERB_RESULT_HASH,
         call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),

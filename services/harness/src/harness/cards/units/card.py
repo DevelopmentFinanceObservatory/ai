@@ -29,7 +29,7 @@ A card on a derived frame can change its years and places when the frame is
 one sum of one retrieval by year: its lineage is that one retrieval, and the
 recipe dfo-apis' analysis runner stored with the frame is one `aggregate` node
 with `aggregation` `sum` over that retrieval's frame, no rolling anchor, the
-period among its `group_by` columns, and no parameter outside the four the
+period among its `group_by` columns, and no parameter outside those the
 verb takes (`summed_frame`, read when the card is drawn by
 `read_summed_frame`). Recognition reads only that lineage and recipe. A change
 fetches the retrieval over the new scope, calls `aggregate` again with the
@@ -39,7 +39,8 @@ frame column the sum keeps (`group_by`) changes as a plain card's does. A
 role whose column the sum adds up changes only while the card shows one place
 for it, one place at a time, so the sum still runs over that one place; with
 several places shown it offers no change, since other places would give
-another sum under the same title. Every other derived frame offers no change.
+another sum under the same title. A role the sum leaves a member out of offers
+none either, since the place picked could be the one left out. Every other derived frame offers no change.
 
 `UnitCard` is what the conversation keeps with such a card, under
 `CARD_UNIT_KEY` on its stored entry: the spec_id whose Search block it reads, those
@@ -63,6 +64,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.opspec.models import tool_arguments
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.errors import ApisCallError
 from common.apis.frame_reference import certified_saved_frame, read_saved_frame
@@ -97,7 +99,9 @@ logger = logging.getLogger(__name__)
 # The parameters `aggregate` takes besides its frame
 # (`analysis_mcp.opspec.models.AggregateOpSpec`). A recorded step naming another is
 # one this module cannot call again as recorded.
-_AGGREGATE_PARAMETERS = frozenset({"aggregation", "group_by", "unit", "allow_sparse_breakdowns"})
+_AGGREGATE_PARAMETERS = frozenset(
+    {"aggregation", "group_by", "unit", "allow_sparse_breakdowns", "leave_out"}
+)
 
 # The members of a root's recorded mint scope a change's `get_data` scope
 # states again (`data_mcp.get_data.models.GetDataScope`).
@@ -115,7 +119,9 @@ class SummedFrame:
     frame minted with extra columns, `root`, the served pair and the frame
     key the card's lineage holds the retrieval under all differ. Only the
     served pair names the retrieval on both sides, and only it can be
-    described (`ProvenanceInput.served_ref`)."""
+    described (`ProvenanceInput.served_ref`). `parameters` are the arguments the
+    tool takes (`analysis_mcp.opspec.models.tool_arguments`), without what
+    dfo-apis filled in on the recorded ones."""
 
     frame: tuple[str, str]
     root: tuple[str, str]
@@ -126,6 +132,11 @@ class SummedFrame:
     def group_by(self) -> tuple[str, ...]:
         """The frame columns the sum keeps apart."""
         return tuple(self.parameters.get("group_by") or ())
+
+    @property
+    def left_out_columns(self) -> frozenset[str]:
+        """The frame columns the sum leaves a member out of."""
+        return frozenset(one["column"] for one in self.parameters.get("leave_out") or ())
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -203,7 +214,9 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
         return None
     if not isinstance(scope, Mapping) or set(scope) - _ROOT_SCOPE_MEMBERS:
         return None
-    return SummedFrame(frame=frame, root=pair, served=served, parameters=dict(parameters))
+    return SummedFrame(
+        frame=frame, root=pair, served=served, parameters=tool_arguments("aggregate", parameters)
+    )
 
 
 async def read_summed_frame(lineage: CardLineage | None) -> SummedFrame | None:
@@ -312,6 +325,11 @@ class UnitCard:
     retrieval (`SummedFrame`), `None` for a card on the retrieval's own
     frame.
 
+    `left_out` is who the sum leaves out, as the card's title says it
+    (`harness.tools.charts.left_out_cards`), which a title built again states.
+    A card on a sum that leaves someone out and holds no such words offers no
+    change (`card_changes`).
+
     `facets_unread` marks a card whose fact summary listed only some of its
     series when it was drawn, so the facets it was counted in are not known
     (`drawn_facets`). A card on the retrieval's own frame then offers no
@@ -334,6 +352,7 @@ class UnitCard:
     most: dict[str, int] | None = None
     nouns: dict[str, dict[str, str]] | None = None
     total: SummedFrame | None = None
+    left_out: str | None = None
     facets_unread: bool = False
 
     def as_json(self) -> dict[str, Any]:
@@ -362,6 +381,8 @@ class UnitCard:
             stored["most"] = dict(self.most)
         if self.nouns:
             stored["nouns"] = {role: dict(forms) for role, forms in self.nouns.items()}
+        if self.left_out:
+            stored["left_out"] = self.left_out
         if self.facets_unread:
             stored["facets_unread"] = True
         if self.total is not None:
@@ -417,6 +438,7 @@ class UnitCard:
             else None,
             nouns=_read_nouns(stored.get("nouns")),
             total=total,
+            left_out=stored["left_out"] if isinstance(stored.get("left_out"), str) else None,
             facets_unread=stored.get("facets_unread") is True,
         )
 

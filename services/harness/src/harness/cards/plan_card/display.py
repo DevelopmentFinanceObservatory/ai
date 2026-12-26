@@ -70,6 +70,7 @@ from harness.cards.plan_card.steps import (
     source,
     stepped,
     with_result,
+    without_words,
 )
 from harness.cards.plan_card.titles import (
     CHOICE_NAMES,
@@ -102,7 +103,14 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.terms.records import EntityIn, EvidenceIssueCode, Period, PeriodIn, PlaceLevel
+from harness.plan.terms.records import (
+    EntityIn,
+    EvidenceIssueCode,
+    MemberIn,
+    Period,
+    PeriodIn,
+    PlaceLevel,
+)
 from harness.plan.terms.workflow import SelectedSource
 
 # The plan card's title when no ask of the user's titles it (`card_title`).
@@ -603,7 +611,8 @@ def _concept_of(requirement: EvidenceRequirement, plan: Plan, concepts: Mapping[
         )
         return f"{left} {_JOINERS[type(requirement)]} {right}"
     (input_id,) = inputs_of(requirement)
-    return _concept_of(plan.requirement(input_id), plan, concepts)
+    concept = _concept_of(plan.requirement(input_id), plan, concepts)
+    return f"{concept}{without_words(requirement)}"
 
 
 def _card_label(
@@ -628,7 +637,8 @@ def _card_label(
         case DatasetRequirement():
             label = f"Fetch {_fetched(requirement, plan, concepts)}"
         case AggregateRequirement():
-            label = f"{reduced_name(requirement.reduction, of(requirement.input_id))}{by}"
+            summed = reduced_name(requirement.reduction, of(requirement.input_id))
+            label = f"{summed}{without_words(requirement)}{by}"
         case GrowthRequirement():
             label = (
                 f"Growth in {of(requirement.input_id)}, {requirement.window_start}-"
@@ -674,7 +684,7 @@ def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
         {
             name
             for predicate in requirement.predicates
-            if isinstance(predicate, EntityIn)
+            if isinstance(predicate, EntityIn | MemberIn)
             for name in predicate.names
         }
     )

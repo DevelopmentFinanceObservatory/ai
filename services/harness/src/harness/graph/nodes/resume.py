@@ -60,7 +60,7 @@ from typing import Any
 from harness.agents.host.events import GraphEvent
 from harness.agents.planner.translate.asked_prices import share_prices
 from harness.cards.plan_card.display import change_inputs
-from harness.cards.plan_card.populations import share_wholes
+from harness.cards.plan_card.populations import left_out_clauses, share_wholes
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -240,8 +240,10 @@ def run_resumer(
         standing = run_hand_back(finished)
         if finished.status is not RunStatus.COMPLETED or not isinstance(outcome, Accepted):
             return standing, None
-        await link_accepted_run(surface, outcome, workflow=submission.workflow, ledger=run_ledger)
         plan = await stored_run_plan(run_ledger, run_id=run.run_id, revision=submission.revision)
+        await link_accepted_run(
+            surface, outcome, workflow=submission.workflow, ledger=run_ledger, plan=plan
+        )
         # The turn that ran the plan left no word of prices that changed, so they are compared
         # with the money shown last.
         money = plan_money(ctx.state, plan, ()) if plan is not None else []
@@ -259,6 +261,7 @@ def run_resumer(
         )
         tools = {record.step_id: record.tool.name for record in outcome.steps}
         wholes = share_wholes(plan) if plan is not None else {}
+        left_out = left_out_clauses(plan) if plan is not None else {}
         changes = change_inputs(plan) if plan is not None else {}
         read = True
         for step_id, frame in answer_frames(outcome).items():
@@ -268,6 +271,7 @@ def run_resumer(
                     tool=tools[step_id],
                     store_ref=frame.store.model_dump(),
                     whole=wholes.get(step_id),
+                    left_out=left_out.get(step_id),
                     step_id=step_id,
                     change_of=changes.get(step_id),
                 )

@@ -171,6 +171,23 @@
    "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation, and where the read of an input left them out.",
    "x-periods_without_rows": "The periods in which the input lists only group totals for some or all of its series, so that the read of the input left no row of those series there. Present only where kind is total and there is such a period."
   },
+  "leave_out_notes": {
+   "severity": "info",
+   "params": [
+    "step",
+    "members"
+   ],
+   "optional-params": [
+    "members_without_figures",
+    "periods_without_figures",
+    "core_contributors"
+   ],
+   "x-step": "On a derived dataset, the as of an aggregate that leaves out the members its leave_out names, and has something to say of them. A sum with nothing to say of them has no such warning.",
+   "x-members": "Everyone the sum leaves out, as leave_out names them.",
+   "x-members_without_figures": "Those of members with no figures in the data read, in any period, so leaving them out takes nothing from the sum. It does not say that they gave or received nothing. A sum where this would be every one of members is refused.",
+   "x-periods_without_figures": "The periods the sum covers in which at least one of the members with figures has none, so leaving it out takes nothing from the sum there.",
+   "x-core_contributors": "Those of members, countries and groups that hold one, whose core contributions to multilateral organisations are still in the sum, in the figures of the multilaterals it adds. Stated only where the measure counts bilateral flows alone. Absent where none is known to be."
+  },
   "places_or_donors_overlap": {
    "severity": "warn",
    "optional-params": [
@@ -615,7 +632,10 @@
     "sum_of_no_key_matched",
     "series_counted_twice",
     "stock_added_over_years",
-    "share_part_outside"
+    "share_part_outside",
+    "left_out_member_absent",
+    "left_out_group_without_members",
+    "left_out_member_held"
    ]
   },
   "binding_invalid": {
@@ -1478,7 +1498,7 @@
      "datasets"
     ],
     "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. It may name a column bound to one code too, whose lines are then that code and the codes below it. A level above a bound code answers 422 rollup_not_summable, unless the definition binds the code at that level as well. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A quotient, share, difference or sum of two amounts of money needs one currency, the same prices, one base year and one deflator on both sides, and its build answers 422 derive_step_invalid with cause cross_frame_unit_mismatch where they differ or are not known, unless both sides are the same series in the same unit, or series that one publisher keeps in one currency at one base year, such as exports and GDP in the World Development Indicators. Amounts in local currency also need one place on both sides, so pair them by place, and no step puts those of several places into one figure or ranks them together, which answers cause unit_heterogeneous. A stored calculation is served as it was built, and these rules and the prices in unit_label apply from its next build. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. Where the full list of places is too large or cannot be read, its version holds the countries with data alone and says so in a coverage_below_scope warning. A definition of a flow that names its provider or its recipient and says nothing of the other holds the rows of every one, published group totals such as DAC countries among them. A derive reads those rows without the group totals, as from a definition that opens the party with party_totals left_out, and no step can name the party. That holds where the definition opens the other party with party_totals kept too, since party_totals speaks of the parties in open_roles alone. A step that does answers 422 derive_step_invalid, with a next that stores the input with the party opened, unless its definition names a variable, which opens no party. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and give a code column, such as crsPurpose, a line for each code by an aggregate step over the dataset, or by binding it to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank's period is one year (latest, the default, {\"latest\":-2} or 2020), {\"last\":3}, a span such as {\"from\":2015,\"to\":\"latest\"}, whose two bounds are both stated, or all. Over several years it ranks each line by one value, which operation makes of them, sum by default, mean, max or min. operation goes with a period of several years alone, and beside a period of one year, which latest is and a rank with no period reads, it answers 400 request_invalid at operation. With per_period true it ranks each of the years apart and takes no operation. Its limit is 1 to 1000 or all, and 10 by default. Its values are the amounts, and with output position, which takes per_period true and limit all, each line's position in its year. A rank with those two and no output answers 400 request_invalid at limit. partition_by names the columns to rank within, one or a list, and leaves out a key column of the input to rank. An aggregate gives one row for each year, and with period all one row for all years, a sum or a mean labelled with the years it covers and a max or a min with the year it comes from. Its by may then be an empty list, for one figure. An aggregate whose input is a definition may name in by, plain or at a level, a code column the definition leaves out, when every variable of its datasets has a code in that column and the codes do not overlap, as crsPurpose does. It may name a column bound to one code too, whose lines are then that code and the codes below it. A level above a bound code answers 422 rollup_not_summable, unless the definition binds the code at that level as well. Its lines add up to the total without the column, and a code nobody listed has a line of its own. Any other step that names such a column answers 422 derive_step_invalid, with the edit in its detail; it reads that aggregate instead. A line for a code is what was reported under that code alone, so 112 leaves out what stands under 11220. The latest year of the steps over such an aggregate is counted over its totals, without the column, since a code with no figure in a year has no amount, and so is that of the steps over a stored calculation that holds the aggregate. The steps over any other stored calculation, such as a filter or a rank, count their latest year over its own rows, so it can be another year than the same steps give in one derive. A quotient, share, difference or sum of two amounts of money needs one currency, the same prices, one base year and one deflator on both sides, and its build answers 422 derive_step_invalid with cause cross_frame_unit_mismatch where they differ or are not known, unless both sides are the same series in the same unit, or series that one publisher keeps in one currency at one base year, such as exports and GDP in the World Development Indicators. Amounts in local currency also need one place on both sides, so pair them by place, and no step puts those of several places into one figure or ranks them together, which answers cause unit_heterogeneous. A stored calculation is served as it was built, and these rules and the prices in unit_label apply from its next build. A definition with several statistical variables is read as their sum by every step but a filter, and one whose variables are of two measures, such as gross and net, answers 422 derive_step_invalid at the build, naming both. A filter on value keeps them apart, so a step over it that takes one variable refuses it. A step reads one code of a column whose codes overlap, such as dac2aAidType, from each dataset. A rank or an aggregate that makes one value of several years is served whatever the share of years its members have, and the version's date_coverage_partial warning states how many years it asks for and names the members with fewer. To aggregate some of the years, add a filter step on period before it. An aggregate that adds rows together and has a value in under half of the combinations of its members, and of its years where it keeps them apart, answers 422 derive_step_invalid with cause coverage_insufficient. Codes are not counted, since a member with nothing under a code is no gap. An aggregate adds rows together unless its input has one member of each column its by leaves out, and one year where it keeps no years. With allow_sparse true it is served at any share. An aggregate whose operation is sum takes leave_out, a list of up to 8 entries, each a column of its input and up to 100 values, and adds up without the members they name. A member goes with every member the data place inside it, so a party goes with its bodies, a code with the codes below it, and a group with its members as each version is built. The definition keeps the names, and a rebuild leaves out what its version did. A column the input lacks answers 422 derive_step_invalid at leave_out, and so does a code whose id the column's code list lacks, with cause left_out_member_absent. A build answers it with cause left_out_member_absent where a name has no row of its own in what the step adds up, left_out_group_without_members where it is a group whose members are not known, left_out_member_held where a row that stays may include its amounts, and stat_var_unresolved where no row is left. A rank is served at any share with or without allow_sparse. A combinations_missing warning states how many of the combinations have a value where such an aggregate, or a rank with per_period true, has under half. A filter compares period with a year, latest or {\"latest\":-4}, counted from the one latest period of the derive, which resolved_periods states. Members of a step that contradict one another answer 400 request_invalid at the member. The output of a growth, and of a rank or an aggregate that makes one value of several years, has one value a line for all of them, through any filter. A rank over it takes only period latest; any other answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over it answers it at the growth's input. Positions are no amounts, so a rank, a share, a relative growth, or an aggregate or compare whose operation is sum over them answers 422 derive_step_invalid with cause derived_input_ordinal at the side that has them, and a growth by difference is allowed. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched, and members a quotient would divide by zero in every period under kind zero_denominator. Whatever else a step leaves out unasked the same warning names, under the kinds of x-warning-codes, such as single periods one side lacks, members of a growth with no value in its first or last year or no change to state, and members of a rank with no value in its period. A period that runs backwards once the latest period is known fails the build with derive_step_invalid and cause period_ends_before_it_starts. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A total that sums places of several levels, such as countries beside regions, fails the build with derive_step_invalid and cause place_levels_mixed; a filter step on place that keeps members of one level settles it. Places of a level the graph does not state count as mixed. A step whose figures surely count the same amounts twice fails the build with derive_step_invalid too. The cause is series_counted_twice where it adds two series of which one includes some of the other, such as total and long-term debt; stock_added_over_years where it adds the years of an amount of money at one date, such as a debt; and share_part_outside where it divides a part by a total that has none of it, or that lies inside it. pointer names the step, and params the inputs and the series. Where it is not certain, the version is stored with an amounts_overlap warning, and so is a rebuild that gives a stored version again. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -12059,6 +12079,85 @@
        "properties": {
         "code": {
          "enum": [
+          "leave_out_notes"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states what its reader must know of the members that a sum leaves out.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "members"
+         ],
+         "anyOf": [
+          {
+           "required": [
+            "members_without_figures"
+           ]
+          },
+          {
+           "required": [
+            "periods_without_figures"
+           ]
+          },
+          {
+           "required": [
+            "core_contributors"
+           ]
+          }
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "members_without_figures": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "periods_without_figures": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string"
+           }
+          },
+          "core_contributors": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
           "coverage_below_scope"
          ]
         }
@@ -14611,6 +14710,14 @@
      "allow_sparse": {
       "title": "Allow Sparse",
       "type": "boolean"
+     },
+     "leave_out": {
+      "items": {
+       "$ref": "#/components/schemas/StoredDerivedV2_LeftOut"
+      },
+      "maxItems": 8,
+      "title": "Leave Out",
+      "type": "array"
      }
     },
     "required": [
@@ -15012,6 +15119,35 @@
      "latest"
     ],
     "title": "Latest",
+    "type": "object"
+   },
+   "StoredDerivedV2_LeftOut": {
+    "additionalProperties": false,
+    "description": "The members of a column that a sum leaves out, by name.",
+    "properties": {
+     "column": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "maxLength": 500,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "column",
+     "values"
+    ],
+    "title": "LeftOut",
     "type": "object"
    },
    "StoredDerivedV2_Level": {
@@ -16820,6 +16956,16 @@
        "$ref": "#/components/schemas/LabelledNode"
       }
      },
+     "one_year_members": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "items": {
+       "$ref": "#/components/schemas/OneYearMembers"
+      }
+     },
      "resolved_periods": {
       "type": "object",
       "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides, also where one of the two inputs alone is read through a relative period and the other keeps its years. Where a definition or a filter lists 2 to 16 places or parties, the reader names them, and the rule is named1, the newest such period that every one of them has, where it is no more than 5 years older than the one half1 gives. Where half1 gives no period, or one more than 5 years older than the newest any of the named has, it is the newest that all of them with a value in those 5 years have, and the others are left out. A year without a row that counts as zero, in which another series of the input has a row, is one they have, and the rows of that year then state the zero. A longer list, or a role left open, is a group, for which half1 stands. Where no period meets the pairs or the names, the period is the one the rule gives without them, and left_out has the series that lack it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
@@ -16919,6 +17065,155 @@
        }
       },
       "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "OneYearMembers": {
+    "type": "object",
+    "required": [
+     "step",
+     "inputs",
+     "window_start",
+     "window_end",
+     "end_is_latest",
+     "role",
+     "groups_compared",
+     "unit",
+     "groups",
+     "groups_omitted"
+    ],
+    "description": "For one growth over a sum and one role, the members with a figure in one of its two years alone.",
+    "properties": {
+     "step": {
+      "type": "string",
+      "description": "The step whose totals the growth compares, or the input where that is a stored sum itself."
+     },
+     "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The names of the inputs whose rows the totals add up. The version's inputs give the cv_ of each.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "window_start": {
+      "type": "string",
+      "description": "The earlier year compared."
+     },
+     "window_end": {
+      "type": "string",
+      "description": "The later year compared."
+     },
+     "end_is_latest": {
+      "type": "boolean",
+      "description": "Whether window_end is the newest year the sources of the inputs report for the variables read, whatever years were asked for. Where it is, a figure missing for that year may be one not yet published. A year reported in part counts and a projected one does not. False too where the newest year is not known. It is read from the current release each time the version is served, so it can change while the version stays."
+     },
+     "role": {
+      "type": "string",
+      "description": "The column whose members these are, such as financingProvider."
+     },
+     "groups_compared": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many changes of the version's rows the growth compares, with such a member or without. Those with one are groups and groups_omitted."
+     },
+     "unit": {
+      "type": [
+       "string",
+       "object",
+       "null"
+      ],
+      "description": "The unit of every amount, as the rows carry it."
+     },
+     "groups": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "The changes with such a member, first those whose one-year amounts are the largest share of the change.",
+      "items": {
+       "$ref": "#/components/schemas/OneYearGroup"
+      }
+     },
+     "groups_omitted": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many more changes have such a member."
+     }
+    },
+    "additionalProperties": false
+   },
+   "OneYearGroup": {
+    "type": "object",
+    "required": [
+     "key",
+     "value_start",
+     "value_end",
+     "start_only",
+     "end_only"
+    ],
+    "description": "One change, with the members behind it that have a figure in one of its two years alone.",
+    "properties": {
+     "key": {
+      "type": "object",
+      "description": "The members whose change it is, by column. Empty for the one change of a total.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "value_start": {
+      "type": "number",
+      "description": "The total of window_start."
+     },
+     "value_end": {
+      "type": "number",
+      "description": "The total of window_end."
+     },
+     "start_only": {
+      "$ref": "#/components/schemas/OneYearFigures"
+     },
+     "end_only": {
+      "$ref": "#/components/schemas/OneYearFigures"
+     }
+    },
+    "additionalProperties": false
+   },
+   "OneYearFigures": {
+    "type": "object",
+    "required": [
+     "count",
+     "amount",
+     "largest"
+    ],
+    "description": "The members with a figure in this year and none in the other.",
+    "properties": {
+     "count": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "amount": {
+      "type": "number",
+      "description": "The sum of the figures of every member counted."
+     },
+     "largest": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "The members of the largest amounts, whatever their sign, largest first.",
+      "items": {
+       "type": "object",
+       "required": [
+        "member",
+        "amount"
+       ],
+       "properties": {
+        "member": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false
+      }
      }
     },
     "additionalProperties": false
@@ -23118,6 +23413,16 @@
       "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
+      }
+     },
+     "one_year_members": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "items": {
+       "$ref": "#/components/schemas/OneYearMembers"
       }
      },
      "resolved_periods": {

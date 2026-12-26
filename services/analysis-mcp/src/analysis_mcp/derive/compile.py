@@ -79,6 +79,7 @@ from analysis_mcp.opspec.models import (
     FilterOpSpec,
     GrowthOpSpec,
     JoinOpSpec,
+    LeaveOut,
     QuotientOfOpSpec,
     RankOpSpec,
     ShareOfOpSpec,
@@ -708,7 +709,18 @@ class _Compiler:
         words = set(self.words(op_spec.group_by)) - {PERIOD}
         if TIME_PERIOD_COLUMN not in op_spec.group_by:
             options["period"] = "all"
+        if op_spec.leave_out:
+            options["leave_out"] = self.left_out(node, op_spec.leave_out)
         return self.reduced(node, words, operation=op_spec.aggregation, **options)
+
+    def left_out(self, node: _Node, entries: Iterable[LeaveOut]) -> list[dict[str, Any]]:
+        """The members of `entries` a sum of `node` leaves out, each column once, by name alone:
+        dfo-apis works out what each of them covers."""
+        members: dict[str, set[str]] = {}
+        for entry in entries:
+            members.setdefault(self.word(entry.column), set()).update(entry.values)
+        self.known(members, node)
+        return [{"column": word, "values": sorted(members[word])} for word in sorted(members)]
 
     def rank(self, op_spec: RankOpSpec, index: int) -> _Node:
         options: dict[str, Any] = {"allow_sparse": True} if op_spec.allow_sparse_breakdowns else {}

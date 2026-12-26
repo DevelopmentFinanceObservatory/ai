@@ -49,7 +49,8 @@ class CompileIssueCode(StrEnum):
     SECTOR_UNSPLIT = "sector_unsplit"
     # A dataset requirement asks for a set's members and its source binds the
     # name as one entity or as the set's published total (`MEMBERS_NOT_READ`),
-    # which the planner repairs by naming the members or stating `across`.
+    # which the planner repairs by naming the members or stating `across`. Or a step needs
+    # the members of a side the sum it reads adds together (`Build._drops`).
     MEMBERS_NOT_READ = "members_not_read"
     # An ask breaks down by `country` and its answer lists only the parties giving
     # the flow (`Build._check_country_breakdowns`).
@@ -64,6 +65,9 @@ class CompileIssueCode(StrEnum):
     ROLLING_ANCHOR_BEHIND = "rolling_anchor_behind"
     ENTITY_REQUIRED = "entity_required"
     UNKNOWN_ENTITY = "unknown_entity"
+    # A name a sum leaves out or a filter keeps of a side read member by member is no one
+    # member of that side the graph holds (`Build._member_nodes`).
+    MEMBER_UNKNOWN = "member_unknown"
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     ENTITY_UNRESOLVED = "entity_unresolved"
     ENTITY_NOT_ON_FRAME = "entity_not_on_frame"

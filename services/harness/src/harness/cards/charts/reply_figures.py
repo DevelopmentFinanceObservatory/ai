@@ -472,7 +472,7 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
     share, and its series labels in drawn order. Every count and relation is
     taken over every drawn series:
 
-    - `cut`, on a card cut to the largest members of a dimension: how many it
+    - `cut`, on a card cut to the members of a dimension that rank first: how many it
       draws, of how many members with a value at which period, and how many
       it leaves out as group totals, unallocated amounts or members of another
       level (`other_kinds`) and for having no value at that period (`unvalued`), with

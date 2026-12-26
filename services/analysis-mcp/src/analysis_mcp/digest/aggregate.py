@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from common.reading.figures import SeriesPoint, UnitReading, printed_operands, series_summary
+from common.reading.figures import (
+    RELATIVE_KINDS,
+    SeriesPoint,
+    UnitReading,
+    change_operands,
+    series_summary,
+)
 from dfo_analysis_engine.run.artifact import Exclusion, Time
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 
@@ -78,7 +84,7 @@ def _series_text(
     its first and latest values, its lowest and highest, and the change between the
     endpoints, each with its period. Returned with each group's value as text, printed
     as the series line prints it: beside the endpoints, the operands of their change
-    (`printed_operands`). A value beside them prints by the endpoints alone, so each
+    (`change_operands`). A value beside them prints by the endpoints alone, so each
     period's list line reads as the series line does and the change is the difference
     of the endpoints the list prints."""
     points = sorted(map(_point, groups), key=lambda point: point.period)
@@ -87,8 +93,12 @@ def _series_text(
     highest = max(points, key=lambda point: point.value)
     line = series_summary(first=first, latest=latest, lowest=lowest, highest=highest, unit=unit)
     values = [point.value for point in points]
-    beside = printed_operands(
-        [first.value, latest.value], unit=unit, toward="difference", beside=values
+    beside = change_operands(
+        first.value,
+        latest.value,
+        unit=unit,
+        relative=unit.kind in RELATIVE_KINDS,
+        beside=values,
     ).beside
     return line, {value: figure.text for value, figure in zip(values, beside, strict=True)}
 

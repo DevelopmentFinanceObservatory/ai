@@ -20,7 +20,10 @@ Search
   lowering takes only where they cover every ask, goes to admission as a plan stating
   no requirement; where admission finds every decline earned it answers
   `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that answer, naming
-  the declined asks. A translation whose referral closes the entry
+  the declined asks. The first time a run declines an ask for a reason no code states,
+  with a `plan` call left, the answer asks for the steps or the same decline again
+  (`_Run._unexplained`), beside the draft's other problems; a draft that compiled is kept,
+  and is the run's plan where no later one compiles (`_Compiled`). A translation whose referral closes the entry
   (`harness.agents.planner.entry_ends.closing_refusal`: a failure repeated, an internal one, or one
   past a bound of the turn's budget) ends the run refused on that refusal. A
   proposal refused because Search left out a scope choice the read's words state
@@ -91,9 +94,18 @@ from harness.agents.models.gemini_wire import StreamResumedError, added_usage, r
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.models.usage import log_usage
 from harness.agents.planner import tools as planner_tools
+from harness.agents.planner.asks import (
+    AskOutcome,
+    SentDraft,
+    ask_outcomes,
+    refused_asks,
+    soundest,
+    with_why,
+)
 from harness.agents.planner.call import Step
 from harness.agents.planner.carried import (
     DECLARED,
+    MAX_PROBLEMS,
     PROBLEMS,
     SECOND_ASK,
     EntryKind,
@@ -116,13 +128,15 @@ from harness.agents.planner.carried import (
     validation_problems,
     warned_steps,
 )
-from harness.agents.planner.draft.lower import Lowered
+from harness.agents.planner.draft.left_asks import EntryAsks, as_briefed, as_drafted
+from harness.agents.planner.draft.lower import Lowered, unexplained_declines
 from harness.agents.planner.draft.model import (
     LATEST,
     Draft,
     Op,
     Readings,
-    asks_resting_on,
+    asks_served,
+    note_name_referral,
     note_step,
     picked_candidates,
     raw_steps,
@@ -138,9 +152,12 @@ from harness.agents.planner.draft.paired_years import (
 from harness.agents.planner.draft.program import load_program, store_program
 from harness.agents.planner.entry_ends import closing_refusal, failed_tool_answer, referral_of
 from harness.agents.planner.prompt.brief import Brief, render_brief
+from harness.agents.planner.prompt.choices import choice_question, choices, hold_sources
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
+    USER_WHY,
+    WORDS,
     admission_problems,
     draft_step,
     no_series_words,
@@ -161,7 +178,7 @@ from harness.agents.planner.reads.source_reads import run_together
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
-from harness.cards.plan_card.sentence_tables import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode, referral_reason
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -176,6 +193,7 @@ from harness.pipeline.stated_scope import (
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
+from harness.pipeline.translation.discovery.resolution import refusal_retryable
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import (
     asked_before,
@@ -192,6 +210,7 @@ from harness.plan.state.plan_slots import (
     ASKS_SLOT,
     DECLINE_REASONS_SLOT,
     EDITED_PRICES_SLOT,
+    FOUND_SOURCES_SLOT,
     ONE_SECTOR_REASON,
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
@@ -238,12 +257,47 @@ type Ending = Literal["compiled", "asked", "new_question", "refused"]
 TOOL_FAILED = "tool_failed"
 # Why a run whose `MAX_PLAN_CALLS` `plan` calls compiled nothing ended.
 PLAN_CALLS_SPENT = "plan_not_compiled"
+# What the answer to a draft says of an ask it declines for a reason no code states.
+DECLINE_UNEXPLAINED = "decline_unexplained"
+_DECLINE_UNEXPLAINED_TEXT = (
+    "Nothing found so far rules these asks out. A step can take the result of another step, "
+    "so a share, ratio or difference can be worked out of two changes or two sums. Send the "
+    "steps that answer them, or, where no steps can, the same decline again."
+)
 # Why a program that declines an ask the prior plan answered is not offered.
 DECLINED_ANSWERED = "declined_answered_ask"
 DECLINED_ANSWERED_TEXT = (
     "The changed plan could not answer every question the plan before it answered, "
     "so the plan before it stands."
 )
+
+
+@dataclass(frozen=True)
+class _NoYears:
+    """Why Search gives no years for a read that states none: the `gap`, the referral
+    `kind` of a call that failed, or, where it found data, years it does not settle
+    (`unsettled`), as where several datasets fit."""
+
+    gap: Gap = Gap.UNKNOWN
+    kind: ReferralKind = ReferralKind.NO_DATA
+    unsettled: bool = False
+
+    def problem(self, step_id: str) -> dict[str, Any]:
+        """The problem of the read `step_id`, with why as the user reads it."""
+        if self.unsettled:
+            say = (
+                "Search settles no years for this read. State from and to as years, or read a "
+                "listed reading."
+            )
+            why = "the years to read could not be settled"
+            return problem(step_id, "from", "window_unknown", "", remedy=say) | {USER_WHY: why}
+        if self.kind is ReferralKind.NO_DATA:
+            code = "no_data_found" if self.gap is Gap.NO_DATA else self.gap.value
+            say = no_series_words(self.gap)
+        else:
+            code, say = self.kind.value, WORDS[self.kind.value]
+        why = referral_reason(self.kind, gap=self.gap.value)
+        return problem(step_id, "measure", code, "", remedy=say) | {USER_WHY: why}
 
 
 @dataclass(frozen=True)
@@ -289,6 +343,11 @@ class MinimalRun:
     was refused on none; a second call in one generation never sets it.
     `years_apart` holds the asks whose share or ratio a draft was refused for as its amounts
     cover different years (`YEARS_APART_REASON`), and no later draft stated again.
+    `ask_outcomes` says, for a run that ended refused, what each ask came to: sound
+    in a draft, which it holds, or failed, with the code, the step and why
+    (`harness.agents.planner.asks.AskOutcome`, `_Run.judge`), and `sound_part` the draft that
+    settles most of them with the asks sound in it, on a first draft where any is
+    (`harness.agents.planner.asks.soundest`).
     `problems` counts the codes every `plan` answer listed, and `answers` keeps
     each answer's problems whole, with their `say` and `fix`. `unknown_calls` names
     each call of a tool the planner does not declare, in order, each answered with
@@ -324,6 +383,8 @@ class MinimalRun:
     proposals: list[dict[str, Any] | None] = field(default_factory=list)
     last_refusal: str | None = None
     years_apart: tuple[str, ...] = ()
+    ask_outcomes: tuple[AskOutcome, ...] = ()
+    sound_part: tuple[Draft, tuple[int, ...]] | None = None
     problems: Counter[str] = field(default_factory=Counter)
     answers: list[list[dict[str, Any]]] = field(default_factory=list)
     unknown_calls: list[str] = field(default_factory=list)
@@ -678,12 +739,23 @@ async def run_minimal_planner(
         prior_answered=answered_asks(prior_plan),
         prior_reasons=DECLINE_REASONS_SLOT.read(state),
         prior_program=prior_program,
+        entry_asks=EntryAsks.of(state),
         kind=entry_kind(state),
         conversation_id=conversation_id,
     )
     if records is not None:
         records.append(run.record)
-    await run.drive()
+    try:
+        await run.drive()
+    except Exception:
+        if run.compiled is None:
+            raise
+        # The model could not be asked again; the draft it compiled stands.
+        logger.exception("the planner stopped after a draft compiled")
+        run.end("refused", TOOL_FAILED)
+    finally:
+        run.entry_asks.settle(state, planned=run.record.ending == "compiled")
+    await run.judge()
     return run.record
 
 
@@ -711,6 +783,18 @@ class _PicksNotHeld:
     picks: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _Compiled:
+    """A compiled draft whose unexplained declines the model is asked about, as it stood:
+    the turn's state, the draft as stored beside its plan, and what the run records of it."""
+
+    state: Mapping[str, Any]
+    program: Draft | None
+    numbers: dict[int, int]
+    translation: Mapping[str, Any] | None
+    summary: dict[str, Any] | None
+
+
 @dataclass
 class _Run:
     state: dict[str, Any]
@@ -732,6 +816,8 @@ class _Run:
     prior_plan: Plan | None
     # The asks, by text, the prior plan answered.
     prior_answered: frozenset[str]
+    # The asks the entry opened on and those left out, which a draft may answer.
+    entry_asks: EntryAsks
     ended: bool = False
     # Whether a generation that called no tool was answered with `NO_CALL_NUDGE`.
     nudged: bool = False
@@ -745,12 +831,21 @@ class _Run:
     # Why each share of the last program lowered answers no party apart
     # (`harness.agents.planner.draft.lower.Lowered.unkeyed`).
     unkeyed: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    # That program as it was sent, to name the asks a step's failed read leaves out by.
+    # That program as it was sent, for the steps a refusal is said about.
     draft: Draft | None = None
     # Why the last program lowered declines each ask no code explains
     # (`harness.agents.planner.draft.lower.Lowered.reasons`), and why the prior plan does.
     decline_reasons: Mapping[int, str] = field(default_factory=dict)
     prior_reasons: Mapping[int, str] = field(default_factory=dict)
+    # The asks whose unexplained decline an answer has asked about (`_unexplained`), and
+    # the compiled draft kept while the model answers. A run resumed on the user's answer
+    # opens with neither, since its model reads none of the earlier run's answers.
+    questioned: set[int] = field(default_factory=set)
+    compiled: _Compiled | None = None
+    # Each program `plan` was sent, with what refused it, for the asks' outcomes.
+    sent: list[SentDraft] = field(default_factory=list)
+    # The asks each step of the last program serves (`asks_served`).
+    serves: Mapping[str, Sequence[int]] = field(default_factory=dict)
     # The last program lowered, exactly as `lower` took it, which a compiled run
     # stores beside its plan (`harness.agents.planner.draft.program.store_program`).
     program: Draft | None = None
@@ -771,7 +866,11 @@ class _Run:
     def end(self, ending: Ending, code: str | None = None) -> None:
         """End the run. An amendment that asked or was refused leaves the plan the user
         changed on record, as the plan they hold, in place of whatever patch of it
-        admission last saw (`patched_whole`)."""
+        admission last saw (`patched_whole`). A run refused after a draft compiled ends
+        on that draft's plan (`_Compiled`)."""
+        if ending == "refused" and self.compiled is not None:
+            self._restore(self.compiled)
+            return
         if self.prior_plan is not None and ending in ("asked", "refused"):
             save_plan(self.state, self.prior_plan)
             DECLINE_REASONS_SLOT.write(self.state, self.prior_reasons)
@@ -785,6 +884,49 @@ class _Run:
             for ask, gap in sorted(READ_GAPS_SLOT.read(self.state).items())
             if gap == YEARS_APART_REASON and ask < len(asks)
         )
+
+    def _compiled(self, answer: Mapping[str, Any]) -> dict[str, Any]:
+        """End the run on the draft `answer` compiled, or keep it and ask about its
+        unexplained declines, for the run to end on where no later draft compiles."""
+        translation, summary = mapping(answer.get("translation")), mapping(answer["summary"])
+        if unexplained := self._unexplained():
+            self.compiled = _Compiled(
+                state=copy.deepcopy(dict(self.state)),
+                program=self.program,
+                numbers=dict(self.entry_asks.numbers),
+                translation=translation,
+                summary=summary,
+            )
+            clear_plan(self.state)
+            return self._answer(unexplained)
+        self._end_compiled(translation, summary)
+        return {"outcome": Outcome.OK.value}
+
+    def _restore(self, kept: _Compiled) -> None:
+        """End the run compiled on the draft `kept`, its state in place of what later
+        drafts wrote, and none of their refusals on the record."""
+        self.compiled = None
+        clear_plan(self.state)
+        clear_stated_drop(self.state)
+        self.state.update(kept.state)
+        self.program = kept.program
+        self.entry_asks.numbers = kept.numbers
+        self.record.closing = None
+        self.record.refusal = None
+        self.record.picks_not_held = []
+        self._end_compiled(kept.translation, kept.summary)
+
+    def _end_compiled(
+        self, translation: Mapping[str, Any] | None, summary: dict[str, Any] | None
+    ) -> None:
+        """End the run on the compiled plan the state holds."""
+        self.record.translation = translation
+        self.record.summary = summary
+        self.end("compiled")
+        if self.record.plan is not None and self.program is not None:
+            # The next entry on this plan edits this program.
+            store_program(self.state, self.record.plan, self.program)
+            PLANNED_SPECS_SLOT.write(self.state, _specs_read(self.program))
 
     async def drive(self) -> None:
         """Run the planner until a program compiles, the user is asked, or the run
@@ -854,6 +996,36 @@ class _Run:
                 return
             self.nudged = True
             history, prompt = messages, NO_CALL_NUDGE
+
+    async def judge(self) -> None:
+        """Record what each ask came to (`MinimalRun.ask_outcomes`) on a run that ended
+        without a plan. An entry changing a plan records only the asks its last draft was
+        refused on, since its drafts are admitted as patches of that plan. A run stopped by
+        the turn's budget, by a tool that raised or by a pick it cannot hold records none."""
+        record = self.record
+        if record.ending != "refused" or record.picks_not_held:
+            return
+        for each in self.sent:
+            # Every draft is judged by the numbers of the brief, which its left-out asks keep
+            # from one draft to the next.
+            each.problems = as_briefed(each.problems, each.numbers)
+            if each.draft is not None and each.numbers:
+                each.draft = as_drafted(each.draft, each.numbers)
+        budget = current_turn_budget.get()
+        if record.failed_tool is not None or (budget is not None and budget.closed is not None):
+            return
+        if self.prior_plan is not None:
+            own = range(len(self.entry_asks.asks))
+            record.ask_outcomes = tuple(o for o in refused_asks(self.sent) if o.ask in own)
+            return
+
+        async def admit(state: dict[str, Any], arguments: dict[str, Any]) -> Mapping[str, Any]:
+            return await planner_tools.propose_reading_sources(
+                DraftCall(state), arguments, surface=self.tools, stated_scope=self.stated_scope
+            )
+
+        record.ask_outcomes = await ask_outcomes(self.sent, self.state, admit)
+        record.sound_part = await soundest(record.ask_outcomes, self.sent, self.state, admit)
 
     def _take(self, item: PlannerItem, deps: PlannerDeps, budget: TurnBudget | None) -> None:
         """Read one item of the Pydantic AI run: a model response, or its calls'
@@ -1021,6 +1193,7 @@ class _Run:
         if args.pop("new_question", False):
             return self._new_question(args)
         started = time.perf_counter()
+        self.sent.append(SentDraft())
         proposal = await self._proposal(args)
         self.record.lowering_s += time.perf_counter() - started
         if isinstance(proposal, _PicksNotHeld):
@@ -1031,7 +1204,7 @@ class _Run:
             self.end("refused", ProblemCode.USER_PICK_NOT_HELD.value)
             return {"outcome": "refused", "code": ProblemCode.USER_PICK_NOT_HELD.value}
         if not isinstance(proposal, Proposal):
-            return self._answer(proposal)
+            return self._refused(proposal)
         if self._declines_answered(proposal):
             # On a first draft no plan stays on record; on an amendment `end` puts back
             # the plan the user changed.
@@ -1047,7 +1220,7 @@ class _Run:
         found at the stage it stopped at."""
         arguments = on_record(proposal, self.state, prior_plan=self.prior_plan)
         if isinstance(arguments, list):
-            return self._answer(arguments)
+            return self._refused(arguments)
         before = load_plan(self.state)
         held_reasons = DECLINE_REASONS_SLOT.read(self.state)
         # Admission reads them to judge a decline, and records the plan they belong to.
@@ -1075,28 +1248,30 @@ class _Run:
             # The refusal an ask about the sum is read against, as a served turn's
             # transcript holds its response (`harness.agents.planner.call.combination_picks`).
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
+        outcome = answer.get("outcome")
+        translation = mapping(answer.get("translation")) or {}
+        note_name_referral(self.state, translation)
+        if "summary" not in answer and outcome == Outcome.OK.value:
+            self.sent[-1].admitted = True
+            self.sent[-1].referred = bool(choices(translation))
+            self.sent[-1].problems = self._naming_asks(
+                with_why(
+                    translation_problems(
+                        translation, self.draft_ids, self._steps(), arguments=arguments
+                    ),
+                    answer,
+                )
+            )
         if (ending := self._ending(answer, call)) is not None:
             return ending
-        outcome = answer.get("outcome")
         if "summary" in answer:
-            self.record.translation = mapping(answer.get("translation"))
-            self.record.summary = mapping(answer["summary"])
-            self.end("compiled")
-            if self.record.plan is not None and self.program is not None:
-                # The next entry on this plan edits this program.
-                store_program(self.state, self.record.plan, self.program)
-                PLANNED_SPECS_SLOT.write(self.state, _specs_read(self.program))
-            return {"outcome": Outcome.OK.value}
-        steps = self.draft.steps if self.draft is not None else ()
+            return self._compiled(answer)
         if outcome != Outcome.OK.value:
             detail = mapping(answer.get("detail")) or {}
             if detail.get("issue") == YEARS_APART_REASON:
                 share = draft_step(str(detail["requirement_id"]), self.draft_ids)
                 self._note_gap(share, YEARS_APART_REASON)
-            return self._answer(
-                admission_problems(answer, arguments, self.draft_ids, steps, unkeyed=self.unkeyed)
-            )
-        translation = mapping(answer.get("translation")) or {}
+            return self._refused(self._admission(answer, arguments))
         self.record.translation = translation
         gap = translation.get("gap")
         if translation.get("constraint") == CompileIssueCode.SECTOR_UNDIVIDED.value:
@@ -1115,11 +1290,26 @@ class _Run:
             self._note_gap(draft_step(requirement_id, self.draft_ids), str(gap))
         if (gate := mapping(answer.get("submission"))) is not None:
             # The plan compiled, and the execution gate held it back.
-            return self._answer(admission_problems(gate, arguments, self.draft_ids))
-        return self._answer(
-            translation_problems(translation, self.draft_ids, steps)
-            or admission_problems(answer, arguments, self.draft_ids, steps)
+            return self._refused(self._admission(gate, arguments))
+        return self._refused(self.sent[-1].problems or self._admission(answer, arguments))
+
+    def _steps(self) -> tuple[DraftStep, ...]:
+        """The steps of the last program sent, whose asks are numbered as the plan's."""
+        return self.draft.steps if self.draft is not None else ()
+
+    def _admission(
+        self, answer: Mapping[str, Any], arguments: Mapping[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Admission's refusal `answer` of `arguments`, the last program's, as problems."""
+        problems = admission_problems(
+            answer,
+            arguments,
+            self.draft_ids,
+            self._steps(),
+            unkeyed=self.unkeyed,
+            serves=self.serves,
         )
+        return with_why(problems, answer)
 
     def _ending(self, answer: Mapping[str, Any], call: DraftCall) -> dict[str, Any] | None:
         """How the run ends on a `plan` call's `answer` before any problem is listed:
@@ -1128,6 +1318,11 @@ class _Run:
         dropped = load_stated_drop(self.state)
         if dropped is not None and _stated_drop_refused(answer):
             return self._stated_drop(dropped, call)
+        if answer.get("code") == ProblemCode.NOTHING_TO_PLAN.value and (
+            unexplained := self._unexplained()
+        ):
+            clear_plan(self.state)
+            return self._answer(unexplained)
         closing = (
             # Every ask declined, each decline earned: no other draft answers more.
             dict(answer)
@@ -1228,14 +1423,21 @@ class _Run:
             draft = Draft.model_validate(args)
         except ValidationError as exc:
             return validation_problems(exc, args)
-        draft = _prices_the_user_named(draft)
+        draft = _prices_the_user_named(self.entry_asks.taken(self.state, draft))
+        self.sent[-1].numbers = self.entry_asks.numbers
         self.draft_ids = tuple(step.id for step in draft.steps)
-        self.draft = draft
+        self.serves = asks_served(draft)
+        self.draft = self.sent[-1].draft = draft
         # Kept before anything can refuse the program (`PLANNED_SPECS_SLOT`).
         _keep_planned(self.state, _specs_read(draft))
         logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
         draft, problems = await self._found_years(draft)
-        return problems or self._lowered(await self._years_moving(draft))
+        self.sent[-1].draft = draft
+        if problems:
+            return problems
+        draft = await self._years_moving(draft)
+        self.sent[-1].draft = draft
+        return self._lowered(draft)
 
     async def _years_moving(self, draft: Draft) -> Draft:
         """`draft` with the newest year of data that moves followed where the user's words,
@@ -1248,10 +1450,55 @@ class _Run:
         prior = None if self.prior_plan is None else load_program(self.state, self.prior_plan)
         return with_unnamed_years_moving(draft, readings, named, prior)
 
+    def _refused(self, problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """The answer to a program refused on `problems` (`_answer`), each naming the asks
+        its step serves, and the draft's unexplained declines (`_unexplained`)."""
+        self.sent[-1].problems = self._naming_asks(problems)
+        unexplained = self._unexplained()
+        room = MAX_PROBLEMS - len(unexplained)
+        return self._answer([*self.sent[-1].problems[:room], *unexplained])
+
+    def _unexplained(self) -> list[dict[str, Any]]:
+        """The problem naming each ask the last draft declines for a reason no code states
+        and no answer of the run has asked about, where the model has a `plan` call left to
+        answer it with; the same decline sent again stands."""
+        calls = len(self.record.drafts) - len(self.record.second_plans)
+        draft = self.sent[-1].draft
+        if (
+            draft is None
+            or calls >= MAX_PLAN_CALLS
+            or len(self.record.generations) >= MAX_GENERATIONS
+        ):
+            return []
+        readings = Readings.from_state(self.state, plan=self.prior_plan)
+        asks = sorted({*unexplained_declines(draft, readings)} - self.questioned)
+        if not asks:
+            return []
+        self.questioned.update(asks)
+        return [
+            problem(
+                "",
+                "declined",
+                DECLINE_UNEXPLAINED,
+                "",
+                remedy=_DECLINE_UNEXPLAINED_TEXT,
+                asks=asks,
+            )
+        ]
+
+    def _naming_asks(self, problems: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        """`problems`, each with the asks its step serves where it names none."""
+        return [
+            each | {"asks": list(asks)}
+            if "asks" not in each and (asks := self.serves.get(each["step"]))
+            else each
+            for each in problems
+        ]
+
     def _answer(self, problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """The answer listing `problems`, the first `MAX_PROBLEMS` of them; a dropped
         pick it lists is warned of once the model reads it (`warn`)."""
-        answer = problems_answer(problems)
+        answer = problems_answer(as_briefed(problems, self.entry_asks.numbers))
         self.record.problems.update(problem["code"] for problem in answer["problems"])
         # A problem's `say`, the id of a step and the name of a key are words that can
         # quote the user's question.
@@ -1295,6 +1542,7 @@ class _Run:
             kind=self.kind,
         )
         self.record.server_set += server_set
+        self.sent[-1].draft = lowered_from
         if server_set:
             logger.info(
                 "plan draft %d: the server set %s",
@@ -1341,9 +1589,7 @@ class _Run:
         """Record why Search gave no series the read `step_id` of the last program can use, or
         why the share or ratio `step_id` was refused, by each ask that rests on it, for the
         decline a later program makes of the ask."""
-        if self.draft is None:
-            return
-        asks = asks_resting_on(self.draft, step_id)
+        asks = self.serves.get(step_id, ())
         READ_GAPS_SLOT.write(self.state, READ_GAPS_SLOT.read(self.state) | dict.fromkeys(asks, gap))
 
     async def _found_years(self, draft: Draft) -> tuple[Draft, list[dict[str, Any]]]:
@@ -1351,7 +1597,7 @@ class _Run:
         end open taken from Search (`takes_searched_years`, `with_window`), or the
         problems where the read lowers to no dataset requirement (`bad_field`, as
         `search_part` refuses it) or Search gives none, by why (`no_data_found`, else
-        the `common.mcp.search_gap.Gap`)."""
+        the `common.mcp.search_gap.Gap`), each with why as the user reads it (`USER_WHY`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
         # An ask this draft answers again has no gap but the ones its own reads meet. A share
@@ -1362,12 +1608,14 @@ class _Run:
             ask
             for step in draft.steps
             if step.op is Op.SHARE_OF
-            for ask in asks_resting_on(draft, step.id)
+            for ask in self.serves.get(step.id, ())
         }
+        # The numbers left-out asks take change from one draft to the next.
+        own = range(len(self.entry_asks.asks))
         gaps = {
             ask: gap
             for ask, gap in READ_GAPS_SLOT.read(self.state).items()
-            if ask not in (shared if gap == YEARS_APART_REASON else tried)
+            if ask in own and ask not in (shared if gap == YEARS_APART_REASON else tried)
         }
         READ_GAPS_SLOT.write(self.state, gaps)
         parts: dict[int, Mapping[str, Any]] = {}
@@ -1384,31 +1632,32 @@ class _Run:
         for index, step in enumerate(draft.steps):
             problems += refused.get(index, ())
             window = found.get(index)
-            if isinstance(window, Gap):
-                code = "no_data_found" if window is Gap.NO_DATA else window.value
-                problems.append(problem(step.id, "measure", code, no_series_words(window)))
-                self._note_gap(step.id, window.value)
+            if isinstance(window, _NoYears):
+                problems.append(window.problem(step.id))
+                self._note_gap(step.id, window.gap.value)
             steps.append(with_window(step, window) if isinstance(window, tuple) else step)
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
-    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | Gap:
+    async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | _NoYears:
         """The years Search finds for `part`, the `/v2` answer's first part's served years
-        (`served_years`), or why it gives none (`answered_gap`): `Gap.UNKNOWN` where the
-        call failed. A search that runs out of time is made twice (`search_within_entry`)."""
+        (`served_years`), or why it gives none: `answered_gap`, or the call that failed. A
+        search that runs out of time is made twice (`search_within_entry`)."""
         try:
             answer = await search_within_entry(self.tools, {"parts": [part]})
         except ToolSurfaceUnavailableError:
-            return Gap.UNKNOWN
-        if answer.is_error:
-            return Gap.UNKNOWN
+            return _NoYears(kind=ReferralKind.DISCOVERY_UNAVAILABLE)
         v2_answer = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
-        if not isinstance(v2_answer, Mapping):
-            return Gap.UNKNOWN
+        if answer.is_error and refusal_retryable(answer):
+            return _NoYears(kind=ReferralKind.DISCOVERY_UNAVAILABLE)
+        if answer.is_error or not isinstance(v2_answer, Mapping):
+            return _NoYears(kind=ReferralKind.SEARCH_REFUSED)
         parts = v2_answer.get("parts")
         first = parts[0] if isinstance(parts, list) and parts else None
         if not isinstance(first, Mapping):
-            return Gap.UNKNOWN
-        return served_years(first) or answered_gap(v2_answer, first)
+            return _NoYears()
+        found = first.get("status") in ("definite", "candidates")
+        none = _NoYears(unsettled=True) if found else _NoYears(answered_gap(v2_answer, first))
+        return served_years(first) or none
 
     async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:
         arguments = {key: value for key, value in args.items() if value is not None}
@@ -1451,6 +1700,16 @@ class _Run:
             if option.spec_id
         ]
         labels = [option.label for option in question.options if not option.spec_id]
+        named = {each["spec_id"] for each in candidates}
+        parties = [
+            choice
+            for choice in choices(self.record.translation or {})
+            if choice.name is not None and named & choice.options.keys()
+        ]
+        if len(parties) == 1 and named <= parties[0].options.keys():
+            # The nodes a name fits are offered as the server offers them, all of them and,
+            # for a name a sum leaves out, all at once.
+            candidates, labels = choice_question(parties[0])["candidates"], []
         answer = planner_tools.ask_user(
             call,
             lambda: self._asked(question.question),
@@ -1461,6 +1720,10 @@ class _Run:
             rationale=None,
         )
         if self.ended:
+            offered = {each["spec_id"] for each in candidates}
+            for choice in choices(self.record.translation or {}):
+                if offered & choice.options.keys():
+                    hold_sources(self.state, choice, FOUND_SOURCES_SLOT.read(self.state))
             pending = self.state[planner_tools.PENDING_ASK_STATE_KEY]
             note_step(
                 self.state, Step(kind="call", call_id=pending["call_id"], args=pending["args"])
@@ -1546,6 +1809,16 @@ def on_record(
                 "No change of the user's is being planned; answer or decline each ask.",
             )
         ]
+    known, asks = prior_plan.asks, ASKS_SLOT.read(state)
+    if len(asks) > len(known) and asks[: len(known)] == known:
+        # Admission forgets the asks a plan dropped once its list changes, so a list that only
+        # grew, as by a left-out ask a step now answers, states them again.
+        accounted = {each["ask"] for each in arguments.get("answered") or ()} | {
+            each.get("ask_ref") for each in arguments.get("declined") or ()
+        }
+        dropped = {*(arguments.get("removed_asks") or ()), *prior_plan.dropped_asks} - accounted
+        if dropped:
+            arguments["removed_asks"] = sorted(dropped)
     base = patched_whole(prior_plan)
     save_plan(state, base)
     EDITED_PRICES_SLOT.write(state, edited_prices)

@@ -19,6 +19,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RefusalEnvelope, refusal_code
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -598,21 +599,26 @@ def _calculation_facts(derivation: Mapping[str, Any]) -> CalculatedFrame:
     )
 
 
+def _key(warning: Mapping[str, Any]) -> tuple[str, str]:
+    """The code and message of a warning as a manifest or a step states it. One code can state
+    several things, as `members_left_out` does for each reason a member is left out."""
+    return str(warning.get("code", "unspecified")), str(warning.get("message", ""))
+
+
 def _wire_warnings(
     manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """The card's wire warnings: every warning of `manifest`, the retrievals',
-    then each of `frame_warnings` none of those says, each code and message once."""
-
-    def said(warning: Mapping[str, Any]) -> tuple[str, str]:
-        return str(warning.get("code", "unspecified")), str(warning.get("message", ""))
-
+    then each of `frame_warnings` none of those states, each code and message once. The
+    one that a change rests on members with a figure in one year alone
+    (`ONE_YEAR_MEMBERS`) comes before them all, since it is read beside the figure."""
     stated = list(manifest.get("warnings") or [])
-    held = {said(warning) for warning in stated}
+    held = {_key(warning) for warning in stated}
     for warning in frame_warnings:
-        if said(warning) not in held:
-            held.add(said(warning))
+        if (key := _key(warning)) not in held:
+            held.add(key)
             stated.append(warning)
+    stated.sort(key=lambda warning: warning.get("code") != ONE_YEAR_MEMBERS)
     return [
         {
             "code": str(warning.get("code", "unspecified")),

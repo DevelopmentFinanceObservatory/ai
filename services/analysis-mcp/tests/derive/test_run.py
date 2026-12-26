@@ -1024,6 +1024,64 @@ async def test_a_caution_is_said_everywhere_in_the_words_dfo_apis_wrote(
     assert (answer["dropped_key_count"], answer["right_dropped_key_count"]) == (0, 0)
 
 
+async def test_a_change_states_its_one_year_members_first_beside_what_a_sum_leaves_out(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    japan = [{"id": "country/JPN", "label": "Japan"}]
+    note = "Left out of this sum: Japan. Japan has no figures in the data."
+    warning = {
+        "code": "leave_out_notes",
+        "severity": "info",
+        "detail": note,
+        "params": {"step": "step0", "members": japan, "members_without_figures": japan},
+        "inputs": ["in0"],
+    }
+    nobody = {"count": 0, "amount": 0.0, "largest": []}
+    lacking = {
+        "count": 1,
+        "amount": 40.0,
+        "largest": [{"member": "country/DEU", "amount": 40.0}],
+    }
+    members = {
+        "step": "in0",
+        "inputs": ["in0"],
+        "window_start": "2019",
+        "window_end": "2022",
+        "end_is_latest": True,
+        "role": _PROVIDER,
+        "unit": None,
+        "groups": [
+            {
+                "key": {_RECIPIENT: _KENYA},
+                "value_start": 100.0,
+                "value_end": 60.0,
+                "start_only": lacking,
+                "end_only": nobody,
+            }
+        ],
+        "groups_compared": 2,
+        "groups_omitted": 0,
+    }
+    held = recording("call_growth")
+    facts = _facts("call_growth", f"/v2/datasets/{held.dataset_id}/versions")
+    stated = facts | {"warnings": [warning], "one_year_members": [members]}
+    apis.answer_next("POST", _VERSIONS, _facts_reply(stated))
+    apis.answer_next(
+        "POST", _VERSIONS, _facts_reply(facts | {"warnings": [], "one_year_members": None})
+    )
+
+    result = await verbs.growth(**_GROWTH)
+    unknown = _answered(await verbs.growth(**_GROWTH))
+
+    own, left_out = _answered(result)["warnings"]
+    assert (own["code"], left_out["code"]) == ("one_year_members", "leave_out_notes")
+    [change] = own["changes"]
+    assert (change["frame"], change["unpublished"]) == (_TOTALS_FRAME, True)
+    assert result.meta is not None
+    assert result.meta[RESULT_CAVEATS_META_KEY] == [own["message"], note]
+    assert unknown["warnings"] == []
+
+
 async def test_a_total_over_several_reporters_warns_only_as_its_version_states(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:

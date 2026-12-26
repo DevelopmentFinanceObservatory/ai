@@ -215,8 +215,8 @@ def test_a_cut_compare_prints_the_stated_gaps_of_the_periods_the_rule_picked() -
     )
 
     assert _digest(summary)[1] == (
-        "  first US$313 (1990), latest US$640 (2019), lowest -US$88.0 (2006), highest "
-        "US$1,177 (1999); change +US$327"
+        "  first US$312.5 (1990), latest US$640.3 (2019), lowest -US$88.0 (2006), highest "
+        "US$1,177.5 (1999); change +US$327.8"
     )
 
 

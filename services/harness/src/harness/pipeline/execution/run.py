@@ -188,6 +188,7 @@ from harness.pipeline.evidence.series import (
     unlabelled_series_cells,
     with_series_labels,
 )
+from harness.pipeline.evidence.source_checks import asked_breakdown
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
     declared_dropped_key_counts,
@@ -2032,7 +2033,12 @@ class Run:
                 RefusalKind.STEP_RESULT_UNUSABLE, str(exc), step_id=step.id
             ) from exc
         approved = self.approved_source[step.id]
-        findings = check_evidence(requirement, evidence, approved=approved)
+        findings = check_evidence(
+            requirement,
+            evidence,
+            approved=approved,
+            breakdown=asked_breakdown(step.args),
+        )
         failed = errors(findings)
         if failed:
             raise self._refused(

@@ -125,7 +125,7 @@ def test_a_kept_decline_reason_says_why_and_claims_no_cause_it_does_not_know(rea
 # The words that say what the ask needs or names, whose verb is not the clause's.
 _ASIDE = re.compile(r"\b(?:a series |the figures )?it (?:needs|names)\b")
 _VERB = re.compile(
-    r"\b(?:is|are|was|has|have|does|cannot|could|must|matched|covers|ran|calculate)\b"
+    r"\b(?:is|are|was|has|have|does|cannot|could|must|matched|covers|ran|calculate|found)\b"
 )
 
 

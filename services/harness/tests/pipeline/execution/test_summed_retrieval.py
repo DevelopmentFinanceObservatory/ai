@@ -47,12 +47,19 @@ from harness.plan.terms.records import (
     BreakdownDimension,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
     Period,
     Reduction,
     Severity,
     StatVarReading,
 )
-from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import (
+    LeftOutNode,
+    OpenAxis,
+    OpenEntityAxis,
+    ResolvedEntity,
+    SelectedSource,
+)
 
 from ...support.plan.requirement_builders import aggregate_of
 from .conftest import RESULT_FRAME, ScriptedSurface, ok
@@ -213,6 +220,12 @@ _REPORTERS_SUMMED = {
     "severity": "warning",
     "message": "The value adds the rows of reporting organisations whose accounts may overlap.",
 }
+_LEAVES_OUT_FRANCE = {
+    "code": "leave_out_notes",
+    "severity": "info",
+    "message": "The sum leaves out France.",
+}
+_LEAVES_OUT_ITALY = _LEAVES_OUT_FRANCE | {"message": "The sum leaves out Italy."}
 
 
 @pytest.mark.parametrize(
@@ -229,6 +242,40 @@ _REPORTERS_SUMMED = {
             ["reporters_summed", "a_code_this_harness_does_not_name", "reporters_summed"],
             id="raised",
         ),
+        pytest.param(
+            [
+                {
+                    "code": "one_year_members",
+                    "severity": "warn",
+                    "message": "m",
+                    "changes": [
+                        {
+                            "frame": {
+                                "spec_id": "ops_" + "1" * 32,
+                                "content_version": "ocv_" + "1" * 32,
+                            },
+                            "window_start": "2024",
+                            "window_end": "2025",
+                            "roles": [
+                                {
+                                    "role": "recipient",
+                                    "nouns": ["recipient", "recipients"],
+                                    "missing": [{"year": "2025", "others": 1}],
+                                }
+                            ],
+                            "unpublished": False,
+                        }
+                    ],
+                }
+            ],
+            ["one_year_members"],
+            id="holds-changes",
+        ),
+        pytest.param(
+            [_LEAVES_OUT_FRANCE, _LEAVES_OUT_ITALY, _LEAVES_OUT_FRANCE],
+            ["leave_out_notes", "leave_out_notes"],
+            id="one-for-each-sum",
+        ),
         pytest.param(None, [], id="none-raised"),
     ],
 )
@@ -239,8 +286,9 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     raised: list[dict[str, Any]] | None,
     codes: list[str],
 ) -> None:
-    """The `aggregate` answer's warnings reach its step, each code and message once, a code
-    the harness does not name kept and an entry it cannot read left out. The
+    """The `aggregate` answer's warnings reach its step, each code and message once, so the
+    note on each sum that leaves members out stays, a code the harness does not name kept and
+    an entry it cannot read left out. The
     ledger stores them beside the outcome, by step id, so the released harness
     still reads the stored run and its outcome, and the run driven again hands
     them back. An answer that raised none leaves the step and the record
@@ -330,7 +378,8 @@ def aid_plan(
     """A factory of the approved plan over the dataset of a recorded calculation: a retrieval
     that reads it by `reading` or `breakdown`, and over several years the total of each and
     the growth of that. With `donors` the retrieval reads every donor, that many of them at
-    approval, and `grouped` is what the total keeps apart."""
+    approval, and `grouped` is what the total keeps apart. `without` is a sector a total by
+    year leaves out."""
 
     def plan(
         recorded: dict[str, Any],
@@ -338,6 +387,7 @@ def aid_plan(
         breakdown: Breakdown | None = None,
         donors: int | None = None,
         grouped: GroupBy = GroupBy.PERIOD,
+        without: LeftOutNode | None = None,
     ) -> Plan:
         spec_id, definition = _asked_of(recorded), recorded["definition"]
         first, last = definition["window"]["from"], definition["window"]["to"]
@@ -357,8 +407,12 @@ def aid_plan(
             identity=definition,
             code_paths={
                 code: ("CRSPurposeCode100", code)
-                for code in definition["shape"]["slots"].get("crsPurpose", {}).get("set", ())
+                for code in (
+                    *definition["shape"]["slots"].get("crsPurpose", {}).get("set", ()),
+                    *((without.ref,) if without else ()),
+                )
             },
+            left_out_nodes=(without,) if without else (),
         )
         requirements: list[Any] = [
             DatasetRequirement(
@@ -375,7 +429,20 @@ def aid_plan(
             )
         ]
         operations: list[Any] = [RetrieveOperation(id="aid", requirement_id="aid", spec_id=spec_id)]
-        if grouped is not GroupBy.PERIOD:
+        if without is not None:
+            left_out = (LeftOut(name=without.name, role=without.role),)
+            requirements.append(aggregate_of("rest", "aid", GroupBy.PERIOD, without=left_out))
+            operations.append(
+                AggregateOperation(
+                    id="rest",
+                    requirement_id="rest",
+                    input="aid",
+                    reduction=Reduction.SUM,
+                    group_by=(GroupBy.PERIOD,),
+                    without=left_out,
+                )
+            )
+        elif grouped is not GroupBy.PERIOD:
             requirements.append(aggregate_of("each", "aid", grouped))
             operations.append(
                 AggregateOperation(
@@ -569,6 +636,21 @@ async def test_any_other_calculation_is_source_drift(
     assert isinstance(outcome, Refused), outcome
     assert (outcome.refusal, outcome.step_id) == (RefusalKind.REQUIREMENT_UNMET, "aid")
     assert EvidenceIssueCode.SOURCE_DRIFT in [issue.code for issue in outcome.issues]
+
+
+async def test_a_breakdown_read_deeper_for_a_sector_left_out_is_the_one_asked_for(
+    aid_plan: Callable[..., Plan], run_over: Callable[..., Awaitable[Any]]
+) -> None:
+    """Health (120) is one level below the top sectors the plan names, so the approved step
+    reads that level to leave it out."""
+    health = LeftOutNode(name="health", role="sector", ref="CRSPurposeCode120")
+    plan = aid_plan(_KENYA, breakdown=_BY_SECTOR, without=health)
+    assert plan.workflow is not None
+    assert plan.workflow.steps[0].args["breakdown"] == {"code_system": "crsPurpose", "level": 1}
+
+    outcome = await run_over(plan, _KENYA | {"aggregate": _NEPAL["aggregate"]}, **_sectors(level=1))
+
+    assert isinstance(outcome, Accepted), outcome
 
 
 def _donors_added_up(count: int) -> dict[str, Any]:

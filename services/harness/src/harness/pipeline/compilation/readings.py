@@ -19,11 +19,8 @@ from harness.plan.terms.operations import (
     FilterOperation,
     GrowthOperation,
     Operation,
-    QuotientOfOperation,
     RankOperation,
-    ShareOfOperation,
 )
-from harness.plan.terms.records import DenominatorScope
 from harness.plan.terms.workflow import Binding, SelectedSource
 
 # What `Build` writes for one step: its literal arguments and its bindings.
@@ -104,30 +101,6 @@ def axis_phrases(columns: Sequence[ResolvedRole]) -> list[str]:
             if column.role is not None
         }
     )
-
-
-def keyed_axes(
-    operation: ShareOfOperation | QuotientOfOperation,
-) -> tuple[str | None, str | None]:
-    """The role phrase each side of a dividing verb is keyed by: the numerator's, then the denominator's.
-
-    A keyed side holds one series per member of the column its phrase names
-    and divides member by member, so it reads every member of that column and
-    pools none of them: several named entities there, an open axis, or
-    members the requirement does not name are each one row of the result. On
-    every other column the side is a whole side like any other. `None` is a
-    side read whole on every column, which has to be one series.
-
-    Both verbs key the numerator by `axis`. A quotient keys its denominator
-    by `denominator_axis`, the denominator's own phrase for the same
-    entities; without one, every key divides by the denominator's one total.
-    A share keys its denominator by `axis` when it divides `per_axis`; a
-    `pooled` share divides every key by one total.
-    """
-    if isinstance(operation, QuotientOfOperation):
-        return operation.axis, operation.denominator_axis
-    per_axis = operation.denominator_scope is DenominatorScope.PER_AXIS
-    return operation.axis, operation.axis if per_axis else None
 
 
 def frame_unit(source: SelectedSource) -> FrameUnit:

@@ -34,9 +34,14 @@ def word_of(role: str) -> str:
     return role if axis is None else ROLE_WORDS[axis]
 
 
+def open_roles(definition: Mapping[str, Any]) -> tuple[str, ...]:
+    """The roles `definition` opens, in its own order."""
+    return tuple(definition.get("open_roles") or ())
+
+
 def stated_roles(definition: Mapping[str, Any]) -> list[str]:
     """The roles `definition` binds or opens, by its own names."""
-    return [*(definition.get("roles") or {}), *(definition.get("open_roles") or ())]
+    return [*(definition.get("roles") or {}), *open_roles(definition)]
 
 
 def kept_apart(definition: Mapping[str, Any]) -> tuple[str, ...]:

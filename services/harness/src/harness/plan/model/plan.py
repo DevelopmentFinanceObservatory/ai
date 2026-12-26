@@ -47,6 +47,7 @@ from types import MappingProxyType
 from typing import Annotated, Any, cast
 
 from common.canonical import canonical_digest
+from common.reading.lists import listed_first
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
 from pydantic import Field, ValidationError, field_validator, model_validator
 
@@ -215,6 +216,7 @@ from harness.plan.terms.parties import (
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -222,6 +224,7 @@ from harness.plan.terms.records import (
     PlaceLevel,
     Predicate,
     RankAmong,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
     StatVarReading,
@@ -689,18 +692,19 @@ def _check_requirement_graph(
     requirements = tuple(requirements_by_id.values())
     read_ids = {input_id for requirement in requirements for input_id in inputs_of(requirement)}
     terminal_kinds = {r.id: r.kind for r in requirements if isinstance(r, TERMINAL_REQUIREMENTS)}
-    over_combined = sorted(
+    over_combined = {
         f"{READER_PHRASES[reader.kind]} of {COMBINED_PHRASES[terminal_kinds[input_id]]} "
-        f"({reader.id!r} reads {input_id!r})"
+        f"({reader.id!r} reads {input_id!r})": reader.id
         for reader in requirements
         for input_id in inputs_of(reader)
         if input_id in terminal_kinds
-    )
+    }
     if over_combined:
         raise UnsupportedPlanError(
             UnsupportedOperation.CALCULATION_OVER_COMBINED,
             "this system cannot compute a calculation over the result of a comparison or a "
-            f"join: {'; '.join(over_combined)}",
+            f"join: {'; '.join(sorted(over_combined))}",
+            requirement_ids=list(dict.fromkeys(over_combined.values())),
         )
     if answer_mode == AnswerMode.COMPUTED:
         # A copy read stands for its origin read in the plan the model wrote.
@@ -709,10 +713,11 @@ def _check_requirement_graph(
             r.id for r in requirements if is_dataset(r) and r.id not in read_ids
         )
         if unread_datasets:
-            raise ValueError(
+            raise RequirementRefusedError(
                 "answer_mode is computed, so a retrieved series carries a reference and "
                 "statistics, not the figure the question asks for; unread dataset "
-                f"requirements: {unread_datasets!r}"
+                f"requirements: {unread_datasets!r}",
+                requirement_ids=unread_datasets,
             )
     check_exclusions_fixed(requirements_by_id)
     check_rolling_reads_open_periods(requirements_by_id)
@@ -1237,11 +1242,27 @@ def _check_filter_names_known(
             if codes
             else ""
         )
-        raise ValueError(
-            f"{requirement.id!r} keeps {unknown!r}{under}, which no requirement behind "
+        raise RequirementRefusedError(
+            f"{requirement.id!r} keeps {listed_first(unknown)}{under}, which no requirement behind "
             f"{requirement.input_id!r} names; the entities they name{under} are "
-            f"{stated!r}{remedy}"
+            f"{listed_first(stated)}{remedy}",
+            requirement_ids=[requirement.id],
         )
+
+
+def _check_members_apart(requirement: FilterRequirement, input_shape: FrameShape) -> None:
+    """Reject a `MemberIn` on a side the filter's input does not read member by member."""
+    for predicate in requirement.predicates:
+        if not isinstance(predicate, MemberIn):
+            continue
+        role = role_named(input_shape.roles, predicate.role)
+        if role is None or role.breakdown or not (role.open or role.narrowed):
+            raise RequirementRefusedError(
+                f"{requirement.id!r} keeps {listed_first(predicate.names)}, and "
+                f"{requirement.input_id!r} does not hold each {predicate.role} apart; keep them "
+                "in a filter of the read, before the step that sums that side",
+                requirement_ids=[requirement.id],
+            )
 
 
 def _filter_shape(
@@ -1250,12 +1271,17 @@ def _filter_shape(
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> FrameShape:
     _check_filter_names_known(requirement, input_shape, requirements_by_id)
+    _check_members_apart(requirement, input_shape)
     years = year_filter(input_shape.period, requirement.predicates, drift=input_shape.drift)
     if isinstance(years, str):
-        raise ValueError(f"{requirement.id!r}: {years}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {years}", requirement_ids=[requirement.id]
+        )
     levels = level_filter(input_shape.roles, requirement.predicates)
     if isinstance(levels, str):
-        raise ValueError(f"{requirement.id!r}: {levels}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {levels}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.FILTER,
         input_shape,
@@ -1265,13 +1291,16 @@ def _filter_shape(
         years=years,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     narrowed_roles = tuple(p.role for p in requirement.predicates if isinstance(p, EntityIn))
     return filtered(
         input_shape,
         narrowed_roles=narrowed_roles,
         years=years,
         levelled_role_keys=levels.role_keys,
+        members=[one for one in requirement.predicates if isinstance(one, MemberIn)],
     )
 
 
@@ -2564,7 +2593,52 @@ def answering_results(plan: Plan) -> dict[str, int | None]:
     return outputs
 
 
-def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
+def _asks_listing_a_total(
+    plan: Plan, shapes: Mapping[str, FrameShape], previous: Plan | None
+) -> dict[int, tuple[PartyRole, ...]]:
+    """The parties each answered ask of `plan` totals across (`AskBreakdown.over`) that every
+    output of it keeps open, less those it also lists: no output holds the total. An ask
+    `previous`, the plan an amendment changes, answered the same way is left out."""
+    outputs = {answer.ask: answer.outputs for answer in plan.answered}
+    found: dict[int, tuple[PartyRole, ...]] = {}
+    for breakdown in plan.ask_breakdowns:
+        answers = outputs.get(breakdown.ask, ())
+        words = tuple(
+            word
+            for word in breakdown.over
+            if not any(same_party(flow_word(listed), word) for listed in breakdown.by)
+            and answers
+            and all(
+                any(role.open and _keeps_word(role, word) for role in shapes[output].roles)
+                for output in answers
+            )
+        )
+        if words and not (previous is not None and _answered_alike(plan, previous, breakdown)):
+            found[breakdown.ask] = words
+    return found
+
+
+def _answered_alike(plan: Plan, previous: Plan, breakdown: AskBreakdown) -> bool:
+    """Whether `previous` holds the ask of `breakdown` with the same parties and answers it
+    from the same requirements as `plan`."""
+
+    def answer(held: Plan) -> tuple[object, ...]:
+        written = {each.id: each for each in authored(held).evidence_requirements}
+        outputs = next((a.outputs for a in held.answered if a.ask == breakdown.ask), ())
+        steps = {
+            step for output in outputs if output in written for step in upstream(output, written)
+        }
+        return (
+            held.asks[breakdown.ask : breakdown.ask + 1],
+            [each for each in held.ask_breakdowns if each.ask == breakdown.ask],
+            set(outputs),
+            {step: written[step] for step in steps},
+        )
+
+    return answer(plan) == answer(previous)
+
+
+def unstated_result_scopes(plan: Plan, *, previous: Plan | None = None) -> list[ResultScopeGap]:
     """Each answering result of `plan` that keeps an open role no step or decision states.
 
     A dataset requirement's `across` reads every member of a party nobody
@@ -2574,16 +2648,24 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     not want. A result kept per member of such a party passes when the plan
     states that scope: a step on its way to the result operates over the
     role by name (`operand_roles`: a rank ordering it, a share or quotient
-    keyed on it, or a place-level filter on it, since `_filter_shape`
-    refuses an `EntityIn` naming a member of an open role, by
-    `unknown_names`), or, like `denominator_scope='pooled'`
+    keyed on it, an aggregate totalling by it, or a place-level filter on it,
+    since `_filter_shape` refuses an `EntityIn` naming a member of an open
+    role, by `unknown_names`), or, like `denominator_scope='pooled'`
     (`check_population_claims_are_cited`), the dataset requirement that
     opened the role cites a decision whose `fixes` states its `across`, every
-    word of it. An ask the result answers states the scope too when it
-    breaks down by that party (`AskBreakdown.by`), in a word the role's
-    dimension keeps (`_keeps_word`): it asks for one figure per member. A
+    word of it. An ask the result answers states the scope too, for itself
+    alone, when it breaks down by that party (`AskBreakdown.by`), in a word
+    the role's dimension keeps (`_keeps_word`): it asks for one figure per
+    member. Another ask the same result answers has its own gap. A
     result that sums the role away first, through an aggregate, keeps no
     open role and passes.
+
+    An aggregate totalling by the role states no scope for an ask that totals
+    across that party (`AskBreakdown.over`) and has no output holding the
+    total (`_asks_listing_a_total`): the ask states the opposite. A rank, a
+    share or a filter works on the members themselves, so it states the scope
+    whatever the ask totals across. An ask `previous`, the plan an amendment
+    changes, answered the same way has no such gap.
 
     The results checked are those `answering_results` names, except a
     dataset requirement of an `AnswerMode.SERIES` plan that no ask names:
@@ -2597,10 +2679,11 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     decisions = {decision.slot: decision for decision in plan.decisions}
     shapes = _split_shapes(split)
     by = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
-    listed: dict[str, set[BreakdownWord]] = {}
+    totalled = _asks_listing_a_total(plan, shapes, previous)
+    asks: dict[str, list[int]] = {}
     for answer in plan.answered:
         for output in answer.outputs:
-            listed.setdefault(output, set()).update(by.get(answer.ask, ()))
+            asks.setdefault(output, []).append(answer.ask)
     gaps: list[ResultScopeGap] = []
     for output_id, ask in answering_results(plan).items():
         if (
@@ -2609,25 +2692,41 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             and is_dataset(requirements_by_id[output_id])
         ):
             continue
-        operated = {
-            key
-            for step_id in upstream(output_id, requirements_by_id)
-            for key in operand_roles(requirements_by_id[step_id], shapes)
-        }
+        listed_at: dict[tuple[str | None, str], str] = {}
+        operated: set[tuple[str | None, str]] = set()
+        for step_id in upstream(output_id, requirements_by_id):
+            keys = operand_roles(requirements_by_id[step_id], shapes)
+            if isinstance(requirements_by_id[step_id], AggregateRequirement):
+                listed_at |= dict.fromkeys(keys, step_id)
+            else:
+                operated |= keys
         for role in shapes[output_id].roles:
-            if not role.open or (role.role, role.requirement_id) in operated:
+            key = (role.role, role.requirement_id)
+            if not role.open or key in operated:
                 continue
             dataset = requirements_by_id[role.requirement_id]
             assert isinstance(dataset, DatasetRequirement)
             assert role.role is not None, "an open dimension is one `across` word"
-            if any(_keeps_word(role, word) for word in listed.get(output_id, ())):
-                continue
+            unlisted = [
+                each
+                for each in asks.get(output_id, [ask])
+                if each is None or not any(_keeps_word(role, word) for word in by.get(each, ()))
+            ]
+            if key in listed_at:
+                unlisted = [
+                    each
+                    for each in unlisted
+                    if each is not None
+                    and any(_keeps_word(role, word) for word in totalled.get(each, ()))
+                ]
             if any(
                 (fixes := decisions[slot].fixes) is not None and same(fixes.across, dataset.across)
                 for slot in dataset.decision_ids
             ):
                 continue
-            gaps.append(ResultScopeGap(output_id, ask, role.role, origin_of(split, dataset.id)))
+            origin = origin_of(split, dataset.id)
+            at = origin_of(split, listed_at[key]) if key in listed_at else None
+            gaps += [ResultScopeGap(output_id, each, role.role, origin, at) for each in unlisted]
     return gaps
 
 

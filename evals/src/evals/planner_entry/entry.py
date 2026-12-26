@@ -568,7 +568,7 @@ async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
                 raise TaskStateError(f"{task.id}: search {search.parts!r}: {found['error']}")
     finally:
         current_user_message.reset(token)
-    handed = tools["plan"](brief=task.brief, asks=list(task.asks), call=call)
+    handed = tools["plan"](brief=task.brief, asks=list(task.asks), left_out=[], call=call)
     if handed.get(HANDED_OFF) != "plan":
         raise TaskStateError(f"{task.id}: plan answered {handed}")
     return state

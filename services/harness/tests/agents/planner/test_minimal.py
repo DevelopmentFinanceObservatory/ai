@@ -47,6 +47,7 @@ from harness.agents.planner.carried import MAX_PROBLEMS
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import Ask, Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.program import load_program
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import MAX_SKILLS, SKILL_DESCRIPTION_CHARS, render_brief
 from harness.agents.planner.prompt.declaration import (
@@ -68,7 +69,7 @@ from harness.agents.planner.prompt.refusals import (
     repairable_codes,
     translation_problems,
 )
-from harness.agents.planner.run import NO_CALL_NUDGE
+from harness.agents.planner.run import NO_CALL_NUDGE, MinimalRun
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate import core as translate_core
@@ -81,6 +82,7 @@ from harness.cards.plan_card.sentence_tables import (
     StopCode,
     decline_reason,
     declined_because,
+    referral_reason,
     refusal_sentence,
 )
 from harness.cards.records.text import SearchReading
@@ -88,7 +90,7 @@ from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_user_message
-from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.referral import ReferralKind, UnitRefused
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
@@ -285,9 +287,9 @@ async def test_a_decline_over_a_dataset_with_no_identity_is_logged_with_that_rea
     caplog.set_level(logging.WARNING, logger="harness.agents.planner")
     declined = {"steps": [], "declined": [{"ask": 0, "why": "no reading can be used"}]}
 
-    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)]])
+    await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", declined)], [("plan", declined)]])
 
-    [logged] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
+    [logged, _] = [r.getMessage() for r in caplog.records if "declined asks" in r.getMessage()]
     assert "[0]" in logged and "requirement_unmeetable" in logged
     assert "carries no identity document" not in caplog.text
     [cause] = [r.getMessage() for r in caplog.records if "compile refused" in r.getMessage()]
@@ -343,13 +345,15 @@ async def test_two_generations_that_call_no_tool_end_the_run() -> None:
 
 
 @pytest.mark.parametrize(
-    ("unfound", "pin", "step"),
-    [("total", None, "share"), ("kenya", None, ""), ("total", "spec_a", "")],
+    ("unfound", "pin", "counted"),
+    [("total", None, True), ("kenya", None, False), ("total", "spec_a", False)],
     ids=["whole", "part", "whole-with-data"],
 )
 def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
-    unfound: str, pin: str | None, step: str
+    unfound: str, pin: str | None, counted: bool
 ) -> None:
+    """The share is the step to change whichever input has no data. It can count its whole
+    from its part's own data only where the whole is what no search found."""
     draft = Draft.model_validate(
         {
             "reads": [{"id": "kenya", "spec": "a"}, {"id": "total", "measure": "aid"}],
@@ -371,8 +375,8 @@ def test_a_share_whose_whole_no_search_finds_is_sent_to_its_part(
         draft.steps,
     )
 
-    assert problem["step"] == step
-    assert ("share_of_total" in problem["say"]) is bool(step)
+    assert (problem["step"], problem["field"]) == ("share", "per" if counted else "")
+    assert ("share_of_total" in problem["say"]) is counted
 
 
 @pytest.mark.parametrize("constraint", ["share_axis_required", "share_part_outside_whole"])
@@ -595,16 +599,16 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ends = _ends(monkeypatch)
-    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
+    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b", "ask": [0]}]}
     run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry names the code the third counted call was refused on, never the
-    # refusal of the extra call after it.
+    # The entry's ask fails on the code the third counted call was refused on, never on
+    # the refusal of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
-    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+    assert [said["code"] for said in ends[-1].asks] == [counted]
 
 
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
@@ -623,7 +627,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
-    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+    assert [said["code"] for said in ends[-1].asks] == [last]
 
 
 async def test_a_run_that_goes_silent_after_a_refused_draft_names_its_refusal(
@@ -1174,11 +1178,11 @@ def _recorded_answer() -> Mapping[str, Any]:
 
 
 def _search_answering(
-    answer: Mapping[str, Any] | None, *, then: Mapping[str, Any] | None = None
+    answer: Mapping[str, Any] | str, *, then: Mapping[str, Any] | None = None
 ) -> Any:
     """A tools surface over the recording's that answers `search` with the route 4
-    `answer`, or with a failed call when there is none, and each search after the first
-    with `then` when given."""
+    `answer`, or fails as `answer` names: "refused", "unreached" or "outage". Each search
+    after the first answers `then` when given."""
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -1197,8 +1201,12 @@ def _search_answering(
                 return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
             given = then if then is not None and len(self.searched) > 1 else answer
-            if given is None:
-                return ToolCallResult(is_error=True, text="no data")
+            if given == "outage":
+                raise ToolSurfaceUnavailableError("no answer", retryable=True)
+            if isinstance(given, str):
+                mode = "retry_after_delay" if given == "unreached" else "correct_and_retry"
+                refusal = {"retry_mode": mode}
+                return ToolCallResult(is_error=True, text="no", structured_content=refusal)
             return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: given})
 
     return Surface
@@ -1217,13 +1225,10 @@ def _search_answering(
             "unread",
         ),
         ({"refusal": {"code": "a_code_not_in_the_contract"}}, "unknown"),
-        (None, "unknown"),
     ],
-    ids=["read", "timed-out", "unread", "unknown-code", "failed-call"],
+    ids=["read", "timed-out", "unread", "unknown-code"],
 )
-async def test_a_read_search_gives_no_years_for_says_why(
-    part: dict[str, Any] | None, code: str
-) -> None:
+async def test_a_read_search_gives_no_years_for_says_why(part: dict[str, Any], code: str) -> None:
     program = {
         "steps": [
             {
@@ -1235,7 +1240,7 @@ async def test_a_read_search_gives_no_years_for_says_why(
             }
         ]
     }
-    answer = None if part is None else {"parts": [{"index": 0, "status": "no_data", **part}]}
+    answer = {"parts": [{"index": 0, "status": "no_data", **part}]}
 
     _, model = await run_minimal([[("plan", program)]], tools=_search_answering(answer))
 
@@ -1264,10 +1269,16 @@ def _noting_runs(
     return runs
 
 
+# A program refused as it is lowered: its one step reads a step it does not hold.
+_FAULTY = {"steps": [{"id": "total", "op": "aggregate", "of": "nowhere", "ask": [0]}]}
+
+
+@pytest.mark.parametrize("then", ["repeated", "refused", "no-call"])
 async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, then: str
 ) -> None:
-    """A release that lacks the reasons rejects a stored plan holding a code it does not
+    """The answer asks once about the decline. The plan stands where the draft is sent again,
+    and where the model sends no other that compiles. A release that lacks the reasons rejects a stored plan holding a code it does not
     know, so the plan holds one of the codes every release reads."""
     task_id = "comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -1275,13 +1286,52 @@ async def test_a_plan_keeps_a_reason_no_code_states_beside_it(
     program["declined"] = [{"ask": 1, "why": "in words"}]
     runs = _noting_runs(monkeypatch)
 
-    await run_minimal([[("plan", program)]], task_id=task_id)
+    later = {"repeated": [program], "refused": [_FAULTY, _FAULTY], "no-call": []}[then]
+    _, model = await run_minimal(
+        [[("plan", draft)] for draft in (program, *later)], task_id=task_id
+    )
 
     ((state, run),) = runs
+    ((asked,),) = [answered["problems"] for answered in _answers(model.requests[1])]
+    assert (asked["code"], asked["asks"]) == (agent.DECLINE_UNEXPLAINED, [1])
+    assert run.problems[agent.DECLINE_UNEXPLAINED] == 1
     assert run.ending == "compiled"
+    assert run.closing is None
+    assert load_program(state, run.plan) is not None
     stored = json.loads(state[PLAN_STATE_KEY])
     assert [d["code"] for d in stored["declined"]] == ["unsupported_ask"]
     assert state[DECLINE_REASONS_STATE_KEY] == {"1": "unstated"}
+
+
+async def test_a_decline_no_code_explains_stands_on_the_last_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task_id = "comparison-uganda-health-education-aid"
+    program = await base_program(task_id)
+    program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
+    program["declined"] = [{"ask": 1, "why": "in words"}]
+    runs = _noting_runs(monkeypatch)
+
+    await run_minimal([[("plan", d)] for d in (_FAULTY, _FAULTY, program)], task_id=task_id)
+
+    ((_, run),) = runs
+    assert run.ending == "compiled"
+    assert agent.DECLINE_UNEXPLAINED not in run.problems
+
+
+async def test_every_ask_declined_for_no_reason_a_code_states_is_asked_about_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
+    runs = _noting_runs(monkeypatch)
+
+    _, model = await run_minimal([[("plan", declined)]] * 3)
+
+    ((_, run),) = runs
+    assert len(model.requests) == 2
+    assert run.problems == {agent.DECLINE_UNEXPLAINED: 1}
+    assert run.closing is not None
+    assert run.closing["code"] == ProblemCode.NOTHING_TO_PLAN
 
 
 @pytest.mark.parametrize(
@@ -1390,6 +1440,9 @@ async def test_a_share_over_different_years_is_declined_for_that_reason(
     ((state, run),) = runs
     (first,) = _answers(model.requests[1])
     assert code in {problem["code"] for problem in first["problems"]}
+    asked = first["problems"][-1]
+    assert (asked["code"], asked["asks"]) == (agent.DECLINE_UNEXPLAINED, [1])
+    assert len(model.requests) == 2
     assert READ_GAPS_SLOT.read(state) == {0: YEARS_APART_REASON}
     if answered:
         assert run.ending == "compiled"
@@ -1556,18 +1609,42 @@ async def test_the_years_of_several_reads_are_searched_at_once() -> None:
 
 
 @pytest.mark.parametrize(
-    ("window", "years", "period"),
+    ("found", "years", "expected"),
     [
-        (True, {}, {"start": 1960, "end": 2025}),
-        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2025}),
-        (True, {"last": 5}, {"start": 2021, "end": 2025}),
-        (False, {}, None),
+        ("found", {}, {"start": 1960, "end": 2025}),
+        ("found", {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2025}),
+        ("found", {"last": 5}, {"start": 2021, "end": 2025}),
+        ("no_data", {}, "no_data_found"),
+        ("candidates", {}, "window_unknown"),
+        ("refused", {}, "search_refused"),
+        ("unreached", {}, "discovery_unavailable"),
+        ("outage", {}, "discovery_unavailable"),
     ],
-    ids=["found", "to-latest", "latest-years", "not_found"],
+    ids=[
+        "found",
+        "to-latest",
+        "latest-years",
+        "no-data",
+        "unsettled",
+        "refused",
+        "unreached",
+        "outage",
+    ],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, Any], period: dict[str, int] | None
+    monkeypatch: pytest.MonkeyPatch,
+    found: str,
+    years: dict[str, Any],
+    expected: dict[str, int] | str,
 ) -> None:
+    """An outage and an unsettled reading are told apart from data that does not exist, to the
+    model and to the user."""
+    empty = {"index": 0, "status": "no_data", "refusal": {"code": "no_observations"}}
+    answered = {
+        "found": _recorded_answer(),
+        "no_data": {"parts": [empty]},
+        "candidates": {"parts": [{"index": 0, "status": "candidates", "candidates": []}]},
+    }
     program: dict[str, Any] = {
         "steps": [
             {
@@ -1582,19 +1659,29 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
+    runs: list[MinimalRun] = []
+    ended = planner_adapter.ended
+    monkeypatch.setattr(planner_adapter, "ended", lambda ran: runs.append(ran) or ended(ran))
     run, model = await run_minimal(
-        [[("plan", program)]], tools=_search_answering(_recorded_answer() if window else None)
+        [[("plan", program)]], tools=_search_answering(answered.get(found, found))
     )
 
-    if window:
+    if found == "found":
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
-        assert read["period"] == period
+        assert read["period"] == expected
         # The question names no prices, so the plan settles them.
         assert (read.get("unit"), read["search_unit"]) == (None, program["steps"][0]["unit"])
     else:
         (answer,) = _answers(model.requests[1])
-        assert [p["code"] for p in answer["problems"]] == ["unknown"]
-        assert [p["code"] for p in run.fields["proposals"]] == ["unknown"]
+        [problem] = answer["problems"]
+        assert problem["code"] == expected and "user_why" not in problem
+        assert [p["code"] for p in run.fields["proposals"]] == [expected]
+        [outcome] = runs[0].ask_outcomes
+        assert outcome.code == expected
+        no_data = referral_reason(ReferralKind.NO_DATA, gap=Gap.NO_DATA)
+        assert (outcome.why == no_data) is (found == "no_data")
+        late = referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE)
+        assert (outcome.why == late) is (expected == "discovery_unavailable")
 
 
 @pytest.mark.parametrize(
@@ -2033,6 +2120,7 @@ _REPAIRED = {
     "degenerate_sides",
     "input_shape_unsupported",
     "keys_disjoint",
+    "member_unknown",
     "members_not_read",
     "periods_disjoint",
     "rank_axis_required",
@@ -2043,6 +2131,7 @@ _REPAIRED = {
     "share_key_unknown",
     "share_part_outside_whole",
     "sum_sides_overlap",
+    "unknown_entity",
     "window_outside_period",
 }
 

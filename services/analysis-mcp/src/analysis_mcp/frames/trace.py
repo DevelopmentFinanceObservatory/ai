@@ -90,7 +90,7 @@ class AppliedPolicy(BaseModel):
     populates, the policy extends to real null cells without a shape change.
 
     `resolved_unit` and `resolved_facets` carry what
-    `dfo_analysis_engine.kernel.common.resolve_unit_and_facets` decided before
+    `dfo_analysis_engine.kernel.common.narrow_and_resolve` decided before
     computing. `resolved_unit` is the single unit the result was computed over
     (`None` when the input frame carried no `unit`; a converted unit as its
     request object, `units.unit_json`). `resolved_facets` is `axis -> ref` for

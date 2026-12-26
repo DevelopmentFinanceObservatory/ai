@@ -130,14 +130,13 @@ class Route5Wholes:
         if request.url.path == "/v2/datasets" and "whole" in body:
             self.posts.append(body)
             return await self._whole(body["base"], body["whole"])
-        window = (
-            (body.get("set") or {}).get("window")
-            if set(body.get("set") or {}) == {"window"}
-            else None
-        )
+        edits = body.get("set") or {}
+        window = edits.get("window") if set(edits) <= {"window", "open_roles"} else None
         if request.url.path == "/v2/datasets" and isinstance(window, Mapping):
             self.posts.append(body)
-            return self._windowed(str(body.get("base")), window)
+            return self._windowed(
+                str(body.get("base")), window, open_roles=edits.get("open_roles") or ()
+            )
         if request.url.path == "/v2/datasets" and set(body) == {"base", "options"}:
             self.posts.append(body)
             return await self._edited(str(body["base"]), body["options"])
@@ -193,9 +192,12 @@ class Route5Wholes:
         self.edited[held] = part
         return v2_contract.dataset_created(held)
 
-    def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
-        """Route 5's answer to the edit setting the window of `base` to `window`: the
-        definition of `base` over `window`, stored under the id of the dataset that
+    def _windowed(
+        self, base: str, window: Mapping[str, Any], *, open_roles: Sequence[str]
+    ) -> httpx2.Response:
+        """Route 5's answer to the edit setting the window of `base` to `window`, and its
+        open roles to `open_roles` where the edit states them: the definition of `base` with
+        those, stored under the id of the dataset that
         definition is. `base` is a whole this double stored, a dataset the session holds
         a block for, or one whose definition a search in the conversation recorded; any
         other base is refused with route 5's 404."""
@@ -203,7 +205,8 @@ class Route5Wholes:
         stored = self._definition_of(base)
         if block is None or stored is None:
             return _problem("dataset_unknown")
-        definition = {**stored, "window": dict(window)}
+        opened = {"open_roles": list(open_roles)} if open_roles else {}
+        definition = {**stored, **opened, "window": dict(window)}
         key = key_of(base, stored)
         spec_id = stored_id(definition, self._stored(), key=key)
         keyed(spec_id, definition, key)

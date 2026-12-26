@@ -1665,6 +1665,7 @@ async def test_a_roles_places_are_listed_by_label() -> None:
 
 _OPS = ("ops_" + "c" * 32, "ocv_" + "3" * 32)
 _SUM = {"aggregation": "sum", "group_by": ["time_period", "financingRecipient"]}
+_LEFT_OUT = {"column": "financingProvider", "values": ["country/USA"]}
 
 
 def _sum_node(parameters: Mapping[str, Any], inputs: Mapping[str, Any]) -> dict[str, Any]:
@@ -1764,6 +1765,25 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
     ("recipe", "summed"),
     [
         (_sum_recipe(), True),
+        (
+            _sum_recipe(
+                tree=_sum_node(
+                    _SUM
+                    | {
+                        "leave_out": [
+                            _LEFT_OUT
+                            | {
+                                "covered": {
+                                    "country/USA": {"refs": ["country/USA"], "group": False}
+                                }
+                            }
+                        ]
+                    },
+                    {"frame_ref": _ROOT_NODE},
+                )
+            ),
+            True,
+        ),
         (_sum_recipe(roots=[_root(), _root("spec_" + "f" * 32)]), False),
         (_sum_recipe(anchor={"period": "2023", "rule": "half", "left_out": []}), False),
         (
@@ -1812,6 +1832,7 @@ async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
     ],
     ids=[
         "one-sum-by-year",
+        "leaves-one-out",
         "two-roots",
         "anchor",
         "no-period",
@@ -1846,6 +1867,8 @@ async def test_only_one_sum_by_year_of_one_retrieval_can_change(
     assert len(read) == 1
     assert (card is not None) is summed
     if card is not None:
+        recorded = recipe["tree"]["op_spec"]["parameters"]
+        sent = recorded | ({"leave_out": [_LEFT_OUT]} if "leave_out" in recorded else {})
         assert (card.spec_id, card.args, card.total) == (
             _SPEC,
             {},
@@ -1853,7 +1876,7 @@ async def test_only_one_sum_by_year_of_one_retrieval_can_change(
                 frame=_OPS,
                 root=(_SPEC, _CV),
                 served=(_SPEC, _CV),
-                parameters=recipe["tree"]["op_spec"]["parameters"],
+                parameters=sent,
             ),
         )
         stored = card.as_json()
@@ -1904,6 +1927,7 @@ def _summed_and_scoped() -> card_unit.UnitCard:
         total=card_unit.SummedFrame(
             frame=_OPS, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
         ),
+        left_out="without France",
     )
 
 
@@ -2127,29 +2151,43 @@ def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit
 
 
 @pytest.mark.parametrize(
-    ("donors", "offered"),
+    ("donors", "left_out", "offered"),
     [
-        (["country/FRA"], {"destination": (True, 10), "origin": (False, 1)}),
-        (["country/FRA", "country/DEU"], {"destination": (True, 10)}),
+        (
+            ["country/FRA"],
+            {"group_by": [*_SUM["group_by"], "financingProvider"], "leave_out": [_LEFT_OUT]},
+            {"destination": (True, 10)},
+        ),
+        (["country/FRA"], {}, {"destination": (True, 10), "origin": (False, 1)}),
+        (["country/FRA"], {"leave_out": [_LEFT_OUT]}, {"destination": (True, 10)}),
+        (["country/FRA", "country/DEU"], {}, {"destination": (True, 10)}),
     ],
-    ids=["one-donor", "summed-donors"],
+    ids=["a-list-without-a-donor", "one-donor", "a-donor-left-out", "summed-donors"],
 )
 def test_a_sum_offers_the_places_it_keeps_apart_and_not_the_ones_it_adds_up(
-    donors: list[str], offered: dict[str, tuple[bool, int]]
+    donors: list[str], left_out: dict[str, Any], offered: dict[str, tuple[bool, int]]
 ) -> None:
     """The sum keeps each recipient apart and adds up the donors. The
     recipient changes as on a plain card. One donor changes only to one other,
     so the sum still runs over one donor; two donors summed offer no change,
-    since others would give another sum under the same title. Its unit
-    cannot change."""
+    since others would give another sum under the same title, and nor does a
+    side the sum leaves a donor out of. A card holding no words for who its sum
+    leaves out offers nothing. Its unit cannot change."""
     block = _france_kenya_block()
     card = _summed_card({"destination": ["country/KEN"], "origin": donors})
+    assert card.total is not None
+    total = replace(card.total, parameters=_SUM | left_out)
+    card = replace(card, total=total, left_out="without United States" if left_out else None)
 
     offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
 
     assert offer is not None and offer.window is not None
     assert {p.role: (p.multiple, p.max) for p in offer.places or ()} == offered
     assert changes.card_unit_change(card, block) is None
+    unsaid = changes.card_changes(
+        replace(card, left_out=None), block, fact_summary=_FETCHED_2016_2024, places=True
+    )
+    assert (unsaid is None) is bool(left_out)
 
 
 def test_a_sum_cut_to_its_largest_members_offers_nothing() -> None:

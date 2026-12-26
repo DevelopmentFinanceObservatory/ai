@@ -51,7 +51,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from common.mcp.refusal import RetryMode
@@ -74,7 +74,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
-from harness.cards.charts.cuts import CardRecord
+from harness.cards.charts.cuts import NO_RECORD, CardRecord
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.units.card import (
@@ -141,7 +141,7 @@ from harness.studio.translate.retries import (
     retry_key,
 )
 from harness.tools.call import HANDED_OFF
-from harness.tools.charts import cut_cards
+from harness.tools.charts import card_records, left_out_cards
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
@@ -350,9 +350,12 @@ class Translator:
         # Whether a card offers a change of the places its roles bind, which
         # the places read (route 7) serves (`harness.cards.units.place_options`).
         self._places = places
-        # The record of each card `make_charts` cut to its largest members, by id,
-        # as the latest answered tools' state holds them (`cut_cards`).
-        self._cut: Mapping[str, CardRecord] = {}
+        # The record of each card `make_charts` drew cut or in an order its call stated, by
+        # id, as the latest answered tools' state holds them (`card_records`).
+        self._records: Mapping[str, CardRecord] = {}
+        # Who the values of each card `make_charts` drew leave out, by id
+        # (`left_out_cards`).
+        self._left_out: dict[str, str] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -460,7 +463,8 @@ class Translator:
                 ]
             case ToolsAnswered(answers=answers, state=state):
                 keep_turn_records(self._conversation, state)
-                self._cut = cut_cards(state)
+                self._records = card_records(state)
+                self._left_out = left_out_cards(state)
                 return await self._agent_answers(self._answered(answers), records)
             case NodeDone(node="orchestrate", label="answered", output=dict() as carried):
                 # A `full` turn's conversation as its run closed on the reply
@@ -1118,6 +1122,10 @@ class Translator:
             )
         return {key: None if read in late else read.result() for key, read in reads.items()}
 
+    def _record_of(self, component: Mapping[str, Any]) -> CardRecord:
+        """What `make_charts` recorded of how it drew `component`, empty for nothing."""
+        return self._records.get(str(component.get("component_id")), NO_RECORD)
+
     def _changeable_card(
         self,
         component: dict[str, Any],
@@ -1140,12 +1148,13 @@ class Translator:
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
+        card = replace(card, left_out=self._left_out.get(str(component.get("component_id"))))
         block = blocks.get(card.spec_id)
         card = encoded(
             card,
             block,
             intent=intent,
-            cut=str(component.get("component_id")) in self._cut,
+            cut=self._record_of(component).title is not None,
             component=component,
         )
         currencies = c.held_currencies()
@@ -1242,7 +1251,7 @@ class Translator:
                 lineage=card_lineage,
                 plan=plan,
                 part=part,
-                record=self._cut.get(str(component["component_id"])),
+                record=self._record_of(component),
             )
 
         return await self._recorder.store.change_canvas(

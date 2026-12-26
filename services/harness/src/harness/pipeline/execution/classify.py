@@ -271,6 +271,12 @@ STOP_CODES = frozenset(
         "rolling_reanchor_unavailable",
         "derived_input_ordinal",
         "quotient_of_side_unit_unsupported",
+        # A sum asked to leave out a member the frame gives no row of its own, a group
+        # of unknown members, or a member counted inside another row. Reading the side
+        # another way, or leaving something else out, is a different plan.
+        "left_out_member_absent",
+        "left_out_group_without_members",
+        "left_out_member_held",
         # A verb read a frame whose mint options hold one dfo-apis' analysis
         # runner reads no root with: anything past the format, bundle and layout, the enrichment
         # columns, the party-total cut and the groupby of a `breakdown` or a

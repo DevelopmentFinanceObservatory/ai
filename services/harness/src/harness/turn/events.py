@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from harness.plan.state.plan_slots import DECLINE_REASONS_STATE_KEY
 from harness.plan.state.slot import Slot
 
 
@@ -31,8 +32,15 @@ class NodeDone:
 # (`harness.turn.slots.units.save_card_unit_offers`).
 APPROVE_UNIT_OFFERS_KEY = "approve:unit_offers"
 APPROVE_UNIT_OFFERS_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(APPROVE_UNIT_OFFERS_KEY)
+# The parts of the question the plan leaves out
+# (`harness.turn.slots.keys.ORCHESTRATOR_LEFT_ASKS_SLOT`).
+ORCHESTRATOR_LEFT_ASKS_KEY = "orchestrator:left_asks"
 # The turn-state keys a pause's report carries (`Paused.state`).
-_REPORTED_KEYS = (APPROVE_UNIT_OFFERS_KEY,)
+_REPORTED_KEYS = (
+    APPROVE_UNIT_OFFERS_KEY,
+    ORCHESTRATOR_LEFT_ASKS_KEY,
+    DECLINE_REASONS_STATE_KEY,
+)
 
 
 def pause_state(state: Mapping[str, Any]) -> dict[str, Any]:
@@ -46,9 +54,11 @@ class Paused:
     """The turn paused on a question of `kind` to the user under the wire id
     `interrupt_id`, as its pause `round`. Emitted once the cursor that holds
     the pause committed. `state` is a copy, held in process only, of the
-    entries of the turn's state the pause committed with that its node
-    recorded beside its payload (`pause_state`): the plan card's unit offers
-    (`harness.turn.slots.units.card_unit_offers`). Later writes to the turn's
+    entries of the turn's state the pause committed with that the plan card
+    shows beside its payload (`pause_state`): its unit offers
+    (`harness.turn.slots.units.card_unit_offers`), the parts of the question
+    it leaves out (`ORCHESTRATOR_LEFT_ASKS_KEY`) and why it declines each ask
+    no code explains (`DECLINE_REASONS_STATE_KEY`). Later writes to the turn's
     state do not reach it."""
 
     kind: str

@@ -18,7 +18,8 @@ migration. Any other version is invalid.
 `roots` holds each root's identity (`root_identity`) in `roots` order: its apis
 pair, and the enrichment stamp its frame was named under when it has one. A root
 with no stamp is identified by its pair alone. `execution_identities` holds every
-distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. apis computes the same key for the replays its runner
+distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. apis computes the
+same key for the replays its runner
 stores (`dfo_analysis_engine.spec.recipe.replay_key` and `root_identity`).
 """
 

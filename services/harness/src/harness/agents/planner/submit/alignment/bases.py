@@ -88,6 +88,7 @@ from harness.plan.search.scope_choices import (
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     AlignedPin,
+    OwedAsk,
     PinSource,
     PinVerdict,
     WindowedPin,
@@ -181,8 +182,11 @@ class SessionView(Protocol):
         """The option the user picked on the plan card that this proposal's planner entry replans to hold, or `None`."""
         ...
 
-    def record_unsupported(self, operation: UnsupportedOperation) -> None:
-        """Record that a proposal in this planner entry was answered `unsupported` for `operation`."""
+    def record_unsupported(
+        self, operation: UnsupportedOperation, owed: Sequence[OwedAsk] = ()
+    ) -> None:
+        """Record that a proposal in this planner entry was answered `unsupported` for
+        `operation`, owed by the asks `owed`."""
         ...
 
     def record_optional_decline(self, operation: UnsupportedOperation) -> None:
@@ -251,7 +255,8 @@ def unsupported(exc: UnsupportedPlanError, proposer: Proposer) -> dict[str, obje
     """Return the `UNSUPPORTED` problem for a calculation no plan can state.
 
     The `action` carries the decline's `code` and leaves its `ask`, the user's
-    own words, to the model.
+    own words, to the model. `detail` holds that code, the requirements that ask for the
+    calculation, and why it cannot be made.
     """
     code = exc.operation.value
     return problem(
@@ -264,7 +269,11 @@ def unsupported(exc: UnsupportedPlanError, proposer: Proposer) -> dict[str, obje
         "requirements. The user is told that part was not computed.",
         outcome=Outcome.UNSUPPORTED,
         action=proposer.action({"declined": [{"code": code}]}, needs=("declined.ask",)),
-        detail={"operation": code},
+        detail={
+            "operation": code,
+            "requirement_ids": list(exc.requirement_ids),
+            "reason": str(exc),
+        },
     )
 
 
@@ -1589,8 +1598,8 @@ def scope_unread_problem(reads: Sequence[ScopeRead], proposer: Proposer) -> dict
 
 def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict[str, object]:
     """Return the `WINDOW_UNMINTED` problem naming each copy of a `/v2` dataset over a
-    requirement's period, or without the group totals a rank or an aggregate reads,
-    that dfo-apis has not stored yet.
+    requirement's period, without the group totals a rank or an aggregate reads, or
+    with a side open that a step names members of, that dfo-apis has not stored yet.
 
     `source_reads.with_source_reads` answers it by posting each to route 5
     (`source_reads.mint_window`) and proposing again, so the planner sees it only where
@@ -1601,13 +1610,14 @@ def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict
     return problem(
         ProblemCode.WINDOW_UNMINTED,
         f"These datasets are pinned over other years than the ones each read covers, or "
-        f"with group totals a rank or an aggregate would count, and no copy could be made "
-        f"here: {named}. Pin each to a dataset a search answered over the years it reads.",
+        f"with group totals a rank or an aggregate would count, or without a side a step "
+        f"names members of, and no copy could be made here: {named}. Pin each to a dataset a "
+        "search answered over the years it reads.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
         detail={
             "requirement_id": wanted[0].requirement_id,
-            "window": [item._asdict() for item in wanted],
+            "window": [item.detail() for item in wanted],
         },
     )
 
@@ -1705,7 +1715,11 @@ def basis_unservable(
     operation = UnsupportedOperation.UNSUPPORTED_ASK
     record(operation)
     refused = unsupported(
-        UnsupportedPlanError(operation, f"{reason}, so {step_id!r} would mix figures {mixed}"),
+        UnsupportedPlanError(
+            operation,
+            f"{reason}, so {step_id!r} would mix figures {mixed}",
+            requirement_ids=[step_id],
+        ),
         proposer,
     )
     detail = cast("dict[str, object]", refused["detail"])

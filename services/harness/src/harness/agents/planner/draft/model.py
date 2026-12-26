@@ -49,19 +49,21 @@ from harness.agents.planner.call import (
 from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
 from harness.agents.planner.submit.held import held_units
-from harness.agents.planner.submit.pins import statement
+from harness.agents.planner.submit.pins import left_out_picks, stated_nodes, statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import served_base_years, served_unit
 from harness.pipeline.contracts import chosen_part
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.alternatives import held_scope
 from harness.plan.search.dataset_definition import HeldCurrencies
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASK_BREAKDOWNS_SLOT,
@@ -74,8 +76,8 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
-from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord
-from harness.plan.terms.records import MIN_ROLLING_OFFSET
+from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord, PartyRole
+from harness.plan.terms.records import MIN_ROLLING_OFFSET, EntityKey
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 from harness.turn.price_gate import DraftedRead, drafted_units
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
@@ -97,6 +99,7 @@ __all__ = [
     "Readings",
     "Step",
     "Unit",
+    "asks_served",
     "picked_candidates",
     "raw_steps",
     "wire_form",
@@ -130,6 +133,15 @@ class Party(_Model):
     name: str = Field(min_length=1)
     role: str | None = None
     members: bool = False
+
+
+class Without(_Model):
+    """Who an aggregate's sum leaves out, by name, with the side it is on. The graph node
+    of a name that fits several is the user's to pick (`Readings.nodes`), so a step
+    states none."""
+
+    name: str = Field(min_length=1)
+    role: str = Field(min_length=1)
 
 
 class Unit(_Model):
@@ -208,6 +220,25 @@ class Step(_Model):
     code: str | None = None
     source: str | None = None
     picked: Picked | None = None
+    # The parties, groups or sectors an aggregate's sum leaves out, each on its side.
+    without: tuple[Without, ...] = ()
+
+    @field_validator("without", mode="before")
+    @classmethod
+    def _names_and_sides(cls, value: Any) -> Any:
+        """Each member left out as an object. `members` says nothing of a member left out, so
+        it is dropped."""
+        stated = [value] if isinstance(value, str | Mapping) else value
+        if not isinstance(stated, list | tuple):
+            return value
+        return [
+            {"name": one}
+            if isinstance(one, str)
+            else {key: held for key, held in one.items() if key != "members"}
+            if isinstance(one, Mapping)
+            else one
+            for one in stated
+        ]
 
     @field_validator("ask", mode="before")
     @classmethod
@@ -320,12 +351,14 @@ def wire_form(draft: Draft) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Ask:
-    """One ask the brief lists, whether it puts several years to one figure, and the parties
-    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`)."""
+    """One ask the brief lists, whether it puts several years to one figure, the parties
+    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`), and those it
+    totals across (`over`)."""
 
     text: str
     across_years: bool = False
     by: tuple[BreakdownWord, ...] = ()
+    over: tuple[PartyRole, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -410,6 +443,23 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
     SESSION_STEPS_SLOT.write(state, [*SESSION_STEPS_SLOT.read(state), held])
 
 
+def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) -> None:
+    """Note the response whose `translation` refers a name that fits several nodes to the
+    user, where it does. A pick answers a referral the session's steps hold
+    (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
+    read against this one. `members` are the names in it that a step leaves out or keeps,
+    which a draft states alike once their nodes are picked."""
+    if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
+        named = {key: translation.get(key) for key in ("kind", "requirement_id")}
+        members = [
+            reading["entity"]
+            for reading in translation.get("ambiguous_entities") or ()
+            if reading.get("member")
+        ]
+        body = {"translation": named, "members": members}
+        note_step(state, SessionStep(kind="response", body=body))
+
+
 @dataclass(frozen=True)
 class _SessionCall:
     """The steps a draft entry holds, and its session state, as the readers of a
@@ -490,6 +540,18 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     return units
 
 
+def left_out_nodes(
+    state: Mapping[str, Any], plan: Plan | None = None
+) -> dict[EntityKey, tuple[str, ...]]:
+    """The graph nodes the user picked for each name a sum leaves out or a filter keeps: those
+    the plan `state` holds, else `plan`, states, and over them the user's picks, as admission reads both
+    (`harness.agents.planner.submit.pins.left_out_picks`)."""
+    session = cast(Any, state)
+    view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
+    held = load_plan(session) or plan
+    return stated_nodes(held) | left_out_picks(view, held)
+
+
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
     stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
@@ -541,6 +603,9 @@ class Readings:
     # beside that plan (`DECLINE_REASONS_SLOT`).
     declines: Mapping[int, UnsupportedOperation] = field(default_factory=dict)
     decline_reasons: Mapping[int, str] = field(default_factory=dict)
+    # The graph nodes the user picked for a name a step leaves out or keeps, by the name and
+    # its side (`left_out_nodes`), which the server writes on it.
+    nodes: Mapping[EntityKey, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_state(
@@ -563,9 +628,14 @@ class Readings:
         given."""
         session = dict(state)
         marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
-        listed = {each.ask: each.by for each in ASK_BREAKDOWNS_SLOT.read(session)}
+        parties = {each.ask: each for each in ASK_BREAKDOWNS_SLOT.read(session)}
         asks = tuple(
-            Ask(text=text, across_years=number in marked, by=listed.get(number, ()))
+            Ask(
+                text=text,
+                across_years=number in marked,
+                by=parties[number].by if number in parties else (),
+                over=parties[number].over if number in parties else (),
+            )
             for number, text in enumerate(ASKS_SLOT.read(session))
         )
         held = held if held is not None else HeldReadings.from_state(session)
@@ -622,6 +692,7 @@ class Readings:
                 if decline.ask_ref is not None
             },
             decline_reasons=DECLINE_REASONS_SLOT.read(state),
+            nodes=left_out_nodes(state, plan),
         )
 
 
@@ -795,7 +866,7 @@ class InexpressibleError(ValueError):
 # The fields each op takes beside `id`, `op` and `ask`.
 _OP_FIELDS: dict[Op, frozenset[str]] = {
     Op.READ: frozenset({"spec", "from_", "to", "last", *READING_FIELDS}),
-    Op.AGGREGATE: frozenset({"of", "by", "over", "how"}),
+    Op.AGGREGATE: frozenset({"of", "by", "over", "how", "without"}),
     Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "last", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
     Op.SHARE_OF: frozenset({"of", "per", "how", "over"}),
@@ -879,14 +950,16 @@ def inputs(step: Step) -> list[str]:
     return [ref for ref in (step.of, step.with_, step.per) if ref is not None]
 
 
-def asks_resting_on(draft: Draft, step_id: str) -> frozenset[int]:
-    """The asks `draft` answers from the step `step_id`, its own and those of every step
-    that reads it. A step reads only steps before it."""
-    reached = {step_id}
-    for step in draft.steps:
-        if not reached.isdisjoint(inputs(step)):
-            reached.add(step.id)
-    return frozenset(ask for step in draft.steps if step.id in reached for ask in step.ask)
+def asks_served(draft: Draft) -> dict[str, tuple[int, ...]]:
+    """The asks each step of `draft` serves, by step id: those it answers, and those of
+    every step that reads its result."""
+    serves: dict[str, set[int]] = {}
+    for step in reversed(draft.steps):
+        asks = serves.setdefault(step.id, set())
+        asks.update(step.ask)
+        for ref in inputs(step):
+            serves.setdefault(ref, set()).update(asks)
+    return {step_id: tuple(sorted(asks)) for step_id, asks in serves.items()}
 
 
 def check(draft: Draft) -> dict[str, Step]:
@@ -938,6 +1011,8 @@ def _field_problems(step: Step) -> list[Problem]:
     if step.how is not None and step.how not in _HOW.get(step.op, ()):
         options = ", ".join(_HOW.get(step.op, ())) or "none"
         problems.append(Problem(step.id, "how", "bad_value", f"how takes {options}"))
+    if step.without and step.how not in (None, "sum"):
+        problems.append(Problem(step.id, "without", "bad_value", "only how=sum leaves members out"))
     problems += [
         Problem(step.id, "keep", "bad_value", f"{item!r} is no number; keep '>1e9' or 'year>=2020'")
         for item in step.keep

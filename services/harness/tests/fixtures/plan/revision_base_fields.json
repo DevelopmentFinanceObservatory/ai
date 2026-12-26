@@ -451,5 +451,21 @@
   "ServedYears": [
     "ask",
     "periods"
+  ],
+  "LeftOut": [
+    "name",
+    "role"
+  ],
+  "LeftOutNode": [
+    "name",
+    "role",
+    "ref",
+    "group",
+    "members",
+    "near"
+  ],
+  "MemberIn": [
+    "kind",
+    "members"
   ]
 }

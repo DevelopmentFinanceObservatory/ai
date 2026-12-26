@@ -43,8 +43,10 @@ from harness.plan.search.families import (
 )
 from harness.plan.search.groups import (
     Containment,
+    MembersAnswer,
     WholeSide,
     answer_groups,
+    members_reading,
     parties_outside,
     source_whole_side,
     wire_groups,
@@ -948,3 +950,14 @@ def test_every_recipient_is_added_to_a_regions_total_and_to_no_country(
 
     assert entity_scopes_disjoint(every, one) is apart
     assert entity_scopes_disjoint(one, every) is apart
+
+
+def test_a_sum_of_a_sets_members_names_who_it_leaves_out() -> None:
+    read = ResolvedGroup(role="origin", label="DAC members", sum_differs=True)
+
+    said = members_reading(read, answer=MembersAnswer.SUMMED, without=("France",))
+    listed = members_reading(read, answer=MembersAnswer.EACH, without=("France",))
+
+    assert said == "The figure for DAC members without France adds up its other members' figures."
+    assert listed is not None
+    assert "without France" in listed and listed.endswith("each on its own.")

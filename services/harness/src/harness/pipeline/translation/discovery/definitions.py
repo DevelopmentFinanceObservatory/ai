@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
-from data_mcp.upstream.graph_wire import CodeNode
+from data_mcp.upstream.graph_wire import CodeNode, PlaceBlock
 from pydantic import ValidationError
 
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import (
+    left_out_codes,
+    left_out_node,
+    named_members,
+    resolve_group,
+)
 from harness.pipeline.translation.discovery.log import (
     DiscoveryLog,
     DiscoveryRecord,
@@ -20,14 +26,20 @@ from harness.pipeline.translation.discovery.log import (
     load_log,
     save_log,
 )
-from harness.plan.model.requirements import (
-    DatasetRequirement,
-)
+from harness.plan.model.requirements import DatasetRequirement, Entity
 from harness.plan.search.breakdowns import BREAKDOWN_CODE_SYSTEMS
 from harness.plan.search.families import UnreadSlotBindingError, bound_codes
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.parties import PARTY_ROLES
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    BreakdownDimension,
+    EntityCandidate,
+    EntityKey,
+    LeftOut,
+)
+from harness.plan.terms.workflow import LeftOutNode, SelectedSource, nodes_held
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +94,9 @@ def _unmatched_names(requirement: DatasetRequirement, source: SelectedSource) ->
     )
 
 
+# The graph id of the code system each breakdown dimension's names resolve in.
+_CODE_ENUMS: Mapping[str, str] = {BreakdownDimension.SECTOR.value: "CRSPurposeCodeEnum"}
+
 # The graph's resolve door as `resolve_entity_refs` calls it.
 type ResolveEntities = Callable[
     [Mapping[str, Sequence[str]]], Awaitable[dict[str, dict[str, resolution.ResolutionOutcome]]]
@@ -93,9 +108,14 @@ async def graph_resolve(
 ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
     """`data_mcp.upstream.resolution.resolve_entities`, the door the served translation resolves through.
 
-    Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
+    Names under a breakdown's dimension, such as `sector`, resolve to codes of its code
+    system. Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
     """
-    return await resolution.resolve_entities(scope)
+    parties = {key: names for key, names in scope.items() if key not in _CODE_ENUMS}
+    found = await resolution.resolve_entities(parties) if parties else {}
+    for key in scope.keys() & _CODE_ENUMS.keys():
+        found[key] = await resolution.resolve_codes(scope[key], code_system=_CODE_ENUMS[key])
+    return found
 
 
 async def resolve_entity_refs(
@@ -185,6 +205,284 @@ async def resolve_entity_refs(
     return tuple(pairs)
 
 
+async def resolve_left_out(
+    *,
+    revision: str,
+    left_out: Mapping[str, Sequence[LeftOut]],
+    requirement_keys: Mapping[str, str],
+    sources: Mapping[str, SelectedSource],
+    resolve_entities: ResolveEntities = graph_resolve,
+    describe_nodes: DescribeNodes | None = None,
+) -> tuple[DescribedPair, ...]:
+    """Resolve the names the plan's sums leave out, and those its filters keep of an open
+    side, to graph nodes, one pair per source.
+
+    `left_out` holds them by the dataset requirement such a step reads
+    (`harness.plan.model.requirements.members_beneath`). A name whose node the source
+    holds (`left_out_node`) is not asked for. A party, a group or a region resolves to its
+    own node, which the sum's `leave_out` takes, and a sector to its code. A group the graph
+    does not resolve is the one the source reads by that name. A place below a country is no
+    party of a flow (`_outcome`). The nodes go on the source's
+    `left_out_nodes`; one with no ref holds the names the graph has that are close, and
+    compile reports it. A name that fits several nodes, with no `dcid` for the user's pick,
+    is in the record's `ambiguous_entities` (`_readings`), as is one the source holds
+    several nodes for from an earlier pick. A read that fails
+    records the attempt as `transport_failed`, which `propose_operations`
+    answers `surface_unavailable`. Like `resolve_entity_refs`, this returns
+    pairs for `apply_definitions` to apply.
+    """
+    pending = [
+        (requirement_id, requirement_keys[requirement_id], source, names)
+        for requirement_id, stated in left_out.items()
+        if requirement_id in requirement_keys
+        and (source := sources.get(requirement_id)) is not None
+        and (
+            names := [
+                one
+                for one in stated
+                if (node := left_out_node(one, source)) is None
+                or node.ref is None
+                or (node.label is None and _picked_together(one, stated))
+            ]
+        )
+    ]
+    if not pending:
+        return ()
+    asked = list(dict.fromkeys(one for *_, names in pending for one in names))
+    scope: dict[str, dict[str, None]] = {}
+    for one in asked:
+        scope.setdefault(_resolve_key(one), {})[one.name] = None
+    failure: str | None = None
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]] = {}
+    readings: Mapping[LeftOut, AmbiguousEntityReading] = {}
+    labels: Mapping[LeftOut, str] = {}
+    try:
+        outcomes = await resolve_entities({key: list(names) for key, names in scope.items()})
+        readings = await _readings(asked, outcomes, describe_nodes or graph_describe)
+        named = {one for stated in left_out.values() for one in stated}
+        labels = await _picked_labels(named, outcomes, describe_nodes or graph_describe)
+    except (UpstreamError, KeyError, TypeError, ValueError) as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+        logger.warning("the names steps leave out or keep, %s, are unresolved: %s", scope, failure)
+    pairs: list[DescribedPair] = []
+    for requirement_id, key, source, names in pending:
+        nodes = source.left_out_nodes
+        if failure is None:
+            settled = [one for one in names if one not in readings]
+            found = (
+                _left_out_node(one, _outcome(one, outcomes), source, label=labels.get(one))
+                for one in settled
+            )
+            # A name stated with no `dcid` means the node found now, whatever it meant before.
+            anew = {(one.name, one.role) for one in settled if one.dcid is None}
+            nodes = nodes_held((n for n in nodes if (n.name, n.role) not in anew), found)
+        record = DiscoveryRecord(
+            revision=revision,
+            tool="left_out",
+            requirement_id=requirement_id,
+            requirement_key=key,
+            spec_ids=(source.spec_id,),
+            detail=failure,
+            ambiguous_entities=tuple(
+                reading for one in names if (reading := readings.get(one)) is not None
+            ),
+            transport_failed=failure is not None,
+        )
+        updated = source.model_copy(update={"left_out_nodes": nodes})
+        pairs.append((record, (updated,) if updated != source else ()))
+    return tuple(pairs)
+
+
+# The kinds of graph node that stand for their members.
+_GROUP_KINDS = frozenset({"group", "continent", "subregion", "continental_union"})
+
+# The kind of graph node a place that is neither a country nor a region is, such as a town.
+_PLACE_BELOW_COUNTRY = "place_other"
+
+# The words for a kind of graph node whose own name reads as no noun.
+_KIND_WORDS: Mapping[str, str] = {
+    "continental_union": "union of countries",
+    "subregion": "region",
+    _PLACE_BELOW_COUNTRY: "place",
+}
+
+
+def _left_out_node(
+    left_out: LeftOut,
+    outcome: resolution.ResolutionOutcome | None,
+    source: SelectedSource,
+    *,
+    label: str | None = None,
+) -> LeftOutNode:
+    """The node `outcome`, the graph's answer for the name of `left_out`, gives it: the one
+    the user picked, the one it resolved to, or the group `source` reads by that name.
+    `label` is the graph's name for it (`_picked_labels`)."""
+
+    def node(ref: str, kind: str | None = None, members: Iterable[str] = ()) -> LeftOutNode:
+        return LeftOutNode(
+            name=left_out.name,
+            role=left_out.role,
+            ref=ref,
+            group=kind in _GROUP_KINDS,
+            members=tuple(members),
+            label=label,
+        )
+
+    match outcome:
+        case resolution.ResolvedRegion() if left_out.dcid in (None, outcome.dcid):
+            return node(outcome.dcid, "group", (member.dcid for member in outcome.members))
+        case resolution.ResolvedEntity() if left_out.dcid in (None, outcome.dcid):
+            return node(outcome.dcid, outcome.entity_type)
+        case resolution.Ambiguous(candidates=candidates) if left_out.dcid is not None:
+            kinds = {candidate.dcid: candidate.entity_type for candidate in candidates}
+            return node(left_out.dcid, kinds.get(left_out.dcid))
+        case _ if left_out.dcid is not None:
+            return node(left_out.dcid)
+    role = next((role for role in PARTY_ROLES if role == left_out.role), None)
+    group = resolve_group(Entity(name=left_out.name, role=role), source)
+    if group is not None and (ref := group.ref or group.group_id) is not None:
+        return node(ref, "group", group.members)
+    near = outcome.near_matches if isinstance(outcome, resolution.NotFound) else ()
+    return LeftOutNode(
+        name=left_out.name, role=left_out.role, near=tuple(match.name for match in near)
+    )
+
+
+async def _readings(
+    asked: Iterable[LeftOut],
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
+    describe_nodes: DescribeNodes,
+) -> dict[LeftOut, AmbiguousEntityReading]:
+    """The candidates of each name of `asked` the graph found ambiguous and the user has
+    picked no node for, each under a label of its own (`_labels`)."""
+    ambiguous = {
+        one: outcome.candidates
+        for one in asked
+        if one.dcid is None
+        and isinstance(outcome := _outcome(one, outcomes), resolution.Ambiguous)
+        and outcome.candidates
+    }
+    found: dict[LeftOut, AmbiguousEntityReading] = {}
+    for one, candidates in ambiguous.items():
+        labels = await _labels(candidates, describe_nodes)
+        found[one] = AmbiguousEntityReading(
+            text=one.name,
+            entity=EntityKey(name=one.name, role=one.role),
+            member=True,
+            candidates=tuple(
+                EntityCandidate(ref=candidate.dcid, label=label)
+                for candidate, label in zip(candidates, labels, strict=True)
+            ),
+        )
+    return found
+
+
+def _picked_together(one: LeftOut, stated: Iterable[LeftOut]) -> bool:
+    """Whether `one` is among several nodes of `stated` the user picked for its name."""
+    nodes = {e.dcid for e in stated if (e.name, e.role) == (one.name, one.role) and e.dcid}
+    return one.dcid in nodes and len(nodes) > 1
+
+
+async def _picked_labels(
+    named: Collection[LeftOut],
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
+    describe_nodes: DescribeNodes,
+) -> dict[LeftOut, str]:
+    """The label of each node of `named` the user picked together with others its name fits,
+    as the ask offered it (`_labels`)."""
+    picked = Counter((one.name, one.role) for one in named if one.dcid is not None)
+    found: dict[LeftOut, str] = {}
+    for name, role in (key for key, number in picked.items() if number > 1):
+        outcome = _outcome(LeftOut(name=name, role=role), outcomes)
+        if not isinstance(outcome, resolution.Ambiguous):
+            continue
+        labels = await _labels(outcome.candidates, describe_nodes)
+        found |= {
+            LeftOut(name=name, role=role, dcid=candidate.dcid): label
+            for candidate, label in zip(outcome.candidates, labels, strict=True)
+        }
+    return found
+
+
+async def _labels(
+    candidates: Sequence[resolution.AmbiguousCandidate], describe_nodes: DescribeNodes
+) -> list[str]:
+    """A label for each of `candidates` that no other has: its name, with its kind where
+    two share the name, with the place or code it is in where they share both, and with its
+    graph id where the graph holds nothing else to tell them apart by."""
+    names = [candidate.name for candidate in candidates]
+    if _differ(names):
+        return names
+    kinds = [_KIND_WORDS.get(c.entity_type, c.entity_type.replace("_", " ")) for c in candidates]
+    shared = Counter(name.casefold() for name in names)
+    alone = [shared[name.casefold()] == 1 for name in names]
+    by_kind = [
+        name if one else f"{name} ({kind})"
+        for name, kind, one in zip(names, kinds, alone, strict=True)
+    ]
+    if _differ(by_kind):
+        return by_kind
+    nodes = await describe_nodes([candidate.dcid for candidate in candidates])
+    by_place = [
+        f"{name} ({kind} in {place})"
+        if not one and (place := _holder(nodes.get(candidate.dcid)))
+        else label
+        for name, kind, one, label, candidate in zip(
+            names, kinds, alone, by_kind, candidates, strict=True
+        )
+    ]
+    alike = Counter(label.casefold() for label in by_place)
+    return [
+        label if alike[label.casefold()] == 1 else f"{label}, {candidate.dcid}"
+        for label, candidate in zip(by_place, candidates, strict=True)
+    ]
+
+
+def _differ(labels: Sequence[str]) -> bool:
+    return len({label.casefold() for label in labels}) == len(labels)
+
+
+def _holder(node: node_lookup.NodeOutcome | None) -> str | None:
+    """The label of the place or code `node` is in, `None` where the graph names none."""
+    if isinstance(node, CodeNode):
+        return node.code.parent.label if node.code.parent is not None else None
+    block = getattr(node, str(getattr(node, "kind", "")), None)
+    if not isinstance(block, PlaceBlock):
+        return None
+    return next((place.label for place in block.contained_in if place.label), None)
+
+
+def _outcome(
+    left_out: LeftOut, outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]]
+) -> resolution.ResolutionOutcome | None:
+    """What the graph answered for the name of `left_out`, on its side: a party of a flow is
+    no place below a country, so the town of Energy in Illinois is no donor and leaves the
+    name with no node."""
+    outcome = outcomes.get(_resolve_key(left_out), {}).get(left_out.name)
+    if left_out.role not in PARTY_ROLES:
+        return outcome
+    match outcome:
+        case resolution.ResolvedEntity(entity_type=kind) if kind == _PLACE_BELOW_COUNTRY:
+            return resolution.NotFound(near_matches=[])
+        case resolution.Ambiguous(candidates=candidates):
+            parties = [one for one in candidates if one.entity_type != _PLACE_BELOW_COUNTRY]
+            if len(parties) == 1 < len(candidates):
+                (one,) = parties
+                return resolution.ResolvedEntity(
+                    dcid=one.dcid, name=one.name, entity_type=one.entity_type
+                )
+            if not parties:
+                return resolution.NotFound(near_matches=[])
+            return resolution.Ambiguous(candidates=parties)
+        case _:
+            return outcome
+
+
+def _resolve_key(left_out: LeftOut) -> str:
+    """The key `graph_resolve` takes `left_out`'s name under: its dimension for a code."""
+    return left_out.role if left_out.role in _CODE_ENUMS else "names"
+
+
 # The graph's node door as `fetch_code_paths` calls it: dcids to node envelopes.
 type DescribeNodes = Callable[[Sequence[str]], Awaitable[Mapping[str, node_lookup.NodeOutcome]]]
 
@@ -240,9 +538,14 @@ async def fetch_code_paths(
     requirements: Sequence[DatasetRequirement],
     requirement_keys: Mapping[str, str],
     sources: Mapping[str, SelectedSource],
+    left_out: Mapping[str, Sequence[LeftOut]] | None = None,
     describe_nodes: DescribeNodes = graph_describe,
 ) -> tuple[DescribedPair, ...]:
-    """Read the hierarchy above the codes each breakdown's source names, one pair per source.
+    """Read the hierarchy above the codes each breakdown's source names, and those a sum
+    over it leaves out (`left_out`, by requirement id), one pair per source. Where any sum
+    leaves out a code of a breakdown's system, the codes every other source names in that
+    system are read too: a share tells by them whether its part holds the code its whole
+    leaves out (`harness.pipeline.compilation.checks.shares`).
 
     A requirement stating a breakdown reads the level its source's named
     codes set (`harness.plan.search.breakdowns.breakdown_level`), which needs each named
@@ -268,13 +571,24 @@ async def fetch_code_paths(
     `resolve_entity_refs`, this returns pairs for `apply_definitions` to
     apply under `discovery_lock`.
     """
+    stated = left_out or {}
+    roles = {one.role for names in stated.values() for one in names}
+    systems = {
+        requirement.id: [
+            system
+            for dimension, system in BREAKDOWN_CODE_SYSTEMS.items()
+            if dimension.value in roles
+            or (requirement.breakdown is not None and requirement.breakdown.dimension is dimension)
+        ]
+        for requirement in requirements
+    }
     pending = [
         (requirement, requirement_keys[requirement.id], source, codes)
         for requirement in requirements
-        if requirement.breakdown is not None
+        if systems[requirement.id]
         and requirement.id in requirement_keys
         and (source := sources.get(requirement.id)) is not None
-        and (codes := _unclimbed(source, BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]))
+        and (codes := _unclimbed(source, systems[requirement.id], stated.get(requirement.id, ())))
     ]
     if not pending:
         return ()
@@ -322,11 +636,14 @@ async def fetch_code_paths(
     return tuple(pairs)
 
 
-def _unclimbed(source: SelectedSource, code_system: str) -> tuple[str, ...]:
-    """The codes `source` binds on `code_system` with no path recorded; none for a
-    definition binding a slot in a form no reader reads."""
+def _unclimbed(
+    source: SelectedSource, code_systems: Sequence[str], left_out: Sequence[LeftOut]
+) -> tuple[str, ...]:
+    """The codes `source` binds on `code_systems` and those `left_out` names, with no path
+    recorded; none for a definition binding a slot in a form no reader reads."""
     try:
-        codes = bound_codes(source, code_system)
+        bound = [code for system in code_systems for code in bound_codes(source, system)]
     except UnreadSlotBindingError:
         return ()
+    codes = dict.fromkeys((*bound, *left_out_codes(source, left_out)))
     return tuple(code for code in codes if code not in source.code_paths)

@@ -7,16 +7,17 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
-from common.mcp.search_gap import Gap, gap_clause, part_gap
 from common.mcp.warning_audience import warning_code
 from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
 from harness.agents.host.events import StepProgress
 from harness.agents.planner.submit.chain import SEARCH_DEFAULT_RATIONALE
+from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
+from harness.cards.records.search import unmet
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
@@ -646,16 +647,14 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series (`common.mcp.search_gap.part_gap`). An unsupported
-    part with no reason has no supported dataset. A `year_unavailable` departure says the
-    years asked are what a dataset with no data lacks."""
-    reason = part.get("reason")
-    if reason is None and part.get("status") == "unsupported":
-        return gap_clause(Gap.NOT_SUPPORTED, variable)
-    gap = part_gap(reason, [warning_code(w) for w in part.get("warnings") or []])
-    codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if gap is Gap.NO_DATA and "year_unavailable" in codes else ""
-    return gap_clause(gap, variable) + years
+    """Why the search part `part` has no series (`harness.cards.records.search.unmet`)."""
+    return unmet(
+        variable,
+        status=part.get("status"),
+        reason=part.get("reason"),
+        warnings=[warning_code(warning) for warning in part.get("warnings") or []],
+        departures=[departure.get("code") for departure in part.get("departures") or []],
+    )
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
@@ -805,7 +804,8 @@ def cut_at_word(text: str, cap: int) -> str:
 def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
     states in `holds.cut` (`harness.cards.charts.reply_figures.card_holds`): how many
-    members it draws of how many with a value at its period, then how many
+    members it draws of how many with a value at its period and which they are, the
+    largest where `ranking` names no other, then how many
     were left out as totals, unallocated amounts or other levels and how many
     for having no value there, each named only when it is more than none."""
     left_out = [
@@ -816,11 +816,17 @@ def cut_sentence(cut: Mapping[str, Any]) -> str:
         )
         if count
     ]
+    ranking = cut.get("ranking", "largest")
+    among = f"of {cut['with_a_value']:,} with a value in {cut['period']}"
     drawn = (
-        f"The chart shows the {cut['drawn']:,} {cut.get('ranking', 'largest')} of {cut['with_a_value']:,} "
-        f"with a value in {cut['period']}"
+        f"The chart shows {cut['drawn']:,} {among}, {ranking}"
+        if ranking == ANOTHER_MEASURE
+        else f"The chart shows the {cut['drawn']:,} {ranking} {among}"
     )
-    return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn}."
+    if not left_out:
+        return f"{drawn}."
+    comma = "," if ranking == ANOTHER_MEASURE else ""
+    return f"{drawn}{comma} and omits {' and '.join(left_out)}."
 
 
 def charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepStatus, str | None]:

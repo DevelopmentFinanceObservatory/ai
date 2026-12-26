@@ -6788,5 +6788,65 @@
         "verb": "sum_of"
       }
     }
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "leave_out": [
+        {
+          "column": "origin",
+          "values": [
+            "country/USA"
+          ]
+        }
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "op_spec": {
+        "aggregation": "sum",
+        "allow_sparse_breakdowns": false,
+        "frame_ref": {
+          "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+          "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+        },
+        "group_by": [],
+        "leave_out": [
+          {
+            "column": "origin",
+            "values": [
+              "country/USA"
+            ]
+          }
+        ],
+        "unit": null,
+        "verb": "aggregate"
+      }
+    }
+  },
+  {
+    "arguments": {
+      "aggregation": "mean",
+      "frame_ref": {
+        "content_version": "cv_0bc0c4704a356776238ef98c8b5a5237",
+        "spec_id": "spec_7325a5b8c89fe832677653a4074c0cb0"
+      },
+      "leave_out": [
+        {
+          "column": "origin",
+          "values": [
+            "country/USA"
+          ]
+        }
+      ]
+    },
+    "op": "aggregate",
+    "sent": {
+      "refused": "op_spec_invalid"
+    }
   }
 ]

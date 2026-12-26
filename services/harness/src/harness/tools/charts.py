@@ -29,11 +29,15 @@ from harness.cards.charts.binding import (
     period_days,
 )
 from harness.cards.charts.cuts import (
+    NO_RECORD,
     TITLE_CHARS,
     CardRecord,
     Cut,
     CutTitle,
+    RankedMembers,
+    before_left_out,
     fitted_title,
+    left_out_clause,
     subject_of,
 )
 from harness.cards.charts.facts import (
@@ -69,12 +73,14 @@ from harness.cards.charts.rows import (
     PlacementFacts,
     PlacementQuery,
     drawn_at_one,
+    frame_ranking,
     frame_reads_once,
     frame_work,
     kinds_known,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.ranking import Direction
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.records.text import TURN_CARD_READS
 from harness.cards.rolling.cards import named_year
@@ -125,8 +131,9 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
-# its largest members at one period also holds "cut", its `CardRecord`, and a card the harness
-# could not read back holds "unreadable": True and is not on the canvas.
+# some of its members, drawn in an order its call stated, or whose values leave members
+# out also holds "record", its `CardRecord`, and a card the harness could not read back
+# holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
 _DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of_dict)
@@ -147,15 +154,25 @@ def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, 
     )
 
 
-def cut_cards(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
-    """The record of each card `make_charts` drew cut to its largest members at one
-    period (`_DRAWN_CARDS_KEY`), by component id. The years of such a card cannot
-    change."""
+def left_out_cards(state: Mapping[str, Any]) -> dict[str, str]:
+    """Who the values of each card `make_charts` drew leave out, as its title says it, by
+    component id (`_DRAWN_CARDS_KEY`); no entry for a card leaving nobody out."""
+    return {
+        component_id: record.left_out
+        for component_id, record in card_records(state).items()
+        if record.left_out is not None
+    }
+
+
+def card_records(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
+    """The record of each card `make_charts` drew cut, in an order its call stated, or on
+    values that leave members out (`_DRAWN_CARDS_KEY`), by component id. The years of a card
+    whose record states a cut (`CardRecord.title`) cannot change."""
     held = _DRAWN_CARDS_SLOT.read(state)
     return {
-        str(card["component_id"]): CardRecord.from_json(card["cut"])
+        str(card["component_id"]): CardRecord.from_json(card["record"])
         for card in (held.get("drawn") or {}).values()
-        if isinstance(card, Mapping) and card.get("cut") and card.get("component_id")
+        if isinstance(card, Mapping) and card.get("record") and card.get("component_id")
     }
 
 
@@ -227,7 +244,8 @@ class Chart(BaseModel):
         description=(
             "what the chart shows, with no period or year: 'Aid to Kenya by donor'. "
             "make_charts adds the period the card shows, and refuses a title naming a "
-            "year the frame covers"
+            "year the frame covers. Where the frame has `title_adds`, make_charts adds those "
+            "words after yours: do not say what they say, in any wording"
         )
     )
     latest_periods: int | None = Field(
@@ -265,7 +283,8 @@ class Chart(BaseModel):
             f"it covers would pass {TABLE_ROWS}. When a chart the user asked "
             "to see compares more places, donors or categories than that, leave their "
             "dimension unbound: the chart is cut for display to the largest of them at one "
-            "period, and its title says how many and when. The cut is for showing them: "
+            "period, or on a frame computed from one ranking to the first members of that "
+            "ranking, and its title says how many and when. The cut is for showing them: "
             "a user asking which are largest wants a ranking calculated, and a cut chart "
             "does not replace it. Never list a subset you chose to stand in for the "
             "largest. A chart with latest_periods, or over a frame whose view says rolling, "
@@ -273,13 +292,16 @@ class Chart(BaseModel):
             "as the chart draws."
         )
     )
-    order_by_value: bool = Field(
-        default=False,
+    order: Literal["largest_first", "smallest_first"] | None = Field(
+        default=None,
         description=(
-            "set true to draw a line_chart, bar_chart or table largest first: its lines, "
-            "bars or rows ranked by value at the period most of them report. A table is "
-            "ordered only when its rows share one unit. A cut chart is drawn largest "
-            "first whether this flag is true or false"
+            "the order the user asked a line_chart, bar_chart or table to be drawn in: its "
+            "lines, bars or rows ranked by value at the period most of them report. A table "
+            "is ordered only when its rows share one unit. Set it only when the user asks for "
+            "an order the plan does not already give: a chart of a frame computed from one "
+            "ranking keeps and draws its members in the direction of that ranking, lowest "
+            "first for one that ranks the lowest first, and an order set here replaces it. "
+            "Left unset, any other cut chart is drawn largest first"
         ),
     )
     state_values_for: Annotated[list[str], BeforeValidator(_within_series_per_component)] = Field(
@@ -361,23 +383,32 @@ async def _member_cells(
 
 
 def _card_title(
-    subject: str, *, whole: str | None, period: str | None, cut: Cut | None
+    subject: str,
+    *,
+    left_out: str | None,
+    whole: str | None,
+    period: str | None,
+    cut: Cut | None,
 ) -> tuple[str, str | None, CutTitle | None]:
     """A card's title, the whole it leaves out, and the title as data on a cut card.
 
-    The title is the model's `subject`, then on a card of shares the whole
+    The title is the model's `subject`, then who the values leave out
+    (`harness.cards.plan_card.populations.left_out_clauses`, set by
+    `harness.cards.charts.cuts.left_out_clause`), then on a card of shares the whole
     they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
-    card shows, then on a card cut to its largest members what the cut leaves
-    out and the period it ranked at, in `TITLE_CHARS`. A whole that fits
+    card shows, then on a cut card which members the cut keeps of how many
+    and the period it ranked at, in `TITLE_CHARS`. A whole that fits
     only beside a shortened subject is left out of the title and returned,
     for the card's note (`_whole_note`); the subject is then shortened so
     the rest fits."""
-    clause = "" if period is None else f", {period}"
+    dated = "" if period is None else f", {period}"
     words = "" if cut is None else cut.words
+    stated = left_out_clause(subject, left_out, ending=dated + words)
     if whole is not None:
-        stated = _whole_clause(whole) + clause
-        if len(subject + stated + words) <= TITLE_CHARS:
-            clause, whole = stated, None
+        divided = stated + _whole_clause(whole)
+        if len(subject + divided + dated + words) <= TITLE_CHARS:
+            stated, whole = divided, None
+    clause = stated + dated
     if cut is None:
         return fitted_title(subject, clause), whole, None
     title = CutTitle(subject=subject, clause=clause, cut=cut)
@@ -487,6 +518,13 @@ def _latest_periods(chart: Chart, select: Mapping[str, Any], held: int | None) -
     return chart.latest_periods
 
 
+# The direction of each order a chart names.
+_DIRECTIONS: Mapping[str, Direction] = {
+    "largest_first": "descending",
+    "smallest_first": "ascending",
+}
+
+
 def _chart_request(
     chart: Chart, select: dict[str, Any], *, latest_years: int | None = None
 ) -> ChartRequest:
@@ -507,19 +545,21 @@ def _chart_request(
         type=chart.type,
         select=select,
         window=window,
-        # The flag orders what is drawn and does not choose what a cut lists.
-        order=Order("descending", chosen=False) if chart.order_by_value else None,
+        order=None if chart.order is None else Order(_DIRECTIONS[chart.order]),
         change=new_headline_change(None) if headline else None,
     )
 
 
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
-    rolls, and whether its members' kinds can be read where no mint record says
+    rolls, that its charts follow its plan's ranking, and whether its members' kinds can
+    be read where no mint record says
     (`harness.cards.charts.rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
     reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
-    return ChartFacts(rolls=bool(frame["view"].get("rolling")), reads_kinds=reads)
+    return ChartFacts(
+        rolls=bool(frame["view"].get("rolling")), reads_kinds=reads, follows_plan=True
+    )
 
 
 async def _decided(
@@ -533,7 +573,8 @@ async def _decided(
     (`harness.cards.charts.read_protocol.decide_with_reads`) through `_FrameReader`, the frame's
     mint record read once (`common.materialisation.records.record_verdict.lookups_for_call`). A kinds read
     that failed for now refuses the chart as one to call again (`_kinds_unread`), and
-    one that ran out of the turn's time as one the turn has no time left for
+    one that ran out of the turn's time, or a read of the plan's ranking that did, as one
+    the turn has no time left for
     (`_turn_time_spent`)."""
     try:
         with lookups_for_call():
@@ -550,7 +591,7 @@ async def _decided(
         logger.warning("make_charts: the kinds of %s were not read: %s", frame["ref"], unread)
         return _kinds_unread()
     except _TurnTimeSpent:
-        logger.warning("make_charts: the kinds of %s ran out of the turn's time", frame["ref"])
+        logger.warning("make_charts: a read of %s ran out of the turn's time", frame["ref"])
         return _turn_time_spent()
     return decided
 
@@ -561,8 +602,8 @@ def _kinds_unread() -> ChartRefusal:
     that could not reach a service just now is refused."""
     refusal = harness_refusal(
         code=HarnessCode.TRANSIENT_UNAVAILABLE,
-        message="make_charts could not read this frame's members just now to draw the "
-        "largest of them. Call it again, or name the members to draw.",
+        message="make_charts could not read this frame's members just now to rank them. "
+        "Call it again, or name the members to draw.",
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
     )
     return ChartRefusal(refusal=refusal, rule="placement_transient")
@@ -576,8 +617,8 @@ def _turn_time_spent() -> ChartRefusal:
     reason = STOP_REASONS[StopCode.TURN_WALL_TIME_SPENT]
     refusal = harness_refusal(
         code=HarnessCode.DEADLINE_EXCEEDED,
-        message=f"make_charts could not read this frame's members to draw the largest of "
-        f"them, because {reason}. {ANSWER_NOW}",
+        message=f"make_charts could not read this frame's members to rank them, "
+        f"because {reason}. {ANSWER_NOW}",
     )
     return ChartRefusal(refusal=refusal, rule="turn_time_spent")
 
@@ -586,7 +627,8 @@ def _turn_time_spent() -> ChartRefusal:
 class _FrameReader:
     """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
     (`harness.cards.charts.rows.placement_facts`), its members' kinds (`_member_cells`) and
-    whether they can be read (`_reads_kinds`), and whether it rolls, which Studio reads
+    whether they can be read (`_reads_kinds`), how the plan behind it ranks its members
+    (`harness.cards.charts.rows.frame_ranking`), and whether it rolls, which Studio reads
     from the view alone, as `_chart_facts` states it up front, so `decide` never asks."""
 
     chart: Chart
@@ -603,6 +645,12 @@ class _FrameReader:
 
     async def rolls(self) -> bool:
         return bool(self.frame["view"].get("rolling"))
+
+    async def ranking(self) -> RankedMembers | FrameUnread | None:
+        try:
+            return await within(frame_ranking(frame_store_ref(self.frame)), turn_time_left())
+        except TimeoutError:
+            raise _TurnTimeSpent from None
 
     async def reads_kinds(self) -> bool:
         return await _reads_kinds(self.frame)
@@ -664,12 +712,22 @@ def _one_period_note(one_period: Mapping[str, Any]) -> str:
 def _cut_note(cut: TopMembers) -> str:
     """What a cut card leaves out, for the model, with the members of another
     kind and the members with no value at the cut's period counted apart."""
+    among = f"{cut.holding} members with a value in {cut.period}"
+    if cut.by_own_value:
+        drawn = f"This card draws the {len(cut.members)} {cut.ranking.words} of the {among}."
+        say = f"it shows the {cut.ranking.words} of them in {cut.period}"
+    else:
+        first = "lowest" if cut.ranking.direction == "ascending" else "highest"
+        drawn = (
+            f"This card draws {len(cut.members)} of the {among}: the first of the plan's "
+            f"ranking, which ranks another value than this card shows, {first} first. They are "
+            "drawn in order of the value this card shows."
+        )
+        say = "it shows the members that ranking puts first, and name what the ranking measures"
     return (
-        f"This card draws the {len(cut.members)} {cut.ranking.words} of the {cut.holding} members with a "
-        f"value in {cut.period}. Left out as group totals, unallocated amounts "
+        f"{drawn} Left out as group totals, unallocated amounts "
         f"or members of another level: {cut.other_kinds}. Left out with no value in {cut.period}: "
-        f"{len(cut.unvalued)}. Say in the reply that it shows the {cut.ranking.words} of them in "
-        f"{cut.period}."
+        f"{len(cut.unvalued)}. Say in the reply that {say}."
     )
 
 
@@ -921,7 +979,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         # holds, and those drawn this turn that have not landed yet.
         known_titles = [
             *(cut_titles() if cut_titles is not None else []),
-            *(record.title for record in cut_cards(call.state).values() if record.title),
+            *(record.title for record in card_records(call.state).values() if record.title),
         ]
         drawn: list[dict[str, Any]] = []
         landed = read = False
@@ -958,8 +1016,10 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             frame: Mapping[str, Any],
             *,
             subject: str,
+            left_out: str | None,
             whole: str | None,
             decided: ChartIntent,
+            chosen: Direction | None,
             own: dict[str, Any],
             later: bool,
             change_drawn: bool = False,
@@ -968,7 +1028,8 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             card on the canvas that already draws it, a stat card's with or without
             its change (`_unchanged_intent`). A stat card on a frame whose change a
             plan computed as a frame of its own (`change_drawn`) is written without
-            its change. A stat card whose change the platform refuses
+            its change. `chosen` is the direction of the order the call stated, which the
+            card's record keeps. A stat card whose change the platform refuses
             (`harness.cards.charts.revise.change_refused`) is written once more without
             it. A refused write of a
             select other than the model's own (`own`), a cut or the select
@@ -985,7 +1046,11 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             # A chart of the one period it names is of that period, read from the rows or not.
             period = decided.period or (chart.period if cut is None else None)
             title, untitled, stated = _card_title(
-                subject, whole=whole, period=period, cut=None if cut is None else cut.cut
+                subject,
+                left_out=left_out,
+                whole=whole,
+                period=period,
+                cut=None if cut is None else cut.cut,
             )
             intent: dict[str, Any] = {
                 "type": chart.type,
@@ -1135,6 +1200,13 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     True,
                 )
             landed = True
+            record = CardRecord(
+                title=stated,
+                chosen_order=chosen if intent.get("order") else None,
+                left_out=left_out,
+            )
+            if stated is not None:
+                known_titles.append(stated)
             entry = await _card_entry(
                 chart,
                 component,
@@ -1150,7 +1222,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 {
                     "component_id": component["component_id"],
                     "revision": component["revision"],
-                    **({} if stated is None else {"cut": CardRecord(title=stated).as_json()}),
+                    **({} if record == NO_RECORD else {"record": record.as_json()}),
                 },
             )
             return entry, False
@@ -1181,12 +1253,14 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 )
                 frame = frame_as_held(frame)
                 # A title the model copied from a card already cut loses its
-                # period and cut, and one copied from a card of shares everything from
-                # the whole's clause on, its period included, so the card's own
-                # suffixes are the only ones.
+                # period and cut, and one copied from a card of shares, or of a total
+                # leaving someone out, everything from that clause on, its period
+                # included, so the card's own suffixes are the only ones.
                 subject = subject_of(chart.title, known_titles)
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
+                if (left_out := frame.get("left_out")) is not None:
+                    subject = before_left_out(subject, left_out)
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
                     continue
@@ -1223,8 +1297,10 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     chart,
                     frame,
                     subject=subject,
+                    left_out=left_out,
                     whole=whole,
                     decided=decided,
+                    chosen=request.stated_direction,
                     own=own,
                     later=later,
                     change_drawn=chart.frame in changed,
@@ -1252,7 +1328,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         Returns for each chart drawn what it holds and its reply_figures, or
         why it could not be drawn and, when the platform names them, the
         values it would accept. A chart refused for a select written in place
-        of yours (a cut to its largest members or the select
+        of yours (a cut to the members that rank first or the select
         written for {}) carries that select as written_select: the
         refusal is about it. A chart drawn whose values could not be read
         back says so under the code `figures_unread`.

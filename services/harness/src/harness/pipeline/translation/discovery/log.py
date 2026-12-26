@@ -57,7 +57,7 @@ from harness.plan.terms.records import (
     StrictModel,
     warn_left_out,
 )
-from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
+from harness.plan.terms.workflow import BoundEntity, LeftOutNode, ResolvedGroup, SelectedSource
 
 logger = logging.getLogger(__name__)
 
@@ -93,18 +93,20 @@ PIN_HONOURING = frozenset({DiscoveryStatus.DEFINITE, DiscoveryStatus.CANDIDATES}
 # The tools whose records hold the wording of the sources they record
 # (`DiscoveryRecord.rows`): a `describe` or `code_paths` record adds a fact of
 # the dataset to a source another record holds the wording of.
-_ROW_TOOLS = frozenset({"search", "pin", "resolve"})
+_ROW_TOOLS = frozenset({"search", "pin", "resolve", "left_out"})
 
 
 class RecordedRows(StrictModel):
     """What one discovery call recorded of a source's wording: the entity rows
     Search bound for the call's words (`SelectedSource.bound_refs`), the source
-    mentions it confirmed (`SelectedSource.resolved_sources`), and the graph refs
-    the names it resolved map to (`SelectedSource.entity_refs`)."""
+    mentions it confirmed (`SelectedSource.resolved_sources`), the graph refs
+    the names it resolved map to (`SelectedSource.entity_refs`), and the graph nodes
+    of the members a sum leaves out (`SelectedSource.left_out_nodes`)."""
 
     bound_refs: tuple[BoundEntity, ...] = ()
     resolved_sources: tuple[ResolvedSourceMention, ...] = ()
     entity_refs: dict[str, str] = Field(default_factory=dict)
+    left_out_nodes: tuple[LeftOutNode, ...] = Field(default=(), exclude_if=lambda nodes: not nodes)
 
 
 class DiscoveryRecord(StrictModel):
@@ -163,6 +165,11 @@ class DiscoveryRecord(StrictModel):
     transport or with an unreadable answer, is `transport_failed` too, with
     the error as its `detail`.
 
+    `tool == "left_out"` records the graph resolve of the names a sum over the source
+    leaves out (`resolve_left_out`), and fails as a `resolve` record does. The nodes it
+    found are on the source's `left_out_nodes`, and `ambiguous_entities` holds each name
+    that fits several.
+
     `tool == "code_paths"` records the read of the hierarchy above the codes
     the requirement's one `spec_ids` source names on its breakdown's code
     system (`fetch_code_paths`), which spends no budget either; the paths
@@ -185,7 +192,7 @@ class DiscoveryRecord(StrictModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     sequence: int = 0
     revision: str
-    tool: Literal["search", "describe", "pin", "resolve", "code_paths", "outsiders"]
+    tool: Literal["search", "describe", "pin", "resolve", "left_out", "code_paths", "outsiders"]
     requirement_id: Identifier | None = None
     requirement_key: str | None = None
     status: DiscoveryStatus | None = None
@@ -589,6 +596,7 @@ class DiscoveryLog(StrictModel):
                 "bound_refs": rows.bound_refs,
                 "resolved_sources": rows.resolved_sources,
                 "entity_refs": rows.entity_refs,
+                "left_out_nodes": rows.left_out_nodes,
             }
         )
 
@@ -743,7 +751,7 @@ class DiscoveryLog(StrictModel):
     ) -> DiscoveryLog:
         """Return a new log carrying `record` and `sources`; `self` is unchanged.
 
-        A `search`, `pin` or `resolve` record holds the wording of each of
+        A `search`, `pin`, `resolve` or `left_out` record holds the wording of each of
         `sources` (`DiscoveryRecord.rows`); any other record, and one recording
         no source, holds none.
 
@@ -763,6 +771,7 @@ class DiscoveryLog(StrictModel):
                     bound_refs=source.bound_refs,
                     resolved_sources=source.resolved_sources,
                     entity_refs=source.entity_refs,
+                    left_out_nodes=source.left_out_nodes,
                 )
                 for source in sources
             }

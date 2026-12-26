@@ -75,6 +75,7 @@ def check_evidence(
     evidence: RetrievalEvidence,
     *,
     approved: SelectedSource | None = None,
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """Compare `evidence` with `requirement`, reporting every finding.
 
@@ -85,6 +86,9 @@ def check_evidence(
             retrieval at run time; its identity is what the manifest's has to
             match, and its resolutions are how a manifest's bare refs are
             matched to the requirement's entity names.
+        breakdown: The breakdown the approved step asked for
+            (`harness.pipeline.evidence.source_checks.asked_breakdown`), when
+            checking a retrieval at run time.
 
     Returns:
         Every issue found, errors and warnings alike, so one pass reports
@@ -126,7 +130,7 @@ def check_evidence(
             )
         )
     if approved is not None:
-        issues.extend(drift_issues(requirement, evidence, approved))
+        issues.extend(drift_issues(requirement, evidence, approved, breakdown=breakdown))
     if not at_discovery:
         issues.extend(series_issues(requirement, evidence, approved))
     issues.extend(entity_issues(requirement, evidence, approved))
@@ -135,7 +139,7 @@ def check_evidence(
     if at_discovery or evidence.has_data is not False:
         # A retrieval with no rows says nothing about its source's unit.
         issues.extend(unit_issues(requirement, evidence))
-    issues.extend(source_issues(requirement, evidence, approved))
+    issues.extend(source_issues(requirement, evidence, approved, breakdown=breakdown))
     return issues
 
 
