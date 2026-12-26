@@ -23,6 +23,8 @@ import pytest
 from analysis_mcp.runner import verbs
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_lookup
 from common.materialisation.records.mint_record import (
@@ -32,7 +34,7 @@ from common.materialisation.records.mint_record import (
 )
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
-from common.materialisation.stores.holder import get_store, set_store
+from common.materialisation.stores.holder import StoreUnread, get_store, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
@@ -42,6 +44,8 @@ from common.service.caller import (
 )
 from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.upstream.client import UpstreamClient
 from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_frame_grammar import Frame
 from harness.cards.rolling import cards as rolling_cards
@@ -75,6 +79,7 @@ from ...support.cards.rolling_cards import (
     Wire,
     apis_definitions,
     one_reporter_ahead,
+    reporter_frame,
     reporter_rows,
     shared_wire,
     wire_identity,
@@ -232,6 +237,7 @@ class _Datasets:
         self.held = held
         self.definition_refusal: str | None = None
         self.version_refusal: str | None = None
+        self.redirects: dict[str, httpx2.Response] = {}
         self.failing = False
         self.asked: list[str] = []
 
@@ -252,7 +258,7 @@ class _Datasets:
         if not version and self.definition_refusal:
             return problem_response(self.definition_refusal)
         if dataset not in self.held:
-            return problem_response("dataset_unknown")
+            return self.redirects.get(dataset) or problem_response("dataset_unknown")
         definition, facts = self.held[dataset]
         if version:
             return httpx2.Response(200, json=version_facts(dataset, version[1], **facts))
@@ -418,6 +424,73 @@ async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route()
             assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
         finally:
             set_definition_store(None)
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("closed", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW),
+        ("open", None),
+        ("unmapped", "frame_unavailable"),
+        ("external", "frame_unavailable"),
+        ("rollback", None),
+    ],
+)
+async def test_a_bare_ops_alias_is_judged_on_the_mapped_datasets_window(
+    monkeypatch: pytest.MonkeyPatch, case: str, code: str | None
+) -> None:
+    alias = "ops_" + "a" * 32
+    canonical_path = f"/v2/datasets/{_GROWTH}"
+    window = {"kind": "range", "from": 2014, "to": 2022} if case != "open" else {"kind": "all"}
+    settings = DataSettings(
+        v2_graph_enabled=case != "rollback", live_refresh_principal="refresh-grant"
+    )
+    async with (
+        UpstreamClient(settings=settings) as graph,
+        _served({_GROWTH: _derived(_GROW), _AID: _base(**window)}) as datasets,
+    ):
+        monkeypatch.setattr(rolling_cards, "data_client", lambda: graph)
+        if case == "external":
+            datasets.redirects[alias] = httpx2.Response(
+                308, headers={"Location": f"https://elsewhere.test{canonical_path}"}
+            )
+        elif case == "unmapped":
+            datasets.definition_refusal = "not_found"
+        else:
+            datasets.redirects[alias] = httpx2.Response(308, headers={"Location": canonical_path})
+        card = _card({"spec_id": alias}, window=_WINDOW)
+        if code is None:
+            assert await _admit(RollingCards(), card) == card
+        else:
+            with pytest.raises(CardWithheld) as withheld:
+                await _admit(RollingCards(), card)
+            assert withheld.value.refusal["code"] == code
+        expected = [] if case == "rollback" else [f"/v2/datasets/{alias}"]
+        if case in {"closed", "open"}:
+            expected += [canonical_path, f"/v2/datasets/{_AID}"]
+        assert datasets.asked == expected
+
+
+async def test_a_direct_200_cannot_certify_a_bare_ops_alias() -> None:
+    alias = "ops_" + "a" * 32
+    asked: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        canonical = dataset_document(_GROWTH, kind="derived", definition=_derived(_GROW)[0])
+        return off_contract(
+            httpx2.Response(200, json={**canonical, "id": alias}),
+            reason="route 6 cannot return an ops_ dataset id",
+        )
+
+    origin = "http://apis.test"
+    async with LiveApisClient(
+        base_url=origin, transport=StubTransport(answer, apis=origin)
+    ) as client:
+        with pytest.raises(LiveApisError) as refused:
+            await client.read_dataset_definition(dataset_id=alias)
+    assert refused.value.code == "response_invalid"
+    assert asked == [f"/v2/datasets/{alias}"]
 
 
 @pytest.mark.parametrize("code", ["dataset_unknown", "dataset_not_carried_over"])
@@ -1434,3 +1507,289 @@ async def test_malformed_or_wrong_dataset_answer_does_not_make_a_card_fixed(
         with pytest.raises(CardWithheld) as withheld:
             await RollingCards().frame({"spec_id": _AID, "content_version": _CV})
         assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+
+@asynccontextmanager
+async def _timing_client(
+    monkeypatch: pytest.MonkeyPatch,
+    ref: FrameRef,
+    answer: Callable[[], httpx2.Response],
+) -> AsyncIterator[list[str]]:
+    asked: list[str] = []
+    path = f"/internal/presentation/datasets/{ref.spec_id}/versions/{ref.content_version}/reference"
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert (request.method, request.url.path, dict(request.url.params)) == (
+            "GET",
+            path,
+            {"expand": "timing"},
+        )
+        assert request.headers["x-dfo-principal"] == "refresh-grant"
+        asked.append(request.url.raw_path.decode())
+        return answer()
+
+    settings = DataSettings(
+        dfo_apis_url="http://apis.test",
+        live_refresh_principal="refresh-grant",
+        v2_graph_enabled=True,
+    )
+    client = UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+    )
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client)
+    try:
+        yield asked
+    finally:
+        await client.aclose()
+
+
+def _timing_reply(
+    *,
+    dataset: str = _GROWTH,
+    version: str = _CV,
+    periods: tuple[str, ...] = ("2019", "2022"),
+    window: Mapping[str, Any] | None = None,
+) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        json={
+            "dataset": dataset,
+            "version": version,
+            "timing": {"periods": list(periods), "window": window},
+        },
+    )
+
+
+@pytest.mark.parametrize("sources", ["single", "repeated", "multiple"])
+async def test_a_bare_calculation_obeys_its_fixed_inputs_window(
+    monkeypatch: pytest.MonkeyPatch, sources: str
+) -> None:
+    fixed = {"dataset": _AID, "version": _CV}
+    definition, facts = _derived(_GROW, latest="2022")
+    definition["inputs"] = {"in0": fixed}
+    if sources == "repeated":
+        definition["inputs"]["same"] = {"version": _CV, "dataset": _AID}
+    elif sources == "multiple":
+        definition["inputs"]["other"] = {"dataset": _RANKED, "version": _CV}
+    set_definition_store(WindowDefinitions(None, held=False))
+    try:
+        exact = FrameRef(spec_id=_AID, content_version=_CV)
+        async with (
+            _served({_GROWTH: (definition, facts)}) as public,
+            _timing_client(
+                monkeypatch,
+                exact,
+                lambda: _timing_reply(dataset=_AID, window={"kind": "range", "to": 2022}),
+            ) as private,
+        ):
+            card = _card({"spec_id": _GROWTH}, window=_WINDOW)
+            if sources == "multiple":
+                assert await _admit(RollingCards(), card) == card
+            else:
+                with pytest.raises(CardWithheld) as refused:
+                    await _admit(RollingCards(), card)
+                assert refused.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+            assert public.asked == [f"/v2/datasets/{_GROWTH}"]
+            assert private == (
+                []
+                if sources == "multiple"
+                else [
+                    f"/internal/presentation/datasets/{_AID}/versions/{_CV}/reference?expand=timing"
+                ]
+            )
+    finally:
+        set_definition_store(None)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "ok",
+        "version_unknown",
+        "version_withdrawn",
+        "version_expired",
+        "identity_quarantined",
+        "service_unavailable",
+    ],
+)
+async def test_saved_rolling_frame_uses_certified_exact_version_with_refresh_grant(
+    answer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    window = {"kind": "range", "from": 2018, "to": 2022}
+
+    def reply() -> httpx2.Response:
+        return _timing_reply(window=window) if answer == "ok" else problem_response(answer)
+
+    async def unexpected_trace(*_: Any, **__: Any) -> None:
+        pytest.fail("a saved ops frame does not require a local trace")
+
+    monkeypatch.setattr(rolling_cards, "stored_version", unexpected_trace)
+    async with _timing_client(monkeypatch, old, reply) as asked, _served({}) as public:
+        cards = RollingCards()
+        if answer == "ok":
+            frame = await cards.frame(old.model_dump())
+            assert frame is not None
+            assert (frame.ref, frame.periods) == (old, {"2019", "2022"})
+            assert await cards.window(old.model_dump()) == {
+                "kind": "range",
+                "start_year": 2018,
+                "end_year": 2022,
+            }
+        else:
+            with pytest.raises(CardWithheld) as withheld:
+                await cards.frame(old.model_dump())
+            expected = (
+                HarnessCode.ROLLING_REPLAY_PENDING if answer == "service_unavailable" else answer
+            )
+            assert withheld.value.refusal["code"] == expected
+        assert len(asked) == (2 if answer == "ok" else 1)
+        assert public.asked == []
+
+
+@pytest.mark.parametrize("closed", [True, False])
+@pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
+async def test_synthetic_rendering_uses_one_timing_read_per_write_and_rechecks_availability(
+    closed: bool, revise: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canonical = FrameRef(spec_id=_AID, content_version=_CV)
+    rendering = frame_ref_for(
+        **canonical.model_dump(), columns=("observationAbout_type",), artifact_digest="1" * 64
+    )
+    assert rendering != canonical
+    withdrawn = False
+
+    def reply() -> httpx2.Response:
+        if withdrawn:
+            return problem_response("version_withdrawn")
+        return _timing_reply(
+            dataset=_AID,
+            periods=(),
+            window={"kind": "range", "to": 2022} if closed else None,
+        )
+
+    async with _timing_client(monkeypatch, canonical, reply) as asked, _served({}) as public:
+        trace = MaterialisationTrace(
+            **rendering.model_dump(),
+            upstream_trace={},
+            v2_version=True,
+            options={"columns": ["observationAbout_type"]},
+            dataset_content_version=_CV,
+        )
+        await get_store().put(
+            rendering, frame=reporter_frame({FRANCE: {"2022": 1.0}}), trace=trace, writer=""
+        )
+        cards = RollingCards()
+        relative = {"end": {"anchor": "latest"}}
+        intent = _card(rendering.model_dump())
+
+        async def admit() -> dict[str, Any]:
+            if revise:
+                platform = Platform({"card_a": {"stored_intent": intent}})
+                return await _admit(
+                    cards, {"window": relative}, platform=platform, component_id="card_a"
+                )
+            return await _admit(cards, {**intent, "window": relative})
+
+        if closed:
+            with pytest.raises(CardWithheld) as withheld:
+                await admit()
+            assert withheld.value.refusal["code"] == HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW
+        else:
+            assert await admit() == (
+                {"window": relative} if revise else {**intent, "window": relative}
+            )
+        assert len(asked) == 1
+        withdrawn = True
+        with pytest.raises(CardWithheld) as withheld:
+            await admit()
+        assert withheld.value.refusal["code"] == "version_withdrawn"
+        assert len(asked) == 2
+        assert public.asked == []
+
+
+@pytest.mark.parametrize(
+    "fault", ["wrong-version", "redirect", "invalid-period", "invalid-window", "store-down"]
+)
+async def test_saved_timing_refuses_unverified_pair_or_facts(
+    fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = FrameRef(spec_id=_AID, content_version=_CV)
+
+    async def stored(*_: Any, **__: Any) -> FrameRef | StoreUnread:
+        return StoreUnread() if fault == "store-down" else ref
+
+    monkeypatch.setattr(rolling_cards, "stored_version", stored)
+
+    def reply() -> httpx2.Response:
+        match fault:
+            case "wrong-version":
+                return _timing_reply(dataset=_AID, version="cv_" + "f" * 32)
+            case "redirect":
+                return off_contract(
+                    httpx2.Response(308, headers={"Location": "https://elsewhere.test/frames"}),
+                    reason="the exact grant route cannot redirect",
+                )
+            case "invalid-period":
+                return off_contract(_timing_reply(periods=("latest",)), reason="non-decimal period")
+            case "invalid-window":
+                return off_contract(
+                    _timing_reply(window={"kind": "range", "to": "2022"}),
+                    reason="non-integer bound",
+                )
+            case _:
+                pytest.fail("the store failure must precede any request")
+
+    async with _timing_client(monkeypatch, ref, reply) as asked:
+        with pytest.raises(CardWithheld) as withheld:
+            await RollingCards().frame(ref.model_dump())
+        expected = (
+            HarnessCode.ROLLING_REPLAY_PENDING
+            if fault == "store-down"
+            else HarnessCode.ROLLING_REPLAY_REFUSED
+        )
+        assert withheld.value.refusal["code"] == expected
+        assert len(asked) == (0 if fault == "store-down" else 1)
+
+
+async def test_saved_frame_uses_legacy_recipe_reader_when_v2_is_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = DataSettings(dfo_apis_url="http://apis.test", v2_graph_enabled=False)
+    client = UpstreamClient(settings=settings)
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client)
+    old = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    seen: list[FrameRef] = []
+
+    async def recipe(_self: RollingCards, frame: FrameRef) -> None:
+        seen.append(frame)
+
+    monkeypatch.setattr(RollingCards, "_recipe_frame", recipe)
+    try:
+        assert await RollingCards().frame(old.model_dump()) is None
+        assert seen == [old]
+    finally:
+        await client.aclose()
+
+
+async def test_old_spec_uses_certified_timing_without_probing_the_public_dataset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "2" * 32)
+    async with _timing_client(monkeypatch, old, _timing_reply) as asked, _served({}) as public:
+        frame = await RollingCards().frame(old.model_dump())
+        assert frame is not None
+        assert (frame.ref, frame.periods) == (old, {"2019", "2022"})
+        assert len(asked) == 1
+        assert public.asked == []
+
+
+async def test_timing_does_not_start_after_the_call_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ref = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    async with _timing_client(monkeypatch, ref, _timing_reply) as asked:
+        with use_call_deadline(CallDeadline.after(0)), pytest.raises(CardWithheld) as withheld:
+            await RollingCards().frame(ref.model_dump())
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert asked == []

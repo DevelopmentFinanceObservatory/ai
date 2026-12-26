@@ -269,11 +269,16 @@ async def _version_answered(
 
 
 async def read_version(
-    client: UpstreamClient, dataset: str, cv: str, *, deadline: CallDeadline
+    client: UpstreamClient, dataset: str, cv: str, *, deadline: CallDeadline, exact: bool = False
 ) -> dict[str, Any]:
     """The facts of the version `cv` of `dataset` (route 10, `versions.read_version`)."""
     with refusing():
-        return await versions.read_version(client, dataset, cv, deadline=deadline)
+        facts = await versions.read_version(
+            client, dataset, cv, deadline=deadline, allow_redirect=not exact
+        )
+    if exact and (dataset_ref_id(facts.get("dataset")), facts.get("id")) != (dataset, cv):
+        raise _unusable("The version response named a different frame.")
+    return facts
 
 
 async def _fetch_file(
@@ -707,6 +712,7 @@ async def _read_frame(
     follow_job: bool = True,
     background: bool = False,
     content_version: str | None = None,
+    exact: bool = False,
     beside: Callable[[Mapping[str, Any]], Coroutine[Any, Any, None]] | None = None,
 ) -> tuple[dict[str, Any], RegisteredFrame]:
     """The facts of the latest version of `dataset_id`, or of its stored version
@@ -727,7 +733,9 @@ async def _read_frame(
     """
     waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
     if content_version is not None:
-        facts = await read_version(client, dataset_id, content_version, deadline=waits_until)
+        facts = await read_version(
+            client, dataset_id, content_version, deadline=waits_until, exact=exact
+        )
     else:
         try:
             with refusing():
@@ -947,12 +955,13 @@ def version_result(
 
 
 async def read_typed_version(
-    *, dataset_id: str, content_version: str, deadline: CallDeadline
+    *, dataset_id: str, content_version: str, deadline: CallDeadline, exact: bool = False
 ) -> ToolResult:
     """The stored version `content_version` of `dataset_id`, read through route 10 with
     the places' types (`with_place_types`) and registered, as the result
     `read_version_types` returns: structured content holding the registered frame's
-    pair as `frame_ref`; or its refusal."""
+    pair as `frame_ref`; or its refusal. `exact` requires facts for the requested
+    pair and refuses a version-route redirect before registration."""
     try:
         _, frame = await _read_frame(
             get_client(),
@@ -962,6 +971,7 @@ async def read_typed_version(
             deadline=deadline,
             place_types=True,
             content_version=content_version,
+            exact=exact,
         )
     except Refused as refused:
         return to_tool_result(refused.refusal)

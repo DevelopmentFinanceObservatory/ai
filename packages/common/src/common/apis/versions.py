@@ -20,6 +20,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+import posixpath
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
 from urllib.parse import unquote
@@ -38,6 +40,7 @@ VERSION_ROUTE = "/v2/datasets/{id}/versions/{cv}"
 ROWS_ROUTE = "/v2/datasets/{id}/versions/{cv}/data"
 JOB_ROUTE = "/v2/jobs/{id}"
 _DATASETS_PATH = "/v2/datasets/"
+_DATASET_LINK_PATH = re.compile(r"/v2/datasets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+")
 
 # The wait between two job reads dfo-apis did not hold, and the one a caller is told before
 # it repeats a call whose answer names none.
@@ -160,7 +163,7 @@ def _location(response: httpx2.Response, *, what: str) -> str:
 def api_path(location: str, *, what: str) -> str:
     """`location`, a dfo-apis `/v2/datasets/` path a redirect or a link named, or a
     refusal for one elsewhere, so no call follows a link off the dfo-apis origin."""
-    if not location.startswith(_DATASETS_PATH):
+    if not _DATASET_LINK_PATH.fullmatch(location.partition("?")[0]) or "#" in location:
         raise AnswerUnusable(f"the {what} named {location!r}, outside {_DATASETS_PATH}")
     return location
 
@@ -351,16 +354,24 @@ def _pause_s(deadline: CallDeadline) -> float:
 
 
 async def read_version(
-    sender: ApisSender, dataset: str, cv: str, *, deadline: CallDeadline
+    sender: ApisSender,
+    dataset: str,
+    cv: str,
+    *,
+    deadline: CallDeadline,
+    allow_redirect: bool = True,
 ) -> dict[str, Any]:
     """The facts of the version `cv` of `dataset` (route 10, `read_version_at`)."""
     return await read_version_at(
-        sender, VERSION_ROUTE.format(id=segment(dataset), cv=segment(cv)), deadline=deadline
+        sender,
+        VERSION_ROUTE.format(id=segment(dataset), cv=segment(cv)),
+        deadline=deadline,
+        allow_redirect=allow_redirect,
     )
 
 
 async def read_version_at(
-    sender: ApisSender, path: str, *, deadline: CallDeadline
+    sender: ApisSender, path: str, *, deadline: CallDeadline, allow_redirect: bool = True
 ) -> dict[str, Any]:
     """The facts of the version route `path` names. A pinned version's `cv_` answers 308
     to its kept version under that version's own dataset, which is followed once."""
@@ -369,6 +380,8 @@ async def read_version_at(
             "GET", path, route=VERSION_ROUTE, deadline=deadline, redirects=True
         )
         if response.status_code == 308:
+            if not allow_redirect:
+                raise AnswerUnusable(f"{VERSION_ROUTE} redirected a certified saved frame")
             path = api_path(_location(response, what=VERSION_ROUTE), what=VERSION_ROUTE)
             continue
         if response.is_success:
@@ -446,9 +459,18 @@ async def fetch_file(
     )
     if response.status_code != 302:
         raise AnswerUnusable(f"the rows route answered {response.status_code}, not a file redirect")
-    url = httpx2.URL(_location(response, what="rows route"))
-    if url.scheme not in ("http", "https") or not url.host:
-        raise AnswerUnusable(f"the rows route redirected to {str(url)!r}, not a storage URL")
+    try:
+        url = httpx2.URL(_location(response, what="rows route"))
+    except httpx2.InvalidURL as exc:
+        raise AnswerUnusable("the rows route named an invalid storage URL") from exc
+    path = posixpath.normpath("/" + url.path.lstrip("/"))
+    if (
+        url.scheme not in ("http", "https")
+        or not url.host
+        or path == "/api"
+        or path.startswith("/api/")
+    ):
+        raise AnswerUnusable("the rows route named an invalid storage URL")
     timeout = min(
         _STORAGE_GET_TIMEOUT_S,
         budget_s if budget_s is not None else _STORAGE_GET_TIMEOUT_S,

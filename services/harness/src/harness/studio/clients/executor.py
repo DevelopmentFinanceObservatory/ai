@@ -113,6 +113,7 @@ from harness.cards.rolling.cards import (
     CardWithheld,
     DrawnPeriods,
     RollingCards,
+    SavedFrameWithheld,
     axis_window,
     drawn_period_window,
     resolved_basis,
@@ -191,7 +192,7 @@ _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "ar
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
     """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.legacy.derived.derived_recipe`), or why it holds
+    stored beside it (`harness.cards.frames.readers.derived_recipe`), or why it holds
     none: no such frame (`replay_unavailable`), a frame stored without a recipe
     (`recipe_unbuildable`), and any other failed read under its own code,
     retryable when dfo-apis says so."""
@@ -836,6 +837,8 @@ class McpExecutor:
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
         except CardWithheld as withheld:
+            if isinstance(withheld, SavedFrameWithheld):
+                return {"outcome": "refusal", "refusal": withheld.refusal}
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
                 refusal = harness_refusal(
                     code=HarnessCode.ROLLING_REPLAY_REFUSED, message=DESCRIBE_REFUSED_MESSAGE

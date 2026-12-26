@@ -39,6 +39,7 @@ class ChartRefusalError(Exception):
         *,
         retry_mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
         retry_after_s: float | None = None,
+        upstream_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -46,6 +47,7 @@ class ChartRefusalError(Exception):
         self.fix = fix or {}
         self.retry_mode = retry_mode
         self.retry_after_s = retry_after_s
+        self.upstream_code = upstream_code
 
 
 # ----------------------------------------------------------------------------

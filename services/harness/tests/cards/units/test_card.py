@@ -21,6 +21,9 @@ from common.apis.models import PlaceListing
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.upstream.client import UpstreamClient
+from data_mcp.upstream.holder import set_client as set_data_client
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.provenance import (
@@ -1699,6 +1702,62 @@ def _sum_recipe(**changed: Any) -> dict[str, Any]:
         "left_out": None,
         **changed,
     }
+
+
+@pytest.mark.parametrize("fault", [None, "other-drawing", "other-recipe"])
+async def test_a_native_card_uses_the_archived_sum_only_for_its_certified_pair(
+    fault: str | None,
+) -> None:
+    canonical = ("spec_" + "e" * 32, "cv_" + "e" * 32)
+    lineage = replace(_lineage(canonical), requested=_OPS)
+    path = f"/internal/presentation/datasets/{_OPS[0]}/versions/{_OPS[1]}"
+    asked: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert request.headers["x-dfo-principal"] == "refresh"
+        assert not request.url.query
+        asked.append(request.url.path)
+        if request.url.path == f"{path}/reference":
+            return httpx2.Response(
+                200,
+                json={
+                    "dataset": canonical[0],
+                    "version": _CV if fault == "other-drawing" else canonical[1],
+                },
+            )
+        assert request.url.path == f"{path}/recipe"
+        return httpx2.Response(
+            200,
+            json={
+                "dataset": _OPS[0],
+                "version": "ocv_" + "0" * 32 if fault == "other-recipe" else _OPS[1],
+                "recipe": _sum_recipe(
+                    normal_form_hash="rnf_" + "3" * 32,
+                    replay_key="rpk_" + "3" * 32,
+                    execution_identity="analysis-1",
+                ),
+            },
+        )
+
+    settings = DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh")
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+    ) as upstream:
+        set_data_client(upstream)
+        try:
+            total = await card_unit.read_summed_frame(lineage)
+        finally:
+            set_data_client(None)
+
+    if fault is None:
+        assert total == card_unit.SummedFrame(
+            frame=canonical, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
+        )
+        assert unit_card(_component(canonical[0]), lineage, total=total) is not None
+    else:
+        assert total is None
+    assert asked == [f"{path}/reference", *([f"{path}/recipe"] if fault != "other-drawing" else [])]
 
 
 @pytest.mark.parametrize(

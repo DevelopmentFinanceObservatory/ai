@@ -65,6 +65,7 @@ class Source:
     columns: Mapping[str, str]
     open_roles: tuple[str, ...] = ()
     edited: bool = False
+    exact: bool = False
 
 
 @dataclass(kw_only=True)
@@ -121,10 +122,12 @@ def _default_apis() -> DerivedApis:
     # Read afresh, as `analysis_mcp.runner.derived.runner_holder` reads it.
     settings = Settings()
     principal = settings.dfo_caller_principal
+    live = settings.live_refresh_principal
     return DerivedApis(
         client=LiveApisClient(
             base_url=settings.dfo_apis_url,
             caller_principal=None if principal is None else principal.get_secret_value(),
+            live_refresh_principal=None if live is None else live.get_secret_value(),
             auth=apis_auth_provider(base_url=settings.dfo_apis_url),
         ),
         max_rows=settings.max_frame_rows,
@@ -159,21 +162,28 @@ async def read_latest(
 
 
 async def read_source(
-    apis: DerivedApis, dataset_id: str, version_id: str, *, deadline: CallDeadline
+    apis: DerivedApis,
+    dataset_id: str,
+    version_id: str,
+    *,
+    deadline: CallDeadline,
+    exact: bool = False,
 ) -> Source:
     """The version `version_id` of `dataset_id`, the dataset and the version's facts read at once.
     Raises as `read_latest` does."""
-    if (held := apis.held(dataset_id, version_id)) is not None:
+    if not exact and (held := apis.held(dataset_id, version_id)) is not None:
         return held
     dataset, facts = await together(
         [
-            apis.client.read_dataset(dataset_id=dataset_id),
-            read_version(apis.client, dataset_id, version_id, deadline=deadline),
+            apis.client.read_dataset(dataset_id=dataset_id, follow_redirects=not exact),
+            read_version(
+                apis.client, dataset_id, version_id, deadline=deadline, allow_redirect=not exact
+            ),
         ]
     )
     # The id may be an earlier one that the dataset's own id replaces.
     dataset = {**dataset, "id": dataset_id}
-    return await _source(apis, dataset, version_id, facts=facts, deadline=deadline)
+    return await _source(apis, dataset, version_id, facts=facts, deadline=deadline, exact=exact)
 
 
 async def _source(
@@ -183,6 +193,7 @@ async def _source(
     *,
     facts: Mapping[str, Any],
     deadline: CallDeadline,
+    exact: bool = False,
 ) -> Source:
     """The version of `facts`, kept for the process."""
     stated, columns = input_facts(dataset), _role_columns(facts)
@@ -194,14 +205,18 @@ async def _source(
             lines=lines,
             rows=dataset_rows(lines, columns=columns, unit=_unit(facts.get("unit"))),
             depth=depth,
-            definition=await _written_out(apis, dataset["definition"], facts, deadline=deadline)
-            if depth >= MAX_DEPTH
+            definition=await _written_out(
+                apis, dataset["definition"], facts, deadline=deadline, exact=exact
+            )
+            if depth >= MAX_DEPTH and not exact
             else None,
         ),
         columns=columns_by_word(columns),
         open_roles=tuple(dataset["definition"].get("open_roles") or ()),
+        exact=exact,
     )
-    apis.keep(source)
+    if not exact:
+        apis.keep(source)
     return source
 
 
@@ -226,7 +241,7 @@ async def opened(
         ApisCallError: dfo-apis answered neither the edit nor a refusal of it.
         AnswerUnusable: The answer is no dataset.
     """
-    if source.frame.depth or not FLOW_PARTIES.issuperset(words):
+    if source.exact or source.frame.depth or not FLOW_PARTIES.issuperset(words):
         return None
     roles = [*source.open_roles, *sorted(words)]
     edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
@@ -295,6 +310,7 @@ async def _written_out(
     facts: Mapping[str, Any],
     *,
     deadline: CallDeadline,
+    exact: bool,
 ) -> Definition | None:
     """The steps of the derived `definition` over the frame of each input, at the version that
     `facts` was built from. `None` where it fixes an input's version."""
@@ -304,7 +320,7 @@ async def _written_out(
     if any(isinstance(bound, Mapping) for bound in inputs.values()):
         return None
     read = await together(
-        read_source(apis, dataset_id, str(built[name]), deadline=deadline)
+        read_source(apis, dataset_id, str(built[name]), deadline=deadline, exact=exact)
         for name, dataset_id in inputs.items()
     )
     frames = {name: source.frame for name, source in zip(inputs, read, strict=True)}

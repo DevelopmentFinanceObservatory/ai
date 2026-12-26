@@ -114,6 +114,8 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
         if held is not None:
             return None
+        if data_settings().v2_graph_enabled:
+            return VersionFrame()
         from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
 
         return await read_derived_facts(spec_id, content_version)
@@ -123,18 +125,17 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
 async def _read_spec_frame_facts(
     spec_id: str, content_version: str, *, earlier_step: bool
 ) -> StatedFacts | None:
-    v2_enabled = data_settings().v2_graph_enabled
-    read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=v2_enabled)
-    if v2_enabled and read.verdict is Verdict.UNDECODABLE:
-        return FrameNotHeld()
+    native = data_settings().v2_graph_enabled
+    read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=native)
     if read.version is not None:
         return VersionFrame()
     if earlier_step:
         return None
-    if read.verdict in REFUSING_VERDICTS:
+    if read.verdict in REFUSING_VERDICTS and not (native and read.needs_saved_reference):
         return read
-    if read.record is None and not read.legacy and v2_enabled:
-        return FrameNotHeld()
+    if native:
+        # The describing or calculating child verifies the saved pair before reading its rows.
+        return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
     from harness.public_mcp.tools.steps.legacy.frame_facts import read_spec_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
 
     return await read_spec_facts(spec_id, content_version, read)
@@ -488,18 +489,25 @@ async def _marked_wholes(
     if whole is None or "true" not in whole.values:
         return []
 
+    columns = (side, f"{side}_party_kind", f"{side}_party_whole")
+
     def marked(held: FrameRows) -> list[str]:
-        columns = (side, f"{side}_party_kind", f"{side}_party_whole")
         rows = zip(*(held.frame.column(name).to_pylist() for name in columns), strict=True)
         return sorted({member for member, kind, cell in rows if (kind, cell) == ("total", "true")})
 
-    wholes = await read_frame(frame, marked)
+    wholes = await read_frame(frame, marked, native=True, required_columns=columns)
     if not isinstance(wholes, FrameUnread):
         return wholes
     if wholes.passes:
         busy = RecordVerdict(verdict=Verdict.RETRY, service="frame-store")
         raise _frame_refusal(frame, busy, exp)
-    raise _RefusedError(replace(frame_not_held(exp.op, frame), expansion=tuple(exp.ran)))
+    raise _RefusedError(
+        replace(
+            frame_not_held(exp.op, frame),
+            expansion=tuple(exp.ran),
+            upstream_code=wholes.upstream_code,
+        )
+    )
 
 
 def _keeping(frame: Mapping[str, str], side: str, members: Sequence[str]) -> dict[str, Any]:

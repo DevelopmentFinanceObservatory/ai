@@ -14,7 +14,7 @@ from common.service.flight import FlightClosedError, wait_within
 from common.service.lifecycle import LIFECYCLE
 
 from harness.cards.charts.rows import FrameUnread
-from harness.cards.rolling.cards import CardWithheld, ClosedWindow
+from harness.cards.rolling.cards import CardWithheld, ClosedWindow, SavedFrameWithheld
 from harness.pipeline.contracts import HarnessCode
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.ops.refusals import narrowed, retry_sentence
@@ -70,6 +70,9 @@ def withheld(withheld: CardWithheld) -> OpResult:
     (`_WITHHELD_RETRY`), the wait a pending latest period is held for as `retry_after_s`,
     the period a title names, the year a window ends at (`ClosedWindow.end_year`), and
     the chart argument it concerns."""
+    if isinstance(withheld, SavedFrameWithheld):
+        child = narrowed(WRITE, withheld.refusal, upstream_code=None)
+        return OpResult(op=WRITE, content=[], child=child)
     code = HarnessCode(withheld.refusal["code"])
     fix: dict[str, Any] = dict(withheld.refusal.get("fix") or {})
     if isinstance(withheld, ClosedWindow):

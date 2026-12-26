@@ -193,7 +193,8 @@ _DOORS_TTL_S = 60.0
 class ApisStatedScopeReader:
     """`StatedScopeReader` over dfo-apis' route, through `LiveApisClient`.
 
-    A 404 from the route reads as the route not served only when Search's capabilities
+    An internal 404 reaches the planner as a refusal. On a rollback route a 404
+    reads as the route not served only when Search's capabilities
     document is read and lists no live `stated_scope` door, as an apis deployed before
     the route does. That answer is kept for `_DOORS_TTL_S` by `clock`. A 404 the document
     does not explain, such as a wrong or retired `DFO_APIS_URL` answers, and a document
@@ -206,10 +207,12 @@ class ApisStatedScopeReader:
         client: LiveApisClient,
         *,
         first_party: bool = False,
+        v2_enabled: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
         self._first_party = first_party
+        self._v2_enabled = v2_enabled
         self._clock = clock
         self._served: bool | None = None
         self._served_expires = float("-inf")
@@ -219,10 +222,14 @@ class ApisStatedScopeReader:
         """Search's readings of `texts`, in order."""
         try:
             readings = await self._client.read_stated_scopes(
-                texts=texts, first_party=self._first_party
+                texts=texts, first_party=self._first_party, v2_enabled=self._v2_enabled
             )
         except LiveApisError as exc:
-            if exc.status != _NOT_SERVED_STATUS or await self._route_served():
+            if (
+                (self._v2_enabled and self._first_party)
+                or exc.status != _NOT_SERVED_STATUS
+                or await self._route_served()
+            ):
                 raise
             if not self._not_served_logged:
                 self._not_served_logged = True
@@ -271,14 +278,17 @@ _READ_ATTEMPTS = 2
 
 
 def apis_stated_scope_reader(
-    *, base_url: str, first_party_principal: str | None = None, first_party: bool = False
+    *,
+    base_url: str,
+    first_party_principal: str | None = None,
+    first_party: bool = False,
+    v2_enabled: bool = False,
 ) -> ApisStatedScopeReader:
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
     token `common.apis.auth.apis_auth_provider` mints.
 
-    With `first_party`, it reads through apis' `stated-scope-read` route and sends
-    `first_party_principal` (the datasets principal); a call with that principal
-    unset raises `LiveApisNotConfigured`."""
+    First-party calls need the publish grant and use the internal route when
+    `v2_enabled`. A missing principal raises `LiveApisNotConfigured`."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,
@@ -288,6 +298,7 @@ def apis_stated_scope_reader(
             max_attempts=_READ_ATTEMPTS,
         ),
         first_party=first_party,
+        v2_enabled=v2_enabled,
     )
 
 

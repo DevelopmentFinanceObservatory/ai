@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
-TEST = "services/harness/tests/test_v2_deletion.py::test_native_mcp_boots_and_calculates"
+TEST_FILE = "services/harness/tests/test_v2_deletion.py"
+TESTS = {"test_native_mcp_boots_and_calculates", "test_wire_guard_rejects_a_v1_redirect"}
 
 
 def _paths() -> list[Path]:
@@ -74,14 +75,15 @@ def main() -> None:
         )
         report = target / "deletion-results.xml"
         subprocess.run(
-            ["uv", "run", "--no-sync", "pytest", "-q", "--junitxml", str(report), TEST],
+            ["uv", "run", "--no-sync", "pytest", "-q", "--junitxml", str(report), TEST_FILE],
             cwd=target,
             env=env,
             check=True,
         )
-        [case] = ElementTree.parse(report).getroot().findall(".//testcase")
-        if case.get("name") != TEST.split("::")[1] or len(case):
-            raise RuntimeError("The native deletion test did not run and pass")
+        cases = ElementTree.parse(report).getroot().findall(".//testcase")
+        passed = {case.get("name") for case in cases if not len(case)}
+        if len(cases) != len(TESTS) or passed != TESTS:
+            raise RuntimeError("The native deletion proof and its negative control must both pass")
 
 
 if __name__ == "__main__":

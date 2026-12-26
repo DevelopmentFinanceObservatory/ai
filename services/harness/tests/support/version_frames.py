@@ -45,7 +45,7 @@ def _runner(request: httpx2.Request) -> httpx2.Response:
 
 @asynccontextmanager
 async def recorded_version_frames(
-    *, v2_graph_enabled: bool = False
+    *, v2_graph_enabled: bool = False, live_refresh_principal: str | None = None
 ) -> AsyncIterator[RecordedDerives]:
     """dfo-apis for the verbs, over a frame store that holds `AID_FRAME` and `TOTALS_FRAME`."""
     recorded = RecordedDerives()
@@ -78,7 +78,12 @@ async def recorded_version_frames(
     )
     derived_apis_holder.set(
         DerivedApis(
-            client=LiveApisClient(base_url=APIS, transport=recorded.transport, max_attempts=1),
+            client=LiveApisClient(
+                base_url=APIS,
+                transport=recorded.transport,
+                max_attempts=1,
+                live_refresh_principal=live_refresh_principal,
+            ),
             max_rows=10_000,
             timeout_s=30.0,
             storage=recorded.storage,

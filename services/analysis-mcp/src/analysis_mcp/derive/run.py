@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from common.apis.derive import (
@@ -88,9 +88,17 @@ AMOUNTS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
+
+@dataclass(frozen=True)
+class SavedRead:
+    """A pinned source certified for an earlier public frame reference."""
+
+    ref: FrameRef
+
+
 # What a frame of a call was read from: its dataset version, or, for a bare dataset id, which
 # is read at its latest version, the dataset as `GET /v2/datasets/{id}` serves it.
-type Read = FrameRef | Mapping[str, Any]
+type Read = FrameRef | SavedRead | Mapping[str, Any]
 
 # The pair the call's own result is compiled under. No frame and no verb under it has it.
 _RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "f" * 32)
@@ -169,9 +177,12 @@ async def _compiled(
         )
         if not isinstance(compiled, DeriveRefusal) or compiled.reason is not Reason.ROLE_NOT_OPEN:
             return compiled, by_pair
-        closed = next(
+        matching = [
             source for source in by_pair.values() if source.frame.dataset_id == compiled.dataset_id
-        )
+        ]
+        if any(source.frame.fixed for source in matching):
+            return compiled, by_pair
+        closed = matching[0]
         try:
             edited = await opened(apis, closed, compiled.columns, deadline=deadline)
         except NotOpenedError as refused:
@@ -204,7 +215,15 @@ async def _built(
     }
     version = await build_derived(
         apis.client,
-        {"inputs": derive.inputs, "steps": derive.steps},
+        {
+            "inputs": {
+                name: {"dataset": dataset, "version": derive.sources[name].version_id}
+                if derive.sources[name].fixed
+                else dataset
+                for name, dataset in derive.inputs.items()
+            },
+            "steps": derive.steps,
+        },
         read={name: read[0] for name, read in versions.items()},
         deadline=deadline,
     )
@@ -222,12 +241,20 @@ async def _sources(
     versions: Mapping[Pair, Read], *, apis: DerivedApis, deadline: CallDeadline
 ) -> dict[Pair, Source]:
     sources = await together(
-        read_source(apis, read.spec_id, read.content_version, deadline=deadline)
-        if isinstance(read, FrameRef)
-        else read_latest(apis, read, deadline=deadline)
-        for read in versions.values()
+        _source_of(apis, read, deadline=deadline) for read in versions.values()
     )
     return dict(zip(versions, sources, strict=True))
+
+
+async def _source_of(apis: DerivedApis, read: Read, *, deadline: CallDeadline) -> Source:
+    if isinstance(read, SavedRead):
+        source = await read_source(
+            apis, read.ref.spec_id, read.ref.content_version, deadline=deadline, exact=True
+        )
+        return replace(source, frame=replace(source.frame, fixed=True, definition=None))
+    if isinstance(read, FrameRef):
+        return await read_source(apis, read.spec_id, read.content_version, deadline=deadline)
+    return await read_latest(apis, read, deadline=deadline)
 
 
 async def _computed(

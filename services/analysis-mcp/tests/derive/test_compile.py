@@ -1594,3 +1594,30 @@ def test_the_bounds_of_a_derive_are_the_contracts() -> None:
 def test_every_gap_has_a_reason_no_other_table_names() -> None:
     assert all(gap and edit for gap, edit in API_GAPS.values())
     assert set(API_GAPS) < set(Reason)
+
+
+@pytest.mark.parametrize(
+    "other_version", ["cv_0", "cv_other"], ids=["same-version-latest", "different-version"]
+)
+def test_a_saved_source_cannot_share_a_dataset_with_latest_or_another_version(
+    other_version: str,
+) -> None:
+    fixed = _frame("a", _lines("recipient"), version_id="cv_0", fixed=True)
+    other = replace(fixed, version_id=other_version, fixed=False)
+    frames = {
+        (_AID["spec_id"], _AID["content_version"]): fixed,
+        (_DEBT["spec_id"], _DEBT["content_version"]): other,
+    }
+    outcome = _compiled(
+        ("compare", {"frame_ref": _AID, "right_frame_ref": _DEBT, "on": ["destination"]}),
+        frames=frames,
+    )
+    assert isinstance(outcome, DeriveRefusal)
+    assert outcome.reason == Reason.SEVERAL_VERSIONS
+
+
+def test_a_saved_source_at_the_depth_limit_is_not_expanded() -> None:
+    frame = _frame("a", depth=MAX_DEPTH, fixed=True)
+    outcome = _compiled(_BY_RECIPIENT, frames=_frames(a=frame))
+    assert isinstance(outcome, DeriveRefusal)
+    assert outcome.reason == Reason.TOO_DEEP

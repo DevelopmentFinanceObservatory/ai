@@ -1,7 +1,7 @@
 """Run the ai commit prod serves against dev apis, and fail if any analysis call breaks.
 
     uv run --package harness python deploy/release_pair_check.py \
-        --expect-apis <apis release sha> [--ai-ref SHA]
+        --expect-apis <apis release sha> [--ai-ref SHA] [--v2-presentation]
 
 Run it before merging an apis release to main, once dev apis serves the release
 commit. Dev apis then serves the tree prod apis is about to get, and prod ai
@@ -16,9 +16,10 @@ The check:
    made, whose image tag names it; any other serving revision stops the run.
    With `--ai-ref` the serving commits are printed beside it.
 2. Starts `gcloud run services proxy dfo-dev-apis` on a free port and prints
-   the commit dev apis reports in its health check's `build` field. With
-   `--expect-apis`, a build that is unknown or does not start with that sha
-   stops the run.
+   the commit dev apis reports in the probe's `x-dfo-commit` header. The
+   probe uses `/api/presentation/release` by default and `/v2` with
+   `--v2-presentation`. It must return HTTP 200 with a full commit SHA. With
+   `--expect-apis`, the commit must start with that sha.
 3. Runs a control: the same flow against the deployed dev ai service.
 4. Makes a detached worktree of the ai commit beside the other ai worktrees (a
    reused one must hold no change or untracked file outside .gitignore), runs
@@ -116,10 +117,11 @@ PG_HOST_PORT = 55432
 PG_URL = "postgresql+asyncpg://postgres:postgres@127.0.0.1:{port}/{database}"
 
 CLIENT_NAME = "dfo-release-pair-check"
-# A GET every harness makes at startup; a 200 through the proxy proves its IAM.
+# Readiness and build identity of the API behind the gcloud proxy.
 APIS_PROBE_PATH = "/api/presentation/release"
-V2_APIS_PROBE_PATH = "/v2?view=presentation"
-APIS_HEALTH_PATH = "/api/search/healthz"
+V2_APIS_PROBE_PATH = "/v2"
+COMMIT_HEADER = "x-dfo-commit"
+_FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
 PROXY_READY_S = 60.0
 HARNESS_READY_S = 240.0
 CALL_TIMEOUT_S = 180.0
@@ -239,7 +241,7 @@ def prod_ai_commits() -> dict[str, str]:
     ) or [{}]
     image = containers[0].get("image") or ""
     tag = image.rsplit(":", 1)[-1] if "@" not in image else ""
-    if not re.fullmatch(r"[0-9a-f]{40}", tag):
+    if _FULL_COMMIT.fullmatch(tag) is None:
         raise SetupError(f"{PROD_AI_SERVICE}'s template image {image!r} carries no commit tag")
     template_revision = status.get("latestCreatedRevisionName")
     unreadable = [revision for revision in revisions if revision != template_revision]
@@ -423,14 +425,25 @@ def start_server(
     return server
 
 
-def apis_build(apis_url: str) -> str | None:
-    """The commit apis reports in its search health check's `build` field, or None."""
+def apis_build(apis_url: str, *, probe_path: str) -> str:
+    """Reads the full commit from the selected readiness probe."""
+    url = f"{apis_url}{probe_path}"
     try:
-        body = httpx2.get(f"{apis_url}{APIS_HEALTH_PATH}", timeout=10.0).json()
-    except (httpx2.HTTPError, ValueError):
-        return None
-    build = body.get("build") if isinstance(body, dict) else None
-    return str(build) if build else None
+        response = httpx2.get(url, timeout=10.0, follow_redirects=False)
+    except httpx2.HTTPError as exc:
+        raise SetupError(
+            f"dev apis probe {probe_path} did not answer ({type(exc).__name__})"
+        ) from exc
+    if response.status_code != 200:
+        raise SetupError(f"dev apis probe {probe_path} returned HTTP {response.status_code}")
+    build = response.headers.get(COMMIT_HEADER)
+    if build is None:
+        raise SetupError(f"dev apis probe {probe_path} is missing {COMMIT_HEADER}")
+    if _FULL_COMMIT.fullmatch(build) is None:
+        raise SetupError(
+            f"dev apis probe {probe_path} has invalid {COMMIT_HEADER} (expected a full SHA)"
+        )
+    return build
 
 
 def _answers(url: str) -> bool:
@@ -505,7 +518,6 @@ _HOP_HEADERS = frozenset(
         "upgrade",
     }
 )
-COMMIT_HEADER = "x-dfo-commit"
 # An id in a route, printed as its kind: spec_<hex> as {spec}, sha256:<hex> as {sha256}.
 _ID_SEGMENT = re.compile(r"\b(spec|cv|ops|ocv|sha256)[_:][0-9a-f]+")
 
@@ -1105,7 +1117,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument(
         "--v2-presentation",
         action="store_true",
-        help="admit the Presentation contract through the apis v2 service document",
+        help="probe /v2 and enable v2 Presentation in the harness (requires the refresh grant)",
     )
     return parser.parse_args()
 
@@ -1126,12 +1138,8 @@ def _control_url() -> str:
     return f"{url}/mcp/"
 
 
-def _check_apis_build(build: str | None, expected: str | None) -> None:
-    if expected is None:
-        return
-    if build is None:
-        raise SetupError(f"dev apis reports no build, so it cannot be checked against {expected}")
-    if not build.startswith(expected.lower()):
+def _check_apis_build(build: str, expected: str | None) -> None:
+    if expected is not None and not build.startswith(expected.lower()):
         raise SetupError(f"dev apis serves {build[:9]}, not the expected apis {expected}")
 
 
@@ -1191,11 +1199,9 @@ def check(arguments: argparse.Namespace) -> int:
     probe_path = V2_APIS_PROBE_PATH if arguments.v2_presentation else APIS_PROBE_PATH
     with contextlib.ExitStack() as stack:
         proxy, apis_url = start_apis_proxy(stack, run_dir, probe_path=probe_path)
-        build = apis_build(apis_url)
-        _say(f"dev apis build reached: {build or 'unknown'}")
+        build = apis_build(apis_url, probe_path=probe_path)
+        _say(f"dev apis build reached: {build}")
         _check_apis_build(build, arguments.expect_apis)
-        if build is None:
-            raise SetupError("dev apis reports no build, so the run cannot be bound to one")
 
         try:
             control = asyncio.run(
@@ -1272,7 +1278,7 @@ def check(arguments: argparse.Namespace) -> int:
             _recheck_prod(sha, arguments.ai_ref, strict=False)
             _say(f"\ntranscripts and logs: {run_dir}")
             raise _pair_fault(
-                f"ai {sha[:9]} cannot serve every call against dev apis {(build or '')[:9]}.",
+                f"ai {sha[:9]} cannot serve every call against dev apis {build[:9]}.",
                 proxy=proxy,
                 apis_url=apis_url,
                 forwarder=forwarder,

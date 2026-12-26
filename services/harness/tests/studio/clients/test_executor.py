@@ -1619,6 +1619,40 @@ async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_o
     assert written["refusal"]["code"] == result["refusal"]["code"]
 
 
+@pytest.mark.parametrize("code", ["version_withdrawn", "version_expired", "identity_quarantined"])
+async def test_studio_preserves_exact_saved_frame_refusal_and_sends_no_write(
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+) -> None:
+    spec, version = "ops_" + "1" * 32, "ocv_" + "2" * 32
+    frame = {"spec_id": spec, "content_version": version}
+    asked: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        assert request.headers["x-dfo-principal"] == "refresh"
+        assert dict(request.url.params) == {"expand": "timing"}
+        asked.append(request.url.path)
+        return v2_contract.problem_response(code)
+
+    data_settings = DataMcpSettings(v2_graph_enabled=True, live_refresh_principal="refresh")
+    presentation = scripted_presentation_client([_tool_result({"columns": []})])
+    async with UpstreamClient(
+        settings=data_settings, transport=StubTransport(reply, apis=data_settings.dfo_apis_url)
+    ) as data:
+        monkeypatch.setattr("harness.cards.rolling.cards.data_client", lambda: data)
+        executor = McpExecutor(settings=Settings())
+        described = await executor(tool="describe_frame", args={"frame_ref": frame})
+        written = await executor(tool="write_component", args={"intent": {"frame_ref": frame}})
+
+    for answer in (described, written):
+        assert answer["outcome"] == "refusal"
+        assert answer["refusal"]["code"] == code
+    assert presentation.calls == ["describe_frame"]
+    assert asked == [f"/internal/presentation/datasets/{spec}/versions/{version}/reference"] * 2
+
+
 class _ScriptedMcpClient:
     """A `Client.call_tool` stand-in that runs through a scripted list of
     outcomes, one per call: an exception is raised, anything else is

@@ -10,7 +10,11 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.derive import derivation_of
+from common.apis.errors import ApisCallError
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.apis.held_back import held_back_of
+from common.apis.versions import VersionUnread, read_version
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import stored_derivation
 from common.mcp.meta_keys import REFUSAL_META_KEY
@@ -22,6 +26,8 @@ from common.reading.held_note import (
     reaches,
 )
 from common.reading.periods import period_year
+from common.service.call_limit import CallDeadline, current_call_deadline
+from data_mcp.upstream.holder import get_client as data_client
 
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
 from harness.cards.frames.readers import derived_warnings
@@ -524,8 +530,8 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
     `data_date` is the `data_built_at` that the version of a derived `/v2` dataset states,
     and its warnings are those the version states with a `detail`, both from the trace the
     store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
-    or those of a derived (`ops_`) frame's manifest
-    (`harness.cards.frames.legacy.derived.derived_warnings`). Empty for a retrieval's frame or a
+    or the exact certified version facts of a saved calculation. With the v2 graph disabled,
+    an `ops_` frame uses its original manifest. Empty for a retrieval's frame or a
     pair that is not complete.
 
     A failed read logs the frame at WARNING and leaves the card to render
@@ -537,17 +543,36 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
         return CalculatedFrame()
     if not spec_id.startswith(_DERIVED_PREFIX):
         derivation = await stored_derivation(spec_id, content_version, logger=logger)
-        built = derivation.get("data_built_at")
-        return CalculatedFrame(
-            warnings=[
-                {**warning, "message": warning["detail"]}
-                for warning in derivation.get("warnings") or ()
-                if warning.get("detail")
-            ],
-            data_date=None if built is None else datetime.fromisoformat(built).date(),
-        )
+        return _calculation_facts(derivation)
+    ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    client = data_client()
+    if client.v2_graph_enabled:
+        try:
+            canonical = certified_saved_frame(spec_id, content_version)
+            if canonical is None:
+                canonical = await read_saved_frame(client, ref)
+            derivation = await stored_derivation(
+                canonical.spec_id, canonical.content_version, logger=logger
+            )
+            if not derivation:
+                facts = await read_version(
+                    client,
+                    canonical.spec_id,
+                    canonical.content_version,
+                    deadline=current_call_deadline() or CallDeadline.after(client.read_timeout_s),
+                    allow_redirect=False,
+                )
+                derivation = derivation_of(facts) or {}
+            return _calculation_facts(derivation)
+        except (ApisCallError, VersionUnread) as exc:
+            logger.warning(
+                "the version facts for saved frame %s/%s were not read: %s",
+                spec_id,
+                content_version,
+                exc,
+            )
+            return CalculatedFrame()
     try:
-        ref = FrameRef(spec_id=spec_id, content_version=content_version)
         return CalculatedFrame(warnings=await derived_warnings(ref))
     except DerivedUnread as exc:
         logger.warning(
@@ -559,6 +584,18 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
             exc.detail,
         )
         return CalculatedFrame()
+
+
+def _calculation_facts(derivation: Mapping[str, Any]) -> CalculatedFrame:
+    built = derivation.get("data_built_at")
+    return CalculatedFrame(
+        warnings=[
+            {**warning, "message": warning["detail"]}
+            for warning in derivation.get("warnings") or ()
+            if warning.get("detail")
+        ],
+        data_date=None if built is None else datetime.fromisoformat(built).date(),
+    )
 
 
 def _wire_warnings(

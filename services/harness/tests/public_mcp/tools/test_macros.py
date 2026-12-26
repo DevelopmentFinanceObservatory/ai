@@ -16,13 +16,19 @@ from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.legacy.tree import root_node
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.client import LiveApisClient
+from common.apis.frame_reference import read_saved_frame
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import FrameNotNamed, set_record_lookup
-from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
+from common.materialisation.records.record_verdict import (
+    RecordVerdict,
+    Verdict,
+    lookups_for_call,
+    verdict_of,
+)
 from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -32,6 +38,7 @@ from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
+from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame
 from fastmcp import Client
@@ -1419,6 +1426,32 @@ async def test_a_macro_over_a_v2_frame_sends_one_call_written_from_its_dimension
     ]
 
 
+@pytest.mark.parametrize("frame", [ETH, WHOLE], ids=["stored-spec", "stored-calculation"])
+async def test_a_saved_frame_macro_uses_v2_children_with_the_original_pair(
+    frame: dict[str, str],
+    records: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        macros,
+        "data_settings",
+        lambda: DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh-grant"),
+    )
+    if frame == ETH:
+        await records.put_mint_record(rendering_record(frame, DIGEST))
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    with only_v2_apis_requests() as paths:
+        result = await macro_handlers(facts_of=stated_facts)["total_by"](
+            {"frame_ref": frame, "by": ["donor"]}, executor
+        )
+
+    assert result.ok
+    assert executor.sent("describe_frame") == [{"frame_ref": frame}]
+    assert executor.sent("aggregate")[0]["frame_ref"] == frame
+    assert paths == []
+
+
 async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
     """The frame states no first year to count from, and a ranking of the end alone would read
     as one of a span."""
@@ -1549,6 +1582,84 @@ async def test_share_of_total_over_a_v2_frame_divides_by_the_total_version_1_div
     else:
         assert result.ok
         assert says in result.text
+
+
+async def test_saved_share_reads_the_certified_local_rows_without_legacy_file(
+    records: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await records.put(
+        FrameRef(**ETH),
+        frame=_aid_from({**_PARTIES, "DAC": ("total", "true")}),
+        trace=MaterialisationTrace(
+            upstream_trace={},
+            v2_version=True,
+            dataset_content_version=ETH["content_version"],
+            **ETH,
+        ),
+        writer="",
+    )
+    monkeypatch.setattr(
+        macros,
+        "data_settings",
+        lambda: DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh"),
+    )
+
+    async def no_legacy_file(*_args: Any) -> None:
+        pytest.fail("a certified frame cannot read the legacy artifact")
+
+    async def unchanged_label(value: str, _: str) -> str:
+        return value
+
+    monkeypatch.setattr("harness.cards.charts.rows.derived_file", no_legacy_file)
+    monkeypatch.setattr(macros, "_label", unchanged_label)
+    asked: list[str] = []
+    reference = (
+        f"/internal/presentation/datasets/{WHOLE['spec_id']}"
+        f"/versions/{WHOLE['content_version']}/reference"
+    )
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        assert request.url.path == reference
+        assert request.headers["x-dfo-principal"] == "refresh"
+        return httpx2.Response(
+            200, json={"dataset": ETH["spec_id"], "version": ETH["content_version"]}
+        )
+
+    class WithDrawing(RecordingExecutor):
+        async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+            if tool == "describe_frame":
+                await read_saved_frame(
+                    client, FrameRef(**WHOLE), headers={"x-dfo-principal": "refresh"}
+                )
+            return await super().call(tool, arguments)
+
+    executor = WithDrawing(
+        {
+            "describe_frame": {
+                "dimensions": [
+                    {"name": PROVIDER, "values": [*list(_PARTIES), "DAC"]},
+                    {"name": f"{PROVIDER}_party_whole", "values": ["true", "false"]},
+                ]
+            }
+        }
+    )
+    async with LiveApisClient(
+        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+    ) as client:
+        with lookups_for_call(), only_v2_apis_requests():
+            result = await _run(
+                "share_of_total", {"frame_ref": WHOLE, **_USA_SHARE}, VersionFrame(), executor
+            )
+
+    assert result.ok, result.text
+    assert asked == [reference]
+    assert executor.sent("filter") == [
+        {
+            "frame_ref": WHOLE,
+            "predicates": [{"kind": "category_match", "column": PROVIDER, "values": ["DAC"]}],
+        }
+    ]
 
 
 @pytest.mark.parametrize("word", ["donor", "Provider", "creditor"])

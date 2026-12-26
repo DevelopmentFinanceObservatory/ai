@@ -85,6 +85,7 @@ class RecordUndecodable:
     same on every retry. `reason` is the store's (`FrameIntegrityError.reason`)."""
 
     reason: str
+    exact_reference_needed: bool = False
 
 
 async def frame_mint_record(
@@ -98,8 +99,8 @@ async def frame_mint_record(
     which asks `version_of` of the record's dataset pair and writes none for a `/v2`
     version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
     Without one, the version lookup identifies any `/v2` version the pair names.
-    Under v2, only an exact stored v1 rendering trace permits the legacy renderings
-    lookup. With the rollout off, a miss can also reach the renderings route:
+    Under v2, an old frame can be certified by the exact reference route. With the
+    rollout off, a miss can reach the original renderings route:
 
     - the `MintRecord` the store keeps, or the one dfo-apis names
       (`record_lookup.named_record`);
@@ -123,18 +124,19 @@ async def frame_mint_record(
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
     version = await _frame_version(ref, logger=logger, v2_enabled=v2_enabled)
     if isinstance(version, VersionUnverified):
-        return RecordUndecodable(reason="version_unverified")
+        return RecordUndecodable(
+            reason="version_unverified", exact_reference_needed=version.exact_reference_needed
+        )
     if isinstance(version, StoreUnread | NameUnread):
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
-    legacy_trace = isinstance(version, FrameNotNamed) and version.legacy
-    if not v2_enabled or legacy_trace:
+    if not v2_enabled:
         named = await named_record(ref, logger=logger)
         if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
             named = version
         return named
-    return FrameNotNamed()
+    return version if isinstance(version, FrameNotNamed) else FrameNotNamed()
 
 
 async def version_of(

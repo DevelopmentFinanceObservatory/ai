@@ -27,6 +27,7 @@ from analysis_mcp.derive.sources import (
     DerivedApis,
     Source,
     derived_apis_holder,
+    opened,
     read_latest,
     read_source,
     together,
@@ -664,6 +665,19 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
     # The edited dataset is an input of the calculation, and has no build of its own.
     built = [call.url.path for call in apis.calls if call.url.path.endswith("/versions")]
     assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
+
+
+async def test_a_certified_source_does_not_open_a_role_on_a_new_dataset(
+    apis: RecordedDerives,
+) -> None:
+    await _leaving_recipient_out(apis)
+    derived = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    source = await read_source(derived, *_CLOSED.values(), deadline=deadline, exact=True)
+
+    assert await opened(derived, source, ["recipient"], deadline=deadline) is None
+    assert [call.method for call in apis.calls] == ["GET", "GET"]
+    assert derived.held(*_CLOSED.values()) is None
 
 
 async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) -> None:
@@ -1548,3 +1562,74 @@ async def test_a_busy_dfo_apis_is_refused_with_its_wait(
 
     assert refusal["retry_mode"] == "retry_after_delay"
     assert refusal["retry_after_s"] > 0
+
+
+async def test_saved_source_build_posts_its_certified_pair_and_keeps_that_version(
+    apis: RecordedDerives,
+) -> None:
+    held = recording("sum")
+    bound = {"dataset": held.derive["inputs"]["aid"], "version": held.read["aid"]}
+    source = await run._source_of(
+        derived_apis_holder.get(),
+        run.SavedRead(ref=FrameRef(spec_id=bound["dataset"], content_version=bound["version"])),
+        deadline=CallDeadline.after(30),
+    )
+    assert source.frame.fixed
+    posted = held.exchanges[0]["reply"]
+    body = posted["body"]
+    body = {**body, "definition": {**body["definition"], "inputs": {"aid": bound}}}
+    apis.answer_next(
+        "POST",
+        "/v2/datasets",
+        httpx2.Response(posted["status"], headers=posted["headers"], json=body),
+    )
+    derive = Derive(
+        inputs={"aid": bound["dataset"]},
+        steps=held.derive["steps"],
+        lines=source.frame.lines,
+        rows=source.frame.rows,
+        depth=1,
+        sources={"aid": source.frame},
+        versions={"aid": {bound["version"]}},
+        within={},
+    )
+    built = await run._built(
+        derive, [source], apis=derived_apis_holder.get(), deadline=CallDeadline.after(30)
+    )
+    request = next(call for call in apis.calls if call.method == "POST")
+    assert json.loads(request.content)["derive"]["inputs"] == {"aid": bound}
+    assert built.inputs[0].built == bound["version"]
+
+
+@pytest.mark.parametrize("fixed_first", [False, True], ids=["native-first", "fixed-first"])
+async def test_an_unopened_role_never_edits_any_alias_of_a_certified_dataset(
+    apis: RecordedDerives, monkeypatch: pytest.MonkeyPatch, fixed_first: bool
+) -> None:
+    await _leaving_recipient_out(apis)
+    derived = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    saved = await run._source_of(derived, run.SavedRead(ref=FrameRef(**_CLOSED)), deadline=deadline)
+    native = replace(saved, exact=False, frame=replace(saved.frame, fixed=False))
+    alias = ("spec_" + "8" * 32, "cv_" + "8" * 32)
+    original = (_CLOSED["spec_id"], _CLOSED["content_version"])
+    pairs = (
+        [(alias, saved), (original, native)]
+        if fixed_first
+        else [(original, native), (alias, saved)]
+    )
+    sources = dict(pairs)
+    calls: list[object] = []
+
+    async def open_role(*args: object, **kwargs: object) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(run, "opened", open_role)
+    op = verbs.op_spec_of("aggregate", {**_AGGREGATE, "frame_ref": _CLOSED})
+    result, returned = await run._compiled(
+        [VerbStep(ref=run._RESULT, op_spec=op)], sources, apis=derived, deadline=deadline
+    )
+    assert isinstance(result, run.DeriveRefusal)
+    assert result.reason is run.Reason.ROLE_NOT_OPEN
+    assert returned == sources
+    assert calls == []
+    assert not [call for call in apis.calls if call.method == "POST"]

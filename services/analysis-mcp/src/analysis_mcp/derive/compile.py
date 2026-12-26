@@ -107,8 +107,8 @@ MAX_KEYS = 8
 
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 
+# A frame key holds its spec_id and content_version.
 type Pair = tuple[str, str]
-"""A frame reference as a key: its `spec_id` and `content_version`."""
 
 
 class Reason(StrEnum):
@@ -145,6 +145,7 @@ class Reason(StrEnum):
     TOO_MANY_STEPS = "too_many_steps"
 
 
+# For each unsupported operation, give the edit that a v2 calculation can use.
 API_GAPS: Mapping[Reason, tuple[str, str]] = {
     Reason.PARTITION_EVERY_KEY: (
         "ranks within groups of every key column, which leaves no line to rank",
@@ -169,8 +170,6 @@ API_GAPS: Mapping[Reason, tuple[str, str]] = {
         "get_data for one measure at a time and pass its frame_ref.",
     ),
 }
-"""Each form a verb has and `/v2` has no step for, and the edit that stands in for it. A form
-dfo-apis gains leaves this table when the compiler writes it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -198,6 +197,7 @@ class SourceFrame:
     rows: RowFacts = field(default_factory=RowFacts)
     depth: int = 0
     definition: Definition | None = None
+    fixed: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -437,6 +437,11 @@ class _Compiler:
                 f"reads one. Call get_data on {frame.dataset_id}, repeat the steps made on the "
                 "older version over the frame it gives, and pass those results.",
             )
+        if frame.fixed and frame.depth >= MAX_DEPTH:
+            self.refuse(
+                Reason.TOO_DEEP,
+                "The fixed saved frame cannot be expanded without changing its version.",
+            )
         node = self.input(frame) if frame.depth < MAX_DEPTH else self.written_out(frame)
         self.ends[node.name] = frame.dataset_id
         return node
@@ -444,6 +449,11 @@ class _Compiler:
     def input(self, frame: SourceFrame) -> _Node:
         """The input that reads `frame`, one for each dataset."""
         name = self.by_dataset.setdefault(frame.dataset_id, f"in{len(self.inputs)}")
+        if name in self.sources and self.sources[name].fixed != frame.fixed:
+            self.refuse(
+                Reason.SEVERAL_VERSIONS,
+                "A calculation cannot mix a fixed saved frame and the latest version of the same dataset.",
+            )
         self.inputs[name] = frame.dataset_id
         self.sources.setdefault(name, frame)
         self.versions.setdefault(name, set()).add(frame.version_id)

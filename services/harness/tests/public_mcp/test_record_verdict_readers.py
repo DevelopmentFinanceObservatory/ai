@@ -1,6 +1,6 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
-rebuild, presentation-mcp's send, the `run_steps` macros, `chart`, and the
+rebuild, presentation-mcp's send, the `run_steps` macros, `chart`, cold chart rows, and the
 window both surfaces judge a card's relative period by (`RollingCards.window`).
 A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
 `test_every_reader_of_a_verdict_is_in_the_table`."""
@@ -31,11 +31,13 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from harness.cards.charts import rows
 from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
@@ -45,11 +47,15 @@ from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
 
 _SPEC = "spec_" + "3" * 32
 _REF = FrameRef(spec_id=_SPEC, content_version="cv_" + "4" * 32)
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "5" * 32)
 _DIGEST = "sha256:" + "6" * 64
+_SAVED_REFERENCE = (
+    f"/internal/presentation/datasets/{_SPEC}/versions/{_REF.content_version}/reference"
+)
 
 # `None` where the reader goes on to read the frame; else the code and retry mode it
 # refuses with.
@@ -67,6 +73,7 @@ _READERS = (
     "macros",
     "chart",
     "chart_held",
+    "chart_rows",
     "card_window",
 )
 
@@ -235,6 +242,15 @@ for _outcome, (_, _answers) in _TABLE.items():
         None if _outcome in {"gone", "revoked"} else _answers["analysis_root"]
     )
 
+    # Only a record that names a possible historical pair allows a cold row reader
+    # to ask for certification. The test service cannot certify any such pair.
+    _answers["chart_rows"] = (
+        "version_unknown"
+        if _outcome in {"read", "read-stated", "unknown-rendering", "unknown-rendering-stated"}
+        else "not_held",
+        _DNR,
+    )
+
 
 def _analysis(answer: object) -> Answer:
     if isinstance(answer, AnalysisRefusal):
@@ -317,6 +333,15 @@ async def _chart_held() -> Answer:
         steps._STEP_FACTS.reset(token)
 
 
+async def _chart_rows() -> Answer:
+    def unexpected(_: rows.FrameRows) -> None:
+        pytest.fail("the service held no rows for this frame")
+
+    read = await rows.read_frame(_REF.model_dump(), unexpected, native=True)
+    assert isinstance(read, rows.FrameUnread)
+    return read.upstream_code or read.reason, _RAD if read.passes else _DNR
+
+
 class _OpenDefinitions:
     """A definition store holding, under every id, a definition whose window is open."""
 
@@ -350,6 +375,7 @@ _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "macros": _macros,
     "chart": _chart,
     "chart_held": _chart_held,
+    "chart_rows": _chart_rows,
     "card_window": _card_window,
 }
 
@@ -378,23 +404,38 @@ async def test_every_reader_answers_every_outcome_as_the_table_says(
     monkeypatch: pytest.MonkeyPatch, outcome: str, reader: str
 ) -> None:
     read, answers = _TABLE[outcome]
-    stated = outcome.endswith("-stated")
-    client_holder.set_client(
-        UpstreamClient(
-            settings=DataMcpSettings(),
-            transport=StubTransport(
-                lambda _: _snapshot(stated), apis=DataMcpSettings().dfo_apis_url
-            ),
-        )
-    )
+    requested: list[str] = []
+    settings = DataMcpSettings(live_refresh_principal="test-refresh")
 
-    async def mint_record(spec_id: str, content_version: str, **_: object) -> RecordOutcome:
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if reader != "chart_rows":
+            return _snapshot(outcome.endswith("-stated"))
+        requested.append(request.url.path)
+        assert (request.method, request.url.path) == ("GET", _SAVED_REFERENCE)
+        assert request.headers["x-dfo-principal"] == "test-refresh"
+        return problem_response("version_unknown")
+
+    async def mint_record(spec_id: str, content_version: str, **options: object) -> RecordOutcome:
         assert (spec_id, content_version) == (_REF.spec_id, _REF.content_version)
+        if reader == "chart_rows":
+            assert options["v2_enabled"] is True
         return read
 
     monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)
+    if reader == "chart_rows":
+        empty = InMemoryMaterialisationStore()
+        monkeypatch.setattr(rows, "get_frame_store", lambda: empty)
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+    ) as client:
+        client_holder.set_client(client)
+        assert await _READ_BY[reader]() == answers[reader]
 
-    assert await _READ_BY[reader]() == answers[reader]
+    assert requested == (
+        [_SAVED_REFERENCE]
+        if reader == "chart_rows" and answers[reader] == ("version_unknown", _DNR)
+        else []
+    )
 
 
 def test_the_table_covers_every_outcome() -> None:
@@ -426,6 +467,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/analysis-mcp/src/analysis_mcp/runner/frames.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
+        "services/harness/src/harness/cards/charts/rows.py",
         "services/harness/src/harness/cards/rolling/cards.py",
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",

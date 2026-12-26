@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.opspec.types import PairingPopulation, Population, Populations, RootPopulation
+from analysis_mcp.runner.derived import runner_holder
 from analysis_mcp.runner.legacy.client import Pair, Pin, find_anchor, node_pin
 from analysis_mcp.runner.legacy.tree import root_node
 from analysis_mcp.runner.pipeline import build_op_spec_or_refusal
@@ -201,6 +202,12 @@ async def resolve_anchor_tool(populations: Any, roots: Any) -> ToolResult:
     )
     if isinstance(request, ToolResult):
         return request
+    if runner_holder.get().v2_graph_enabled:
+        return to_tool_result(
+            ToolRefusal.op_spec_invalid(
+                detail="The v2 calculation resolves relative periods itself. Submit the calculation with its relative period."
+            )
+        )
     if (refusal := too_many(request) or unmatched(request)) is not None:
         return refusal
 

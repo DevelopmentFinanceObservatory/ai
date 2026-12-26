@@ -39,6 +39,8 @@ from analysis_mcp.runner.derived import (
     read_graph_nodes,
     runner_holder,
 )
+from common.apis.client import LiveApisClient
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (
@@ -50,6 +52,7 @@ from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
     FrameRevoked,
+    record_lookup_swapped,
     reset_record_lookup,
     set_record_lookup,
 )
@@ -77,7 +80,9 @@ from common.service.row_budget import RowBudget
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
+from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_frame_grammar import Frame
@@ -166,8 +171,10 @@ from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import KIND_WORDS
 from presentation_mcp.server import app_meta
 from presentation_mcp.tools import ViewSupport, _refusal_result, _write_result
+from testkit.derives import recording
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.stub_transport import StubTransport
+from testkit.v2_contract import problem_response
 
 from ...support import drawn_cards
 from ...support.cards.chart_binding import (
@@ -4282,7 +4289,7 @@ async def test_a_read_before_the_write_that_runs_past_the_reserve_refuses_to_rep
     rolling = None
     if read == "verdict":
 
-        async def slow_verdict(*pair: Any, logger: Any) -> Any:
+        async def slow_verdict(*pair: Any, logger: Any, v2_enabled: bool) -> Any:
             await asyncio.sleep(5.0)
 
         monkeypatch.setattr(chart, "frame_verdict", slow_verdict)
@@ -5164,6 +5171,160 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     assert executor.tools().count(VERSION_TYPES_TOOL) == 1
     assert result.code == code
     assert (result.refusal or {}).get("retry_after_s") == retry_after_s
+
+
+@pytest.mark.parametrize("state", ["local", "fetch", "unverified", "withdrawn"])
+async def test_chart_placement_reuses_the_certified_version_for_rows(
+    state: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
+    canonical = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    monkeypatch.setattr(
+        chart, "presentation_settings", lambda: SimpleNamespace(v2_components_enabled=True)
+    )
+    requests: list[str] = []
+    fetches: list[tuple[str, str]] = []
+    frame = _donor_frame({"country/DEU": {"2020": 1.0, "2021": 2.0}})
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        v2_version=True,
+        dataset_content_version=canonical.content_version,
+        **canonical.model_dump(),
+    )
+    if state == "local":
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+
+    async def no_legacy_file(*_: Any) -> None:
+        pytest.fail("native chart placement must not read the v1 artifact")
+
+    async def version_rows(ref: FrameRef, **_: Any) -> ToolResult:
+        fetches.append((ref.spec_id, ref.content_version))
+        if state == "withdrawn":
+            return ToolResult(is_error=True, structured_content={"code": "version_withdrawn"})
+        assert state == "fetch"
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+        return ToolResult(structured_content={"frame_ref": canonical.model_dump()})
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        assert request.url.path == (
+            f"/internal/presentation/datasets/{original.spec_id}/versions/{original.content_version}/reference"
+        )
+        if state == "unverified":
+            return problem_response("version_unknown")
+        return httpx2.Response(
+            200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
+        )
+
+    monkeypatch.setattr(frame_rows, "derived_file", no_legacy_file)
+    monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
+    settings = DataSettings(dfo_apis_url="http://apis.test", live_refresh_principal="refresh")
+    async with UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+    ) as client:
+        monkeypatch.setattr(frame_rows, "data_client", lambda: client)
+        with lookups_for_call():
+            if state != "unverified":
+                await read_saved_frame(client, original)
+            view = words.FrameView.parse(original.model_dump(), {})
+            reader = chart._McpReader(view=view, run=chart._Run(executor=_Replay()))
+            query = PlacementQuery(
+                type="line_chart", select={"stat_var": ODA}, view={}, periods=True
+            )
+            if state in {"unverified", "withdrawn"}:
+                with pytest.raises(words.ChartRefusalError) as refused:
+                    await reader.rows(query)
+                assert refused.value.code == "frame_not_held"
+                assert refused.value.upstream_code == (
+                    "version_withdrawn" if state == "withdrawn" else "version_unknown"
+                )
+            else:
+                assert await reader.rows(query) is not None
+
+    assert certified_saved_frame(original.spec_id, original.content_version) is None
+    assert len(requests) == 1
+    assert fetches == (
+        [(canonical.spec_id, canonical.content_version)] if state in {"fetch", "withdrawn"} else []
+    )
+
+
+@pytest.mark.parametrize("value_type", ["positions", "position_changes", None, "figures"])
+async def test_a_cold_saved_frame_needs_measurements_to_cut_a_chart(
+    value_type: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
+    canonical = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    members = ["country/DEU", "country/GBR", "country/USA"]
+    frame = _donor_frame(_growing(members, ["2020", "2021"]))
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        v2_version=True,
+        derivation={"inputs": {"data": "cv_" + "e" * 32}},
+        dataset_content_version=canonical.content_version,
+        **canonical.model_dump(),
+    )
+    fetched: list[str] = []
+
+    async def version_rows(ref: FrameRef, **_: Any) -> ToolResult:
+        assert ref == canonical
+        fetched.append(ref.content_version)
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+        return ToolResult(structured_content={"frame_ref": canonical.model_dump()})
+
+    metadata = f"/v2/datasets/{canonical.spec_id}"
+    reference = f"/internal/presentation/datasets/{original.spec_id}/versions/{original.content_version}/reference"
+    requests: list[str] = []
+    stored = recording("call_rank").exchanges[0]["reply"]["body"]
+    as_input = {key: value for key, value in stored["as_input"].items() if key != "values"}
+    if value_type is not None:
+        as_input["values"] = value_type
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        if request.url.path == reference:
+            return httpx2.Response(
+                200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
+            )
+        assert request.url.path == metadata
+        return httpx2.Response(
+            200,
+            json={
+                **stored,
+                "id": canonical.spec_id,
+                "as_input": as_input,
+                "links": {"versions": f"{metadata}/versions"},
+            },
+        )
+
+    monkeypatch.setattr(frame_rows, "read_saved_rows", version_rows)
+    lookup = LiveApisClient(
+        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+    )
+    async with record_lookup_swapped(lookup) as client:
+        with lookups_for_call():
+            await read_saved_frame(client, original)
+            view = _view(members, coverage=["2020", "2021"]).structured_content or {}
+            query = PlacementQuery(
+                type="line_chart",
+                select={"stat_var": ODA},
+                view=view,
+                compare="financingProvider",
+                limits=replace(LIMITS, line_chart_series=1),
+            )
+            placed = await frame_rows.placement_facts(original.model_dump(), query, native=True)
+
+    assert isinstance(placed, frame_rows.PlacementFacts)
+    if value_type == "figures":
+        assert isinstance(placed.cut, frame_rows.Narrowed)
+        assert placed.cut.select["financingProvider"] == [members[-1]]
+    else:
+        assert isinstance(placed.cut, frame_rows.Unranked)
+    assert fetched == [canonical.content_version]
+    assert requests == [reference, metadata]
 
 
 async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(

@@ -5,18 +5,15 @@ one, or that reads another such frame. The latest year is the newest one at leas
 the series the calculation reads hold, so it moves as data arrives. A card on such a frame
 must not name in its title a year it will move past, one worked out from the latest data.
 
-What rolls is read from what a frame's calculation states (`RollingCards.frame`):
+With the v2 graph enabled, dfo-apis certifies the exact frame and returns both its rolling
+periods and the window of its single source. The read uses recorded versions of inputs.
+A locally stored rendering resolves first to the version its trace names, and the card
+keeps the original frame reference. Admission reads this proof afresh for each write.
 
-- A frame of a derived `/v2` dataset, a `spec_` pair: the steps of the dataset's definition
-  state the relative years, and the version's facts the latest year they were counted from.
-  Its `inputs` are followed, since a calculation over a rolling frame moves with it. dfo-apis
-  builds the dataset again when its data moves and redraws the card, and it counts the latest year over every series the
-  calculation reads, whichever of them a card draws.
-- A frame an earlier conversation computed on dfo-apis' version 1 analysis runner, an `ops_`
-  pair: its recipe names the `anchor`, the latest period, and the series it was counted over
-  (its populations). The frame is served as it was computed and nothing computes it again. A
-  card that draws other series than those has another latest period, so it is refused with
-  words that say to compute it anew.
+With the v2 graph disabled, a `spec_` calculation's stored definition and version facts
+state the relative periods of its steps and inputs. An `ops_` frame's recipe names its
+anchor and the populations used to calculate it. A card drawing other series has another
+latest period, so it is told to compute the frame anew.
 
 `RollingCards.admit` applies the rules to one `write_component` call.
 `harness.studio.clients.executor.McpExecutor` runs it on every write, the one
@@ -54,8 +51,8 @@ does not roll is refused `relative_period_on_closed_window` when the dataset's d
 stated year: such a frame is rebuilt over the same years for good, so the card
 could never move. A definition with no end year, or of another kind, is drawn.
 
-Studio and `/mcp` read that window the same way, from stored objects any instance
-can read (`RollingCards.window`). A frame rests on the retrievals
+Studio and `/mcp` use the same window rule (`RollingCards.window`). When the v2 graph is
+disabled, a frame rests on the retrievals
 `RollingCards.retrievals` names: a dataset frame on its own mint record, and an
 `ops_` frame on its recipe's roots. A derived `/v2` dataset's definition states no window
 but its inputs, so one input's window is the frame's, and several give it none. The window
@@ -100,22 +97,25 @@ from typing import Any, Final, Literal
 
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
-from common.apis.errors import LiveApisError, LiveApisTransportError
+from common.apis.errors import ApisCallError, LiveApisError, LiveApisTransportError
+from common.apis.frame_reference import OPS_ID, FrameTiming, read_frame_timing
 from common.apis.identity_view import identity_window as stated_window
 from common.apis.recipe import recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.records.record_lookup import frame_lookup_client, record_lookup_client
 from common.materialisation.records.record_verdict import Verdict, frame_verdict
-from common.materialisation.stores.holder import get_store
+from common.materialisation.stores.holder import StoreUnread, get_store, stored_version
 from common.materialisation.trace import MaterialisationTrace
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode
+from common.service.call_limit import current_call_deadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
+from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populations
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
@@ -138,6 +138,7 @@ __all__ = [
     "Retrievals",
     "RollingCards",
     "RollingFrame",
+    "SavedFrameWithheld",
     "WindowUnread",
     "axis_window",
     "card_selection",
@@ -451,6 +452,22 @@ class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a
         super().__init__(refusal["message"])
 
 
+class SavedFrameWithheld(CardWithheld):
+    """The exact reference route refused the saved frame."""
+
+    def __init__(self, error: ApisCallError, *, code: str) -> None:
+        problem = error.problem
+        mode = None if problem is None else RETRY_MODE_BY_ACTION[problem.action]
+        super().__init__(
+            harness_refusal(
+                code=code,
+                message=_SAVED_FRAME_MESSAGES[code],
+                retry_mode=mode,
+                fix={"argument": "frame_ref"},
+            )
+        )
+
+
 class ClosedWindow(CardWithheld):
     """`relative_period_on_closed_window`: a card states a relative period on data
     whose definition ends at `end_year`."""
@@ -684,8 +701,21 @@ _DATASET_UNHELD = frozenset(
 
 _MISSING_FRAME = _DATASET_UNHELD | {(HTTPStatus.NOT_FOUND, "version_unknown")}
 
+_SAVED_FRAME_REFUSALS = {
+    "version_unknown": HTTPStatus.NOT_FOUND,
+    "identity_quarantined": HTTPStatus.CONFLICT,
+    "version_expired": HTTPStatus.GONE,
+    "version_withdrawn": HTTPStatus.GONE,
+}
+_SAVED_FRAME_MESSAGES = {
+    "version_unknown": "The saved frame could not be verified. Pass a frame from another data read.",
+    "identity_quarantined": "The saved frame's dataset cannot be used. Choose another source.",
+    "version_expired": "The saved frame has expired. Fetch the data again to obtain a new frame.",
+    "version_withdrawn": "The data behind the saved frame was withdrawn. Choose another source.",
+}
 
-def _unread_code(exc: LiveApisError, what: str) -> str:
+
+def _unread_code(exc: ApisCallError, what: str) -> str:
     """The code a card refuses with when dfo-apis failed the read of `what` and no other
     stored object states the window, classed as the record lookup classes a failed
     dfo-apis read (`common.materialisation.records.record_lookup`): `service_unavailable`
@@ -727,7 +757,9 @@ async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
     return definition["identity"]
 
 
-async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
+async def _stored_dataset_window(
+    dataset_id: str, *, require_mapping: bool = False
+) -> _Stated | str | None:
     """The window of the `/v2` definition dfo-apis stores for the dataset `dataset_id`,
     read from its dataset route (route 6, `GET /v2/datasets/{id}`,
     `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
@@ -735,23 +767,50 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     (`harness.plan.state.plan_slots.requested_window`). A derived dataset has the window of its
     one input, and none over several. `None` when the process holds no
     client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
-    other failed read."""
+    other failed read. A bare calculation alias must name a canonical `spec_` dataset.
+    """
     client = record_lookup_client()
     if client is None:
-        return None
+        return _UNAVAILABLE if require_mapping else None
     try:
         definition = await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
-        if (exc.status, exc.code) in _DATASET_UNHELD:
+        if not require_mapping and (exc.status, exc.code) in _DATASET_UNHELD:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
-    if definition.get("steps"):
-        inputs = {str(source) for source in definition["inputs"].values()}
-        if len(inputs) > 1:
-            return _Stated(window=None)
-        return await _stored_dataset_window(inputs.pop())
-    return _Stated(window=stated_window(definition))
+    if not definition.get("steps"):
+        return _Stated(window=stated_window(definition))
+    return await _derived_dataset_window(definition.get("inputs"))
+
+
+async def _derived_dataset_window(sources: object) -> _Stated | str | None:
+    """Follow a sole input, certifying a fixed version when the v2 graph is enabled."""
+    if not isinstance(sources, Mapping) or not sources:
+        return _INTEGRITY_FAILED
+    inputs = {_window_source(source) for source in sources.values()}
+    if None in inputs:
+        return _INTEGRITY_FAILED
+    if len(inputs) > 1:
+        return _Stated(window=None)
+    (source,) = inputs
+    assert source is not None
+    dataset, version = source
+    if version is not None and data_client().v2_graph_enabled:
+        exact = FrameRef(spec_id=dataset, content_version=version)
+        return _Stated(window=(await _timing(exact, wait_s=WINDOW_WAIT_S)).window)
+    return await _stored_dataset_window(dataset)
+
+
+def _window_source(source: object) -> tuple[str, str | None] | None:
+    """The bare dataset or exact pair stored in a derived definition's input."""
+    if isinstance(source, str) and (_BARE_SPEC_ID.fullmatch(source) or OPS_ID.fullmatch(source)):
+        return source, None
+    if isinstance(source, Mapping) and source.keys() == {"dataset", "version"}:
+        frame = _drawn_frame({"spec_id": source["dataset"], "content_version": source["version"]})
+        if isinstance(frame, FrameRef):
+            return frame.spec_id, frame.content_version
+    return None
 
 
 async def _held_as_derived(frame: FrameRef) -> bool | None:
@@ -803,34 +862,76 @@ async def _moving_periods(
     return frozenset(own).union(*moving)
 
 
+async def _timing(frame: FrameRef, *, wait_s: float) -> FrameTiming:
+    """Certify the retained pair and its timing without keeping the result across calls."""
+    if not LIFECYCLE.admitting:
+        raise recipe_pending(frame.spec_id)
+    deadline = current_call_deadline()
+    if deadline is not None:
+        wait_s = min(wait_s, deadline.remaining())
+    if wait_s <= 0:
+        raise recipe_pending(frame.spec_id)
+    try:
+        async with asyncio.timeout(wait_s):
+            stored = None
+            if not OPS_ID.fullmatch(frame.spec_id):
+                stored = await stored_version(frame.spec_id, frame.content_version, logger=logger)
+            if isinstance(stored, StoreUnread):
+                raise recipe_pending(frame.spec_id)
+            timing = await read_frame_timing(data_client(), stored or frame)
+    except TimeoutError as exc:
+        raise recipe_pending(frame.spec_id) from exc
+    except ValidationError as exc:
+        logger.warning("invalid stored version for %s", frame.spec_id)
+        raise _refused_frame() from exc
+    except ApisCallError as exc:
+        if exc.code in _SAVED_FRAME_REFUSALS and exc.status == _SAVED_FRAME_REFUSALS[exc.code]:
+            raise SavedFrameWithheld(exc, code=exc.code) from exc
+        if _unread_code(exc, f"the saved frame {frame.spec_id}") == _UNAVAILABLE:
+            raise recipe_pending(frame.spec_id) from exc
+        raise _refused_frame() from exc
+    if stored is not None and timing.canonical != stored:
+        raise _refused_frame()
+    return timing
+
+
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
 _BARE_SPEC_ID = re.compile(r"^spec_[0-9a-f]{32}$")
 
 
-def _drawn_frame(ref: Mapping[str, Any]) -> FrameRef | str | None:
+def _drawn_frame(
+    ref: Mapping[str, Any], *, allow_bare_alias: bool = False
+) -> FrameRef | str | None:
     """The frame a write of a card on `ref` draws, read from its `spec_id` and
     `content_version` alone, as presentation-mcp reads them, any other key being the
     platform's to judge. A pair whose ids match their patterns names that frame, and a
     `spec_` id passed alone names the dataset whose newest version the platform draws.
-    `None` when a key present fails its id pattern or an `ops_` id comes with no version,
-    a ref no stored object is kept under, which the platform refuses itself."""
+    With `allow_bare_alias`, an `ops_` id passed alone must be mapped before its
+    window can be used. `None` for a ref whose supplied keys fail their patterns."""
     spec_id, content_version = ref.get("spec_id"), ref.get("content_version")
     if content_version is None:
-        return spec_id if isinstance(spec_id, str) and _BARE_SPEC_ID.fullmatch(spec_id) else None
+        if not isinstance(spec_id, str):
+            return None
+        if _BARE_SPEC_ID.fullmatch(spec_id) or (allow_bare_alias and OPS_ID.fullmatch(spec_id)):
+            return spec_id
+        return None
     try:
         return FrameRef.model_validate({"spec_id": spec_id, "content_version": content_version})
     except ValidationError:
         return None
 
 
+def _rolling_frame(frame: FrameRef, timing: FrameTiming) -> RollingFrame | None:
+    return RollingFrame(ref=frame, periods=timing.periods) if timing.periods else None
+
+
 class RollingCards:
     """The rolling-card rules for every write of one process. See the module docstring.
 
-    It remembers what a frame pair is, rolling or not, for `MAX_FRAMES_KEPT` pairs whose
-    recipe or definition no later write changes, and the window of each frame a card with a
-    relative period was judged on, for `WINDOW_KEPT_S`.
+    With the v2 graph disabled, it remembers classification for `MAX_FRAMES_KEPT`
+    pairs and windows for `WINDOW_KEPT_S`. Certified timing is local to one request.
 
-    Its window reads run as shared work (`common.service.flight.SingleFlight`), so cards
+    The definition and recipe window reads run as shared work (`common.service.flight.SingleFlight`), so cards
     written side by side share each. The work names no conversation, since other
     conversations may join it, and serves the surface the rules were built for
     (`shared_work_context`). It is shielded, so a caller that goes away leaves it to the
@@ -887,6 +988,9 @@ class RollingCards:
             # No store holds a frame under a pair of another form, and a dataset named with
             # no version is one the platform picks as it draws.
             return None
+        if data_client().v2_graph_enabled:
+            timing = await _timing(frame, wait_s=WINDOW_READ_LIMIT_S)
+            return _rolling_frame(frame, timing)
         key = (frame.spec_id, frame.content_version)
         if key in self._frames:
             self._frames.move_to_end(key)
@@ -899,12 +1003,9 @@ class RollingCards:
         return await self._version_frame(frame)
 
     async def _version_frame(self, frame: FrameRef) -> RollingFrame | None:
-        """`frame` of a `spec_` pair, from its dataset's definition and its version's facts.
-        A frame the store holds as a base dataset's is known from its trace, with no read of
-        dfo-apis. One it holds nothing of is asked about only where the process serves a
-        durable frame store (`frame_lookup_client`), as its mint record is."""
+        """Rollout-off classification of a `spec_` pair from its trace or public facts."""
         derived = await _held_as_derived(frame)
-        client = frame_lookup_client() if derived is None else record_lookup_client()
+        client = record_lookup_client() if derived is not None else frame_lookup_client()
         if client is None:
             return None
         key = (frame.spec_id, frame.content_version)
@@ -1126,8 +1227,9 @@ class RollingCards:
 
     async def window(self, ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """The window the frame `ref` was fetched with, read the same way on every
-        surface (see the module docstring). Reads of one frame in flight are joined and
-        the answer kept for `WINDOW_KEPT_S` (`kept_window`). The caller waits
+        surface. An exact v2 pair is certified and a bare v2 alias resolved on every call.
+        Other window reads in flight
+        are joined and kept for `WINDOW_KEPT_S` (`kept_window`). The caller waits
         `WINDOW_WAIT_S`, and the read goes on, so a retry gets its answer. `None` for a
         frame resting on several retrievals, whose card is written as asked, and for a
         definition that states no window.
@@ -1136,12 +1238,28 @@ class RollingCards:
             WindowUnread: No stored object states the window, or it could not be read in
                 time.
         """
-        drawn = _drawn_frame(ref)
+        native = data_client().v2_graph_enabled
+        drawn = _drawn_frame(ref, allow_bare_alias=native)
         if drawn is None:
             return None
+        if isinstance(drawn, FrameRef) and native:
+            try:
+                return (await _timing(drawn, wait_s=WINDOW_WAIT_S)).window
+            except SavedFrameWithheld:
+                raise
+            except CardWithheld as exc:
+                transient = exc.refusal.get("code") == HarnessCode.ROLLING_REPLAY_PENDING
+                code = _UNAVAILABLE if transient else _FRAME_UNAVAILABLE
+                raise WindowUnread(
+                    code, f"the window of {drawn.spec_id} could not be read"
+                ) from exc
         frame = {"spec_id": drawn} if isinstance(drawn, str) else drawn.model_dump()
         try:
             async with asyncio.timeout(WINDOW_WAIT_S):
+                if isinstance(drawn, str) and OPS_ID.fullmatch(drawn):
+                    if not LIFECYCLE.admitting:
+                        raise WindowUnread(_UNAVAILABLE, _CLOSED)
+                    return await self._bare_window(drawn)
                 return await self.kept_window(frame, lambda: self._read_window(drawn))
         except TimeoutError as exc:
             raise WindowUnread(
@@ -1182,14 +1300,21 @@ class RollingCards:
 
     async def _bare_window(self, spec_id: str) -> Mapping[str, Any] | None:
         """The window of the dataset `spec_id` passed with no version, from its own
-        definition (`_dataset_window`). With none held there is no version to ask
-        dfo-apis for, so the window is unknown and the card is written as asked.
+        definition (`_dataset_window`). With none held a bare Spec is written as asked.
+        A bare calculation alias needs a verified mapping and a readable window decision.
 
         Raises:
             WindowUnread: The definition fails its check (`frame_integrity_failed`), or a
                 store or dfo-apis read failed (`_dataset_window`'s code).
         """
-        stated = await self._dataset_window(spec_id)
+        alias = OPS_ID.fullmatch(spec_id) is not None
+        stated = (
+            await _stored_dataset_window(spec_id, require_mapping=True)
+            if alias
+            else await self._dataset_window(spec_id)
+        )
+        if stated is None and alias:
+            raise WindowUnread(_FRAME_UNAVAILABLE, f"the window of {spec_id} could not be read")
         if stated is False:
             raise WindowUnread(_INTEGRITY_FAILED, f"the definition {spec_id} fails its check")
         if isinstance(stated, str):
@@ -1272,7 +1397,23 @@ class RollingCards:
             return False
         return identity
 
-    async def _refuse_closed_window(self, card: Mapping[str, Any]) -> None:
+    async def _admission_frame(
+        self, card: Mapping[str, Any]
+    ) -> tuple[RollingFrame | None, FrameTiming | None]:
+        """Read an exact pair once and keep its window for this admission only."""
+        ref = card.get("frame_ref")
+        if not isinstance(ref, Mapping):
+            return None, None
+        drawn = _drawn_frame(ref)
+        if isinstance(drawn, FrameRef) and data_client().v2_graph_enabled:
+            wait_s = WINDOW_WAIT_S if holds_relative_period(card) else WINDOW_READ_LIMIT_S
+            timing = await _timing(drawn, wait_s=wait_s)
+            return _rolling_frame(drawn, timing), timing
+        return await self.frame(ref), None
+
+    async def _refuse_closed_window(
+        self, card: Mapping[str, Any], *, timing: FrameTiming | None
+    ) -> None:
         """Raise `ClosedWindow` for a `card` stating a relative period on data whose
         definition window ends at a stated year. A card stating none, a definition with
         no end year, and one of another kind (`all`, `latest`) pass.
@@ -1284,7 +1425,7 @@ class RollingCards:
         ref = card.get("frame_ref")
         if not holds_relative_period(card) or not isinstance(ref, Mapping):
             return
-        window = await self.window(ref)
+        window = timing.window if timing is not None else await self.window(ref)
         if window is None or window.get("kind") != "range" or window.get("end_year") is None:
             return
         raise ClosedWindow(window["end_year"])
@@ -1318,10 +1459,9 @@ class RollingCards:
                 read_stored=read_stored,
             )
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(card))
-        ref = intent.get("frame_ref")
-        frame = await self.frame(ref) if isinstance(ref, Mapping) else None
+        frame, timing = await self._admission_frame(intent)
         if frame is None:
-            await self._refuse_closed_window(intent)
+            await self._refuse_closed_window(intent, timing=timing)
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
         _refuse_title(intent.get("title"), frame)
         if await self._draws_other_series(frame, intent.get("select"), read_view=read_view):
@@ -1416,16 +1556,15 @@ class RollingCards:
             return patch
         # Top-level members replace whole and `null` deletes, as the platform merges a revise.
         merged = merged_card(stored, patch)
-        ref = merged.get("frame_ref")
         try:
-            frame = await self.frame(ref) if isinstance(ref, Mapping) else None
+            frame, timing = await self._admission_frame(merged)
         except _MissingAnchor:
             # A title-only edit keeps the stored drawing and its periods.
             if set(patch) != {"title"}:
                 raise
-            frame = None
+            frame, timing = None, None
         if frame is None:
-            await self._refuse_closed_window(merged)
+            await self._refuse_closed_window(merged, timing=timing)
         else:
             _refuse_title(merged.get("title"), frame)
         if not moves_periods:

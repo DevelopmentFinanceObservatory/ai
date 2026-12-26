@@ -1,12 +1,12 @@
 """The rows of a frame a chart is placed from, read once under a claim on the
 process's row budget, and the facts a chart's placement takes from them.
 
-`frame_work` and `read_frame` run a pass over one frame's rows: a stored frame
-from the frame store, a derived (`ops_`) frame from the file dfo-apis'
-analysis runner stored (`harness.cards.frames.legacy.derived`). Each read runs inside a
-`frame.read` span stating the frame's kind, the rows read and how the read
-ended (`_read_span`). Inside `frame_reads_once` a derived file is asked of
-dfo-apis once and a frame that fails for good is not read again.
+`frame_work` and `read_frame` run a pass over one frame's rows under the row
+budget. A saved frame certified earlier in the call reads its exact v2 version.
+With v2 disabled, an `ops_` frame reads the analysis runner's artifact
+(`harness.cards.frames.legacy.derived`). Each read records a `frame.read` span.
+Inside `frame_reads_once` a legacy artifact is fetched once and a frame that
+fails for good is not read again.
 
 `placement_facts` reads a frame once and gives what a chart's placement needs
 of its rows (`PlacementFacts`): the select that names every series, the cut to
@@ -39,17 +39,28 @@ import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.errors import ApisCallError, LiveApisError
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_lookup import record_lookup_client
+from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import StoreUnread, stored_dataset
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
+from data_mcp.get_data.saved_rows import read_saved_rows
+from data_mcp.settings import settings as data_settings
+from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
 from presentation_mcp.assembler.contract import ChartLimits
+from pydantic import ValidationError
 
 from harness.cards.charts.binding import (
     Direction,
@@ -92,10 +103,10 @@ FRAME_READ_SPAN = "frame.read"
 
 @dataclass(frozen=True, kw_only=True)
 class FrameRows:
-    """A frame's rows, read column by column, and whether its values are rank positions."""
+    """A frame and the meaning of its values for ranking. `None` means unknown."""
 
     frame: FrameColumns
-    rank_positions: bool
+    rank_positions: bool | None
 
 
 # Why a frame's rows were not read: its pair failed for good earlier inside
@@ -114,6 +125,7 @@ class FrameUnread:
 
     reason: UnreadReason
     passes: bool = False
+    upstream_code: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,7 +135,7 @@ class _Readable:
     its values are rank positions."""
 
     num_rows: int
-    load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
+    load: Callable[[], Awaitable[tuple[FrameColumns, bool | None]]]
 
 
 # The frame pairs one `frame_reads_once` block cannot read: a stored frame that
@@ -215,28 +227,103 @@ async def frame_work[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
     return None if isinstance(done, FrameUnread) else done
 
 
-async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | FrameUnread:
-    """What `work` makes of the rows of the frame `ref` names, or why they
-    cannot be read. The store holds a frame `get_data` fetched. A derived
-    (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.cards.frames.legacy.derived`), once inside `frame_reads_once`
-    (`_derived_files`). dfo-apis is the authority for a derived frame, so the
-    store is not read for one: a bucket copy that dfo-apis revoked or never
-    published charts no rows, and a card on such a pair shows its select as
-    written. A copy that has expired is served again once a refresh restores it
-    from the recipe dfo-apis holds. Each pass claims the frame's rows on the
-    process's row budget, decodes them and runs `work` in a worker thread, off
-    the event loop, and the rows stay claimed until that thread returns, also
-    when the task awaiting it is cancelled first or the process shuts down
-    (`RowClaim.hold_through`). Anything `work` raises propagates."""
-    derived = _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX)
-    find = _open_derived if derived else _open_stored
-    claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+async def read_frame[T](
+    ref: Mapping[str, Any],
+    work: Callable[[FrameRows], T],
+    *,
+    native: bool = False,
+    required_columns: Sequence[str] = (),
+) -> T | FrameUnread:
+    """Read the frame's rows and run `work` while they count against the row budget.
+
+    A saved pair reads its certified version from the store or v2 artifact. Standalone
+    reads certify archived calculations, and certify a historical rendering when the
+    local store lacks its rows. With v2 disabled the analysis runner remains the authority
+    for `ops_` files. Decoding and work run off
+    the event loop, and the budget covers work that outlasts its caller.
+    """
+    pair = _pair(ref)
+    canonical = certified_saved_frame(*pair)
+    derived = pair[0].startswith(OP_SPEC_HASH_PREFIX)
+    native = native or data_settings().v2_graph_enabled
+    if canonical is not None:
+        claimed = await _read_certified(canonical, required_columns=required_columns)
+    elif derived and native:
+        claimed = await _read_archived_rows(pair, required_columns=required_columns)
+    else:
+        find = _open_derived if derived else _open_stored
+        claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+        if native and isinstance(claimed, FrameUnread) and claimed.reason == "not_held":
+            record = await frame_verdict(*pair, logger=logger, v2_enabled=True)
+            if record.needs_saved_reference:
+                claimed = await _read_archived_rows(pair, required_columns=required_columns)
     if isinstance(claimed, FrameUnread):
         return claimed
     claim, rows = claimed
     with claim:
         return await claim.hold_through(asyncio.to_thread(work, rows))
+
+
+async def _read_archived_rows(
+    pair: tuple[str, str], *, required_columns: Sequence[str]
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """Place an archived frame when an earlier view was read in another call."""
+    try:
+        frame = FrameRef(spec_id=pair[0], content_version=pair[1])
+        canonical = await read_saved_frame(data_client(), frame)
+    except ValidationError:
+        return FrameUnread(reason="not_held")
+    except ApisCallError as exc:
+        reason = "not_held" if exc.code == "version_unknown" else "failed"
+        return FrameUnread(reason=reason, passes=exc.retryable, upstream_code=exc.code)
+    return await _read_certified(canonical, required_columns=required_columns)
+
+
+async def _read_certified(
+    canonical: FrameRef, *, required_columns: Sequence[str]
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """Read the certified local frame or register its exact v2 artifact under the row limit."""
+    open_certified = functools.partial(_open_stored, certified=True)
+    held = await _read_span(canonical.model_dump(), open_certified, kind="stored")
+    if isinstance(held, FrameUnread):
+        if held.reason != "not_held":
+            return held
+    else:
+        claim, rows = held
+        if set(required_columns) <= set(rows.frame.columns):
+            return held
+        claim.release()
+
+    served = await _fetch_certified(canonical)
+    if isinstance(served, FrameUnread):
+        return served
+    read = await _read_span(served.model_dump(), open_certified, kind="stored")
+    if not isinstance(read, FrameUnread) and not set(required_columns) <= set(
+        read[1].frame.columns
+    ):
+        read[0].release()
+        return FrameUnread(reason="undecoded")
+    return read
+
+
+async def _fetch_certified(canonical: FrameRef) -> FrameRef | FrameUnread:
+    fetched = await read_saved_rows(
+        canonical,
+        deadline=current_call_deadline()
+        or CallDeadline.after(data_settings().artifact_fetch_budget_s),
+    )
+    if fetched.is_error:
+        refusal = (fetched.meta or {}).get(REFUSAL_META_KEY) or fetched.structured_content or {}
+        return FrameUnread(
+            reason="failed",
+            passes=refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY,
+            upstream_code=refusal.get("upstream_code") or refusal.get("code"),
+        )
+    try:
+        served = FrameRef.model_validate((fetched.structured_content or {}).get("frame_ref"))
+    except ValidationError:
+        return FrameUnread(reason="undecoded")
+    return served if served.spec_id == canonical.spec_id else FrameUnread(reason="not_held")
 
 
 async def _read_span(
@@ -301,7 +388,9 @@ async def _claimed_read(
     return claim, FrameRows(frame=frame, rank_positions=rank_positions)
 
 
-async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
+async def _open_stored(
+    ref: Mapping[str, Any], *, certified: bool = False
+) -> _Readable | FrameUnread:
     """The stored frame `ref` names as the store opens it, before any byte of
     it is read, or why the store holds none or it cannot be opened."""
     pair = _pair(ref)
@@ -322,11 +411,12 @@ async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
             unread.add(pair)
         return FrameUnread(reason="uncounted")
 
-    async def load() -> tuple[FrameColumns, bool]:
+    async def load() -> tuple[FrameColumns, bool | None]:
         frame, trace = await held.read(max_rows=num_rows)
         marker = read_derived_marker(trace)
         columns = await _decoded(functools.partial(FrameColumns, frame))
-        return columns, marker is not None and marker.ordinal
+        rank_positions = marker.ordinal if marker is not None else (None if certified else False)
+        return columns, rank_positions
 
     return _Readable(num_rows=num_rows, load=load)
 
@@ -457,9 +547,10 @@ def series_unit_ref(held: FrameRows, *, select: dict[str, Any]) -> HeldUnit:
 class Unranked:
     """Why a select's largest members were not picked: a cut of a typed role
     whose cells hold no kind or type for a member they rank, which the frame's
-    kind read may settle (`kinds_needed`), or anything else (`not_ranked`)."""
+    kind read may settle (`kinds_needed`), values of unknown meaning (`values_unknown`),
+    or anything else (`not_ranked`)."""
 
-    reason: Literal["kinds_needed", "not_ranked"]
+    reason: Literal["kinds_needed", "not_ranked", "values_unknown"]
 
 
 @dataclass(frozen=True)
@@ -530,8 +621,8 @@ def plan_cut(
     a table on a frame keeping a selection in each period counts its rows
     over, they are also the largest whose kept points (`kept_points`) fit the
     table's rows."""
-    if held.rank_positions:
-        return Unranked("not_ranked")
+    if held.rank_positions is not False:
+        return Unranked("values_unknown" if held.rank_positions is None else "not_ranked")
     cells: Mapping[str, str] | None = None
     if dimension in TYPED_ROLES:
         cells = {**(kinds or {}), **member_cells(held.frame, dimension)}
@@ -762,11 +853,45 @@ def _select_key(select: Mapping[str, Any]) -> str:
 
 
 async def placement_facts(
-    ref: Mapping[str, Any], query: PlacementQuery
+    ref: Mapping[str, Any], query: PlacementQuery, *, native: bool = False
 ) -> PlacementFacts | FrameUnread:
-    """The `PlacementFacts` of `query` from one read of the frame `ref` names
-    (`read_frame`), or why its rows could not be read."""
-    return await read_frame(ref, functools.partial(_placement, query=query))
+    """Place the frame's rows and verify their meaning when a cut would rank them."""
+    placed = await read_frame(ref, functools.partial(_placement, query=query), native=native)
+    if isinstance(placed, FrameUnread) or placed.cut != Unranked("values_unknown"):
+        return placed
+    canonical = certified_saved_frame(*_pair(ref))
+    if canonical is None:
+        return placed
+    positions = await _dataset_rank_positions(canonical)
+    if positions is None:
+        return placed
+    if positions:
+        return replace(placed, cut=Unranked("not_ranked"))
+
+    def place_figures(held: FrameRows) -> PlacementFacts:
+        if held.rank_positions is None:
+            held = replace(held, rank_positions=False)
+        return _placement(held, query=query)
+
+    return await read_frame(ref, place_figures, native=native)
+
+
+async def _dataset_rank_positions(canonical: FrameRef) -> bool | None:
+    """Read the immutable definition's value semantics, without following an alias."""
+    client = record_lookup_client()
+    if client is None or client.is_closed:
+        return None
+    try:
+        dataset = await client.read_dataset(dataset_id=canonical.spec_id, follow_redirects=False)
+    except LiveApisError:
+        return None
+    stated = dataset.get("as_input")
+    values = stated.get("values") if isinstance(stated, Mapping) else None
+    if values in ("positions", "position_changes"):
+        return True
+    if values in ("figures", "shares", "rates", "relative_changes"):
+        return False
+    return None
 
 
 def _counted(

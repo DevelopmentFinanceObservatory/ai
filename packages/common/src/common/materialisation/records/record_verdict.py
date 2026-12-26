@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
+from common.apis.frame_reference import saved_references_for_call
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
@@ -104,6 +105,16 @@ class RecordVerdict:
     version: FrameRef | None = None
     # A trace identifies a version 1 rendering even if its mint record was lost.
     legacy: bool = False
+    exact_reference_needed: bool = False
+
+    @property
+    def needs_saved_reference(self) -> bool:
+        """Whether the exact internal route can certify this pair."""
+        return self.exact_reference_needed or (
+            self.version is None
+            and (self.record is not None or self.legacy)
+            and self.verdict in {Verdict.READ, Verdict.UNKNOWN_RENDERING, Verdict.SEND_AS_GIVEN}
+        )
 
     @property
     def stated(self) -> FrameRendering | None:
@@ -144,7 +155,11 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
             )
         return RecordVerdict(verdict=Verdict.READ, record=outcome)
     if isinstance(outcome, RecordUndecodable):
-        return RecordVerdict(verdict=Verdict.UNDECODABLE, reason=outcome.reason)
+        return RecordVerdict(
+            verdict=Verdict.UNDECODABLE,
+            reason=outcome.reason,
+            exact_reference_needed=outcome.exact_reference_needed,
+        )
     if isinstance(outcome, FrameNotNamed):
         return RecordVerdict(
             verdict=Verdict.SEND_AS_GIVEN, version=outcome.version, legacy=outcome.legacy
@@ -169,7 +184,8 @@ def lookups_for_call() -> Generator[None]:
     held: dict[tuple[str, str, bool], asyncio.Task[RecordVerdict]] = {}
     token = call_verdicts.set(held)
     try:
-        yield
+        with saved_references_for_call():
+            yield
     finally:
         call_verdicts.reset(token)
         for read in held.values():
