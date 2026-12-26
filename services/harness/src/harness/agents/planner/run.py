@@ -130,8 +130,12 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.agents.planner.draft.model import Step as DraftStep
-from harness.agents.planner.draft.paired_years import LAST_NOT_SHARED, shares_apart
-from harness.agents.planner.draft.program import store_program
+from harness.agents.planner.draft.paired_years import (
+    LAST_NOT_SHARED,
+    shares_apart,
+    with_unnamed_years_moving,
+)
+from harness.agents.planner.draft.program import load_program, store_program
 from harness.agents.planner.entry_ends import closing_refusal, failed_tool_answer, referral_of
 from harness.agents.planner.prompt.brief import Brief, render_brief
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declarations
@@ -164,7 +168,11 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.evidence.named_prices import prices_for_data
 from harness.pipeline.results import Outcome, ProblemCode
-from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.stated_scope import (
+    StatedScopeReader,
+    settle_stated_scope_read,
+    years_named,
+)
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import search_within_entry
@@ -1199,7 +1207,18 @@ class _Run:
         self.draft = draft
         logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
         draft, problems = await self._found_years(draft)
-        return problems or self._lowered(draft)
+        return problems or self._lowered(await self._years_moving(draft))
+
+    async def _years_moving(self, draft: Draft) -> Draft:
+        """`draft` with the newest year of data that moves followed where the user's words,
+        in this turn or an earlier one, name no such year (`with_unnamed_years_moving`);
+        as it is where the years they name are unknown (`years_named`)."""
+        await settle_stated_scope_read(self.state)
+        if (named := years_named(self.state)) is None:
+            return draft
+        readings = Readings.from_state(self.state, plan=self.prior_plan)
+        prior = None if self.prior_plan is None else load_program(self.state, self.prior_plan)
+        return with_unnamed_years_moving(draft, readings, named, prior)
 
     def _answer(self, problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """The answer listing `problems`, the first `MAX_PROBLEMS` of them; a dropped
