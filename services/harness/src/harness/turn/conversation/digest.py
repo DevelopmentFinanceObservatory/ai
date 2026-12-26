@@ -410,7 +410,7 @@ REPLACED_CARD_KEY = "replaces"
 # (`harness.studio.edit.reads.swapped`). No digest, listing or recall states it.
 PLAN_LINK_KEY = "plan_link"
 # The key of a stored entry holding the card's `harness.cards.charts.cuts.CardRecord`, for
-# a card ordered as its user chose. An edit of the card reads it. No digest, listing or
+# a cut card and one ordered as its user chose. An edit of the card reads it. No digest, listing or
 # recall states it.
 CARD_RECORD_KEY = "card_record"
 

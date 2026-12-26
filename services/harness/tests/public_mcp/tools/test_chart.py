@@ -92,7 +92,7 @@ from harness.cards.charts.binding import (
     frame_latest_shared_period,
     window_periods,
 )
-from harness.cards.charts.cuts import NO_RECORD, CardRecord
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -104,6 +104,7 @@ from harness.cards.charts.facts import (
     previous_period,
 )
 from harness.cards.charts.rows import PlacementQuery
+from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile, PlanRanking
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
@@ -417,7 +418,16 @@ class _Replay:
         pytest.param({}, id="by-default"),
     ],
 )
-async def test_a_ranked_bar_draws_every_member_of_a_ranked_result(recipe: dict[str, str]) -> None:
+async def test_a_ranked_bar_draws_every_member_of_a_ranked_result(
+    monkeypatch: pytest.MonkeyPatch, recipe: dict[str, str]
+) -> None:
+    async def manifest(ref: FrameRef) -> dict[str, Any]:
+        assert ref == FrameRef(**TOP_FIVE)
+        op_spec = {"verb": "rank", "parameters": {"rank_by": ["financingProvider"], "limit": 5}}
+        inputs = {"frame_ref": {"frame": KEN_ALL, "root": 0}}
+        return {"recipe": {"tree": {"frame": TOP_FIVE, "op_spec": op_spec, "inputs": inputs}}}
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
     replay = _Replay()
 
     result = await run_chart(
@@ -2509,7 +2519,8 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
     whichever order DFO stored on the card. An order the user picks wins, a later change
     of type keeps it, and a card naming no donors is cut to the ones it puts first, which
     its title then states. A user who removes the order gets none, kept by a later change
-    of type. A chart whose ranking cannot be read is refused, to be drawn again."""
+    of type. A chart whose ranking cannot be read for now is refused, to be drawn again,
+    and one whose frame's manifest is gone is drawn largest first."""
     ref = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
     members = _MEMBERS[:count]
     held = None
@@ -2588,12 +2599,38 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
 
     if count > cap:
         was, now = ("smallest", "largest") if lowest_first else ("largest", "smallest")
-        stale = {**drawn, "title": f"Aid by donor, 2015 to 2022 ({cap} {was} of 30 in 2022)"}
-        retitled, _ = await edited(stale, {"type": "bar_chart", "select": named, **pick}, NO_RECORD)
-        assert retitled["title"] == f"Aid by donor ({cap} {now} of 30 in 2022)"
-        fewer = {**drawn["select"], "financingProvider": members[:2]}
-        unstated, _ = await edited(stale, {"select": fewer}, NO_RECORD)
-        assert unstated["title"] == "Aid by donor, 2015 to 2022"
+        user = "Aid by donor (24 largest of 53 in 2024)"
+        title = CutTitle(
+            subject=user, cut=Cut(drawn=cap, ranking=Ranking(was), holding=30, period="2022")
+        )
+        kept_title = CardRecord.from_json(CardRecord(title=title).as_json())
+        titled = {**drawn, "title": title.text}
+        recuts = {"type": "bar_chart", "select": named, **pick}
+        fewer = {"select": {**drawn["select"], "financingProvider": members[:2]}}
+        now_cut = f"({cap} {now} of 30 in 2022)"
+        retitled, record = await edited(titled, recuts, kept_title)
+        assert retitled["title"] == f"{user} {now_cut}"
+        assert record.title is not None and record.title.text == retitled["title"]
+        tabled, record = await edited(
+            titled, {**recuts, "type": "table", "window": None}, kept_title
+        )
+        assert tabled["title"] == f"{user}, 2015 to 2022 {now_cut}"
+        # The bar it is changed back to leaves out the years the table states.
+        named_again = {**recuts, "order": drawn["order"]}
+        barred, _ = await edited(tabled, named_again, record)
+        assert barred["title"] == f"{user} ({cap} {was} of 30 in 2022)"
+        uncut, record = await edited(titled, fewer, kept_title)
+        assert (uncut["title"], record.title) == (user, None)
+
+        # A card with no record states the cut its own members and period make, or its
+        # title is its user's.
+        old = {**drawn, "title": f"Aid by donor ({cap} largest of 30 in 2022)"}
+        retitled, record = await edited(old, recuts, NO_RECORD)
+        assert retitled["title"] == f"Aid by donor {now_cut}"
+        assert record.title is not None and record.title.subject == "Aid by donor"
+        for change in (recuts, fewer):
+            unstated, record = await edited({**drawn, "title": user}, change, NO_RECORD)
+            assert (unstated["title"], record.title) == (user, None)
 
     plain, record = await edited(drawn, {"order": None}, NO_RECORD)
     assert CardRecord.from_json(record.as_json()).chosen_order == "unordered"
@@ -2601,6 +2638,19 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
         assert "order" not in plain
     later, record = await edited(plain, {"type": "table"}, record)
     assert ("order" in later, record.chosen_order) == ("order" in plain, "unordered")
+
+    if count <= cap:
+
+        async def gone(ref: FrameRef) -> Any:
+            raise DerivedUnread(code="artifact_expired", retryable=False, detail=ref.spec_id)
+
+        with monkeypatch.context() as patched:
+            for read in ("derived_file", "derived_ranking"):
+                patched.setattr(frame_rows, read, gone)
+            unranked = _Answers(describe_frame=[view], write_component=[_WROTE])
+            result = await run_chart({"frame_ref": ref, "recipe": "ranked_bar"}, unranked)
+        assert result.ok, result.text
+        assert _write_of(unranked)["intent"]["order"]["direction"] == "descending"
 
     async def unheld(ref: FrameRef) -> Any:
         raise DerivedUnread(code="upstream_error", retryable=True, detail=ref.spec_id)

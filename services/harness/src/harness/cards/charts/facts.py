@@ -428,6 +428,20 @@ def stated_period(
     return (drawn if at_one else _stated_text(request, view)), dict(request.window)
 
 
+def cut_range(
+    request: ChartRequest, *, view: Mapping[str, Any], select: Mapping[str, Any], rolls: bool
+) -> str | None:
+    """The periods the title of a cut chart states beside its cut: those a line chart or a
+    table draws, its window's or else its frame's. None for a bar chart, and on a frame of
+    one period, whose cut states the period drawn."""
+    if drawn_at_one(request.type, select):
+        return None
+    if request.window is not None:
+        return _stated_text(request, view)
+    text, several = _covered_range(view, rolls=rolls) or (None, False)
+    return text if several else None
+
+
 def card_period(
     request: ChartRequest,
     *,
@@ -451,15 +465,13 @@ def card_period(
     the cut's period, which its suffix states, and a cut line chart or table
     states its frame's periods beside it."""
     at_one = drawn_at_one(request.type, select)
-    if cut is not None and at_one:
-        return None, {"start": cut.period, "end": cut.period}
+    if cut is not None:
+        pin = {"start": cut.period, "end": cut.period} if at_one else None
+        return cut_range(request, view=view, select=select, rolls=facts.rolls), pin
     covered = _covered_range(view, rolls=facts.rolls)
     if covered is None:
         return None, None
     text, several = covered
-    if cut is not None:
-        # The suffix states a frame of one period, the period the cut ranked at.
-        return text if several else None, None
     if not (at_one and several):
         return text, None
     pinned = drawn is not None and request.type == "bar_chart"

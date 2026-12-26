@@ -26,7 +26,15 @@ from harness.cards.charts.binding import (
     enriched_member,
     frame_span,
 )
-from harness.cards.charts.cuts import NO_RECORD, TITLE_CHARS, CardRecord, cut_ending, without_cut
+from harness.cards.charts.cuts import (
+    NO_RECORD,
+    TITLE_CHARS,
+    CardRecord,
+    Cut,
+    CutTitle,
+    fitted_title,
+    subject_of,
+)
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -71,7 +79,7 @@ from harness.cards.frames.derived import Direction, PlanRanking
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.plan.state.slot import Slot, view_of_dict
+from harness.plan.state.slot import SessionState, Slot, view_of_dict
 from harness.tools.budgets import (
     _TurnTimeSpent,
     charts_spent,
@@ -145,9 +153,9 @@ def cut_cards(state: Mapping[str, Any]) -> frozenset[str]:
     )
 
 
-def card_records(state: Mapping[str, Any]) -> dict[str, CardRecord]:
-    """The `CardRecord` of each card `make_charts` drew in an order its call stated, by
-    component id (`_DRAWN_CARDS_KEY`)."""
+def card_records(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
+    """The `CardRecord` of each card `make_charts` drew cut, or in an order its call
+    stated, by component id (`_DRAWN_CARDS_KEY`)."""
     held = _DRAWN_CARDS_SLOT.read(state)
     return {
         str(card["component_id"]): CardRecord.from_json(card["record"])
@@ -336,21 +344,27 @@ async def _member_cells(
 
 
 def _card_title(
-    subject: str, *, whole: str | None, period: str | None, cut: TopMembers | None
-) -> tuple[str, str | None]:
-    """A card's title, and the whole it leaves out.
+    subject: str, *, whole: str | None, period: str | None, cut: Cut | None
+) -> tuple[str, str | None, CutTitle | None]:
+    """A card's title, the whole it leaves out, and the title as data on a cut card.
 
     The title is the model's `subject`, then on a card of shares the whole
     they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
     card shows, then on a cut card which members the cut keeps of how many
-    and the period it ranked at, in 120 characters. A whole that fits
+    and the period it ranked at, in `TITLE_CHARS`. A whole that fits
     only beside a shortened subject is left out of the title and returned,
     for the card's note (`_whole_note`); the subject is then shortened so
     the rest fits."""
-    suffix = cut_ending(None if cut is None else cut.words, period=period)
-    if whole is not None and len(subject + _whole_clause(whole) + suffix) <= TITLE_CHARS:
-        return f"{subject}{_whole_clause(whole)}{suffix}", None
-    return f"{subject[: max(0, TITLE_CHARS - len(suffix))]}{suffix}", whole
+    clause = "" if period is None else f", {period}"
+    words = "" if cut is None else cut.words
+    if whole is not None:
+        stated = _whole_clause(whole) + clause
+        if len(subject + stated + words) <= TITLE_CHARS:
+            clause, whole = stated, None
+    if cut is None:
+        return fitted_title(subject, clause), whole, None
+    title = CutTitle(subject=subject, clause=clause, cut=cut)
+    return title.text, whole, title
 
 
 def _whole_clause(whole: str) -> str:
@@ -631,10 +645,11 @@ def _not_drawn(
 
 def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
     """The orchestrator's `make_charts` and `remove_cards` tools over `ctx`, which share the turn's canvas series and chart lock."""
-    executor, canvas_series, canvas_cards, remove_cards, _canvas_lock = (
+    executor, canvas_series, canvas_cards, cut_titles, remove_cards, _canvas_lock = (
         ctx.executor,
         ctx.canvas_series,
         ctx.canvas_cards,
+        ctx.cut_titles,
         ctx.remove_cards,
         ctx._canvas_lock,
     )
@@ -804,6 +819,12 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             }
             for card in (canvas_cards() if canvas_cards is not None else [])
         }
+        # The titles a chart's own can be copied from: every cut card's the conversation
+        # holds, and those drawn this turn that have not landed yet.
+        known_titles = [
+            *(cut_titles() if cut_titles is not None else []),
+            *(record.title for record in card_records(call.state).values() if record.title),
+        ]
         drawn: list[dict[str, Any]] = []
         landed = read = False
 
@@ -863,7 +884,12 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             """
             nonlocal landed, read
             select, cut = decided.select, decided.cut
-            title, untitled = _card_title(subject, whole=whole, period=decided.period, cut=cut)
+            title, untitled, titled = _card_title(
+                subject,
+                whole=whole,
+                period=decided.period,
+                cut=None if cut is None else cut.cut,
+            )
             intent: dict[str, Any] = {
                 "type": chart.type,
                 "frame_ref": frame["ref"],
@@ -1025,7 +1051,9 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             )
             # The order the call stated, on a card drawn in one.
             stated = request.stated_direction if intent.get("order") else None
-            record = CardRecord(chosen_order=stated)
+            record = CardRecord(title=titled, chosen_order=stated)
+            if titled is not None:
+                known_titles.append(titled)
             _remember_drawn(
                 identity,
                 {
@@ -1056,11 +1084,11 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                         )
                     )
                     continue
-                # A title the model copied from a card already cut loses that
-                # suffix, and one copied from a card of shares everything from
+                # A title the model copied from a card already cut loses its
+                # period and cut, and one copied from a card of shares everything from
                 # the whole's clause on, its period included, so the card's own
                 # suffixes are the only ones.
-                subject = without_cut(chart.title)
+                subject = subject_of(chart.title, known_titles)
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:

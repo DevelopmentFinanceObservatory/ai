@@ -353,7 +353,7 @@ class Translator:
         # The cards `make_charts` cut to their largest members, by id, as
         # the latest answered tools' state names them (`cut_cards`).
         self._cut: frozenset[str] = frozenset()
-        # The records of the cards it drew in an order its call stated, by id, as the
+        # The records of the cards it drew cut or in an order its call stated, by id, as the
         # same state holds them (`card_records`).
         self._card_records: Mapping[str, CardRecord] = {}
         # The plan card the user approved on this segment's first answer to

@@ -62,6 +62,7 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.frames import derived as derived_frames
@@ -126,6 +127,7 @@ from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.charts import Chart
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.digest import CARD_RECORD_KEY
 from harness.turn.conversation.state import (
     CardRemoval,
     ConversationState,
@@ -313,6 +315,7 @@ def _tools(
     recall_part=None,
     canvas_series=None,
     canvas_cards=None,
+    cut_titles=None,
     remove_cards=None,
     stated_scope=None,
 ):
@@ -324,6 +327,7 @@ def _tools(
         recall_part=recall_part,
         canvas_series=canvas_series,
         canvas_cards=canvas_cards,
+        cut_titles=cut_titles,
         remove_cards=remove_cards,
         stated_scope=stated_scope,
     )
@@ -4980,17 +4984,36 @@ async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
     assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
+@pytest.mark.parametrize(
+    ("title", "subject"),
+    [
+        pytest.param(
+            "Aid to Kenya, 2020 to 2023 (8 smallest of 40 in 2023)", "Aid to Kenya", id="held-cut"
+        ),
+        pytest.param(
+            "Aid to Kenya (24 largest of 53 in 1995)",
+            "Aid to Kenya (24 largest of 53 in 1995)",
+            id="users-words",
+        ),
+    ],
+)
 async def test_make_charts_cut_title_carries_one_suffix(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, title: str, subject: str
 ) -> None:
-    """A chart titled with the title of a card already cut, as the model copies
-    it from the first card's result, ends in one suffix."""
-    cut = "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
+    """A title copied from a cut card of the conversation ends in one suffix. A user's own words that read as a cut stay in the title."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
+    executor = WideFrameExecutor(providers=30, view=copy.deepcopy(WIDE_VIEW))
+    state = ConversationState(conversation_id="c1")
+    held = Cut(drawn=8, ranking=Ranking.SMALLEST, holding=40, period="2023")
+    record = CardRecord(title=CutTitle(subject="Aid to Kenya", clause=", 2020 to 2023", cut=held))
+    state.components["cmp_held"] = {CARD_RECORD_KEY: record.as_json()}
+    tools, ctx = _tools(executor=executor, cut_titles=state.cut_titles)
+    await tools["fetch"](SPEC_LIFE, ctx)
 
-    executor, _ = await _draw_wide(monkeypatch, HeldFrames(), type="table", title=cut)
+    await tools["make_charts"]([_wide_chart(type="table", title=title)], ctx)
 
     (intent,) = _intents(executor)
-    assert intent["title"] == cut
+    assert intent["title"] == f"{subject}, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
 class Landing:
@@ -5848,7 +5871,7 @@ async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_rankin
     change. A chart of either value keeps the members the ranking puts first and draws
     them lowest first; the one of the other value says another measure ranked them. A
     chart asked for largest first keeps the highest, and only its card records an order
-    its user chose. A title copied from a cut card
+    its user chose. Each cut card records its title's parts, and a title copied from one
     loses its cut."""
     members = [f"donor/{number:02d}" for number in range(providers)]
     values = {
@@ -5936,8 +5959,14 @@ async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_rankin
         "ascending",
         "descending",
     ]
-    records = charts_.card_records(ctx.state)
-    assert [record.chosen_order for record in records.values()] == ["descending"]
+    records = [
+        CardRecord.from_json(card.get("record"))
+        for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()
+    ]
+    assert [record.chosen_order for record in records] == [None, None, "descending"]
+    stated = [record.title for record in records if record.title is not None]
+    assert [title.text for title in stated] == (list(titles) if drawn else [])
+    assert {title.subject for title in stated} == ({"Change"} if drawn else set())
     # The ranked frame is read only for a cut.
     own, ranked_reads = (reads.count(ref["spec_id"]) for ref in (_DERIVED_REF, _RANKED_REF))
     assert (own <= 2, ranked_reads) == (True, 0 if drawn is None else 2), reads

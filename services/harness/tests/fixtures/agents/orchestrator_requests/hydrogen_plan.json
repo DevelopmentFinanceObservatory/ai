@@ -492,7 +492,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Set only when the user asks for an order the plan does not already give.",
+                        "description": "Only an order the user asked for.",
                         "title": "Order"
                       },
                       "state_values_for": {
@@ -1448,7 +1448,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Set only when the user asks for an order the plan does not already give.",
+                        "description": "Only an order the user asked for.",
                         "title": "Order"
                       },
                       "state_values_for": {
@@ -2439,7 +2439,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Set only when the user asks for an order the plan does not already give.",
+                        "description": "Only an order the user asked for.",
                         "title": "Order"
                       },
                       "state_values_for": {

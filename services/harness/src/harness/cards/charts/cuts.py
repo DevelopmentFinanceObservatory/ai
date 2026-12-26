@@ -4,8 +4,7 @@ the order a card's user chose."""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, get_args
@@ -36,39 +35,76 @@ ANOTHER_MEASURE = "ranked by another measure"
 # The longest title a card takes.
 TITLE_CHARS = 120
 
-# The words a title states a cut in (`harness.cards.charts.binding.TopMembers.words`), with
-# the period the card shows before them.
-_CUT_STATED = re.compile(
-    r"(?P<period>, [\d/-]+(?: to [\d/-]+)?)? \(\d+ (?:(?:"
-    + "|".join(Ranking)
-    + r") of \d+ in [^()]+|of \d+ in [^()]+, "
-    + ANOTHER_MEASURE
-    + r")\)"
-)
+
+@dataclass(frozen=True, kw_only=True)
+class Cut:
+    """A cut as a title states it: the `drawn` members that rank first by `ranking` of
+    the `holding` that hold a value at `period`. `by_own_value` is False for members a
+    plan's ranking places by another value than the one they hold at `period`."""
+
+    drawn: int
+    ranking: Ranking
+    holding: int
+    period: str
+    by_own_value: bool = True
+
+    @property
+    def words(self) -> str:
+        """The words a title ends in to state the cut."""
+        among = f"of {self.holding} in {self.period}"
+        if self.by_own_value:
+            return f" ({self.drawn} {self.ranking} {among})"
+        return f" ({self.drawn} {among}, {ANOTHER_MEASURE})"
 
 
-def cut_ending(words: str | None, *, period: str | None) -> str:
-    """How a card's title ends: the `period` the card shows, then the `words` of its cut,
-    each left out when None."""
-    return ("" if period is None else f", {period}") + ("" if words is None else f" ({words})")
+def fitted_title(subject: str, ending: str) -> str:
+    """`subject` then the whole of `ending`, the subject shortened to fit `TITLE_CHARS`."""
+    return f"{subject[: max(0, TITLE_CHARS - len(ending))]}{ending}"
 
 
-def without_cut(title: str) -> str:
-    """`title` without the cut it states and the period before it."""
-    return _CUT_STATED.sub("", title)
+@dataclass(frozen=True, kw_only=True)
+class CutTitle:
+    """The title of a card that states a `cut`, as data: the `subject`, then the
+    `clause` naming the whole its shares divide by and the periods it shows, empty for
+    neither, then the words of the `cut`."""
+
+    subject: str
+    cut: Cut
+    clause: str = ""
+
+    @property
+    def text(self) -> str:
+        """The title, at most `TITLE_CHARS` long."""
+        return fitted_title(self.subject, self.clause + self.cut.words)
+
+    def parts(self, title: str) -> tuple[str, str] | None:
+        """The subject and the clause of `title`, one that ends in the words of this
+        cut; None for any other title."""
+        if title == self.text:
+            return self.subject, self.clause
+        if not title.endswith(self.cut.words):
+            return None
+        lead = title.removesuffix(self.cut.words)
+        if self.clause and lead.endswith(self.clause):
+            return lead.removesuffix(self.clause), self.clause
+        return lead, ""
 
 
-def recut_title(title: str, words: str | None, *, period: str | None) -> str:
-    """`title` with the cut it states replaced by the `words` and the `period` of the card
-    drawn now, its other words shortened to fit `TITLE_CHARS`. With no `words`, for a card
-    that is not cut, the statement is dropped and the period before it stays. A title that
-    states no cut is `title` as it is."""
-    stated = _CUT_STATED.search(title)
-    if stated is None:
-        return title
-    ending = (stated["period"] or "") if words is None else cut_ending(words, period=period)
-    after = ending + title[stated.end() :]
-    return title[: stated.start()][: max(0, TITLE_CHARS - len(after))] + after
+def cut_title(title: str, cut: Cut, *, held: CutTitle | None = None) -> CutTitle:
+    """`title` stating `cut`, in place of the cut of the `held` title it ends in, or of
+    the same cut. A title that ends in neither is the subject whole."""
+    for known in (held, CutTitle(subject="", cut=cut)):
+        if known is not None and (parts := known.parts(title)) is not None:
+            subject, clause = parts
+            return CutTitle(subject=subject, clause=clause, cut=cut)
+    return CutTitle(subject=title, cut=cut)
+
+
+def subject_of(title: str, known: Iterable[CutTitle]) -> str:
+    """`title` without the clause and the cut that one of the `known` titles ends in, as a
+    title copied from its card does; the whole of any other title."""
+    subjects = [parts[0] for one in known if (parts := one.parts(title)) is not None]
+    return min(subjects, key=len, default=title)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -88,19 +124,54 @@ type ChosenOrder = Literal["ascending", "descending", "unordered"]
 @dataclass(frozen=True, kw_only=True)
 class CardRecord:
     """What a card keeps of how it was drawn that its stored intent does not say: the
-    order its user chose (`chosen_order`), None where its user chose none and DFO or the
-    plan behind its frame orders it."""
+    `title` stating its cut, None for a card whose title states none, and the order its
+    user chose (`chosen_order`), None where its user chose none and DFO or the plan behind
+    its frame orders it."""
 
+    title: CutTitle | None = None
     chosen_order: ChosenOrder | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {} if self.chosen_order is None else {"chosen_order": self.chosen_order}
+        stored: dict[str, Any] = {}
+        if self.title is not None:
+            cut = self.title.cut
+            stored["title"] = {
+                "subject": self.title.subject,
+                "clause": self.title.clause,
+                "drawn": cut.drawn,
+                "ranking": cut.ranking.value,
+                "holding": cut.holding,
+                "period": cut.period,
+            }
+            if not cut.by_own_value:
+                stored["title"]["by_own_value"] = False
+        if self.chosen_order is not None:
+            stored["chosen_order"] = self.chosen_order
+        return stored
 
     @classmethod
     def from_json(cls, stored: Any) -> CardRecord:
         """The `CardRecord` `as_json` wrote; an empty one for a card that keeps none."""
-        chosen = stored.get("chosen_order") if isinstance(stored, Mapping) else None
-        return cls(chosen_order=chosen if chosen in get_args(ChosenOrder.__value__) else None)
+        if not isinstance(stored, Mapping):
+            return cls()
+        title = None
+        if (kept := stored.get("title")) is not None:
+            title = CutTitle(
+                subject=kept["subject"],
+                clause=kept["clause"],
+                cut=Cut(
+                    drawn=kept["drawn"],
+                    ranking=Ranking(kept["ranking"]),
+                    holding=kept["holding"],
+                    period=kept["period"],
+                    by_own_value=kept.get("by_own_value", True),
+                ),
+            )
+        chosen = stored.get("chosen_order")
+        return cls(
+            title=title,
+            chosen_order=chosen if chosen in get_args(ChosenOrder.__value__) else None,
+        )
 
 
 # The record of a card that keeps none.

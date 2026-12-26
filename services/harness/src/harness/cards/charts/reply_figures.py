@@ -40,13 +40,12 @@ from dfo_frame_grammar.grammar import (
 )
 
 from harness.cards.charts.binding import (
-    ANOTHER_MEASURE,
     FrameColumns,
     TopMembers,
     series_codes,
     series_key,
 )
-from harness.cards.charts.cuts import Ranking
+from harness.cards.charts.cuts import ANOTHER_MEASURE, Ranking
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})

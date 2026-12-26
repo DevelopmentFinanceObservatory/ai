@@ -46,7 +46,7 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
-from harness.cards.charts.cuts import ANOTHER_MEASURE, RankedMembers, Ranking
+from harness.cards.charts.cuts import Cut, RankedMembers, Ranking
 from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
@@ -846,12 +846,15 @@ class TopMembers:
     by_own_value: bool = True
 
     @property
-    def words(self) -> str:
-        """The cut as a card's title states it."""
-        drawn, among = len(self.members), f"{self.holding} in {self.period}"
-        if self.by_own_value:
-            return f"{drawn} {self.ranking} of {among}"
-        return f"{drawn} of {among}, {ANOTHER_MEASURE}"
+    def cut(self) -> Cut:
+        """The cut as the card's title states it."""
+        return Cut(
+            drawn=len(self.members),
+            ranking=self.ranking,
+            holding=self.holding,
+            period=self.period,
+            by_own_value=self.by_own_value,
+        )
 
 
 # The frame columns that are not coordinates of a series.

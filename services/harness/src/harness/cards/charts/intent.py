@@ -374,7 +374,9 @@ def _plan_ranking(
     """The ranking of its frame's plan that `request`, drawing `select`, follows, None for
     none: the one its rows' read gave, else the one read alone, or that read when a chart
     of the members of one dimension needs its direction. A ranking that could not be read
-    refuses the chart (`rows_unread`), whose order is then unknown."""
+    for now refuses the chart (`rows_unread`), to be drawn again. Where a later
+    read would fail too (`FrameUnread.passes`), as for a frame whose manifest is gone, the
+    chart is drawn as one of a frame with no ranking."""
     if not _follows_plan(request, facts):
         return None
     if placement.facts is not None:
@@ -388,7 +390,7 @@ def _plan_ranking(
         return None
     if not placement.ranking_read:
         return ReadsRanking()
-    if isinstance(placement.ranking, FrameUnread):
+    if isinstance(placement.ranking, FrameUnread) and placement.ranking.passes:
         refusal = harness_refusal(
             code=HarnessCode.TRANSIENT_UNAVAILABLE,
             message="The ranking this chart takes its order from could not be read just now. "
@@ -396,7 +398,7 @@ def _plan_ranking(
             retry_mode=RetryMode.RETRY_AFTER_DELAY,
         )
         return ChartRefusal(refusal=refusal, rule="rows_unread")
-    return placement.ranking
+    return None if isinstance(placement.ranking, FrameUnread) else placement.ranking
 
 
 def _card_order(

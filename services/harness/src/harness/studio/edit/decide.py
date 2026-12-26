@@ -17,8 +17,8 @@ from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import frame_span, period_inside
-from harness.cards.charts.cuts import NO_RECORD, CardRecord, recut_title
+from harness.cards.charts.binding import TopMembers, frame_span, period_inside
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, CutTitle, Ranking, cut_title
 from harness.cards.charts.facts import (
     UNORDERED,
     ChangeDropped,
@@ -28,6 +28,7 @@ from harness.cards.charts.facts import (
     ChartRequest,
     Order,
     Placement,
+    cut_range,
     series_unit,
     stated_change,
 )
@@ -45,6 +46,7 @@ from harness.cards.charts.revise import (
     revised_change,
     revised_request,
     same_select,
+    stored_compare,
     stored_order,
 )
 from harness.cards.charts.rows import (
@@ -580,6 +582,52 @@ def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
     return replace(record, chosen_order=order)
 
 
+def _unrecorded_title(
+    stored: Mapping[str, Any], cut: TopMembers, *, clause: str, view: Mapping[str, Any]
+) -> CutTitle | None:
+    """What the title of the `stored` card ends in if it states a cut its record does not
+    hold: its `clause`, then the members it lists, the largest at the period it is held at,
+    of the count that holds a value there. The new `cut` knows that count at its own period
+    alone, so None for a card held at another, and for one that lists no members."""
+    compare = stored_compare(stored, view)
+    members = (stored.get("select") or {}).get(compare)
+    at = (stored.get("order") or {}).get("period") or (stored.get("window") or {}).get("start")
+    if not isinstance(members, list) or at != cut.period:
+        return None
+    drawn = replace(cut.cut, drawn=len(members), ranking=Ranking.LARGEST, by_own_value=True)
+    return CutTitle(subject="", clause=clause, cut=drawn)
+
+
+def _recut_title(
+    title: str,
+    card: ChartIntent,
+    cut: TopMembers,
+    *,
+    stored: Mapping[str, Any],
+    held: CutTitle | None,
+    view: Mapping[str, Any],
+) -> CutTitle | None:
+    """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
+    period of `card` in place of those the stored card states: its record's (`held`), or
+    for a card that keeps none, those its own members state (`_unrecorded_title`). None
+    where such a card's title does not end in them."""
+    request = ChartRequest(
+        type=stored["type"],
+        select=dict(stored.get("select") or {}),
+        window=window_of(stored.get("window")),
+    )
+    period = cut_range(request, view=view, select=request.select, rolls=bool(view.get("rolling")))
+    shown = "" if period is None else f", {period}"
+    known = held or _unrecorded_title(stored, cut, clause=shown, view=view)
+    if known is None or (held is None and known.parts(title) is None):
+        return None
+    recut = cut_title(title, cut.cut, held=known)
+    if not recut.clause.endswith(shown):
+        return recut
+    now = "" if card.period is None else f", {card.period}"
+    return replace(recut, clause=recut.clause.removesuffix(shown) + now)
+
+
 def _written_edit(
     card: ChartIntent,
     *,
@@ -589,31 +637,41 @@ def _written_edit(
     edit: Edit,
     request: ChartRequest,
     frame_ref: Mapping[str, Any],
-    span: str | None,
+    view: Mapping[str, Any],
+    record: CardRecord,
     periods_moved: bool = False,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The revise patch and the written intent of `card`, the card `decide` gave for
-    `drafted`, an edit of the `stored` intent, on `frame_ref`.
+) -> tuple[dict[str, Any], dict[str, Any], CardRecord]:
+    """The revise patch, the written intent and the record of `card`, the card `decide`
+    gave for `drafted`, an edit of the `stored` intent, on `frame_ref`, which `view`
+    describes.
 
     The patch is `harness.cards.charts.revise.revise_patch` of the decided intent
     (`_decided_intent`): it keeps a change `decide` could not check over unread rows
     and an order `Order` cannot state, as stored, the change only while the frame's
     periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
     does not work out (a `scale`, and a create-only `type` or `frame_ref`, which the
-    platform or the rebuild refuses). A title that states a cut states the one the card
-    now draws, and none when it draws other members uncut
-    (`harness.cards.charts.cuts.recut_title`). A recreate is a full intent, so the patch
-    also sets or clears every other key that differs from the stored one. The written
-    intent is the stored one with the patch merged in, on `frame_ref`, so a revise in
-    place, a rebuild for want of a write token, a rebuild on another frame and a
-    recreate all write the same card."""
+    platform or the rebuild refuses). The title of an edit that cuts the card states that
+    cut in place of the one the card states (`_recut_title`), and an edit that draws other
+    members with no cut takes the words of the cut its `record` keeps off the title. A
+    title whose stated cut cannot be told from the user's words stays as it is. A recreate
+    is a full intent, so the patch also sets or clears every other key that differs from
+    the stored one. The written intent is the stored one with the patch merged in, on
+    `frame_ref`, so a revise in place, a rebuild for want of a write token, a rebuild on
+    another frame and a recreate all write the same card."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
-    title = carried.get("title")
-    if isinstance(title, str) and (
-        card.cut is not None or not same_select(stored.get("select") or {}, card.select)
-    ):
-        words = None if card.cut is None else card.cut.words
-        carried["title"] = recut_title(title, words, period=card.period)
+    after = edited_record(record, edit)
+    title = carried.get("title") or ""
+    if card.cut is not None:
+        recut = None
+        if title:
+            recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
+        after = replace(after, title=recut)
+        if recut is not None:
+            carried["title"] = recut.text
+    elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
+        after = replace(after, title=None)
+        if (parts := record.title.parts(title)) is not None:
+            carried["title"] = "".join(parts)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,
@@ -622,7 +680,7 @@ def _written_edit(
         asked_change=card.asked_change,
         change_dropped=card.change_dropped,
         periods_moved=periods_moved,
-        span=span,
+        span=frame_span(view),
     )
     if recreate:
         others = (set(intent) | set(stored)) - {"select", "frame_ref", *DECIDED_KEYS, "title"}
@@ -632,7 +690,7 @@ def _written_edit(
             key: value for key, value in drafted.items() if key not in (*DECIDED_KEYS, "title")
         }
     written = {**merge_patch(dict(stored), patch), "frame_ref": dict(frame_ref)}
-    return patch, written
+    return patch, written, after
 
 
 def _members(count: Any) -> str:
@@ -919,7 +977,7 @@ async def _decided_on(
             sentence = None
         return _edit_refused(card.refusal, sentence=sentence)
     assert card is not None, "decide gives every request a card or a refusal"
-    patch, written = _written_edit(
+    patch, written, after = _written_edit(
         card,
         stored=stored,
         drafted=drafted,
@@ -928,7 +986,8 @@ async def _decided_on(
         request=request,
         frame_ref=frame_ref,
         periods_moved=periods_moved,
-        span=frame_span(view),
+        view=view,
+        record=record,
     )
     sentences = []
     if card.cut is not None:
@@ -964,7 +1023,7 @@ async def _decided_on(
         patch=patch,
         written=written,
         cut=mark,
-        record=edited_record(record, edit),
+        record=after,
         sentence=" ".join(sentences),
     )
 
