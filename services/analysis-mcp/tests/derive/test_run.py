@@ -13,7 +13,15 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp.derive import run
-from analysis_mcp.derive.compile import MAX_DEPTH, MAX_STEPS, Definition, SourceFrame
+from analysis_mcp.derive.compile import (
+    MAX_DEPTH,
+    MAX_STEPS,
+    Definition,
+    Derive,
+    SourceFrame,
+    VerbStep,
+    compile_derive,
+)
 from analysis_mcp.derive.lines import Lines, NotAnInputError, step_lines
 from analysis_mcp.derive.sources import (
     DerivedApis,
@@ -60,6 +68,8 @@ _READ = recording("sources").read
 _AID, _TOTALS = _READ
 _AID_FRAME = {"spec_id": _AID, "content_version": _READ[_AID]}
 _TOTALS_FRAME = {"spec_id": _TOTALS, "content_version": _READ[_TOTALS]}
+# A dataset with the lines of another one.
+_TWIN = {"spec_id": "spec_" + "8" * 32, "content_version": "cv_" + "8" * 32}
 _PROVIDER, _RECIPIENT = "financingProvider", "financingRecipient"
 _GHANA, _KENYA = "country/GHA", "country/KEN"
 _POST = ("POST", "/v2/datasets")
@@ -753,6 +763,53 @@ async def test_a_derived_frame_no_call_of_this_process_built_is_read_without_its
     assert not [path for path in read if _AID in path]
 
 
+@pytest.mark.parametrize(
+    "of_a_share",
+    [
+        {"kind": "rank", "rank_by": [_PROVIDER], "aggregation": "mean"},
+        {"kind": "join", "right_frame_ref": _TWIN},
+    ],
+    ids=["rank", "join"],
+)
+async def test_a_share_read_afresh_is_calculated_from_as_the_process_that_built_it_does(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, of_a_share: dict[str, Any]
+) -> None:
+    """Each row of its preview has the two amounts it was divided from, which are no columns."""
+    share = _pair(_answered(await verbs.share_of(**_SHARE)))
+    held = derived_apis_holder.get()
+    built = held.held(*share.values())
+    assert built is not None
+    at = f"/v2/datasets/{share['spec_id']}/versions"
+    facts = _facts("call_share", at)
+    amounts = {"part_value": 1.0, "whole_value": 2.0}
+    facts |= {
+        "preview": [row | amounts for row in facts["preview"]],
+        "dimensions": [{"name": _PROVIDER, "axis": "origin"}],
+    }
+    [definition] = [
+        exchange["reply"]["body"]["definition"]
+        for exchange in recording("call_share").exchanges
+        if exchange["path"] == "/v2/datasets"
+    ]
+    stated = as_input("provider", kind="ratio", depth=2)
+    body = dataset(share["spec_id"], kind="derived", definition=definition, as_input=stated)
+    held._sources.clear()
+    apis.answer_next("GET", _DATASET, httpx2.Response(200, json=body))
+    apis.answer_next("GET", _VERSION, _facts_reply(facts))
+    read = await read_source(held, *share.values(), deadline=CallDeadline.after(5.0))
+
+    def compiled(source: Source) -> dict[str, Any]:
+        frames = {tuple(share.values()): source.frame}
+        frames |= {tuple(_TWIN.values()): replace(source.frame, dataset_id=_TWIN["spec_id"])}
+        call = {"frame_ref": share, **of_a_share}
+        step = VerbStep(ref=run._RESULT, op_spec=verbs.op_spec_of(call.pop("kind"), call))
+        outcome = compile_derive([step], frames=frames, result=step.ref)
+        assert isinstance(outcome, Derive), outcome
+        return outcome.body
+
+    assert compiled(read) == compiled(built)
+
+
 async def test_a_frame_the_store_does_not_take_is_still_answered(
     apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1323,6 +1380,44 @@ async def test_a_calculation_over_rank_positions_is_refused_as_version_1_does(
             "correct_and_retry",
         )
         assert 'change="absolute"' in refusal["message"]
+
+
+async def test_a_sum_of_rates_is_refused_in_the_same_words_by_the_compiler_and_dfo_apis(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    lines = Lines(keys=frozenset({"recipient"}))
+    pair = {"dataset_id": _TOTALS, "version_id": _TOTALS_FRAME["content_version"]}
+    call = {**_AGGREGATE, "frame_ref": _TOTALS_FRAME}
+    apis.answer_next(
+        *_POST, _step_refused("composed_unit_sum_unsupported", pointer="/derive/steps/0")
+    )
+    told = []
+    for values in ("rates", "figures"):
+        frame = SourceFrame(**pair, lines=replace(lines, values=values))
+        derived_apis_holder.get().keep(Source(frame=frame, columns={"recipient": _RECIPIENT}))
+        told.append(_refused(await verbs.aggregate(**call)))
+
+    compiled, posted = told
+    assert (compiled["fix"]["reason"], posted["code"]) == (
+        "rate_sum",
+        "composed_unit_sum_unsupported",
+    )
+    assert compiled["fix"]["detail"] in posted["message"]
+
+
+@pytest.mark.parametrize(
+    ("cause", "named"),
+    [
+        ("share_of_key_unmatched", "numerator_by and denominator_by"),
+        ("share_of_zero_denominator", "denominator_frame_ref"),
+    ],
+)
+async def test_a_share_dfo_apis_cannot_divide_names_the_arguments_to_change(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, cause: str, named: str
+) -> None:
+    apis.answer_next(*_POST, _step_refused(cause, pointer="/derive/steps/2"))
+
+    assert named in _refused(await verbs.share_of(**_SHARE))["message"]
 
 
 async def test_a_growth_that_starts_after_the_latest_year_names_its_window(

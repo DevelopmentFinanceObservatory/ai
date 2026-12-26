@@ -223,7 +223,8 @@ class Derive:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeriveRefusal:
     """Why a unit has no derived definition. `detail` is a `string.Template` whose fields are the
-    words of columns, which the frame's own columns fill. `step` is the result of the verb that stops
+    words of columns, which the frame's own columns fill. It is empty where dfo-apis refuses the
+    same step under a `cause`, whose words (`common.reading.v2_refusals`) then say why. `step` is the result of the verb that stops
     it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
     roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
     not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
@@ -231,7 +232,8 @@ class DeriveRefusal:
     each word by."""
 
     reason: Reason
-    detail: str
+    detail: str = ""
+    cause: str | None = None
     step: FrameRef | None = None
     columns: tuple[str, ...] = ()
     dataset_id: str | None = None
@@ -279,7 +281,7 @@ _START_NEARER = (
 
 class _RefusedError(Exception):
     def __init__(self, refusal: DeriveRefusal) -> None:
-        super().__init__(refusal.detail)
+        super().__init__(refusal.detail or refusal.cause)
         self.refusal = refusal
 
 
@@ -364,17 +366,19 @@ class _Compiler:
         reason: Reason,
         detail: str | None = None,
         *,
+        cause: str | None = None,
         columns: Collection[str] = (),
         dataset_id: str | None = None,
     ) -> NoReturn:
-        if detail is None:
+        if detail is None and cause is None:
             gap, edit = API_GAPS[reason]
             detail = f"No calculation {gap}. {edit}"
         step = None if self.at is None else self.at.ref
         raise _RefusedError(
             DeriveRefusal(
                 reason=reason,
-                detail=detail,
+                detail=detail or "",
+                cause=cause,
                 step=step,
                 columns=tuple(sorted(columns)),
                 dataset_id=dataset_id,
@@ -469,12 +473,7 @@ class _Compiler:
         """An `aggregate` of `node` by `words`, and by period unless `options` state
         `period: "all"`."""
         self.known(words, node)
-        if operation == "sum" and node.lines.rate:
-            self.refuse(
-                Reason.RATE_SUM,
-                "The values are of one measure per another, and rates have no sum. Sum each "
-                "measure first, or take a mean.",
-            )
+        self.summable(node.lines, operation)
         by = sorted(words)
         if not by and "period" not in options:
             by = [PERIOD]
@@ -636,11 +635,12 @@ class _Compiler:
     def amounts(self, lines: Lines) -> None:
         """Refuse a verb over rank positions, which are no amounts."""
         if lines.ordinal:
-            self.refuse(
-                Reason.POSITIONS,
-                "The values are rank positions. They can be subtracted, and not ranked, "
-                "divided or read as a relative change.",
-            )
+            self.refuse(Reason.POSITIONS, cause="derived_input_ordinal")
+
+    def summable(self, lines: Lines, operation: str) -> None:
+        """Refuse a sum of rates."""
+        if operation == "sum" and lines.rate:
+            self.refuse(Reason.RATE_SUM, cause="composed_unit_sum_unsupported")
 
     # --- The verbs ---------------------------------------------------------------------
 
@@ -758,12 +758,7 @@ class _Compiler:
             node = self.reduced(node, words, operation="mean", period="all", allow_sparse=True)
             return node, {"period": "latest"}
         node = self.ranked_lines(node, op_spec, words)
-        if op_spec.aggregation == "sum" and node.lines.rate:
-            self.refuse(
-                Reason.RATE_SUM,
-                "The values are of one measure per another, and rates have no sum. Rank their "
-                "mean, or one year.",
-            )
+        self.summable(node.lines, op_spec.aggregation)
         step = {"period": "all" if start is None else _span(start, end)}
         # A sum is the default, which a definition leaves out.
         return node, step if op_spec.aggregation == "sum" else {
@@ -896,11 +891,7 @@ class _Compiler:
             {key: op_spec.right_keys.get(key, key) for key in keys or sorted(shared)}
         )
         if not pairs:
-            self.refuse(
-                Reason.COLUMN_UNKNOWN,
-                "The two frames share no role column to join by. "
-                "Pair two of their columns with join_keys and right_keys.",
-            )
+            self.refuse(Reason.COLUMN_UNKNOWN, cause="join_no_common_key_columns")
         self.known(pairs, node)
         self.known(pairs.values(), of)
         return self.write(op="join", input=node.name, of=of.name, by=_by(pairs))

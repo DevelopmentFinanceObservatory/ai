@@ -27,7 +27,7 @@ outcome = compile_derive(steps, frames={(ref.spec_id, ref.content_version): fram
 
 A dataset with no `as_input` is one no calculation can read, and `dataset_lines` raises `NotAnInputError`, which `run.py` answers as a refusal.
 
-`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`, which `analysis_mcp.derive.sources` takes from the version's `preview`. Those that `as_input` gives no line to are the ones the definition leaves unbound.
+`columns` is the role columns of the rows, such as `origin` or `stat_var_crsPurpose`, which `analysis_mcp.derive.sources` takes from the version's `dimensions`. A `preview` row also has members that are no column, such as the `part_value` and `whole_value` of a share. Those that `as_input` gives no line to are the ones the definition leaves unbound.
 
 `unit` is the one unit of the rows: the `ref` of the facts' `unit`, or its `currency`, `prices` and `base_year` as a `UnitRequest`. A ratio is a `ComposedUnit` of its `numerator` and `denominator`, which also tells a rate where `as_input` leaves out `values`. It is `None` where the facts state none. `series[].unit` in the facts is a label for readers and matches no pin.
 

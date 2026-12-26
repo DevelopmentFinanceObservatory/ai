@@ -16,7 +16,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
 
 from common.apis.v2_problem import V2Problem
 from common.mcp.refusal import fenced_detail
@@ -25,8 +24,7 @@ from common.reading.lists import joined
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Words:
-    """Why a call is refused, as sentences, and the `edit` that mends it. A `reason` can have a
-    field for a number or a text of the problem's `params`, such as `{period}`. `at` is the part of the
+    """Why a call is refused, as sentences, and the `edit` that mends it. `at` is the part of the
     call at fault, a key of the caller's `names`, where the cause itself says which."""
 
     reason: str | None = None
@@ -43,17 +41,21 @@ class _Cause:
 # Each way past a figure that counts amounts twice answers another question.
 _ASK_WHICH = "When the question does not say which it wants, ask the user."
 
-RANK_POSITIONS = (
-    "The frame holds rank positions, or differences of them, and no measured values. They can be "
-    "subtracted, and not added, ranked, divided or read as a relative change."
-)
 
-_NO_MEMBER_SHARED = _Cause(
-    calculation=Words(
-        reason="No member of one side is on the other.",
-        edit="Pass frames that have the same members, or pair the columns that name them with {by}.",
+def _no_member_shared(by: str) -> _Cause:
+    """Two sides without a member in common, whose columns the arguments `by` pair."""
+    return _Cause(
+        calculation=Words(
+            reason="No member of one side is on the other.",
+            edit="Pass frames that have the same members, or pair the columns that name them with "
+            f"{by}.",
+        )
     )
-)
+
+
+_COMPARED_SIDES = _no_member_shared("{by}")
+_DIVIDED_SIDES = _no_member_shared("{share_by}")
+_OTHER_DENOMINATOR = "Pass another frame as {denominator}."
 _FIXED_YEARS = "Write {start} and {end} as years of four digits, such as 2020."
 
 
@@ -72,11 +74,15 @@ _CAUSES: Mapping[str, _Cause] = {
             edit="Give the id of one code in its place.",
         )
     ),
-    "compare_no_key_matched": _NO_MEMBER_SHARED,
-    "sum_of_no_key_matched": _NO_MEMBER_SHARED,
+    "compare_no_key_matched": _COMPARED_SIDES,
+    "sum_of_no_key_matched": _COMPARED_SIDES,
+    "quotient_of_no_key_matched": _DIVIDED_SIDES,
+    "share_of_key_unmatched": _DIVIDED_SIDES,
     "composed_unit_sum_unsupported": _Cause(
         calculation=Words(
-            edit="Add up each of the two measures first, then divide the sums with quotient_of."
+            reason="The values are of one measure per another, and rates have no sum.",
+            edit="Add up each of the two measures first, then divide the sums with quotient_of, or "
+            'set aggregation to "mean".',
         ),
         total=Words(reason="the figures are ratios, and ratios cannot be added up"),
     ),
@@ -112,7 +118,13 @@ _CAUSES: Mapping[str, _Cause] = {
         )
     ),
     # Its edit depends on the calculation, so the caller gives it.
-    "derived_input_ordinal": _Cause(calculation=Words(reason=RANK_POSITIONS)),
+    "derived_input_ordinal": _Cause(
+        calculation=Words(
+            reason="The frame holds rank positions, or differences of them, and no measured "
+            "values. They can be subtracted, and not added, ranked, divided or read as a relative "
+            "change."
+        )
+    ),
     "facet_heterogeneous": _Cause(
         calculation=Words(
             reason="The frame has values by more than one measurement method or source.",
@@ -188,9 +200,11 @@ _CAUSES: Mapping[str, _Cause] = {
     "quotient_of_zero_denominator": _Cause(
         calculation=Words(
             reason="The denominator adds up to zero in every period.",
-            edit="Pass another frame as {denominator}.",
+            edit=_OTHER_DENOMINATOR,
         )
     ),
+    # A share is refused for one period, which dfo-apis names.
+    "share_of_zero_denominator": _Cause(calculation=Words(edit=_OTHER_DENOMINATOR)),
     "role_ambiguous": _Cause(
         total=Words(
             reason="the platform cannot keep the places of this dataset apart while it adds up the "
@@ -250,22 +264,14 @@ def calculation_words(
     """What is said of `problem`, a refused calculation over frames. `names` has the tool's
     argument for each part an edit names, and `known_as` what each name of the posted definition
     is in the call, for a reason that dfo-apis alone can give."""
-    words = _named((_CAUSES.get(problem.cause or "") or _Cause()).calculation, names)
-    reason = None if words.reason is None else _with_params(words.reason, problem.params)
-    return replace(words, reason=reason or quoted(problem, known_as=known_as))
+    words = cause_words(problem.cause, names=names)
+    return replace(words, reason=words.reason or quoted(problem, known_as=known_as))
 
 
-def _with_params(reason: str, params: Mapping[str, Any]) -> str | None:
-    """`reason` with its fields filled from `params`, a text fenced. `None` where one is missing."""
-    stated = {
-        name: fenced_detail(value) if isinstance(value, str) else value
-        for name, value in params.items()
-        if isinstance(value, str | int | float)
-    }
-    try:
-        return reason.format_map(stated)
-    except KeyError:
-        return None
+def cause_words(cause: str | None, *, names: Mapping[str, str]) -> Words:
+    """What is said of a calculation refused for `cause` before dfo-apis reads it, as
+    `calculation_words` says it. Empty for a cause without words of its own."""
+    return _named((_CAUSES.get(cause or "") or _Cause()).calculation, names)
 
 
 def total_words(cause: str | None, *, names: Mapping[str, str]) -> Words | None:

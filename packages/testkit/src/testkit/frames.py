@@ -10,7 +10,8 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cells, unit_codes
 
 def stated_rows(frame: Frame, *, roles: Sequence[str]) -> dict[str, Any]:
     """What a `/v2` version's facts state of the rows of `frame`: the first of them as its
-    `preview`, each of `roles` under its column, and their `unit` where every row has one id."""
+    `preview`, each of `roles` under its column, those as its `dimensions`, and their `unit` where
+    every row has one id."""
     column = frame.table.column(UNIT_COLUMN)
     cells = unit_cells(column, unit_codes(column))
     unit = cells[0] if len(cells) == 1 else None
@@ -23,6 +24,7 @@ def stated_rows(frame: Frame, *, roles: Sequence[str]) -> dict[str, Any]:
             }
             for row in frame.table.slice(0, 5).to_pylist()
         ],
+        "dimensions": [{"name": role} for role in roles],
         **({"unit": {"ref": unit}} if isinstance(unit, str) else {}),
     }
 

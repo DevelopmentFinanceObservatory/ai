@@ -4003,6 +4003,16 @@
             "rows": 10,
             "series": 2
           },
+          "dimensions": [
+            {
+              "axis": "destination",
+              "name": "financingRecipient",
+              "noun": {
+                "plural": "recipients",
+                "singular": "recipient"
+              }
+            }
+          ],
           "rows_sha256": "b7c4d9f8cf75ff318439a1620504626d987ef9cdeb3a2f2f02a7b658cbb43c0a",
           "facts_format": 1,
           "series_total": 2,
