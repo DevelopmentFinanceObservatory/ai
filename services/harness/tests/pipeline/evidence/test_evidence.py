@@ -4227,8 +4227,8 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             "share-g7-africa-of-g7-total-aid",
             _whole_population,
             Entity(name="G7", role="donor"),
-            None,
-            id="a-published-total-is-no-party-that-names-its-set",
+            (None, None, None),
+            id="a-published-total-is-the-party-that-names-its-set",
         ),
         pytest.param(
             "series-france-oda-africa",
@@ -4257,9 +4257,8 @@ def test_a_named_set_is_the_one_the_rows_search_bound_are(
     # bound name the set: its ref, total or registry id, or the parties of its
     # role, whole or after the row's head. The DAC row leads with
     # `DACCountriesTotal`, which the set read as its members does not state. A set
-    # read as the total its dataset publishes ("G7" as `GroupOfSeven`) has no parties
-    # on its role: the total stands for its members and is no party the part counts
-    # (the contract's `total_of`), so with no ref, total or registry id it is unnamed.
+    # read as the total its dataset publishes ("G7" as `GroupOfSeven`) has that total
+    # as the party of its role, which names it with no ref, total or registry id.
     found = _searched(task)
     if view is not None:
         found = view(found)

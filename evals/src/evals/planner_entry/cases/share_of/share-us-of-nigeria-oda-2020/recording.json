@@ -3,17 +3,17 @@
     "0b10b006b14721ca",
     "0c5d58431c410bdb",
     "1b41b09bf1c33bf0",
-    "2455a3a222183354",
     "2a2b9387d8078e6f",
     "396c7ba0a3a89853",
     "41f4a42766ed094c",
+    "561f2051447b3575",
     "6922582e4e0b892e",
-    "c31ace222c0c27e1",
-    "c5f613aaf3f8b836",
+    "b0ab0fc86c8b0231",
+    "cf7642d12c369b54",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:07:26+00:00",
+  "recorded_at": "2026-12-26T07:02:17+00:00",
   "schema": 2,
   "searches": [
     {
@@ -469,6 +469,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:51:19Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -502,10 +503,21 @@
             },
             "id": "spec_9c37e048caae4dac4e3255c1221d177a",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:51:19Z",
+              "data_built_at": "2026-12-26T06:51:19Z",
+              "expires_at": "2027-01-25T06:26:19Z",
+              "href": "/v2/datasets/spec_9c37e048caae4dac4e3255c1221d177a/versions/cv_2d5326ef1f1159a19c8bcfaa5540e7f4",
+              "id": "cv_2d5326ef1f1159a19c8bcfaa5540e7f4",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_9c37e048caae4dac4e3255c1221d177a/versions"
-            }
+            },
+            "sentence": "Net disbursements from United States of America to Nigeria for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

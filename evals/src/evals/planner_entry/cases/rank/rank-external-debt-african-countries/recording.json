@@ -1,9 +1,9 @@
 {
   "answers": [
     "1b41b09bf1c33bf0",
+    "44250888ca82ac86",
     "542b5cbb56371ab0",
     "6c66a51d4f704a6a",
-    "6f5cecbd04bc0f13",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
@@ -15,7 +15,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:03:53+00:00",
+  "recorded_at": "2026-12-26T07:00:30+00:00",
   "schema": 2,
   "searches": [
     {
@@ -662,6 +662,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:45:41Z",
             "definition": {
               "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -737,10 +738,21 @@
             },
             "id": "spec_46fb76002a998a72bb1b64c3aafd26b7",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:45:42Z",
+              "data_built_at": "2026-12-26T06:45:42Z",
+              "expires_at": "2027-01-25T06:20:41Z",
+              "href": "/v2/datasets/spec_46fb76002a998a72bb1b64c3aafd26b7/versions/cv_60aed7804bb39994d4aca7985abca0bd",
+              "id": "cv_60aed7804bb39994d4aca7985abca0bd",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_46fb76002a998a72bb1b64c3aafd26b7/versions"
-            }
+            },
+            "sentence": "Outstanding external debt",
+            "variables": 1
           },
           "location": null,
           "status": 200

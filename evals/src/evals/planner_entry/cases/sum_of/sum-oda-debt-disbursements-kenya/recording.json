@@ -1,30 +1,30 @@
 {
   "answers": [
-    "0f479cd712629e27",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
+    "379b7b39f5bbe80b",
     "414b34349afc4d48",
     "41f4a42766ed094c",
     "4b64077b26116e8e",
     "542b5cbb56371ab0",
-    "69d053c33af6a9a1",
     "6c66a51d4f704a6a",
     "88de6a769b895100",
     "8ba8b684b37caf0a",
+    "8c0502268191feb1",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "c68f517902a74bc9",
+    "b35ead12a84f891d",
     "c781cb2fa01c5bbd",
     "c9e54b8099449bab",
     "cbc83e9e6149021e",
+    "dc2e2dac10d87b11",
     "e19d69e56b2eae03",
-    "e3a8cf5dc655dc7f",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:03:14+00:00",
+  "recorded_at": "2026-12-26T06:59:49+00:00",
   "schema": 2,
   "searches": [
     {
@@ -9089,6 +9089,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:44:35Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -9122,10 +9123,21 @@
             },
             "id": "spec_ddb6cc498ac820f87a01dc594b5b8671",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:44:36Z",
+              "data_built_at": "2026-12-26T06:44:36Z",
+              "expires_at": "2027-01-25T06:19:36Z",
+              "href": "/v2/datasets/spec_ddb6cc498ac820f87a01dc594b5b8671/versions/cv_86d323f3866737972f9ec975c0ed12a4",
+              "id": "cv_86d323f3866737972f9ec975c0ed12a4",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_ddb6cc498ac820f87a01dc594b5b8671/versions"
-            }
+            },
+            "sentence": "Net disbursements from official donors (DAC) to Kenya for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

@@ -3,13 +3,13 @@
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
-    "4a8ca750c0b0edfd",
-    "90da046a0bb6429a",
-    "eaa26e40840ee713",
+    "b1e2830e9bcb6844",
+    "c0c199bc27a1d557",
+    "e3b8ce53ab0ceddd",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:27:30+00:00",
+  "recorded_at": "2026-12-26T07:00:12+00:00",
   "schema": 2,
   "searches": [
     {
@@ -10503,7 +10503,7 @@
               "spans": false,
               "values": "figures"
             },
-            "checked_at": "2026-12-26T05:13:48Z",
+            "checked_at": "2026-12-26T06:40:19Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -10542,9 +10542,9 @@
             "id": "spec_e7f6d149a02ab356dbb9557d11865fa0",
             "kind": "base",
             "latest_version": {
-              "built_at": "2026-12-26T05:13:49Z",
-              "data_built_at": "2026-12-26T05:13:49Z",
-              "expires_at": "2027-01-25T04:48:49Z",
+              "built_at": "2026-12-26T06:40:21Z",
+              "data_built_at": "2026-12-26T06:40:21Z",
+              "expires_at": "2027-01-25T06:15:21Z",
               "href": "/v2/datasets/spec_e7f6d149a02ab356dbb9557d11865fa0/versions/cv_7054087f7d687a6866ce7e7eded724a0",
               "id": "cv_7054087f7d687a6866ce7e7eded724a0",
               "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
@@ -20154,8 +20154,7 @@
   "task": "aggregate-cumulative-oda-g7-africa",
   "translation": {
     "answers": [
-      "945d425f0a518267",
-      "f2357d500a4f1533"
+      "18f1d3572b158a5b"
     ],
     "resolved": {}
   }

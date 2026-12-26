@@ -1,17 +1,17 @@
 {
   "answers": [
+    "094b0b429225a027",
+    "144bb81722f2afbf",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
+    "2d8fe4badee323b4",
+    "38abfeb2b4c656f7",
     "41f4a42766ed094c",
-    "44dd8e164e0faecf",
-    "61029aa2510ed71b",
     "6e2dcd8c3f67eabd",
-    "77686d6dce099f8b",
-    "d9c1773ee1321dbc",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:08:03+00:00",
+  "recorded_at": "2026-12-26T07:02:10+00:00",
   "schema": 2,
   "searches": [
     {
@@ -587,6 +587,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:52:08Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -610,10 +611,21 @@
             },
             "id": "spec_0252a43cd1558d56e5dbeca4ca83a896",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:52:09Z",
+              "data_built_at": "2026-12-26T06:52:09Z",
+              "expires_at": "2027-01-25T06:27:09Z",
+              "href": "/v2/datasets/spec_0252a43cd1558d56e5dbeca4ca83a896/versions/cv_99ef4eec6d3ada831ade84e855b7ebbc",
+              "id": "cv_99ef4eec6d3ada831ade84e855b7ebbc",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_0252a43cd1558d56e5dbeca4ca83a896/versions"
-            }
+            },
+            "sentence": "Total population",
+            "variables": 1
           },
           "location": null,
           "status": 200

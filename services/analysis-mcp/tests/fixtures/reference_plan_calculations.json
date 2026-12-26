@@ -442,8 +442,8 @@
     "arguments": {
      "aggregation": "sum",
      "group_by": [
-      "origin",
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "cumulative",

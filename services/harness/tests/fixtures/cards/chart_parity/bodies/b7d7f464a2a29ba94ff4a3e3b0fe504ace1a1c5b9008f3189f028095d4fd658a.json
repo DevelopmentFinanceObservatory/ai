@@ -1,0 +1,1495 @@
+{
+  "created_at": "2026-12-26T06:59:28Z",
+  "description": {
+    "about": {
+      "drawn": {
+        "dimensions": [
+          {
+            "count": 24,
+            "of": 57,
+            "property": {
+              "label": "provider",
+              "ref": "financingProvider"
+            },
+            "values": [
+              {
+                "label": "European Union institutions",
+                "ref": "EuropeanUnionInstitutions"
+              },
+              {
+                "label": "Germany",
+                "ref": "country/DEU"
+              },
+              {
+                "label": "United States of America",
+                "ref": "country/USA"
+              },
+              {
+                "label": "Japan",
+                "ref": "country/JPN"
+              },
+              {
+                "label": "France",
+                "ref": "country/FRA"
+              },
+              {
+                "label": "United Kingdom",
+                "ref": "country/GBR"
+              },
+              {
+                "label": "Italy",
+                "ref": "country/ITA"
+              },
+              {
+                "label": "Canada",
+                "ref": "country/CAN"
+              },
+              {
+                "label": "Turkey",
+                "ref": "country/TUR"
+              },
+              {
+                "label": "Netherlands",
+                "ref": "country/NLD"
+              },
+              {
+                "label": "Norway",
+                "ref": "country/NOR"
+              },
+              {
+                "label": "South Korea",
+                "ref": "country/KOR"
+              },
+              {
+                "label": "Spain",
+                "ref": "country/ESP"
+              },
+              {
+                "label": "Switzerland",
+                "ref": "country/CHE"
+              },
+              {
+                "label": "Sweden",
+                "ref": "country/SWE"
+              },
+              {
+                "label": "Australia",
+                "ref": "country/AUS"
+              },
+              {
+                "label": "Denmark",
+                "ref": "country/DNK"
+              },
+              {
+                "label": "Saudi Arabia",
+                "ref": "country/SAU"
+              },
+              {
+                "label": "Belgium",
+                "ref": "country/BEL"
+              },
+              {
+                "label": "United Arab Emirates",
+                "ref": "country/ARE"
+              },
+              {
+                "label": "Ireland",
+                "ref": "country/IRL"
+              },
+              {
+                "label": "Austria",
+                "ref": "country/AUT"
+              },
+              {
+                "label": "Poland",
+                "ref": "country/POL"
+              },
+              {
+                "label": "Finland",
+                "ref": "country/FIN"
+              }
+            ]
+          }
+        ],
+        "period": {
+          "end": "2025",
+          "grain": "year",
+          "start": "2025"
+        },
+        "series": 24
+      },
+      "fixed": [
+        {
+          "property": {
+            "label": "aid type",
+            "ref": "dac1AidType"
+          },
+          "value": {
+            "definition": "An official flow to developing countries, international non-governmental organisations or multilateral development institutions that is administered with the promotion of the economic development and welfare of developing countries as its main objective and is concessional in character.",
+            "label": "official development assistance",
+            "ref": "DAC1AidType1010"
+          }
+        }
+      ],
+      "measure": {
+        "definition": "Firm written obligations, backed by the necessary funds, to give specified resources to a recipient country or multilateral organisation.",
+        "label": "commitments"
+      },
+      "unit": {
+        "label": "Current US dollars",
+        "ref": "CurrencyUSD"
+      }
+    },
+    "built_from": {
+      "facts_schema": 1,
+      "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    },
+    "caveats": [],
+    "cite": {
+      "component_id": "comp_01MARJBDDZN1WC47HD45V3T9GW",
+      "content_version": "cv_a99d01db155d474af2b1603fab7f55b3",
+      "data": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3",
+      "id": "spec_5f1973deba513a335a36788de1c166ae",
+      "retrieved": "2026-12-26",
+      "revision": 1,
+      "text": "OECD DAC1 (2026), via the Development Finance Observatory",
+      "title": "Commitments for official development assistance"
+    },
+    "describes": {
+      "component_id": "comp_01MARJBDDZN1WC47HD45V3T9GW",
+      "kind": "card_revision",
+      "revision": 1
+    },
+    "freshness": {
+      "estimated_values": null,
+      "latest_period": "2025",
+      "partial_periods": [],
+      "provisional_values": null,
+      "series_reaching_it": 24
+    },
+    "gaps": [
+      "steps.source_pipeline",
+      "freshness.estimated_values",
+      "freshness.provisional_values"
+    ],
+    "lead": "In 2025, European Union institutions had the highest official development assistance (commitments), at US$60.2 billion (current prices), and Finland the lowest, at US$1.44 billion (current prices).",
+    "sources": [
+      {
+        "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC1",
+        "label": "OECD DAC1",
+        "licence": "OECD Terms and Conditions",
+        "publisher": "OECD",
+        "ref": "provenance/OECDDAC1",
+        "series": 24
+      }
+    ],
+    "steps": [
+      {
+        "id": "s1",
+        "input": {
+          "content_version": "cv_a99d01db155d474af2b1603fab7f55b3",
+          "id": "spec_5f1973deba513a335a36788de1c166ae",
+          "label": "Commitments for official development assistance"
+        },
+        "kept": {
+          "series": 24
+        },
+        "op": "select",
+        "params": {
+          "coordinates": {
+            "financingProvider": [
+              "EuropeanUnionInstitutions",
+              "country/ARE",
+              "country/AUS",
+              "country/AUT",
+              "country/BEL",
+              "country/CAN",
+              "country/CHE",
+              "country/DEU",
+              "country/DNK",
+              "country/ESP",
+              "country/FIN",
+              "country/FRA",
+              "country/GBR",
+              "country/IRL",
+              "country/ITA",
+              "country/JPN",
+              "country/KOR",
+              "country/NLD",
+              "country/NOR",
+              "country/POL",
+              "country/SAU",
+              "country/SWE",
+              "country/TUR",
+              "country/USA"
+            ],
+            "stat_var": [
+              "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
+            ]
+          },
+          "window": {
+            "end": "2025",
+            "start": "2025"
+          }
+        },
+        "policy": "card_selection",
+        "text": "Drew 24 series of commitments for official development assistance, 2025."
+      }
+    ],
+    "title": "Commitments for official development assistance, 2025"
+  },
+  "drawn_on": {
+    "expires_at": "2027-01-25T06:34:23Z",
+    "retention": "temporary",
+    "version": "cv_a99d01db155d474af2b1603fab7f55b3"
+  },
+  "id": "comp_01MARJBDDZN1WC47HD45V3T9GW",
+  "kind": "bar",
+  "links": {
+    "image": "/v2/components/comp_01MARJBDDZN1WC47HD45V3T9GW?format=png",
+    "version_data": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_a99d01db155d474af2b1603fab7f55b3/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "chart": {
+      "catalog_version": "2026.12.6",
+      "fact_summary": {
+        "change": null,
+        "changed": [],
+        "defaults": [],
+        "order": {
+          "detail": null,
+          "direction": "descending",
+          "period": "2025"
+        },
+        "series": [
+          {
+            "coordinates": {
+              "financingProvider": "EuropeanUnionInstitutions",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "6.02e+10",
+            "id": "s_f9fa37941eab0e56",
+            "label": "European Union institutions",
+            "last_value": "6.02e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/DEU",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "3.51e+10",
+            "id": "s_73d413d1d40f3ff8",
+            "label": "Germany",
+            "last_value": "3.51e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/USA",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "2.65e+10",
+            "id": "s_20de031b37e8ada9",
+            "label": "United States of America",
+            "last_value": "2.65e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/JPN",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "2.05e+10",
+            "id": "s_3518101ae18b468d",
+            "label": "Japan",
+            "last_value": "2.05e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/FRA",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "1.8e+10",
+            "id": "s_6251c1ffbf8c9fc3",
+            "label": "France",
+            "last_value": "1.8e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/GBR",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "1.7e+10",
+            "id": "s_178a3da9fbd33771",
+            "label": "United Kingdom",
+            "last_value": "1.7e+10",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/ITA",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "9.51e+09",
+            "id": "s_d85595af3135f370",
+            "label": "Italy",
+            "last_value": "9.51e+09",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/CAN",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "8.22e+09",
+            "id": "s_faac26d1c3092e82",
+            "label": "Canada",
+            "last_value": "8.22e+09",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/TUR",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "7.54e+09",
+            "id": "s_1a8005523b780d68",
+            "label": "Turkey",
+            "last_value": "7.54e+09",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/NLD",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "5.92e+09",
+            "id": "s_4dd155612e962b1a",
+            "label": "Netherlands",
+            "last_value": "5.92e+09",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/NOR",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "5.86e+09",
+            "id": "s_792f651929e35d5c",
+            "label": "Norway",
+            "last_value": "5.86e+09",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "financingProvider": "country/KOR",
+              "measurementMethod": null,
+              "provenance": "provenance/OECDDAC1",
+              "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+              "unit": "CurrencyUSD"
+            },
+            "first_value": "5.38e+09",
+            "id": "s_e57824d85f8d0180",
+            "label": "South Korea",
+            "last_value": "5.38e+09",
+            "point_count": 1
+          }
+        ],
+        "series_cut": 12,
+        "source_refs": null,
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": null
+      },
+      "latest_periods": null,
+      "period_end": "2025",
+      "period_grain": "year",
+      "period_mode": "fixed",
+      "period_start": "2025",
+      "resolved_payload": {
+        "catalog_version": "2026.12.6",
+        "component": {
+          "category_axis": {
+            "category_dimension": "financingProvider",
+            "mode": "entity",
+            "period": "2025"
+          },
+          "series": [
+            {
+              "id": "s_f9fa37941eab0e56",
+              "label": "European Union institutions",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 60223770000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_73d413d1d40f3ff8",
+              "label": "Germany",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 35085880000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_20de031b37e8ada9",
+              "label": "United States of America",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 26519550000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_3518101ae18b468d",
+              "label": "Japan",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 20494320000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_6251c1ffbf8c9fc3",
+              "label": "France",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 18027340000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_178a3da9fbd33771",
+              "label": "United Kingdom",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 17045460000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_d85595af3135f370",
+              "label": "Italy",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 9509340000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_faac26d1c3092e82",
+              "label": "Canada",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 8217570000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_1a8005523b780d68",
+              "label": "Turkey",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 7541690349
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_4dd155612e962b1a",
+              "label": "Netherlands",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 5921680000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_792f651929e35d5c",
+              "label": "Norway",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 5863080000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_e57824d85f8d0180",
+              "label": "South Korea",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 5376850000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_5a3189864dc8b2ef",
+              "label": "Spain",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 5067290000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_b40c203bc4d6fe39",
+              "label": "Switzerland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 4998440000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_c2c27baef9027ded",
+              "label": "Sweden",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 4625450000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_609c0c48e4be1c4c",
+              "label": "Australia",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 3350950000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_fdc1820324fd690c",
+              "label": "Denmark",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 3340700000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_bfab043dec31382e",
+              "label": "Saudi Arabia",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 3202258119
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_7cde1165c74b733c",
+              "label": "Belgium",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 2663910000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_e575d271db5a0761",
+              "label": "United Arab Emirates",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 2452198443
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_92f719f0f308d265",
+              "label": "Ireland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 2118880000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_61b619afd43c7528",
+              "label": "Austria",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 1830800000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_2dcfc330a317f8ec",
+              "label": "Poland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 1755970000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            },
+            {
+              "id": "s_80dd56bde752c1e6",
+              "label": "Finland",
+              "points": [
+                {
+                  "period": "2025",
+                  "value": 1438950000
+                }
+              ],
+              "source_ref": "src_provenance_oecddac1_476593f5",
+              "unit": {
+                "currency": "USD",
+                "prices": "current"
+              }
+            }
+          ],
+          "title": {
+            "authorship": "model",
+            "text": "Aid by donor (24 largest of 49 in 2025)"
+          },
+          "type": "bar_chart",
+          "value_axis": {
+            "label": "Official development assistance (commitments)",
+            "range": {
+              "max": null,
+              "min": null
+            },
+            "scale": "linear"
+          }
+        },
+        "component_id": "comp_01MARJBDDZN1WC47HD45V3T9GW",
+        "provenance": {
+          "citation": "OECD DAC1 (2026), via the Development Finance Observatory",
+          "execution_ref": null,
+          "freshness": {
+            "data_through": "2025",
+            "last_refreshed": null,
+            "next_expected": null,
+            "partial_period": false
+          },
+          "generated_at": "2026-12-26T06:59:24.439284Z",
+          "inputs": [
+            {
+              "content_version": "cv_a99d01db155d474af2b1603fab7f55b3",
+              "spec_id": "spec_5f1973deba513a335a36788de1c166ae"
+            }
+          ],
+          "refreshed_from": null,
+          "sources": [
+            {
+              "data_commons": {
+                "id": "dfo",
+                "name": "Development Finance Observatory"
+              },
+              "id": "src_provenance_oecddac1_476593f5",
+              "licence": "OECD Terms and Conditions",
+              "name": "OECD DAC1",
+              "ref": "provenance/OECDDAC1",
+              "retrieved": "2026-12-26",
+              "source": {
+                "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                "name": "Organisation for Economic Co-operation and Development (OECD)"
+              },
+              "url": "https://data-explorer.oecd.org/vis?fs[0]=Topic,0%7CDevelopment%23DEV%23&fs[1]=Topic,1%7CDevelopment%23DEV%23%7COfficial%20Development%20Assistance%20%28ODA%29%23DEV_ODA%23&pg=0&fc=Topic&snb=23&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC1%40DF_DAC1&df[ag]=OECD.DCD.FSD&df[vs]=1.7&dq=._Z.....&pd=,&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+            }
+          ],
+          "warnings": []
+        },
+        "revision": 1,
+        "schema_version": 1
+      },
+      "stored_intent": {
+        "frame_ref": {
+          "content_version": "cv_a99d01db155d474af2b1603fab7f55b3",
+          "spec_id": "spec_5f1973deba513a335a36788de1c166ae"
+        },
+        "order": {
+          "by": "value",
+          "direction": "descending"
+        },
+        "select": {
+          "financingProvider": [
+            "EuropeanUnionInstitutions",
+            "country/ARE",
+            "country/AUS",
+            "country/AUT",
+            "country/BEL",
+            "country/CAN",
+            "country/CHE",
+            "country/DEU",
+            "country/DNK",
+            "country/ESP",
+            "country/FIN",
+            "country/FRA",
+            "country/GBR",
+            "country/IRL",
+            "country/ITA",
+            "country/JPN",
+            "country/KOR",
+            "country/NLD",
+            "country/NOR",
+            "country/POL",
+            "country/SAU",
+            "country/SWE",
+            "country/TUR",
+            "country/USA"
+          ],
+          "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
+        },
+        "title": "Aid by donor (24 largest of 49 in 2025)",
+        "type": "bar_chart",
+        "window": {
+          "end": "2025",
+          "start": "2025"
+        }
+      }
+    },
+    "rows": [
+      {
+        "financingProvider": "EuropeanUnionInstitutions",
+        "financingProvider_code": null,
+        "financingProvider_code_system": null,
+        "financingProvider_label": "European Union institutions",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Organization",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 60223770000
+      },
+      {
+        "financingProvider": "country/ARE",
+        "financingProvider_code": "ARE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United Arab Emirates",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 2452198443
+      },
+      {
+        "financingProvider": "country/AUS",
+        "financingProvider_code": "AUS",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Australia",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 3350950000
+      },
+      {
+        "financingProvider": "country/AUT",
+        "financingProvider_code": "AUT",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Austria",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 1830800000
+      },
+      {
+        "financingProvider": "country/BEL",
+        "financingProvider_code": "BEL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Belgium",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 2663910000
+      },
+      {
+        "financingProvider": "country/CAN",
+        "financingProvider_code": "CAN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Canada",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 8217570000
+      },
+      {
+        "financingProvider": "country/CHE",
+        "financingProvider_code": "CHE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Switzerland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 4998440000
+      },
+      {
+        "financingProvider": "country/DEU",
+        "financingProvider_code": "DEU",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Germany",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 35085880000
+      },
+      {
+        "financingProvider": "country/DNK",
+        "financingProvider_code": "DNK",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Denmark",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 3340700000
+      },
+      {
+        "financingProvider": "country/ESP",
+        "financingProvider_code": "ESP",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Spain",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 5067290000
+      },
+      {
+        "financingProvider": "country/FIN",
+        "financingProvider_code": "FIN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Finland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 1438950000
+      },
+      {
+        "financingProvider": "country/FRA",
+        "financingProvider_code": "FRA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "France",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 18027340000
+      },
+      {
+        "financingProvider": "country/GBR",
+        "financingProvider_code": "GBR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United Kingdom",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 17045460000
+      },
+      {
+        "financingProvider": "country/IRL",
+        "financingProvider_code": "IRL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Ireland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 2118880000
+      },
+      {
+        "financingProvider": "country/ITA",
+        "financingProvider_code": "ITA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Italy",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 9509340000
+      },
+      {
+        "financingProvider": "country/JPN",
+        "financingProvider_code": "JPN",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Japan",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 20494320000
+      },
+      {
+        "financingProvider": "country/KOR",
+        "financingProvider_code": "KOR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "South Korea",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 5376850000
+      },
+      {
+        "financingProvider": "country/NLD",
+        "financingProvider_code": "NLD",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Netherlands",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 5921680000
+      },
+      {
+        "financingProvider": "country/NOR",
+        "financingProvider_code": "NOR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Norway",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 5863080000
+      },
+      {
+        "financingProvider": "country/POL",
+        "financingProvider_code": "POL",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Poland",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 1755970000
+      },
+      {
+        "financingProvider": "country/SAU",
+        "financingProvider_code": "SAU",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Saudi Arabia",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 3202258119
+      },
+      {
+        "financingProvider": "country/SWE",
+        "financingProvider_code": "SWE",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Sweden",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 4625450000
+      },
+      {
+        "financingProvider": "country/TUR",
+        "financingProvider_code": "TUR",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "Turkey",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 7541690349
+      },
+      {
+        "financingProvider": "country/USA",
+        "financingProvider_code": "USA",
+        "financingProvider_code_system": "iso3166-1-alpha3",
+        "financingProvider_label": "United States of America",
+        "financingProvider_party_class": "official",
+        "financingProvider_party_kind": "party",
+        "financingProvider_party_whole": "false",
+        "financingProvider_type": "Country,Place",
+        "measurementMethod": null,
+        "measurementMethod_label": null,
+        "provenance": "provenance/OECDDAC1",
+        "provenance_label": "OECD DAC1",
+        "stat_var": "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal",
+        "stat_var_label": "Official development assistance (commitments)",
+        "status": null,
+        "time_period": "2025",
+        "unit": "CurrencyUSD",
+        "unit_label": "Current US dollars",
+        "value": 26519550000
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T06:59:28Z",
+      "revision": 1,
+      "version": "cv_a99d01db155d474af2b1603fab7f55b3"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "EuropeanUnionInstitutions",
+          "country/DEU",
+          "country/USA",
+          "country/JPN",
+          "country/FRA",
+          "country/GBR",
+          "country/ITA",
+          "country/CAN",
+          "country/TUR",
+          "country/NLD",
+          "country/NOR",
+          "country/KOR",
+          "country/ESP",
+          "country/CHE",
+          "country/SWE",
+          "country/AUS",
+          "country/DNK",
+          "country/SAU",
+          "country/BEL",
+          "country/ARE",
+          "country/IRL",
+          "country/AUT",
+          "country/POL",
+          "country/FIN"
+        ],
+        "stat_var": "dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
+      },
+      "window": {
+        "end": "2025",
+        "start": "2025"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae",
+      "id": "spec_5f1973deba513a335a36788de1c166ae"
+    },
+    "version": "cv_a99d01db155d474af2b1603fab7f55b3"
+  },
+  "title": "Aid by donor (24 largest of 49 in 2025)",
+  "warnings": [
+    {
+      "code": "not_kept",
+      "detail": "The data shown here is kept until 25 January 2027.",
+      "params": {
+        "expires_at": "2027-01-25T06:34:23Z",
+        "version": "cv_a99d01db155d474af2b1603fab7f55b3"
+      },
+      "severity": "info"
+    }
+  ]
+}

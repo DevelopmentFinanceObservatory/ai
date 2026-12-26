@@ -2,28 +2,28 @@
   "answers": [
     "00ef2d544d15c228",
     "1b41b09bf1c33bf0",
+    "1f72ce8775dae340",
     "2ab324153ae4eaa3",
     "542b5cbb56371ab0",
+    "5b05cbcb44016d70",
+    "616f602c46af7121",
     "671e5e10062c0804",
     "6c66a51d4f704a6a",
-    "72ab574b28557029",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "b80eafbeb4b11187",
-    "bbbd1e42f8055263",
+    "9996f23db75c8d8a",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
     "d7bfe075cad75cc1",
     "e19d69e56b2eae03",
-    "e82c1ed04b0b8577",
     "ece1592d74929101",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:07:32+00:00",
+  "recorded_at": "2026-12-26T07:01:48+00:00",
   "schema": 2,
   "searches": [
     {
@@ -553,6 +553,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:51:36Z",
             "definition": {
               "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -581,10 +582,21 @@
             },
             "id": "spec_620574eb1c61e3c57c70fcb1d63749af",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:51:36Z",
+              "data_built_at": "2026-12-26T06:51:36Z",
+              "expires_at": "2027-01-25T06:26:36Z",
+              "href": "/v2/datasets/spec_620574eb1c61e3c57c70fcb1d63749af/versions/cv_3e92c3ee4824890ee8047164d4da23eb",
+              "id": "cv_3e92c3ee4824890ee8047164d4da23eb",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_620574eb1c61e3c57c70fcb1d63749af/versions"
-            }
+            },
+            "sentence": "External debt service of Ghana",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -8608,6 +8620,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:51:36Z",
             "definition": {
               "family": "@EconomicActivity|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -8633,10 +8646,21 @@
             },
             "id": "spec_8a62cddab37fa65046e9156b45f68dda",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:51:37Z",
+              "data_built_at": "2026-12-26T06:51:37Z",
+              "expires_at": "2027-01-25T06:26:37Z",
+              "href": "/v2/datasets/spec_8a62cddab37fa65046e9156b45f68dda/versions/cv_b72a3b893dde15761529f384c7c438ab",
+              "id": "cv_b72a3b893dde15761529f384c7c438ab",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_8a62cddab37fa65046e9156b45f68dda/versions"
-            }
+            },
+            "sentence": "GDP in Ghana",
+            "variables": 1
           },
           "location": null,
           "status": 200

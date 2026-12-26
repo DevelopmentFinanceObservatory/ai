@@ -3,12 +3,12 @@
     "0ff71d7b4e7f0c77",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
+    "35ae3ad54e826a55",
     "41f4a42766ed094c",
-    "476f9d533ab76b33",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:04:57+00:00",
+  "recorded_at": "2026-12-26T07:01:08+00:00",
   "schema": 2,
   "searches": [
     {
@@ -424,6 +424,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:47:47Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -458,10 +459,21 @@
             },
             "id": "spec_f6ec7f3d61bffcc7a7fcdde63c36f79f",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:47:48Z",
+              "data_built_at": "2026-12-26T06:47:48Z",
+              "expires_at": "2027-01-25T06:22:48Z",
+              "href": "/v2/datasets/spec_f6ec7f3d61bffcc7a7fcdde63c36f79f/versions/cv_777875d5544932ed12aa99259e5499de",
+              "id": "cv_777875d5544932ed12aa99259e5499de",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_f6ec7f3d61bffcc7a7fcdde63c36f79f/versions"
-            }
+            },
+            "sentence": "Gross disbursements from International Development Association for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

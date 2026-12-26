@@ -1,14 +1,14 @@
 {
   "answers": [
-    "1879d049d38eea95",
+    "11114875b514d035",
     "1b41b09bf1c33bf0",
-    "60a67fd2c1740527",
     "671e5e10062c0804",
+    "845c024def691b8e",
     "ece1592d74929101",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:09:10+00:00",
+  "recorded_at": "2026-12-26T07:02:37+00:00",
   "schema": 2,
   "searches": [
     {
@@ -20,6 +20,33 @@
         "parts": [
           {
             "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_4ae38703a1f26e4756cf8f8f51a0edc1",
+                  "id": "spec_4ae38703a1f26e4756cf8f8f51a0edc1"
+                },
+                "label": "Rate of Population Growth",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_420609d1274bb830638960dd3e475024",
+                  "id": "spec_420609d1274bb830638960dd3e475024"
+                },
+                "label": "Life Expectancy",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_74e33942b06f9e75637a66dceb97b352",
+                  "id": "spec_74e33942b06f9e75637a66dceb97b352"
+                },
+                "label": "Population Density",
+                "reason": "Demographics",
+                "relation": "related"
+              },
               {
                 "active": true,
                 "available": true,
@@ -189,6 +216,24 @@
           },
           {
             "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_1cbf4d72ea004825f2e7a65a3a50da46",
+                  "id": "spec_1cbf4d72ea004825f2e7a65a3a50da46"
+                },
+                "label": "Gross domestic product growth rate",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_281a4106c7be514041b58010d8ad9289",
+                  "id": "spec_281a4106c7be514041b58010d8ad9289"
+                },
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
               {
                 "active": true,
                 "available": true,
@@ -368,6 +413,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:53:37Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -389,10 +435,21 @@
             },
             "id": "spec_1755e32a80a469da37c9ce22ee858c10",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:53:38Z",
+              "data_built_at": "2026-12-26T06:53:38Z",
+              "expires_at": "2027-01-25T06:28:38Z",
+              "href": "/v2/datasets/spec_1755e32a80a469da37c9ce22ee858c10/versions/cv_3bdb9fb8dfef8d9c5f8985a30fc4f4c8",
+              "id": "cv_3bdb9fb8dfef8d9c5f8985a30fc4f4c8",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_1755e32a80a469da37c9ce22ee858c10/versions"
-            }
+            },
+            "sentence": "Total population in Kenya",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -420,6 +477,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:53:38Z",
             "definition": {
               "family": "@EconomicActivity|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -445,10 +503,21 @@
             },
             "id": "spec_cf28c83b1fe4ce0c5052c8ce22195085",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:53:39Z",
+              "data_built_at": "2026-12-26T06:53:39Z",
+              "expires_at": "2027-01-25T06:28:39Z",
+              "href": "/v2/datasets/spec_cf28c83b1fe4ce0c5052c8ce22195085/versions/cv_f2f6ea3572baa4d6d54b3e9705570a44",
+              "id": "cv_f2f6ea3572baa4d6d54b3e9705570a44",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_cf28c83b1fe4ce0c5052c8ce22195085/versions"
-            }
+            },
+            "sentence": "GDP in Kenya",
+            "variables": 1
           },
           "location": null,
           "status": 200

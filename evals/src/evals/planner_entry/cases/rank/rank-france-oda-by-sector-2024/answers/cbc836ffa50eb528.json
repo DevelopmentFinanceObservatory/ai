@@ -1,0 +1,84 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": true,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:46:07Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/OECDCreditorReportingSystem"
+        },
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/FRA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2024,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_5767875bf2c172f9b0779c6428a4d14f",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:46:13Z",
+        "data_built_at": "2026-12-26T06:46:13Z",
+        "expires_at": "2027-01-25T06:21:13Z",
+        "href": "/v2/datasets/spec_5767875bf2c172f9b0779c6428a4d14f/versions/cv_f00dfdd8ee596038ce4cebf34d256a01",
+        "id": "cv_f00dfdd8ee596038ce4cebf34d256a01",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_5767875bf2c172f9b0779c6428a4d14f/versions"
+      },
+      "sentence": "Gross disbursements from France for ODA",
+      "variables": 562
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis POST /v2/datasets {\"body\":{\"base\":\"spec_cef2d255f2f875a72522d3b5b04081b7\",\"set\":{\"window\":{\"from\":2024,\"kind\":\"range\",\"to\":2024}}}}"
+}

@@ -1,14 +1,14 @@
 {
   "answers": [
+    "07e84589e9e7d451",
     "1b41b09bf1c33bf0",
-    "432879d42bc764d2",
+    "57424c9f1fbad490",
     "671e5e10062c0804",
-    "95120da2c8052d41",
     "ece1592d74929101",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:05:20+00:00",
+  "recorded_at": "2026-12-26T07:01:23+00:00",
   "schema": 2,
   "searches": [
     {
@@ -379,6 +379,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:46:19Z",
             "definition": {
               "facets": {
                 "unit": "USDollar"
@@ -402,10 +403,21 @@
             },
             "id": "spec_09e2d8a9553f35db9b6f09f7b8e4888c",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:46:23Z",
+              "data_built_at": "2026-12-26T06:46:23Z",
+              "expires_at": "2027-01-25T06:21:23Z",
+              "href": "/v2/datasets/spec_09e2d8a9553f35db9b6f09f7b8e4888c/versions/cv_98e556fd244df6ec32602de9bb63d7ec",
+              "id": "cv_98e556fd244df6ec32602de9bb63d7ec",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_09e2d8a9553f35db9b6f09f7b8e4888c/versions"
-            }
+            },
+            "sentence": "GDP",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -433,6 +445,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:48:29Z",
             "definition": {
               "family": "@EconomicActivity|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -458,10 +471,21 @@
             },
             "id": "spec_d4a94a531911408c77ee539926eb2fcd",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:48:30Z",
+              "data_built_at": "2026-12-26T06:48:30Z",
+              "expires_at": "2027-01-25T06:23:30Z",
+              "href": "/v2/datasets/spec_d4a94a531911408c77ee539926eb2fcd/versions/cv_12934dee8f072c030b911ee2236fb749",
+              "id": "cv_12934dee8f072c030b911ee2236fb749",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_d4a94a531911408c77ee539926eb2fcd/versions"
-            }
+            },
+            "sentence": "GDP in World",
+            "variables": 1
           },
           "location": null,
           "status": 200

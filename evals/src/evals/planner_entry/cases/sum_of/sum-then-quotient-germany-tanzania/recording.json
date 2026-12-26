@@ -1,26 +1,26 @@
 {
   "answers": [
     "05d24e6ddcd48a83",
-    "0f32e76abdd02eb7",
     "1b41b09bf1c33bf0",
+    "22f12ac3c391f3e3",
     "2a2b9387d8078e6f",
+    "2ee54b6f22ef0a50",
+    "37dc7471e1096c3c",
     "41f4a42766ed094c",
+    "42cb78f00c269929",
     "43244b826909c4ee",
-    "5f1304ddae580b38",
     "67316bef772cdd60",
     "67aa358a2fd12b60",
-    "68aced35669f3ae6",
+    "78e1fa62a6a124d3",
     "93fbd94a0eecffd9",
     "9583eff3204c57c9",
     "bf07a6bbadc69fac",
-    "c16518f13006c550",
-    "c402188a9d343335",
-    "d01e7ba91dcce78e",
+    "e6cd9baaa47335f3",
     "ebd96baa5c74930d",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:03:26+00:00",
+  "recorded_at": "2026-12-26T07:00:31+00:00",
   "schema": 2,
   "searches": [
     {
@@ -9213,6 +9213,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:45:08Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -9234,10 +9235,21 @@
             },
             "id": "spec_5a13599319534fcb9c6eadfeb14f2cf0",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:45:08Z",
+              "data_built_at": "2026-12-26T06:45:08Z",
+              "expires_at": "2027-01-25T06:20:08Z",
+              "href": "/v2/datasets/spec_5a13599319534fcb9c6eadfeb14f2cf0/versions/cv_c1cdc96ba3d804fc55f21ecd0cf20136",
+              "id": "cv_c1cdc96ba3d804fc55f21ecd0cf20136",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_5a13599319534fcb9c6eadfeb14f2cf0/versions"
-            }
+            },
+            "sentence": "Total population in Tanzania",
+            "variables": 1
           },
           "location": null,
           "status": 200

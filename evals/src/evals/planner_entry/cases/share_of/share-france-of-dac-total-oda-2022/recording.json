@@ -5,19 +5,19 @@
     "1b41b09bf1c33bf0",
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
+    "2cc453d8dc481ec8",
     "35ac4713001f0723",
     "43244b826909c4ee",
+    "46c3a4cc6883d95a",
     "5fec043543447bcd",
     "64754655469454aa",
     "75abe6b9e928f332",
     "af447b98a74979d5",
-    "dac7c1959423237a",
-    "e17c18f6a07b0be6",
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:05:03+00:00",
+  "recorded_at": "2026-12-26T07:01:08+00:00",
   "schema": 2,
   "searches": [
     {
@@ -859,6 +859,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:48:07Z",
             "definition": {
               "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
               "identity_version": 2,
@@ -885,10 +886,21 @@
             },
             "id": "spec_3b87b343fc2dc605ebcf591b93f96975",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:48:07Z",
+              "data_built_at": "2026-12-26T06:48:07Z",
+              "expires_at": "2027-01-25T06:23:07Z",
+              "href": "/v2/datasets/spec_3b87b343fc2dc605ebcf591b93f96975/versions/cv_3d9183f70616f8f6b1c81bddd29a58bd",
+              "id": "cv_3d9183f70616f8f6b1c81bddd29a58bd",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_3b87b343fc2dc605ebcf591b93f96975/versions"
-            }
+            },
+            "sentence": "Grant equivalents from DAC countries for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -8818,6 +8830,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:48:06Z",
             "definition": {
               "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
               "identity_version": 2,
@@ -8844,10 +8857,21 @@
             },
             "id": "spec_863cb711c7d7ec1b165898c5d3a02ac7",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:48:07Z",
+              "data_built_at": "2026-12-26T06:48:07Z",
+              "expires_at": "2027-01-25T06:23:07Z",
+              "href": "/v2/datasets/spec_863cb711c7d7ec1b165898c5d3a02ac7/versions/cv_1baff162eb8405d2b0f8959c919884f9",
+              "id": "cv_1baff162eb8405d2b0f8959c919884f9",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_863cb711c7d7ec1b165898c5d3a02ac7/versions"
-            }
+            },
+            "sentence": "Grant equivalents from France for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

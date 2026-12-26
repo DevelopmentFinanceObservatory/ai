@@ -1,0 +1,90 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "key"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:43:49Z",
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/UGA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": "CRSPurposeCode110",
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_206855f155f6d786c68119bdd375bde7",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:43:50Z",
+        "data_built_at": "2026-12-26T06:43:50Z",
+        "expires_at": "2027-01-25T06:18:50Z",
+        "href": "/v2/datasets/spec_206855f155f6d786c68119bdd375bde7/versions/cv_1fc60ddfcb813ce9367d5c94a44720ad",
+        "id": "cv_1fc60ddfcb813ce9367d5c94a44720ad",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_206855f155f6d786c68119bdd375bde7/versions"
+      },
+      "sentence": "Gross disbursements to Uganda for ODA for education",
+      "variables": 94
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_206855f155f6d786c68119bdd375bde7 {\"body\":null}"
+}

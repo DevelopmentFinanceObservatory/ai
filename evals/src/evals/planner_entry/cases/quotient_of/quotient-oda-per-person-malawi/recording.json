@@ -1,17 +1,17 @@
 {
   "answers": [
+    "1697529fe83e1ed7",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "323f25ab281a0aa2",
-    "3e05e451989fabe3",
     "41f4a42766ed094c",
-    "506238843ed2b37c",
-    "b037a2a6f3af5331",
-    "e7ffbc4ea563a6e7",
+    "648b0d325fd3db88",
+    "f6a9df159794dd52",
+    "fa4584350652b9b8",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:08:37+00:00",
+  "recorded_at": "2026-12-26T07:02:30+00:00",
   "schema": 2,
   "searches": [
     {
@@ -449,6 +449,24 @@
           },
           {
             "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_948eb298668d62abf9713195120b4689",
+                  "id": "spec_948eb298668d62abf9713195120b4689"
+                },
+                "label": "Rate of Population Growth",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_106ecb69ca5ec20e7b1a7597d0b052ba",
+                  "id": "spec_106ecb69ca5ec20e7b1a7597d0b052ba"
+                },
+                "label": "Life Expectancy",
+                "reason": "Demographics",
+                "relation": "related"
+              },
               {
                 "active": true,
                 "available": true,
@@ -8798,6 +8816,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:52:52Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -8819,10 +8838,21 @@
             },
             "id": "spec_9e98f1a0480188b0c550082bc71b5a61",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:52:53Z",
+              "data_built_at": "2026-12-26T06:52:53Z",
+              "expires_at": "2027-01-25T06:27:53Z",
+              "href": "/v2/datasets/spec_9e98f1a0480188b0c550082bc71b5a61/versions/cv_e0b68b9ee27fcfe7d95e0597c361eb23",
+              "id": "cv_e0b68b9ee27fcfe7d95e0597c361eb23",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_9e98f1a0480188b0c550082bc71b5a61/versions"
-            }
+            },
+            "sentence": "Total population in Malawi",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -8866,8 +8896,8 @@
   "translation": {
     "answers": [
       "232d50e5d321c46b",
-      "b432b780a087bb68",
-      "b7aacc9f464bdca3"
+      "a3fa55f6fe64fa1b",
+      "b432b780a087bb68"
     ],
     "resolved": {}
   }

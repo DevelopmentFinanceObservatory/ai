@@ -4,16 +4,16 @@
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "3edffecf443b0862",
-    "50503b37a4b2e71c",
     "7845b0b12fa25f31",
     "78b78a052f4488fa",
-    "86c0e49c52ab090c",
-    "d8d41943f809b864",
+    "a19fc59ebab76234",
+    "d897a82076177d8e",
+    "e64e56a8dd905d57",
     "f83771d6adb9fe1d",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:01:00+00:00",
+  "recorded_at": "2026-12-26T06:59:04+00:00",
   "schema": 2,
   "searches": [
     {
@@ -18934,7 +18934,7 @@
         "kind": "code",
         "label": "social infrastructure and services (CRS Purpose)",
         "links": {
-          "children": "/v2/graph/node/members?id=CRSPurposeCode100&relation=child"
+          "children": "/api/graph/node/CRSPurposeCode100/members?relation=children"
         },
         "ref": "CRSPurposeCode100",
         "types": [
@@ -18965,7 +18965,7 @@
         "kind": "code",
         "label": "health (CRS Purpose)",
         "links": {
-          "children": "/v2/graph/node/members?id=CRSPurposeCode120&relation=child"
+          "children": "/api/graph/node/CRSPurposeCode120/members?relation=children"
         },
         "ref": "CRSPurposeCode120",
         "types": [
@@ -19000,7 +19000,7 @@
         "kind": "code",
         "label": "population policy, programme, and reproductive health (CRS Purpose)",
         "links": {
-          "children": "/v2/graph/node/members?id=CRSPurposeCode130&relation=child"
+          "children": "/api/graph/node/CRSPurposeCode130/members?relation=children"
         },
         "ref": "CRSPurposeCode130",
         "types": [

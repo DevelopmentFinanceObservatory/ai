@@ -12,8 +12,8 @@ from testkit.derives.record import CALCULATIONS, CALLS, FORM_CALLS
 
 _PRIVATE = {
     "an address": r"https?://(?!data\.example/|files\.example/|docs\.developmentfinance\.org/"
-    # The page a publisher's citation links.
-    r"|data-explorer\.oecd\.org/)",
+    # The pages the publishers' citations link.
+    r"|data-explorer\.oecd\.org/|datacatalog\.worldbank\.org/)",
     "an identity token": r"eyJ[\w-]+\.|Bearer |authorization",
     "a signed link": r"X-Goog-|Signature=",
     "an account": r"[\w.+-]+@[\w-]+\.[a-z]{2,}",

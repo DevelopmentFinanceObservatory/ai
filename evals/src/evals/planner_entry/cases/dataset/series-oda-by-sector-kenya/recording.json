@@ -3,12 +3,12 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "75c0b840cd029805",
     "e50ea3376450adb1",
+    "fa7351a7bb0f7da6",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:00:14+00:00",
+  "recorded_at": "2026-12-26T07:04:20+00:00",
   "schema": 2,
   "searches": [
     {
@@ -594,6 +594,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:39:52Z",
             "definition": {
               "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -621,10 +622,21 @@
             },
             "id": "spec_aae4062ed5a008d3d95f9ec99d68c7cc",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:39:57Z",
+              "data_built_at": "2026-12-26T06:39:57Z",
+              "expires_at": "2027-01-25T06:14:56Z",
+              "href": "/v2/datasets/spec_aae4062ed5a008d3d95f9ec99d68c7cc/versions/cv_abebe039cea9dc7814d2b3b0e1fdc7b5",
+              "id": "cv_abebe039cea9dc7814d2b3b0e1fdc7b5",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_aae4062ed5a008d3d95f9ec99d68c7cc/versions"
-            }
+            },
+            "sentence": "Gross disbursements to Kenya for ODA",
+            "variables": 632
           },
           "location": null,
           "status": 200

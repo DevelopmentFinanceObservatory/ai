@@ -3,27 +3,27 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "2d320fdead857518",
-    "46041c14003d515f",
     "542b5cbb56371ab0",
+    "5e06e1db1cfacaf3",
     "645f3a9681b3aa1a",
     "6c66a51d4f704a6a",
-    "6e752f35f3a6ad3c",
     "724eb774a6548dee",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "a087de944cb1782c",
+    "92b217809f10a1f1",
     "a1cde77bf14b5fce",
+    "ad277905676a5798",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
+    "d2c2a0ac2fd61e57",
     "e19d69e56b2eae03",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:02:29+00:00",
+  "recorded_at": "2026-12-26T06:59:37+00:00",
   "schema": 2,
   "searches": [
     {
@@ -9276,6 +9276,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:43:35Z",
             "definition": {
               "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -9304,10 +9305,21 @@
             },
             "id": "spec_c5a593c8c3d1536a59f3591e7ae3d62e",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:43:36Z",
+              "data_built_at": "2026-12-26T06:43:36Z",
+              "expires_at": "2027-01-25T06:18:36Z",
+              "href": "/v2/datasets/spec_c5a593c8c3d1536a59f3591e7ae3d62e/versions/cv_e2b284f747ab7caeb1b57de88061514f",
+              "id": "cv_e2b284f747ab7caeb1b57de88061514f",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_c5a593c8c3d1536a59f3591e7ae3d62e/versions"
-            }
+            },
+            "sentence": "External debt service of Kenya",
+            "variables": 1
           },
           "location": null,
           "status": 200

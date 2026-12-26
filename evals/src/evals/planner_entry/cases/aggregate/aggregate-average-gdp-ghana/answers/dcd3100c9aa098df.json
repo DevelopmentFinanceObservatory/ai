@@ -1,0 +1,194 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_bcdc3f29188bd4bf24a960a305202d56",
+                  "id": "spec_bcdc3f29188bd4bf24a960a305202d56"
+                },
+                "label": "Gross domestic product growth rate",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1960,
+              "gaps_known": false,
+              "kind": "exact",
+              "places": 1,
+              "rows": 66,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_d93f1e662808130769d9636d1f04031a",
+              "id": "spec_d93f1e662808130769d9636d1f04031a"
+            },
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "Ghana",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "GDP",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "USDollar",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              },
+              {
+                "kind": "place",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "gross domestic production",
+              "period": "2025",
+              "unit": "USDollar",
+              "value": 114209908310.227
+            },
+            "question": "spec_d93f1e662808130769d9636d1f04031a",
+            "sentence": "Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "GDP"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "USDollar",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "spec_d93f1e662808130769d9636d1f04031a",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
+      "spec_id": "spec_d93f1e662808130769d9636d1f04031a",
+      "status": "definite"
+    },
+    "text": "spec_d93f1e662808130769d9636d1f04031a: Ghana's GDP, 1960 to 2025. Current US dollars \u00b7 World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_cb14765ddbb5ea1b4bed2aaa77194132\"}"
+}

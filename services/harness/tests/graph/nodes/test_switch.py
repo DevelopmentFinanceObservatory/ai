@@ -2365,13 +2365,16 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     )
     adapter = served_planner(scripted, surface=surface.tools, translate=translate)
     search = _SectorSwitchedSearch(block, "sector:120")
-    # Route 5 copies a pinned dataset over the plan's window from the blocks the turn
-    # shows, and the search double answers the switch of the copy's sector.
+    # Route 5 copies a pinned dataset over the plan's window from the blocks and the
+    # definitions the turn holds, and the search double answers the switch of the copy's
+    # sector.
     shown = cast(SessionState, {})
     PIN_SOURCES_SLOT.write(
         shown,
         {
-            spec_id: PinSource(block=held, settled=True)
+            spec_id: PinSource(
+                block=held, definition=state[ORCHESTRATOR_DEFINITIONS_KEY][spec_id], settled=True
+            )
             for spec_id, held in state[ORCHESTRATOR_SPECS_KEY].items()
         },
     )

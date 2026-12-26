@@ -1,14 +1,14 @@
 {
   "answers": [
     "1b41b09bf1c33bf0",
-    "4e751937e9f902f5",
-    "72a0de26752e6510",
-    "95c4466469247495",
-    "ba59a63fa527997c",
+    "2d6e72d575757b27",
+    "963b41c725a7d1ac",
+    "c2fe3df4a33d6ba6",
+    "cb0e64ff9b25717b",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:06:15+00:00",
+  "recorded_at": "2026-12-26T07:02:23+00:00",
   "schema": 2,
   "searches": [
     {
@@ -379,6 +379,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:42:51Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -400,10 +401,21 @@
             },
             "id": "spec_5655333bda1d27b2cb3b924d53091391",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:42:52Z",
+              "data_built_at": "2026-12-26T06:42:52Z",
+              "expires_at": "2027-01-25T06:17:52Z",
+              "href": "/v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/versions/cv_b53dda5fda4add793ff8da50b1700326",
+              "id": "cv_b53dda5fda4add793ff8da50b1700326",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_5655333bda1d27b2cb3b924d53091391/versions"
-            }
+            },
+            "sentence": "Total population in Nigeria",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -431,6 +443,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:49:51Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -452,10 +465,21 @@
             },
             "id": "spec_9a755391ef2247c0b42f0359dec1ea84",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:49:52Z",
+              "data_built_at": "2026-12-26T06:49:52Z",
+              "expires_at": "2027-01-25T06:24:52Z",
+              "href": "/v2/datasets/spec_9a755391ef2247c0b42f0359dec1ea84/versions/cv_77d0588d5e291f5a2ff7731b09988a4f",
+              "id": "cv_77d0588d5e291f5a2ff7731b09988a4f",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_9a755391ef2247c0b42f0359dec1ea84/versions"
-            }
+            },
+            "sentence": "Total population in World",
+            "variables": 1
           },
           "location": null,
           "status": 200

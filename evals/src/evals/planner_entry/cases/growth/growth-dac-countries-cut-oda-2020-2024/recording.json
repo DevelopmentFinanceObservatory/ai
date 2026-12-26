@@ -5,22 +5,22 @@
     "1b41b09bf1c33bf0",
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
-    "334e32e47bbdca33",
     "35ac4713001f0723",
     "43244b826909c4ee",
     "64754655469454aa",
+    "6f42be758db3e574",
     "75abe6b9e928f332",
-    "912b06418c32e14a",
     "aa3ce199b53150c5",
     "af019694dea062d6",
+    "c1e77e8e0df9ca80",
     "c29951792525c424",
-    "cadde80b5a39a29c",
+    "e0e643062bde306d",
     "f2fc73def3ab61c0",
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:02:01+00:00",
+  "recorded_at": "2026-12-26T06:59:34+00:00",
   "schema": 2,
   "searches": [
     {
@@ -9328,6 +9328,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:42:25Z",
             "definition": {
               "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
               "identity_version": 2,
@@ -9358,10 +9359,21 @@
             },
             "id": "spec_e12952a78614dc5dda12ab70d80f2d8d",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:42:27Z",
+              "data_built_at": "2026-12-26T06:42:27Z",
+              "expires_at": "2027-01-25T06:17:27Z",
+              "href": "/v2/datasets/spec_e12952a78614dc5dda12ab70d80f2d8d/versions/cv_70978653ca86e069f302da01ecbe7105",
+              "id": "cv_70978653ca86e069f302da01ecbe7105",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_e12952a78614dc5dda12ab70d80f2d8d/versions"
-            }
+            },
+            "sentence": "Grant equivalents for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

@@ -4,11 +4,11 @@
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
     "5cfa93102bb501ae",
-    "8e7a0bc6ee81283a",
+    "f293005efeada3e7",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:04:45+00:00",
+  "recorded_at": "2026-12-26T07:01:03+00:00",
   "schema": 2,
   "searches": [
     {
@@ -472,6 +472,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:47:28Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -510,10 +511,21 @@
             },
             "id": "spec_009824ab898595856241b0ccaf9996e3",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:47:29Z",
+              "data_built_at": "2026-12-26T06:47:29Z",
+              "expires_at": "2027-01-25T06:22:29Z",
+              "href": "/v2/datasets/spec_009824ab898595856241b0ccaf9996e3/versions/cv_57ea7c42dc5c075863f320a3280264fd",
+              "id": "cv_57ea7c42dc5c075863f320a3280264fd",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_009824ab898595856241b0ccaf9996e3/versions"
-            }
+            },
+            "sentence": "Net disbursements to Ethiopia for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

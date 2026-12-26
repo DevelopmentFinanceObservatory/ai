@@ -1,14 +1,14 @@
 {
   "answers": [
+    "052103836dc8ef0a",
     "1b41b09bf1c33bf0",
     "671e5e10062c0804",
-    "c8eb108a65066b02",
+    "be62995e4ebdb2fd",
     "ece1592d74929101",
-    "fb94499e8fe5660f",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:02:10+00:00",
+  "recorded_at": "2026-12-26T06:59:25+00:00",
   "schema": 2,
   "searches": [
     {
@@ -217,6 +217,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:42:44Z",
             "definition": {
               "family": "@EconomicActivity|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -242,10 +243,21 @@
             },
             "id": "spec_3f0fa86833ac596f353a76baf6fb4303",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:42:45Z",
+              "data_built_at": "2026-12-26T06:42:45Z",
+              "expires_at": "2027-01-25T06:17:45Z",
+              "href": "/v2/datasets/spec_3f0fa86833ac596f353a76baf6fb4303/versions/cv_0d1cc0ee7116835462d01fb86fba70cb",
+              "id": "cv_0d1cc0ee7116835462d01fb86fba70cb",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_3f0fa86833ac596f353a76baf6fb4303/versions"
-            }
+            },
+            "sentence": "GDP in Kenya",
+            "variables": 1
           },
           "location": null,
           "status": 200

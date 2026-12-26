@@ -1,15 +1,15 @@
 {
   "answers": [
+    "196b3a80338af19e",
     "1b41b09bf1c33bf0",
-    "25fb0b708d993c53",
     "2a2b9387d8078e6f",
+    "41e355b334fb38dc",
     "41f4a42766ed094c",
-    "4399488f4aceb2f9",
-    "ecf738c6662f6765",
+    "72a369a918ff6c29",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:08:01+00:00",
+  "recorded_at": "2026-12-26T07:02:19+00:00",
   "schema": 2,
   "searches": [
     {
@@ -658,6 +658,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:48:53Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -691,10 +692,21 @@
             },
             "id": "spec_1b23846f59f79eafbcafd77097ca082f",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:48:54Z",
+              "data_built_at": "2026-12-26T06:48:54Z",
+              "expires_at": "2027-01-25T06:23:54Z",
+              "href": "/v2/datasets/spec_1b23846f59f79eafbcafd77097ca082f/versions/cv_a69bfbd86a6eb89039e7bfc41aa6bdd7",
+              "id": "cv_a69bfbd86a6eb89039e7bfc41aa6bdd7",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_1b23846f59f79eafbcafd77097ca082f/versions"
-            }
+            },
+            "sentence": "Net disbursements from official donors (DAC) to Ethiopia for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -8845,6 +8857,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:52:17Z",
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -8866,10 +8879,21 @@
             },
             "id": "spec_743a6611fa8897971a3fddba1c390d6a",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:52:18Z",
+              "data_built_at": "2026-12-26T06:52:18Z",
+              "expires_at": "2027-01-25T06:27:18Z",
+              "href": "/v2/datasets/spec_743a6611fa8897971a3fddba1c390d6a/versions/cv_17c95862dd7136b8525b02fa897e70a8",
+              "id": "cv_17c95862dd7136b8525b02fa897e70a8",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_743a6611fa8897971a3fddba1c390d6a/versions"
-            }
+            },
+            "sentence": "Total population in Ethiopia",
+            "variables": 1
           },
           "location": null,
           "status": 200

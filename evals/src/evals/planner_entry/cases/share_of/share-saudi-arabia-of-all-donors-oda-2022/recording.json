@@ -1,26 +1,26 @@
 {
   "answers": [
     "05d24e6ddcd48a83",
+    "12f0af09df6148d8",
     "16a1cc6f4a180975",
     "1b41b09bf1c33bf0",
     "1c16fb959a65b54d",
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
     "35ac4713001f0723",
-    "3a8f01d18f69a023",
+    "3c829884f33a208e",
     "43244b826909c4ee",
     "490c745471f6fac9",
-    "5324d2479f98aace",
+    "6006161b159476cb",
     "64754655469454aa",
     "75abe6b9e928f332",
     "83e5a1e82995c663",
-    "a4f74d587630cf7a",
     "e74720121ee3e34b",
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:06:28+00:00",
+  "recorded_at": "2026-12-26T07:01:35+00:00",
   "schema": 2,
   "searches": [
     {
@@ -416,6 +416,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:49:58Z",
             "definition": {
               "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
               "identity_version": 2,
@@ -444,10 +445,21 @@
             },
             "id": "spec_d7a6e66d5e7dd32834d13314c43a23de",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:49:58Z",
+              "data_built_at": "2026-12-26T06:49:58Z",
+              "expires_at": "2027-01-25T06:24:58Z",
+              "href": "/v2/datasets/spec_d7a6e66d5e7dd32834d13314c43a23de/versions/cv_c0af1fd61ebdb05c02902157c3dc2e85",
+              "id": "cv_c0af1fd61ebdb05c02902157c3dc2e85",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_d7a6e66d5e7dd32834d13314c43a23de/versions"
-            }
+            },
+            "sentence": "Grant equivalents for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200
@@ -8743,6 +8755,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:49:58Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/OECDDAC1"
@@ -8771,10 +8784,21 @@
             },
             "id": "spec_1c99f0124604f2728f1e0c9141200a02",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:49:59Z",
+              "data_built_at": "2026-12-26T06:49:59Z",
+              "expires_at": "2027-01-25T06:24:59Z",
+              "href": "/v2/datasets/spec_1c99f0124604f2728f1e0c9141200a02/versions/cv_f7adb1526bdd44a34098d332766f8362",
+              "id": "cv_f7adb1526bdd44a34098d332766f8362",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_1c99f0124604f2728f1e0c9141200a02/versions"
-            }
+            },
+            "sentence": "Grant equivalents for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

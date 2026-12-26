@@ -1,0 +1,67 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:42:19Z",
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/ZMB"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialPosition",
+          "slots": {
+            "financialPositionType": "AmountOutstanding"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2012,
+          "kind": "range",
+          "to": 2020
+        }
+      },
+      "id": "spec_8226c5c071452da39ed202880983c0a3",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:42:20Z",
+        "data_built_at": "2026-12-26T06:42:20Z",
+        "expires_at": "2027-01-25T06:17:20Z",
+        "href": "/v2/datasets/spec_8226c5c071452da39ed202880983c0a3/versions/cv_59e61d50cfcc9deca859ea7aec2f09bd",
+        "id": "cv_59e61d50cfcc9deca859ea7aec2f09bd",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_8226c5c071452da39ed202880983c0a3/versions"
+      },
+      "sentence": "Outstanding external debt of Zambia",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_8226c5c071452da39ed202880983c0a3 {\"body\":null}"
+}

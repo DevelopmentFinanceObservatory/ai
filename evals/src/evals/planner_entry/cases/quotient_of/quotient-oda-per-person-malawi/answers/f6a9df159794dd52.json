@@ -1,0 +1,197 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_d32fdb077aae03c7b6cf11b149e3bda2",
+                  "id": "spec_d32fdb077aae03c7b6cf11b149e3bda2"
+                },
+                "label": "Rate of Population Growth",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_dab415b9cfd6c8d83f430f3b71755184",
+                  "id": "spec_dab415b9cfd6c8d83f430f3b71755184"
+                },
+                "label": "Life Expectancy",
+                "reason": "Demographics",
+                "relation": "related"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_eb6e65c6c3ad634d996ccd6689a8be36",
+                  "set": {
+                    "facets": {
+                      "provenance": "dc/base/Subnational_Demographics_Stats"
+                    }
+                  }
+                },
+                "label": "World Bank Subnational Population",
+                "node": "dc/base/Subnational_Demographics_Stats",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1960,
+              "gaps_known": false,
+              "kind": "exact",
+              "places": 1,
+              "rows": 66,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_eb6e65c6c3ad634d996ccd6689a8be36",
+              "id": "spec_eb6e65c6c3ad634d996ccd6689a8be36"
+            },
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "Malawi",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "total population",
+                "node": "count",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              },
+              {
+                "kind": "place",
+                "label": "Malawi",
+                "node": "country/MWI",
+                "origin": "asked"
+              }
+            ],
+            "preview": {
+              "label": "Total population",
+              "period": "2025",
+              "value": 22216120.0
+            },
+            "question": "spec_eb6e65c6c3ad634d996ccd6689a8be36",
+            "sentence": "Malawi's total population, 1960 to 2025. World Development Indicators.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Malawi"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "count",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "total population"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "spec_eb6e65c6c3ad634d996ccd6689a8be36",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Malawi's total population, 1960 to 2025. World Development Indicators.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Malawi's total population, 1960 to 2025. World Development Indicators.",
+      "spec_id": "spec_eb6e65c6c3ad634d996ccd6689a8be36",
+      "status": "definite"
+    },
+    "text": "spec_eb6e65c6c3ad634d996ccd6689a8be36: Malawi's total population, 1960 to 2025. World Development Indicators."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_9e98f1a0480188b0c550082bc71b5a61\"}"
+}

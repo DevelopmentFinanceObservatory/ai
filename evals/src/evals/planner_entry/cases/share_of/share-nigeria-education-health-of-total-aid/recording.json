@@ -1,26 +1,26 @@
 {
   "answers": [
-    "03e9f9520364e30f",
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "21dd6a7ac7e5e081",
     "2776196534987d3a",
     "2a2b9387d8078e6f",
     "2ad4d4574e6336e6",
     "41f4a42766ed094c",
-    "5eb8df98c297b2a0",
-    "9dcac206f665a793",
-    "a12235d226c96ae6",
+    "6089af7bddd27329",
+    "a621abd2fb1787df",
     "af7f11141efb7ab3",
+    "b85f8be251675fac",
     "b895062ddd81c099",
     "bb5d800e7ce7e015",
     "cb347a30bce3c3c8",
-    "f54f6af1d18f0dcc",
+    "e11e63ace4c44a52",
+    "e35b20957d0342ba",
+    "f5a8fe43b0a3a710",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:05:56+00:00",
+  "recorded_at": "2026-12-26T07:02:24+00:00",
   "schema": 2,
   "searches": [
     {
@@ -47118,6 +47118,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:49:34Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -47152,10 +47153,21 @@
             },
             "id": "spec_ae3548de4eace053fd1ae8add559f84a",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:49:35Z",
+              "data_built_at": "2026-12-26T06:49:35Z",
+              "expires_at": "2027-01-25T06:24:34Z",
+              "href": "/v2/datasets/spec_ae3548de4eace053fd1ae8add559f84a/versions/cv_0456d9fe3e69e449cdc5049b1a516643",
+              "id": "cv_0456d9fe3e69e449cdc5049b1a516643",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_ae3548de4eace053fd1ae8add559f84a/versions"
-            }
+            },
+            "sentence": "Net disbursements to Nigeria for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

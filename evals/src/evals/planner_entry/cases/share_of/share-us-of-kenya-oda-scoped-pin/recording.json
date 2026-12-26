@@ -5,16 +5,16 @@
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
     "5f58c23ec80102a8",
+    "665e12e3485e060c",
     "83aa2aa258adfce9",
-    "a8402fb04db57950",
-    "b3fc78685f77116e",
     "c90b558609281625",
-    "d725aebf9232e037",
+    "f63087b455a164d2",
+    "fa37a7ed103399db",
     "fa95da4de7acbcad",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:58090",
-  "recorded_at": "2026-12-26T05:07:20+00:00",
+  "recorded_at": "2026-12-26T07:02:48+00:00",
   "schema": 2,
   "searches": [
     {
@@ -470,6 +470,7 @@
               "spans": false,
               "values": "figures"
             },
+            "checked_at": "2026-12-26T06:51:12Z",
             "definition": {
               "facets": {
                 "provenance": "provenance/ONEDAC2aBilateral"
@@ -503,10 +504,21 @@
             },
             "id": "spec_a34906988acc994ea6ef4c29a8c3c36c",
             "kind": "base",
-            "latest_version": null,
+            "latest_version": {
+              "built_at": "2026-12-26T06:51:13Z",
+              "data_built_at": "2026-12-26T06:51:13Z",
+              "expires_at": "2027-01-25T06:26:13Z",
+              "href": "/v2/datasets/spec_a34906988acc994ea6ef4c29a8c3c36c/versions/cv_a515f43e6e9ea56907cd96e375755f1a",
+              "id": "cv_a515f43e6e9ea56907cd96e375755f1a",
+              "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+              "retention": "temporary",
+              "stale": false
+            },
             "links": {
               "versions": "/v2/datasets/spec_a34906988acc994ea6ef4c29a8c3c36c/versions"
-            }
+            },
+            "sentence": "Net disbursements from United States of America to Kenya for official development assistance",
+            "variables": 1
           },
           "location": null,
           "status": 200

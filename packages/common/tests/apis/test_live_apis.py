@@ -391,7 +391,8 @@ async def test_an_unknown_base_dataset_is_no_absent_route_group(code: str) -> No
 
 def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str, Any]:
     """A route 7 page of `items`, each of `kind`, held to the contract's `OptionPage`."""
-    page = {"items": [{"kind": kind, **item} for item in items], "partial": False, **members}
+    held = [{"kind": kind, "edits": [], **item} for item in items]
+    page = {"items": held, "partial": False, **members}
     v2_contract.check_body("OptionPage", page)
     return page
 
@@ -456,7 +457,7 @@ async def test_amount_options_whose_withdrawals_were_not_checked_are_not_read(
 @pytest.mark.parametrize("partial", [True, False])
 async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial: bool) -> None:
     """A role's page under `withdrawal_check_failed` names every place."""
-    kenya = {"id": "country/KEN", "label": "Kenya"}
+    kenya = {"id": "country/KEN", "label": "Kenya", "edits": []}
     warning = {"code": WITHDRAWAL_CHECK_FAILED, "severity": "warn"}
     calls = Calls(ok(_option_page("entity", kenya, partial=partial, warnings=[warning])))
 

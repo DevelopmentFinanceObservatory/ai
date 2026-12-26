@@ -1,0 +1,62 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "place",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": true,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:53:50Z",
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2022,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_4271baa2b1ef6290fa05ac6d8ada9c6b",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:53:55Z",
+        "data_built_at": "2026-12-26T06:53:55Z",
+        "expires_at": "2027-01-25T06:28:54Z",
+        "href": "/v2/datasets/spec_4271baa2b1ef6290fa05ac6d8ada9c6b/versions/cv_7b725e8db91e7039b9d14ed83d4afc93",
+        "id": "cv_7b725e8db91e7039b9d14ed83d4afc93",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_4271baa2b1ef6290fa05ac6d8ada9c6b/versions"
+      },
+      "sentence": "GDP",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_4271baa2b1ef6290fa05ac6d8ada9c6b {\"body\":null}"
+}
