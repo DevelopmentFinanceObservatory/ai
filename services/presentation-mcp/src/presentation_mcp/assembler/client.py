@@ -155,8 +155,10 @@ def _render_fix(exc: PlatformError) -> str | None:
     return "; ".join(parts)
 
 
-def _create_frame_ref_refusal(frame_ref: object, *, content_keyed: bool) -> Refusal | None:
-    """The refusal of a create's `frame_ref` that names no frame it can send, else `None`.
+def _checked_create_frame_ref(
+    frame_ref: object, *, content_keyed: bool, v2_enabled: bool
+) -> tuple[str, str | None] | Refusal | None:
+    """Check a create's frame reference and return the pair used for v2 routing when enabled.
 
     A create's intent is complete. The platform resolves a `spec_` id with no
     content_version to its newest version and stores that pair, so only another id
@@ -170,6 +172,8 @@ def _create_frame_ref_refusal(frame_ref: object, *, content_keyed: bool) -> Refu
         return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
     if isinstance(spec_id, str) and content_version is None and not resolves_alone(spec_id):
         return frame_ref_incomplete(spec_id)
+    if v2_enabled and isinstance(frame_ref, Mapping):
+        return frame_ref_or_refusal(frame_ref)
     return None
 
 
@@ -327,23 +331,27 @@ class PlatformAssembler:
     async def _create_catalogue(
         self, intent: Mapping[str, Any], *, caller: Caller, rebuild: bool, content_keyed: bool
     ) -> WriteReply | Refusal:
-        frame_ref = intent.get("frame_ref")
-        if (
-            refusal := _create_frame_ref_refusal(frame_ref, content_keyed=content_keyed)
-        ) is not None:
-            return refusal
-        checked = None
-        if self._v2_components_enabled and isinstance(frame_ref, Mapping):
-            checked = frame_ref_or_refusal(frame_ref)
-            if isinstance(checked, Refusal):
-                return checked
+        checked = _checked_create_frame_ref(
+            intent.get("frame_ref"),
+            content_keyed=content_keyed,
+            v2_enabled=self._v2_components_enabled,
+        )
+        if isinstance(checked, Refusal):
+            return checked
         presentable = await self._presentable(intent)
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
-        if not self._v2_components_enabled or (
+        legacy = not self._v2_components_enabled or (
             checked is not None and _legacy_frame(*checked, sent)
-        ):
+        )
+        latest = None
+        if not legacy and checked is not None and checked[1] is None:
+            latest = await self._v2.resolve_bare_frame(checked[0])
+            if isinstance(latest, Refusal):
+                return latest
+            legacy = latest is None
+        if legacy:
             return await self._legacy.create_component(
                 body,
                 intent=intent,
@@ -360,6 +368,8 @@ class PlatformAssembler:
                 detail="This component intent cannot be created through the v2 route.",
                 pointer="/intent",
             )
+        if latest is not None:
+            native["source"] = {"dataset": latest[0], "version": latest[1]}
         return await self._v2.create_chart(native, caller=caller, rebuild=rebuild)
 
     async def revise_component(
@@ -426,14 +436,17 @@ class PlatformAssembler:
                 if isinstance(sent, Refusal):
                     return sent
             if not _legacy_frame(spec_id, content_version, sent):
-                dataset, version = sent.pair if sent is not None else (spec_id, None)
-                return await self._v2.read_frame_view(
-                    dataset,
-                    version,
-                    dimension=dimension,
-                    query=query,
-                    rebuild_lost_frames=rebuild_lost_frames,
-                )
+                pair = sent.pair if sent is not None else await self._v2.resolve_bare_frame(spec_id)
+                if isinstance(pair, Refusal):
+                    return pair
+                if pair is not None:
+                    return await self._v2.read_frame_view(
+                        *pair,
+                        dimension=dimension,
+                        query=query,
+                        rebuild_lost_frames=rebuild_lost_frames,
+                        remember_bare=sent is None,
+                    )
         return await self._legacy.read_frame_view(
             spec_id,
             content_version,
@@ -710,7 +723,7 @@ class PlatformAssembler:
                 create and revise send their principal here
                 (`_card_write_headers`), and `revise_component` sends
                 `WRITE_TOKEN_HEADER`.
-            redirect: Return a 308 as it came, for `_version_drawing` to follow or refuse.
+            redirect: Return a 308 as it came, for the caller to validate.
 
         A path under `/internal/` is a first-party read, and this is the one place that
         proves it: the call carries `LIVE_REFRESH_PRINCIPAL` in `PRINCIPAL_HEADER`, with

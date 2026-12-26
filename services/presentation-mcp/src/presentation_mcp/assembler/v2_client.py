@@ -18,6 +18,7 @@ from common.apis.components import (
     VERSION_ID,
     drawing_redirect,
 )
+from common.apis.identity_view import is_version_2
 from common.apis.parsers import dataset_ref_id, retry_after_s
 from common.materialisation.rendering import record_bare_read
 from common.mcp.refusal import RetryMode
@@ -179,8 +180,6 @@ class V2PresentationClient:
         naming both versions when they differ."""
         source = native.get("source")
         try:
-            if source is not None and "version" not in source:
-                source["version"] = await self._latest_version(source["dataset"])
             return await self._create_native(native, caller=caller)
         except PlatformError as exc:
             if not (rebuild and source is not None and version_expired(exc)):
@@ -521,52 +520,122 @@ class V2PresentationClient:
             component_id=component_id
         )
 
-    async def _latest_version(self, dataset: str) -> str:
+    async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal | None:
+        """The version of a bare Spec, or `None` for a registered legacy dataset."""
+        try:
+            return await self._latest_frame(dataset, allow_legacy=True)
+        except PlatformError as exc:
+            return self._platform._refusal(exc)
+
+    async def _latest_frame(
+        self, dataset: str, *, allow_legacy: bool = False
+    ) -> tuple[str, str] | None:
         path = _DATASET_ROUTE.format(dataset_id=dataset)
-        definition = response_object(
-            await self._platform.request("GET", path, route=_DATASET_ROUTE)
-        )
-        latest = definition.get("latest_version")
-        version = latest.get("id") if isinstance(latest, dict) else None
-        if version is None:
+        answer = await self._platform.request("GET", path, route=_DATASET_ROUTE, redirect=True)
+        moved = answer.status_code == httpx2.codes.PERMANENT_REDIRECT
+        if moved:
+            dataset = self._redirected_dataset(answer, dataset)
+            path = _DATASET_ROUTE.format(dataset_id=dataset)
+            answer = await self._platform.request("GET", path, route=_DATASET_ROUTE, redirect=True)
+        if answer.status_code != httpx2.codes.OK:
+            raise invalid_response()
+        document = response_object(answer)
+        links = document.get("links")
+        definition = document.get("definition")
+        if (
+            document.get("id") != dataset
+            or document.get("kind") not in ("base", "derived")
+            or not isinstance(links, dict)
+            or links.get("versions") != _VERSIONS_ROUTE.format(dataset_id=dataset)
+            or "latest_version" not in document
+            or (
+                "definition" in document
+                and (not isinstance(definition, dict) or not is_version_2(definition))
+            )
+        ):
+            raise invalid_response()
+        latest = document["latest_version"]
+        if (
+            latest is None
+            and allow_legacy
+            and not moved
+            and document["kind"] == "base"
+            and {
+                "definition",
+                "checked_at",
+                "expires_at",
+                "sentence",
+                "variables",
+                "whole",
+            }.isdisjoint(document)
+        ):
+            return None
+        if latest is None:
             raise PlatformError(
                 status=404,
                 code="not_found",
                 retryable=False,
                 detail="This dataset has no stored version.",
             )
-        if not isinstance(version, str) or not VERSION_ID.fullmatch(version):
+        version = latest.get("id") if isinstance(latest, dict) else None
+        if (
+            not isinstance(latest, dict)
+            or not isinstance(version, str)
+            or not VERSION_ID.fullmatch(version)
+            or not isinstance(latest.get("built_at"), str)
+            or not isinstance(latest.get("retention"), str)
+            or latest.get("href") != _VERSION_ROUTE.format(dataset_id=dataset, version_id=version)
+        ):
             raise invalid_response()
-        return version
+        return dataset, version
+
+    def _redirected_dataset(self, answer: httpx2.Response, dataset: str) -> str:
+        """Accept one route 6 move to a canonical Spec on the same origin."""
+        location = answer.headers.get("location")
+        if not location:
+            raise invalid_response()
+        origin = self._platform._client.base_url
+        try:
+            target = origin.join(location)
+        except (httpx2.InvalidURL, ValueError):
+            raise invalid_response() from None
+        canonical = target.path.rsplit("/", 1)[-1]
+        if (
+            (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
+            or target.userinfo
+            or target.query
+            or target.fragment
+            or canonical == dataset
+            or not DATASET_ID.fullmatch(canonical)
+            or target.path != _DATASET_ROUTE.format(dataset_id=canonical)
+        ):
+            raise invalid_response()
+        return canonical
 
     async def read_frame_view(
         self,
         dataset: str,
-        version: str | None,
+        version: str,
         *,
         dimension: str | None,
         query: str | None,
         rebuild_lost_frames: bool,
+        remember_bare: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        if not DATASET_ID.fullmatch(dataset) or (
-            version is not None and not VERSION_ID.fullmatch(version)
-        ):
+        if not DATASET_ID.fullmatch(dataset) or not VERSION_ID.fullmatch(version):
             return _incompatible_frame()
-        is_bare = version is None
         params: dict[str, str] = {}
         if dimension is not None:
             params["dimension"] = dimension
         if query is not None:
             params["q"] = query
         try:
-            if version is None:
-                version = await self._latest_version(dataset)
             presentation = await self._version_view(dataset, version, params=params)
         except PlatformError as exc:
-            if rebuild_lost_frames and version is not None and version_expired(exc):
+            if rebuild_lost_frames and version_expired(exc):
                 return await self._rebuilt_version_view(dataset, version, exc, params=params)
             return self._platform._refusal(exc)
-        if is_bare:
+        if remember_bare:
             await record_bare_read(dataset, version, logger=logger)
         return presentation
 
@@ -640,7 +709,9 @@ class V2PresentationClient:
                 pointer="/frame_ref",
             )
         try:
-            return await self._read_version(dataset, version or await self._latest_version(dataset))
+            pair = (dataset, version) if version is not None else await self._latest_frame(dataset)
+            assert pair is not None
+            return await self._read_version(*pair)
         except PlatformError as exc:
             return self._platform._refusal(exc)
 

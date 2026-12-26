@@ -450,6 +450,113 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
     return redirect
 
 
+@pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
+async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bool) -> None:
+    asked = f"/v2/datasets/{_DATASET}"
+    legacy = _COMPONENTS_ROUTE if create else f"/api/presentation/frames/{_DATASET}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == asked:
+            return httpx2.Response(200, json=dataset(_DATASET))
+        assert request.url.path == legacy
+        if create:
+            return httpx2.Response(201, json={"component_id": "cmp_old", "revision": 1})
+        return httpx2.Response(200, json={"dimensions": []})
+
+    async with _client(reply) as client:
+        bare = {"spec_id": _DATASET}
+        if create:
+            written = await client.create_component(
+                intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
+            )
+            assert isinstance(written, WriteReply)
+            assert written.component_id == "cmp_old"
+        else:
+            assert await client.get_frame_view(frame_ref=bare) == {"dimensions": []}
+
+    assert paths == [asked, legacy]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (
+            dataset(
+                _DATASET, definition={"identity_version": 2, "shape": {"variable": "dcid:ODA"}}
+            ),
+            "not_found",
+        ),
+        (dataset("spec_" + "f" * 32), "response_invalid"),
+        ({"id": _DATASET, "kind": "base", "latest_version": None}, "response_invalid"),
+        ({**dataset(_DATASET), "latest_version": {}}, "response_invalid"),
+    ],
+    ids=["v2-without-head", "wrong-dataset", "missing-links", "invalid-head"],
+)
+async def test_a_bare_spec_needs_valid_legacy_metadata_to_read_v1(
+    body: dict[str, Any], error: str
+) -> None:
+    def reply(_: httpx2.Request) -> httpx2.Response:
+        return off_contract(httpx2.Response(200, json=body), reason="exercise route 6 validation")
+
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client:
+            refused = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == error
+    assert paths == [f"/v2/datasets/{_DATASET}"]
+
+
+async def test_an_unknown_bare_spec_refuses_without_trying_v1() -> None:
+    with only_v2_apis_requests() as paths:
+        async with _client(lambda _: problem_response("dataset_unknown")) as client:
+            refused = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == "dataset_unknown"
+    assert paths == [f"/v2/datasets/{_DATASET}"]
+
+
+@pytest.mark.parametrize("has_version", [True, False])
+async def test_a_bare_spec_redirect_reads_the_canonical_dataset_only_in_v2(
+    has_version: bool,
+) -> None:
+    discovery = f"/v2/datasets/{_DATASET}"
+    canonical = "spec_" + "f" * 32
+    target = f"/v2/datasets/{canonical}"
+    drawing = f"/internal/presentation/datasets/{canonical}/versions/{_VERSION}/drawing"
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == discovery:
+            return _redirect(request, target)
+        if request.url.path == target:
+            latest = {
+                **_stored_dataset()["latest_version"],
+                "href": f"{target}/versions/{_VERSION}",
+            }
+            return httpx2.Response(
+                200, json=dataset(canonical, latest_version=latest if has_version else None)
+            )
+        assert has_version and request.url.path == drawing
+        return httpx2.Response(
+            200, json={**version_facts(canonical, _VERSION), "presentation": {"dimensions": []}}
+        )
+
+    with only_v2_apis_requests() as paths:
+        async with _client(reply) as client:
+            view = await client.get_frame_view(frame_ref={"spec_id": _DATASET})
+
+    if has_version:
+        assert view == {"dimensions": []}
+        assert paths == [discovery, target, drawing]
+    else:
+        assert isinstance(view, Refusal)
+        assert view.error == "not_found"
+        assert paths == [discovery, target]
+
+
 @pytest.mark.parametrize(
     ("code", "retry"),
     [
