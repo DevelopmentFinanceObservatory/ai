@@ -97,8 +97,9 @@ async def frame_mint_record(
     `/v2` frame, and every record is written through `rendering.write_mint_record`,
     which asks `version_of` of the record's dataset pair and writes none for a `/v2`
     version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
-    Without one, `version_of` tells a `/v2` version's pair, which no version 1 route
-    reads, before dfo-apis' renderings route is asked:
+    Without one, the version lookup identifies any `/v2` version the pair names.
+    Under v2, only an exact stored v1 rendering trace permits the legacy renderings
+    lookup. With the rollout off, a miss can also reach the renderings route:
 
     - the `MintRecord` the store keeps, or the one dfo-apis names
       (`record_lookup.named_record`);
@@ -127,10 +128,13 @@ async def frame_mint_record(
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
-    named = await named_record(ref, logger=logger)
-    if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
-        return version
-    return named
+    legacy_trace = isinstance(version, FrameNotNamed) and version.legacy
+    if not v2_enabled or legacy_trace:
+        named = await named_record(ref, logger=logger)
+        if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
+            named = version
+        return named
+    return FrameNotNamed()
 
 
 async def version_of(
@@ -156,6 +160,14 @@ async def _frame_version(
     if isinstance(trace, StoreUnread):
         return trace
     if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
+        if v2_enabled and (trace.spec_id, trace.content_version) != (
+            ref.spec_id,
+            ref.content_version,
+        ):
+            logger.error(
+                "Stored trace names a different frame from %s/%s", ref.spec_id, ref.content_version
+            )
+            return VersionUnverified()
         if trace.v2_version:
             pair = _dataset_pair(trace, spec_id=ref.spec_id)
             return VersionUnverified() if pair is None and v2_enabled else pair

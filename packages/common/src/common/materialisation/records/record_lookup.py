@@ -375,18 +375,17 @@ def _version_refused(
     ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger, v2_enabled: bool
 ) -> FrameRef | NameUnread | VersionUnverified | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
-    if v2_enabled:
-        if exc.status == 308 or (exc.status, exc.code) in {
-            (404, "version_unknown"),
-            (410, "dataset_not_carried_over"),
-        }:
-            return None
-        if exc.status == 410 and exc.code in {
+    if (
+        v2_enabled
+        and exc.status == 410
+        and exc.code
+        in {
             "version_expired",
             "version_withdrawn",
             "version_replaced",
-        }:
-            return ref
+        }
+    ):
+        return ref
     if (
         isinstance(exc, LiveApisTransportError)
         or exc.retryable

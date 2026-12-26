@@ -521,8 +521,10 @@ async def test_a_bare_spec_without_a_valid_head_refuses_in_v2(
 
 
 @pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
+@pytest.mark.parametrize("code", ["mismatched", "version_unknown"])
 async def test_an_unverified_version_response_never_reaches_a_chart_door(
     create: bool,
+    code: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", frame_verdict)
@@ -532,6 +534,8 @@ async def test_an_unverified_version_response_never_reaches_a_chart_door(
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == asked
+        if code == "version_unknown":
+            return problem_response(code)
         return httpx2.Response(200, json=version_facts(_DATASET, _KEPT))
 
     def unexpected(request: httpx2.Request) -> httpx2.Response:

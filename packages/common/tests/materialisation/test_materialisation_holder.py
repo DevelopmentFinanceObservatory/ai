@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 import httpx2
 import pytest
@@ -151,14 +152,14 @@ _RECORD = MintRecord(
         ),
         pytest.param(
             problem_response("version_unknown"),
-            FrameNotNamed(),
-            [_V2_VERSION, _RENDERINGS],
+            RecordUndecodable(reason="version_unverified"),
+            [_V2_VERSION],
             id="no-v2-version",
         ),
         pytest.param(
             problem_response("dataset_not_carried_over"),
-            FrameNotNamed(),
-            [_V2_VERSION, _RENDERINGS],
+            RecordUndecodable(reason="version_unverified"),
+            [_V2_VERSION],
             id="uncarried-legacy-pair",
         ),
         pytest.param(
@@ -178,9 +179,9 @@ _RECORD = MintRecord(
         ),
         pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
-            FrameNotNamed(),
-            [_V2_VERSION, _RENDERINGS],
-            id="pinned-v1-pair",
+            RecordUndecodable(reason="version_unverified"),
+            [_V2_VERSION],
+            id="unchecked-redirect",
         ),
         pytest.param(
             problem_response("service_unavailable"),
@@ -193,8 +194,7 @@ _RECORD = MintRecord(
 async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
     version: httpx2.Response, expected: object, paths: list[str]
 ) -> None:
-    """A `spec_` pair the store holds nothing for is read on the `/v2` version route
-    before the version 1 renderings route, which a `/v2` version's pair never reaches."""
+    """With no stored proof of a v1 frame, the lookup never asks a version 1 route."""
     asked: list[str] = []
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
@@ -267,6 +267,7 @@ def _naming_own_pair(request: httpx2.Request) -> httpx2.Response:
     )
 
 
+@pytest.mark.parametrize("v2_enabled", [False, True], ids=["rollback", "native"])
 @pytest.mark.parametrize(
     ("trace", "recorded", "lookup", "expected", "paths"),
     [
@@ -312,6 +313,7 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
     lookup: Callable[[httpx2.Request], httpx2.Response],
     expected: object,
     paths: list[str],
+    v2_enabled: bool,
 ) -> None:
     """A stored mint record names a v1 pair and decides, whether or not the frame is
     held, with dfo-apis unreachable and asked nothing. Without one, a current-format
@@ -341,12 +343,30 @@ async def test_a_current_trace_says_whether_its_frame_is_a_v2_version_without_df
         )
     )
     try:
-        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+        read = await frame_mint_record(
+            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=v2_enabled
+        )
     finally:
         await reset_record_lookup()
         set_store(None)
 
     assert (read, asked) == (expected, paths)
+
+
+async def test_a_v1_trace_naming_another_frame_cannot_select_legacy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryMaterialisationStore()
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace:
+        return replace(_held_trace(), content_version=_VERSION_CV)
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    monkeypatch.setattr("common.materialisation.stores.holder.get_store", lambda: store)
+    read = await frame_mint_record(
+        _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
+    )
+    assert read == RecordUndecodable(reason="version_unverified")
 
 
 _RENDERED_CV = "cv_" + "4" * 32
