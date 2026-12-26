@@ -1,4 +1,4 @@
-"""The tools `server` registers: the nine verbs, `resolve_anchor` and `latest_year`,
+"""The tools `server` registers: the nine verbs, `resolve_anchor` and `calculate`,
 computed by dfo-apis.
 
 Each verb tool takes the arguments, signature and docstring of its signature
@@ -33,8 +33,8 @@ root frames over the populations, then stores the anchor record and returns its
 `anchor_key`. Its argument checks that read no frame run here first
 (`analysis_mcp.tools.resolve_anchor.too_many`, `analysis_mcp.tools.resolve_anchor.unmatched`).
 
-`latest_year` computes several verbs over `/v2` frames as one derived dataset
-(`analysis_mcp.runner.pipeline.run_latest_year`) and returns the year they count from.
+`calculate` computes several verbs over `/v2` frames as one derived dataset
+(`analysis_mcp.runner.pipeline.run_calculation`) and answers as the last of them does.
 """
 
 from __future__ import annotations
@@ -82,16 +82,16 @@ from analysis_mcp.opspec.types import Verb
 from analysis_mcp.runner.client import Pair, Pin, find_anchor, node_pin
 from analysis_mcp.runner.pipeline import (
     build_op_spec_or_refusal,
-    run_latest_year,
+    run_calculation,
     run_on_runner,
 )
 from analysis_mcp.runner.tree import newest_ref, place_level_columns, root_node
 from analysis_mcp.tools import aggregate as tools_aggregate
+from analysis_mcp.tools import calculate as tools_calculate
 from analysis_mcp.tools import compare as tools_compare
 from analysis_mcp.tools import filter as tools_filter
 from analysis_mcp.tools import growth as tools_growth
 from analysis_mcp.tools import join as tools_join
-from analysis_mcp.tools import latest_year as tools_latest_year
 from analysis_mcp.tools import quotient_of as tools_quotient_of
 from analysis_mcp.tools import rank as tools_rank
 from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
@@ -591,8 +591,8 @@ sum_of = _on_runner(Verb.SUM_OF)
 quotient_of = _on_runner(Verb.QUOTIENT_OF)
 
 
-@functools.wraps(tools_latest_year.latest_year)
-async def latest_year(calls: list[tools_latest_year.VerbCall]) -> ToolResult:
+@functools.wraps(tools_calculate.calculate)
+async def calculate(calls: list[tools_calculate.VerbCall]) -> ToolResult:
     refs = [_result_ref(index) for index in range(len(calls))]
     steps: list[VerbStep] = []
     for index, call in enumerate(calls):
@@ -610,7 +610,7 @@ async def latest_year(calls: list[tools_latest_year.VerbCall]) -> ToolResult:
         steps.append(
             VerbStep(ref=refs[index], op_spec=op_spec, place_level=arguments.get("place_level"))
         )
-    return await run_latest_year(steps, results=refs)
+    return await run_calculation(steps)
 
 
 def _result_ref(index: int) -> FrameRef:

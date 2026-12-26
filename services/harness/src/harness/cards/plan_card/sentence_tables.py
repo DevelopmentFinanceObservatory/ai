@@ -191,10 +191,6 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "the parts of a sum overlap, so adding them would count some values twice"
     ),
-    CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
-        "it is not known whether the parts of a sum overlap, so adding them could count "
-        "values twice"
-    ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
     ),

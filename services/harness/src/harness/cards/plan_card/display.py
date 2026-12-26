@@ -102,11 +102,13 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.terms.records import EntityIn, Period, PeriodIn, PlaceLevel
+from harness.plan.terms.records import EntityIn, EvidenceIssueCode, Period, PeriodIn, PlaceLevel
 from harness.plan.terms.workflow import SelectedSource
 
 # The plan card's title when no ask of the user's titles it (`card_title`).
 _PLAN_TITLE = "Research plan"
+# The caution on a sum whose sides the compiler could not show apart.
+_MAY_OVERLAP = "The two may share some amounts, which this total would count twice."
 
 
 def shown_asks(plan: Plan) -> list[str]:
@@ -220,7 +222,8 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
     A retrieval's description is Search's account of its source
     (`SelectedSource.sentence`), else the requirement in words; any other
     step's is its `steps.sentence`, and a share of amounts in current prices says so
-    (`harness.pipeline.prices.shares_of_money`). A step whose result answers ends its
+    (`harness.pipeline.prices.shares_of_money`), as does a sum whose sides the compiler could
+    not show apart (`SUM_OVERLAP_UNDECIDED`). A step whose result answers ends its
     description with how many figures the result gives (`answer_scopes`).
 
     Requires a compiled plan, as `step_rows` does.
@@ -235,6 +238,12 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
         for share, units in shares_of_money(plan).items()
         if all(unit.prices == "current" for unit in units)
     }
+    assert shown.workflow is not None, "the shown plan carries the plan's workflow"
+    may_overlap = {
+        warning.requirement_id
+        for warning in shown.workflow.warnings
+        if warning.code is EvidenceIssueCode.SUM_OVERLAP_UNDECIDED
+    }
     rows: list[dict[str, object]] = []
     for step, requirement, result in stepped(plan, shown):
         source = selected_source(requirement.id, shown)
@@ -244,6 +253,8 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
             description = sentence(requirement, shown)
         if requirement.id in in_current:
             description += f" Calculated in {CURRENT_PRICES}."
+        if requirement.id in may_overlap:
+            description += f" {_MAY_OVERLAP}"
         rows.append(
             {
                 "id": step.id,

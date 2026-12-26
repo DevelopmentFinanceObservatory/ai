@@ -8,8 +8,8 @@ answers a `DerivedAnswer`, or the refusal in the call's own words. The answer's 
 frame store as `get_data` puts a version's, so a chained call, a chart and a card read it
 back the same way. A frame the store does not take is read from dfo-apis by the same pair.
 
-`build_tree` computes several verbs as one derived dataset, whose version states the one
-year they all count from, and reads no rows.
+Several verbs that read each other's results compile to one derive too, whose version states
+the one year they all count from.
 """
 
 from __future__ import annotations
@@ -86,8 +86,8 @@ ANSWER_RESERVE_S = 0.5
 # is read at its latest version, the dataset's definition.
 type Read = FrameRef | Mapping[str, Any]
 
-# The pair the call's own result is compiled under. No frame has it.
-_RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
+# The pair the call's own result is compiled under. No frame and no verb under it has it.
+_RESULT = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "f" * 32)
 
 
 async def run_derived(
@@ -97,54 +97,44 @@ async def run_derived(
     place_level: PlaceLevel | None,
     apis: DerivedApis,
     deadline: CallDeadline,
+    under: Sequence[VerbStep] = (),
 ) -> DerivedAnswer | ToolRefusal:
     """The answer of `op_spec` over the `/v2` frames `versions` names: by the pair the
-    op-spec holds, what each was read from (`Read`)."""
-    arguments = frame_arguments(op_spec)
+    op-spec holds, what each was read from (`Read`). `under` are the verbs whose results it
+    reads, each after the ones it reads itself, computed with it as one derived dataset."""
     words: CallWords | None = None
     try:
         async with asyncio.timeout(max(deadline.remaining(), 0.0)):
             by_pair = await _sources(versions, apis=apis, deadline=deadline)
             step = VerbStep(ref=_RESULT, op_spec=op_spec, place_level=place_level)
-            compiled, by_pair = await _compiled([step], by_pair, apis=apis, deadline=deadline)
-            sources = {name: by_pair[_pair(ref)] for name, ref in arguments.items()}
+            steps = [*under, step]
+            compiled, by_pair = await _compiled(steps, by_pair, apis=apis, deadline=deadline)
+            sources = _by_argument(op_spec, by_pair)
             if isinstance(compiled, DeriveRefusal):
-                return refusal_of_compile(compiled, op_spec=op_spec, sources=sources)
-            words = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
-            return await _computed(words, apis=apis, deadline=deadline)
+                refused = next((each for each in under if each.ref == compiled.step), step)
+                return refusal_of_compile(compiled, op_spec=refused.op_spec, sources=sources)
+            call = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
+            # The words are those of one verb, and a failure can be of any of several.
+            words = None if under else call
+            return await _computed(call, apis=apis, deadline=deadline)
     except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
         return refusal_of_failure(failure, words=words)
     except TimeoutError:
         return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
 
 
-def _pair(ref: FrameRef) -> Pair:
-    return ref.spec_id, ref.content_version
-
-
-async def build_tree(
-    steps: Sequence[VerbStep],
-    *,
-    versions: Mapping[Pair, Read],
-    apis: DerivedApis,
-    deadline: CallDeadline,
-) -> DerivedVersion | ToolRefusal:
-    """The built version of the last of `steps`, computed with the others as one derived
-    dataset, so that they count their relative years from one latest year. `versions` is
-    `run_derived`'s, for the frames the steps read."""
-    try:
-        async with asyncio.timeout(max(deadline.remaining(), 0.0)):
-            by_pair = await _sources(versions, apis=apis, deadline=deadline)
-            compiled, by_pair = await _compiled(steps, by_pair, apis=apis, deadline=deadline)
-            if isinstance(compiled, DeriveRefusal):
-                refused = next((s for s in steps if s.ref == compiled.step), steps[-1])
-                sources = {str(index): source for index, source in enumerate(by_pair.values())}
-                return refusal_of_compile(compiled, op_spec=refused.op_spec, sources=sources)
-            return await _built(compiled, by_pair.values(), apis=apis, deadline=deadline)
-    except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
-        return refusal_of_failure(failure)
-    except TimeoutError:
-        return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
+def _by_argument(op_spec: OpSpecVariant, by_pair: Mapping[Pair, Source]) -> dict[str, Source]:
+    """The source of each frame argument of `op_spec` by the argument's name, and by a number
+    each source that only a verb under it reads."""
+    left = dict(by_pair)
+    named = {
+        name: by_pair[pair]
+        for name, ref in frame_arguments(op_spec).items()
+        if (pair := (ref.spec_id, ref.content_version)) in by_pair
+    }
+    for ref in frame_arguments(op_spec).values():
+        left.pop((ref.spec_id, ref.content_version), None)
+    return named | {str(index): source for index, source in enumerate(left.values())}
 
 
 async def _compiled(
@@ -263,7 +253,9 @@ def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:
     """The ranking the changes of position in `version` were computed from: the one the call
     names, or the version the build read where that ranking has changed since. `None` where the
     calculation holds the steps of the ranking and read later data than it, since no version of
-    the ranking is known to have those positions."""
+    the ranking is known to have those positions, and where a verb under the call ranks."""
+    if "frame_ref" not in words.sources:
+        return None
     named = words.sources["frame_ref"].frame
     if version.moved and named.dataset_id not in words.derive.inputs.values():
         return None

@@ -143,11 +143,10 @@ class EndDrift(StrEnum):
 
     `FIXED` is a fixed year: a fixed bound, or the end a retrieval states.
     `ANCHOR` is a bound that follows the newest data. At run time it is the
-    anchor, the newest year at least half the series hold
-    (`harness.pipeline.execution.run.Run._on_one_year`), moved by the bound's
-    offset; the run finds one anchor per group of rolling years
-    (`harness.plan.model.requirements.rolling_groups`), and every step of one group counts
-    from it. That anchor is the plan's stated newest year or later.
+    anchor, the newest year at least half the series hold, moved by the bound's
+    offset. The steps computed as one calculation count from one anchor
+    (`harness.pipeline.compilation.rolling.calculations`). That anchor is the plan's
+    stated newest year or later.
     Translation states the rolling years from the anchor it reads, and the
     run refuses an earlier one (`harness.pipeline.execution.run.Run._behind_plan`). `DATA`
     is each series' own newest year, which a retrieval stating no end year

@@ -13,7 +13,7 @@ from common.reading.breakdown_labels import Cell
 from common.service.call_limit import CallDeadline
 from dfo_frame_grammar import shift_period
 
-from harness.pipeline.compilation.rolling import AnchorGroup, anchor_groups, rolling_bounds
+from harness.pipeline.compilation.rolling import AnchorGroup, calculations, rolling_bounds
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     MAX_ATTEMPTS_PER_STEP,
@@ -166,32 +166,18 @@ def ms_since(started: float) -> int:
 
 
 def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
-    """Group `workflow`'s steps into the dependency levels their bindings state.
+    """Group the steps a run of `workflow` calls into the dependency levels their calls state.
 
-    Level 0 holds every step with no frame binding; level `n` holds every
-    step whose bindings all name a step in a level below `n`. Steps that
+    A step computed inside the call of another, and called for no frame of its own, is in no
+    level (`harness.pipeline.compilation.rolling.calculations`). Level 0 holds every step that
+    reads no frame; level `n` holds every step whose call reads the frames of
+    steps in the levels below `n` alone. Steps that
     share a level carry no dependency between them and are safe to run
     concurrently; within a level, steps keep the order `workflow.steps`
     gives them.
-
-    The leads of a group of rolling steps
-    (`harness.pipeline.compilation.rolling.anchor_groups`) share one level, after every
-    retrieval of the group and every step any of them reads, since the group
-    stands on the earliest year their calls count from.
     """
     steps_by_id = {step.id: step for step in workflow.steps}
-    together = {
-        step_id: (
-            *group.roots,
-            *(
-                binding.from_step
-                for lead in group.leads
-                for binding in steps_by_id[lead].bindings.values()
-            ),
-        )
-        for group in anchor_groups(workflow)
-        for step_id in group.leads
-    }
+    held = calculations(workflow)
     level_of: dict[str, int] = {}
 
     def level(step_id: str) -> int:
@@ -201,15 +187,19 @@ def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
         assert step is not None, (
             f"a binding names step {step_id!r}, which the workflow does not hold"
         )
-        after = [binding.from_step for binding in step.bindings.values()]
-        after.extend(together.get(step_id, ()))
+        after = [
+            binding.from_step
+            for each in (step_id, *held[step_id])
+            for binding in steps_by_id[each].bindings.values()
+            if binding.from_step not in held[step_id]
+        ]
         computed = 1 + max(level(earlier) for earlier in after) if after else 0
         level_of[step_id] = computed
         return computed
 
     waves: dict[int, list[WorkflowStep]] = {}
-    for step in workflow.steps:
-        waves.setdefault(level(step.id), []).append(step)
+    for step_id in held:
+        waves.setdefault(level(step_id), []).append(steps_by_id[step_id])
     return [tuple(waves[index]) for index in sorted(waves)]
 
 
@@ -282,7 +272,7 @@ class AnchorRead:
 
     `steps` are the group's rolling steps (`harness.pipeline.compilation.rolling.AnchorGroup`),
     `planned` the newest period their literals state (`planned_anchor`) and
-    `result` the period the group's leads count from, or the stop its run would
+    `result` the earliest period the group's calls count from, or the stop its run would
     meet on a step the read ran for it.
     `held` is the read as a later `read_anchors` may be handed it, `None`
     when the group stopped.

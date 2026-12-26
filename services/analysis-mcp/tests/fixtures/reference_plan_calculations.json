@@ -2814,6 +2814,125 @@
  },
  {
   "datasets": {
+   "spec_10ab0d9d1297cb5fd8e856702688781d": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "DACOfficialDonors"
+      ],
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1960,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   },
+   "spec_9f49434c27a6d5fa5a910aedc7bad7d1": {
+    "definition": {
+     "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "recipient": [
+       "country/GHA"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "financialFlowType": "Disbursement",
+       "interestRateVariability": {
+        "absent": true
+       },
+       "netOf": "PrincipalRepayment",
+       "nettingBasis": "Net"
+      },
+      "stat_type": "measuredValue"
+     },
+     "window": {
+      "from": 1970,
+      "kind": "range",
+      "to": 2024
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "net_debt": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_9f49434c27a6d5fa5a910aedc7bad7d1",
+    "stat_vars": null
+   },
+   "net_oda": {
+    "breakdown": null,
+    "columns": [
+     "destination"
+    ],
+    "dataset": "spec_10ab0d9d1297cb5fd8e856702688781d",
+    "stat_vars": null
+   }
+  },
+  "plan": "sum-net-flows-aid-debt-ghana",
+  "results": [
+   "net_flows"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "destination",
+      "time_period"
+     ]
+    },
+    "id": "net_oda_total",
+    "reads": {
+     "frame_ref": "net_oda"
+    },
+    "verb": "aggregate"
+   },
+   {
+    "arguments": {
+     "left_unit": "CurrencyUSD",
+     "right_unit": "CurrencyUSD"
+    },
+    "id": "net_flows",
+    "reads": {
+     "frame_ref": "net_oda_total",
+     "right_frame_ref": "net_debt"
+    },
+    "verb": "sum_of"
+   }
+  ]
+ },
+ {
+  "datasets": {
    "spec_3a4645017c5f8cdafdf72b232b6fc5c4": {
     "definition": {
      "facets": {

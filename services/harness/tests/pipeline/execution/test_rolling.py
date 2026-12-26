@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from common.apis.derive import DATASET_MOVED
+from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.rolling import RollingBound
 from harness.pipeline.execution.classify import (
@@ -138,17 +139,16 @@ def _step(step_id: str, tool: str, *, reads: str | None = None, **args: Any) -> 
         ),
         (
             {"population": []},
-            [("first",), ("total",), ("second",), ("summed",), ("change", "level"), ("both",)],
+            [("first",), ("total",), ("second",), ("summed",), ("both",)],
         ),
     ],
     ids=["fixed", "rolling"],
 )
-def test_a_groups_rolling_steps_run_together_and_a_fixed_step_runs_after_its_bindings(
+def test_a_join_of_rolling_steps_is_one_call_and_a_fixed_step_runs_after_its_bindings(
     rolling: dict[str, Any] | None, waves: list[tuple[str, ...]]
 ) -> None:
-    # `both` reads `change` and `level`, so the two stand on one period, the
-    # earlier of the years they count from: `change` waits for `summed`, which
-    # only `level` reads.
+    # `both` reads `change` and `level`, so the three are one calculation, which waits for
+    # `summed`. No other step reads the two, so neither is called by itself.
     args = {} if rolling is None else {"rolling": rolling}
     both = WorkflowStep.model_validate(
         _step("both", "join", reads="change").model_dump()
@@ -311,16 +311,19 @@ async def test_a_retried_rolling_step_is_sent_the_same_relative_years(
     assert first["window_end"] == _latest(0)
 
 
+_AT_LEAST = {"kind": "ordered_threshold", "column": "time_period", "op": "gte"}
 _LAST_FIVE = (PeriodThreshold(op="gte", year=2020, rolling=RelativePeriod(offset=-4)),)
 
 
-@pytest.fixture
+@pytest.fixture(params=[("joined",)])
 def joined_filters(
+    request: pytest.FixtureRequest,
     plan_of: PlanFactory,
     population_source: Callable[..., SelectedSource],
     requirement: Callable[..., DatasetRequirement],
 ) -> Plan:
-    """The last five years of the debt service, joined to those of the population."""
+    """The last five years of the debt service, joined to those of the population. The
+    parameter names the terminal steps."""
     return plan_of(
         [
             requirement(period_end_open=True),
@@ -352,53 +355,86 @@ def joined_filters(
             ),
             JoinOperation(id="joined", requirement_id="both", left="paid", right="people"),
         ],
-        terminal=["joined"],
+        terminal=list(request.param),
         first_years={"annual_debt_service": 2015, "population": 2015},
         sources={"population": population_source()},
     )
 
 
-async def test_steps_a_join_reads_together_stand_on_the_year_it_counts_from(
+def _joined_surface(
+    plan: Plan,
+    real_schemas: list[ToolSchema],
+    manifests: list[dict[str, Any]],
+    *,
+    paid: ToolCallResult | None = None,
+    calculate: list[ToolCallResult],
+) -> ScriptedSurface:
+    return _surface(
+        plan,
+        real_schemas,
+        manifests[0],
+        get_data=[ok(manifest) for manifest in manifests],
+        calculate=calculate,
+        **({} if paid is None else {"filter": [paid]}),
+    )
+
+
+@pytest.mark.parametrize(
+    ("joined_filters", "own"),
+    [(("joined",), []), (("joined", "paid"), ["paid"])],
+    ids=["the-join-alone", "a-side-is-an-answer-too"],
+    indirect=["joined_filters"],
+)
+async def test_a_join_of_rolling_steps_is_one_calculation_with_its_own_latest_year(
     joined_filters: Plan,
+    own: list[str],
     manifest: ManifestFactory,
     manifest_for: Callable[..., dict[str, Any]],
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The join reads both filters. The debt's counts from 2026, the population's from 2025,
-    and the join of the two, computed with them as one calculation, from 2024. Both are
-    called again with the years of 2024."""
+    """The join counts from 2024 and the debt service alone from 2026. The debt service is
+    called by itself only where it is an answer, and the notes then tell the years apart."""
     plan = joined_filters
-    (people,) = analysis_answers(plan)["filter"]
-    paid = ok({**(people.structured_content or {}), "role_keys": ["recipient"]})
-    surface = _surface(
+    answers = analysis_answers(plan)
+    paid = ok({**(answers["filter"][0].structured_content or {}), "role_keys": ["recipient"]})
+    surface = _joined_surface(
         plan,
         real_schemas,
-        manifest(),
-        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
-        filter=[counted_from(paid, "2026"), counted_from(people, "2025"), paid, people],
-        latest_year=[ok({"period": "2024", "rows": 4})],
+        [manifest(), manifest_for(population_source())],
+        paid=counted_from(paid, "2026"),
+        calculate=[counted_from(answers["join"][0], "2024")],
     )
+    started: list[str] = []
     ended: list[str] = []
 
-    outcome = await _run(plan, surface, on_step_ended=lambda ending: ended.append(ending.step_id))
+    outcome = await _run(
+        plan,
+        surface,
+        on_progress=lambda step, report: started.append(step) if not report.progress else None,
+        on_step_ended=lambda ending: ended.append(ending.step_id),
+    )
 
     assert isinstance(outcome, Accepted), outcome
-    first, second, *again = _calls(surface, "filter")
-    assert [sent["predicates"][0]["value"] for sent in (first, second)] == [_latest(-4)] * 2
-    assert [sent["predicates"][0]["value"] for sent in again] == ["2020"] * 2
-    assert [sent["frame_ref"] for sent in again] == [first["frame_ref"], second["frame_ref"]]
-    (asked,) = _calls(surface, "latest_year")
-    *sides, join = asked["calls"]
-    assert sides == [{"tool": "filter", "arguments": sent} for sent in (first, second)]
-    assert join["tool"] == "join"
-    assert join["arguments"]["frame_ref"] == {"call": 0}
-    assert join["arguments"]["right_frame_ref"] == {"call": 1}
-    (anchor,) = outcome.anchors
-    assert (anchor.period, anchor.steps) == ("2024", ("paid", "people"))
-    assert sorted(ended) == ["debt", "joined", "paid", "people", "pop"]
+    (asked,) = _calls(surface, "calculate")
+    assert [(call["tool"], call["arguments"].get("predicates")) for call in asked["calls"]] == [
+        *[("filter", [{**_AT_LEAST, "value": _latest(-4)}])] * 2,
+        ("join", None),
+    ]
+    join = asked["calls"][-1]["arguments"]
+    assert (join["frame_ref"], join["right_frame_ref"]) == ({"call": 0}, {"call": 1})
+    assert len(_calls(surface, "filter")) == len(own)
+    assert _calls(surface, "join") == []
+    years = {step: anchor.period for anchor in outcome.anchors for step in anchor.steps}
+    assert years == {"joined": "2024", **dict.fromkeys(own, "2026")}
+    for heard in (started, ended):
+        assert sorted(heard) == ["debt", "joined", "paid", "people", "pop"]
+    notes = [note for note in answer_notes(None, outcome, plan=plan) if "2026" in note]
+    assert len(notes) == len(own)
+    assert all("2024" in note for note in notes)
 
 
+@pytest.mark.parametrize("joined_filters", [("joined", "paid")], indirect=True)
 async def test_a_step_states_that_the_data_of_a_step_it_reads_changed(
     joined_filters: Plan,
     manifest: ManifestFactory,
@@ -406,41 +442,38 @@ async def test_a_step_states_that_the_data_of_a_step_it_reads_changed(
     population_source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The join's figures rest on the later data too, and only its frame reaches a card. A
+    """The join reads the retrievals itself, so its answer states what changed for it, and a
     caution on the filter's own rows stays with the filter."""
-    plan = joined_filters
-    (people,) = analysis_answers(plan)["filter"]
+    answers = analysis_answers(joined_filters)
     moved = {"code": DATASET_MOVED, "severity": "warn", "message": "The data changed."}
     other = {"code": "unit_per_series", "severity": "warn", "message": "Units differ."}
-    paid = ok(
-        {
-            **(people.structured_content or {}),
-            "role_keys": ["recipient"],
-            "warnings": [moved, other],
-        }
-    )
-    surface = _surface(
-        plan,
+    filtered = answers["filter"][0].structured_content or {}
+    paid = ok({**filtered, "role_keys": ["recipient"], "warnings": [moved, other]})
+    joined = ok({**(answers["join"][0].structured_content or {}), "warnings": [moved]})
+    surface = _joined_surface(
+        joined_filters,
         real_schemas,
-        manifest(),
-        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
-        filter=[counted_from(paid, "2024"), counted_from(people, "2024")],
-        latest_year=[ok({"period": "2024", "rows": 4})],
+        [manifest(), manifest_for(population_source())],
+        paid=counted_from(paid, "2024"),
+        calculate=[counted_from(joined, "2024")],
     )
 
-    outcome = await _run(plan, surface)
+    outcome = await _run(joined_filters, surface)
 
     assert isinstance(outcome, Accepted), outcome
     stated = {step.step_id: [w.code for w in step.warnings] for step in outcome.steps}
-    assert stated["paid"] == [DATASET_MOVED, "unit_per_series"]
-    assert stated["people"] == []
-    assert stated["joined"] == [DATASET_MOVED]
+    assert stated == {
+        "debt": [],
+        "pop": [],
+        "paid": [DATASET_MOVED, "unit_per_series"],
+        "joined": [DATASET_MOVED],
+    }
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        ok({"period": "2025", "rows": 0}),
+        ok({"rows": 0}),
         refusal("comparison_periods_disjoint", "correct_and_retry"),
     ],
     ids=["no-rows", "refused"],
@@ -455,13 +488,11 @@ async def test_a_join_whose_sides_share_no_year_names_the_newest_of_each(
 ) -> None:
     (people,) = analysis_answers(joined_filters)["filter"]
     paid = ok({**(people.structured_content or {}), "role_keys": ["recipient"]})
-    surface = _surface(
+    surface = _joined_surface(
         joined_filters,
         real_schemas,
-        manifest(),
-        get_data=[ok(manifest()), ok(manifest_for(population_source()))],
-        filter=[counted_from(paid, "2025"), counted_from(people, "2024")],
-        latest_year=[answer],
+        [manifest(), manifest_for(population_source())],
+        calculate=[answer, counted_from(paid, "2025"), counted_from(people, "2024")],
     )
 
     outcome = await _run(joined_filters, surface)
@@ -472,17 +503,16 @@ async def test_a_join_whose_sides_share_no_year_names_the_newest_of_each(
     assert outcome.payload.code == ExecutorCode.ROLLING_PAIR_UNMATCHED
     years = [side["latest_year"] for side in outcome.payload.fix["years"]]
     assert years == ["2025", "2024"]
-    assert _calls(surface, "join") == []
 
 
-async def test_a_step_reading_rows_its_group_cut_keeps_the_groups_year(
+async def test_a_rolling_step_over_a_rolling_step_counts_one_year_with_it(
     plan_of: PlanFactory,
     manifest: ManifestFactory,
     real_schemas: list[ToolSchema],
     requirement: Callable[..., DatasetRequirement],
 ) -> None:
-    """The second filter reads the years up to the one before the latest, so its own call
-    counts from 2023, and its group's year is 2024."""
+    """The second filter reads the years up to the one before the latest. Alone it would count
+    from the latest of those, so the two are one calculation."""
     before = (PeriodThreshold(op="lte", year=2023, rolling=RelativePeriod(offset=-1)),)
     last_two = (PeriodThreshold(op="gte", year=2022, rolling=RelativePeriod(offset=-2)),)
     plan = plan_of(
@@ -504,15 +534,15 @@ async def test_a_step_reading_rows_its_group_cut_keeps_the_groups_year(
         first_years={"annual_debt_service": 2015},
     )
     (answered,) = analysis_answers(plan)["filter"]
-    surface = _surface(
-        plan, real_schemas, manifest(), filter=[answered, counted_from(answered, "2023"), answered]
-    )
+    surface = _surface(plan, real_schemas, manifest(), calculate=[answered])
 
     outcome = await _run(plan, surface)
 
     assert isinstance(outcome, Accepted), outcome
-    sent = [call["predicates"][0]["value"] for call in _calls(surface, "filter")]
-    assert sent == [_latest(-1), _latest(-2), "2022"]
+    (asked,) = _calls(surface, "calculate")
+    sent = [call["arguments"]["predicates"][0]["value"] for call in asked["calls"]]
+    assert sent == [_latest(-1), _latest(-2)]
+    assert _calls(surface, "filter") == []
     assert [anchor.period for anchor in outcome.anchors] == ["2024"]
 
 
