@@ -1217,8 +1217,7 @@ async def test_a_stored_share_states_the_amounts_it_was_divided_from(
         series_total=1,
         preview=[point | pair for point, pair in zip(points, amounts, strict=True)],
     ) | {"amounts_unit": {"currency": "USD", "prices": "current"}}
-    reply = off_contract(httpx2.Response(200, json=facts), reason="the pin predates amounts_unit")
-    apis = _apis({("POST", _VERSIONS): [reply], **_STORED_FILE})
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
 
     text = text_of(await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}))
 

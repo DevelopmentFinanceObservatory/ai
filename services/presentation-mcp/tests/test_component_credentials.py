@@ -1456,11 +1456,9 @@ async def test_a_fix_is_sent_after_the_change_under_the_validator_the_change_ans
             answer = httpx2.Response(200, json=_drawing(revision=3))
         else:
             revision, tag = {"GET": (1, _ETAG), "PATCH": (2, _NEW_ETAG)}.get(
-                request.method, (3, '"fixed"')
+                request.method, (3, '"f1ed"')
             )
             answer = httpx2.Response(200, json=_chart(revision=revision), headers={"ETag": tag})
-        if path == _FIX_PATH:
-            return off_contract(answer, reason="the recorded contract states no fix route")
         return answer
 
     async with _client(reply) as client:

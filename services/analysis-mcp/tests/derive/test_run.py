@@ -1091,9 +1091,7 @@ async def test_the_amounts_of_a_share_are_no_dimension_of_it(apis: RecordedDeriv
         "amounts_unit": {"currency": "USD", "prices": "current"},
         "preview": [row | amounts for row in facts["preview"]],
     }
-    apis.answer_next(
-        "GET", _VERSION, off_contract(_facts_reply(share), reason="the pin predates amounts_unit")
-    )
+    apis.answer_next("GET", _VERSION, _facts_reply(share))
 
     source = await read_source(
         derived_apis_holder.get(), _AID, _READ[_AID], deadline=CallDeadline.after(5.0)
