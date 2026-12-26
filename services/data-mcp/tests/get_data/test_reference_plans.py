@@ -27,6 +27,7 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline
 from data_mcp.get_data import version_path
 from dfo_frame_grammar import Frame, frame_sha256
+from testkit.frames import stated_rows
 from testkit.identity_v2 import edited
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
@@ -57,19 +58,6 @@ def _words(definition: Mapping[str, Any]) -> set[str]:
     """The columns a definition states."""
     slots = (definition.get("shape") or {}).get("slots") or {}
     return {*(definition.get("roles") or {}), *(definition.get("open_roles") or ()), *slots}
-
-
-def _unit_facet(unit: str | None) -> dict[str, Any]:
-    """A version's trace of the one `unit` of its values."""
-    return {
-        "axis": "unit",
-        "ref": unit,
-        "basis": "deployment_fallback",
-        "selection_reason": "sole_candidate",
-        "default_policy": "dfo/facet-policy/most-observations",
-        "default_policy_version": "1",
-        "dispatch_facet_id": "1",
-    }
 
 
 def _digest(value: object) -> str:
@@ -132,11 +120,6 @@ class _Apis:
             bound = definition.get("roles") or {}
             made = {
                 "sentence": "The figures of the dataset",
-                "trace": {
-                    "release": "0" * 64,
-                    "sources": [],
-                    "facets": [_unit_facet(self.units[dataset_id])],
-                },
                 "citation": [{"source": "OECD", "level": "official", "licence": "CC-BY-4.0"}],
                 "dimensions": [
                     {
@@ -160,6 +143,7 @@ class _Apis:
                     "state": "stored",
                 }
             },
+            **stated_rows(frame, roles=self.columns[dataset_id]),
             **made,
         )
 

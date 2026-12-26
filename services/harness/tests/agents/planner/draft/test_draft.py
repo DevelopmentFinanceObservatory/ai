@@ -27,7 +27,7 @@ import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import base_lines
+from analysis_mcp.derive.lines import dataset_lines
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
@@ -103,6 +103,7 @@ from harness.wire.units import UnitChoice
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
+from testkit.v2_contract import base_as_input
 
 from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
 
@@ -1607,11 +1608,14 @@ def _derive_sent(
         if (source := workflow.source_of(step.id)) is not None:
             assert source.identity is not None
             definitions.append(source.identity)
+            stated = base_as_input(source.identity | {"open_roles": opened})
             frames[ref.spec_id, ref.content_version] = SourceFrame(
                 dataset_id=source.spec_id,
                 version_id=ref.content_version,
-                lines=base_lines(
-                    source.identity | {"open_roles": opened}, columns=tuple(step.expected_role_keys)
+                lines=dataset_lines(
+                    {"id": source.spec_id, "as_input": stated},
+                    columns=step.expected_role_keys,
+                    unit=source.unit_ref,
                 ),
             )
             continue

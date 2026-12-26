@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import base_lines
+from analysis_mcp.derive.lines import dataset_lines
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
@@ -138,6 +138,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.searches import store_search
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
+from testkit.v2_contract import as_input
 
 from ...support.pipeline import three_recipients
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
@@ -4338,15 +4339,15 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
         name: FrameRef(spec_id=spec_id, content_version="cv_" + "0" * 32)
         for name, spec_id in datasets.items()
     }
-    units = [
-        {"facets": {"unit": form["unit_ref"]}} if form is by_ref else {"unit": _CURRENT_BY_REQUEST}
-        for form in forms
-    ]
+    units = ["USDollar" if form is by_ref else UnitRequest(**_CURRENT_BY_REQUEST) for form in forms]
+    stated = as_input(single=["recipient"])
     frames = {
         (ref.spec_id, ref.content_version): SourceFrame(
-            dataset_id=ref.spec_id, version_id="cv_0", lines=base_lines(definition, columns=[])
+            dataset_id=ref.spec_id,
+            version_id="cv_0",
+            lines=dataset_lines({"id": ref.spec_id, "as_input": stated}, columns=[], unit=unit),
         )
-        for ref, definition in zip(refs.values(), units, strict=True)
+        for ref, unit in zip(refs.values(), units, strict=True)
     }
     bound = {
         name: refs[binding.from_step].model_dump(mode="json")

@@ -3038,7 +3038,7 @@ async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_tree._v2_definition("spec_a/../b") is None
+    assert await runner_tree._v2_dataset("spec_a/../b") is None
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 

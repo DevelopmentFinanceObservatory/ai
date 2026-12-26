@@ -1048,6 +1048,9 @@ async def test_a_source_of_any_size_is_read_by_its_facts(
 async def test_the_unit_a_version_states_answers_a_pin_of_it(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
+    facts = _facts("sources", f"/v2/datasets/{_AID}/versions/{_READ[_AID]}")
+    apis.answer_next("GET", _VERSION, _facts_reply(facts | {"unit": {"ref": "CurrencyUSD"}}))
+
     pinned = await verbs.aggregate(**_AGGREGATE, unit="CurrencyUSD")
     other = await verbs.aggregate(**_AGGREGATE, unit="CurrencyEUR")
 

@@ -45,14 +45,12 @@ from dfo_analysis_engine.run.calls import lift_relative_years
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.rolling import anchor_populations
 from dfo_frame_grammar import (
-    UNIT_COLUMN,
     Frame,
     frame_sha256,
     mint_content_version,
-    unit_cells,
-    unit_codes,
 )
 from testkit import identity_v2
+from testkit.frames import stated_rows
 from testkit.stub_transport import StubTransport
 from testkit.v2_contract import as_input, dataset, problem_response, version_facts
 
@@ -85,6 +83,8 @@ class ComputedDerives:
     # The window a dataset's definition states, where the years its version holds do not
     # say it.
     windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    # What each computed version says it holds, left out where a test sets none.
+    sentence: str | None = None
     _read_as: dict[Pair, Frame] = field(default_factory=dict)
     _compiled: dict[str, _Compiled] = field(default_factory=dict)
     _derives: dict[str, Derive] = field(default_factory=dict)
@@ -128,7 +128,9 @@ class ComputedDerives:
         """The answer to a read of the dataset `spec_id` or of its version `facts` states."""
         path, at = request.url.path, f"{_DATASETS}/{spec_id}"
         if path == f"{at}/versions/{facts['id']}":
-            return _facts_reply({**facts, **_of_rows(self._frame(spec_id, facts["id"]))})
+            frame = self._frame(spec_id, facts["id"])
+            roles, _ = parse.observed_shape(frame)
+            return _facts_reply({**facts, **stated_rows(frame, roles=roles)})
         if path == versions.ROWS_ROUTE.format(id=spec_id, cv=facts["id"]):
             file = f"{_STORAGE}/{spec_id}/{facts['id']}.{request.url.params['format']}"
             return httpx2.Response(302, headers={"Location": file})
@@ -358,6 +360,7 @@ class ComputedDerives:
             version_id,
             evaluation.frame,
             inputs={name: read[bound] for name, bound in body["inputs"].items()},
+            **({} if self.sentence is None else {"sentence": self.sentence}),
             **rolled,
         )
         return {**facts, "warnings": _unmatched(body["steps"][-1], evaluation)}
@@ -430,25 +433,6 @@ def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
     }
     created = {"location": f"{_DATASETS}/{spec_id}"} if status == httpx2.codes.CREATED else {}
     return httpx2.Response(status, json=served, headers=created)
-
-
-def _of_rows(frame: Frame) -> dict[str, Any]:
-    """What a version's facts state of its rows: the first ones, each role under its column,
-    and the unit where the values have one."""
-    roles, _ = parse.observed_shape(frame)
-    column = frame.table.column(UNIT_COLUMN)
-    units = [cell for cell in unit_cells(column, unit_codes(column)) if isinstance(cell, str)]
-    return {
-        "preview": [
-            {
-                "value": row["value"],
-                "period": row["time_period"],
-                **{role: row[role] for role in roles},
-            }
-            for row in frame.table.slice(0, 5).to_pylist()
-        ],
-        **({"unit": {"ref": units[0]}} if len(units) == 1 else {}),
-    }
 
 
 def _window(frame: Frame) -> dict[str, Any]:

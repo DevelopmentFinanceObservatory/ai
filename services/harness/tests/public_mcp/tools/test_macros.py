@@ -1583,7 +1583,7 @@ class _OverRecordedVersions:
 @pytest.mark.parametrize(
     ("op", "frame", "args", "name", "said"),
     [
-        ("total_by", AID_FRAME, {"by": ["recipient"]}, "call_aggregate", "Sum"),
+        ("total_by", AID_FRAME, {"by": ["recipient"]}, "call_aggregate", "country/GHA, 2018"),
         (
             "change_over",
             TOTALS_FRAME,
