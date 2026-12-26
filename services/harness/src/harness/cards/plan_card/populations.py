@@ -54,8 +54,8 @@ def share_wholes(plan: Plan) -> dict[str, str]:
 
 # The longest clause of names left out a card's title states, and the room its names have
 # in one that is longer for the measures it names the sides by.
-_LEFT_OUT_CHARS = 60
-_LEFT_OUT_NAMES_CHARS = 40
+_LEFT_OUT_CHARS = 40
+_LEFT_OUT_NAMES_CHARS = 30
 
 
 def left_out_clauses(plan: Plan) -> dict[str, str]:

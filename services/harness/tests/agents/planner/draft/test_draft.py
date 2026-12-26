@@ -1348,9 +1348,7 @@ async def test_a_total_leaving_a_donor_out_is_planned_with_its_changes_over_it(
             )
         }
     )
-    assert left_out_clauses(longer)["percent"] == (
-        "without France, Germany, United Kingdom and 3 others"
-    )
+    assert left_out_clauses(longer)["percent"] == "without France, Germany and 4 others"
     # The recording's resolve door answers entities only, so the group is marked here.
     node = LeftOutNode(name=name, role="donor", ref=ref, group=group)
     sources = [
