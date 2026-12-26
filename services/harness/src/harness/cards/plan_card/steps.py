@@ -609,7 +609,7 @@ def without_words(requirement: EvidenceRequirement, *, stated: int | None = None
     many of them and counts the rest: " without France, Germany and 4 others"."""
     if not isinstance(requirement, AggregateRequirement) or not requirement.without:
         return ""
-    names = [one.name for one in requirement.without]
+    names = list(dict.fromkeys(one.name for one in requirement.without))
     if stated is not None and (rest := len(names) - stated) > 0:
         noun = "other" if stated else "member"
         names = [*names[:stated], f"{rest} {noun}{'s' if rest > 1 else ''}"]
@@ -654,24 +654,30 @@ def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
 
 
 def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
-    """What a reader needs to know of the members `requirement` leaves out, as sentences: a
-    group stands for its members today in every year."""
+    """What a reader needs to know of the members `requirement` leaves out, as sentences: who
+    a name stands for where the user picked several parties for it, and that a group stands
+    for its members today in every year."""
     sources = [
         source
         for dataset in datasets_of(requirement, plan)
         if (source := selected_source(dataset.id, plan)) is not None
     ]
-    groups = [
-        one.name
-        for one in requirement.without
-        if any(
-            (node := left_out_node(one, source)) is not None and node.group for source in sources
-        )
-    ]
+    several: dict[str, list[str]] = {}
+    groups: list[str] = []
+    for one in requirement.without:
+        nodes = [node for each in sources if (node := left_out_node(one, each)) is not None]
+        label = next((node.label for node in nodes if node.label is not None), None)
+        if label is not None:
+            several.setdefault(one.name, []).append(label)
+        if any(node.group for node in nodes):
+            groups.append(label or one.name)
+    notes = "".join(
+        f" {name} here is {joined(labels, oxford=False)}." for name, labels in several.items()
+    )
     if not groups:
-        return ""
+        return notes
     return (
-        f" Today's members of {joined(groups, oxford=False)} are left out in every year, "
+        f"{notes} Today's members of {joined(groups, oxford=False)} are left out in every year, "
         "whenever they joined."
     )
 

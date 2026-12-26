@@ -1426,13 +1426,12 @@ def _asked_which_congo(*answers: str) -> tuple[Plan, Referral, dict[str, Any]]:
     )
     key = EntityKey(name="Congo", role="donor")
     candidates = tuple(EntityCandidate(ref=ref, label=ref) for ref in _BOTH_CONGOS)
+    reading = AmbiguousEntityReading(text="Congo", entity=key, candidates=candidates).with_all()
     referral = Referral(
         kind=ReferralKind.ENTITY_NAME_AMBIGUOUS,
         reason="r",
         requirement_id="rest",
-        ambiguous_entities=(
-            AmbiguousEntityReading(text="Congo", entity=key, candidates=candidates),
-        ),
+        ambiguous_entities=(reading,),
         repair=ENTITY_CHOICE_REPAIR,
     )
     state: dict[str, Any] = {PLAN_STATE_KEY: plan.model_dump_json()}
@@ -1441,7 +1440,8 @@ def _asked_which_congo(*answers: str) -> tuple[Plan, Referral, dict[str, Any]]:
         "translation": {"kind": referral.kind.value, "requirement_id": "rest"},
     }
     note_step(state, SessionStep(kind="response", call_id="p", body=body, name="propose_plan"))
-    offered = [{"spec_id": entity_pick("rest", key, ref), "label": ref} for ref in _BOTH_CONGOS]
+    [reading] = referral.ambiguous_entities
+    offered = [{"spec_id": one.pick, "label": one.label} for one in reading.candidates]
     for number, answer in enumerate(answers):
         call_id = f"a{number}"
         note_step(
@@ -1453,32 +1453,34 @@ def _asked_which_congo(*answers: str) -> tuple[Plan, Referral, dict[str, Any]]:
     return plan, referral, state
 
 
-@pytest.mark.parametrize("answers", [(), _BOTH_CONGOS[:1], _BOTH_CONGOS])
+@pytest.mark.parametrize(
+    "answers", [(), _BOTH_CONGOS[:1], _BOTH_CONGOS, (_BOTH_CONGOS[0], "|".join(_BOTH_CONGOS))]
+)
 def test_only_the_users_own_pick_settles_an_ambiguous_name_left_out(
     answers: tuple[str, ...],
 ) -> None:
     plan, referral, state = _asked_which_congo(*answers)
     view = CallSession(cast(Any, _SessionCall(session_steps(state), state)))
-    picked = answers[-1] if answers else None
+    picked = tuple(answers[-1].split("|")) if answers else ()
     total = plan.requirement("rest")
 
-    def stating(dcid: str | None) -> Plan:
-        without = (LeftOut(name="Congo", role="donor", dcid=dcid),)
+    def stating(*dcids: str) -> Plan:
+        without = tuple(LeftOut(name="Congo", role="donor", dcid=one) for one in dcids or (None,))
         rest = total.model_copy(update={"without": without})
         return plan.model_copy(update={"evidence_requirements": (plan.requirement("aid"), rest)})
 
     assert left_out_unasked(plan, referral, view) is (not answers)
-    assert list(left_out_nodes(state).values()) == list(answers[-1:])
+    assert list(left_out_nodes(state).values()) == ([picked] if picked else [])
     allowed = [
-        dcid
-        for dcid in (None, *_BOTH_CONGOS)
-        if _left_out_dcid_unpicked(stating(dcid), view, plan) is None
+        dcids
+        for dcids in ((), *((one,) for one in _BOTH_CONGOS), _BOTH_CONGOS)
+        if _left_out_dcid_unpicked(stating(*dcids), view, plan) is None
     ]
     assert allowed == [picked]
     # The plan that states the pick keeps it once its answer is behind.
     later = {PLAN_STATE_KEY: stating("country/COD").model_dump_json()}
     after = CallSession(cast(Any, _SessionCall((), later)))
-    assert list(left_out_nodes(later).values()) == ["country/COD"]
+    assert list(left_out_nodes(later).values()) == [("country/COD",)]
     assert _left_out_dcid_unpicked(stating("country/COD"), after, stating("country/COD")) is None
 
 
@@ -1500,13 +1502,25 @@ def _by_id(draft: list[dict[str, Any]], readings: Readings | None = None) -> dic
 def test_a_left_out_name_states_the_node_the_user_picked_for_it() -> None:
     key = EntityKey(name="Congo", role="recipient")
     names = [_FRANCE, {"name": "Congo", "role": "donor"}]
-    readings = _oda_readings(nodes={key: "country/COD", EntityKey(name="Congo", role="donor"): "x"})
-
-    lowered = _by_id(
-        [{"id": "rest", "op": "aggregate", "of": "oda", "ask": [0], "without": names}], readings
+    readings = _oda_readings(
+        nodes={key: ("country/COD",), EntityKey(name="Congo", role="donor"): ("x", "y")}
     )
 
-    assert lowered["rest"]["without"] == [_FRANCE, names[1] | {"dcid": "x"}]
+    lowered = _by_id(
+        [
+            {"id": "rest", "op": "aggregate", "of": "oda", "ask": [0], "without": names},
+            {"id": "alone", "op": "filter", "of": "oda", "ask": [0], "keep": ["Congo"]},
+        ],
+        readings,
+    )
+
+    assert lowered["rest"]["without"] == [
+        _FRANCE,
+        names[1] | {"dcid": "x"},
+        names[1] | {"dcid": "y"},
+    ]
+    # A filter keeps one node a name, so several picked to leave out settle none for it.
+    assert lowered["alone"]["predicates"] == [{"kind": "member_in", "members": [names[1]]}]
 
 
 def _sector_readings() -> Readings:

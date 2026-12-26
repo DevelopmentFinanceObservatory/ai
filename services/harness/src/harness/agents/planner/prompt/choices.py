@@ -66,7 +66,7 @@ def choices(translation: Mapping[str, Any]) -> list[Choice]:
                 step,
                 name,
                 {each["pick"]: each["label"] for each in reading["candidates"]},
-                f'"{name}" fits several names in the data. Which one do you mean?',
+                f'"{name}" fits several names in the data. Which do you mean?',
                 name=name,
                 restated={
                     each["pick"]: each["restate_as"]

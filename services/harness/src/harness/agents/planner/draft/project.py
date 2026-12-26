@@ -233,7 +233,8 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
             )
         if "without" in requirement:
             requirement["without"] = sorted(
-                requirement["without"], key=lambda one: (one["role"], one["name"])
+                requirement["without"],
+                key=lambda one: (one["role"], one["name"], one.get("dcid") or ""),
             )
         for name in ("across", "group_by"):
             if name in requirement:
@@ -650,9 +651,12 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
+                # A name the user picked several nodes for is stated once in a draft.
                 without=tuple(
-                    Without(name=one["name"], role=one["role"])
-                    for one in requirement.get("without") or ()
+                    Without(name=name, role=role)
+                    for name, role in dict.fromkeys(
+                        (one["name"], one["role"]) for one in requirement.get("without") or ()
+                    )
                 ),
             )
         case "rank":

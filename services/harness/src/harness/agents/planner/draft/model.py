@@ -510,8 +510,10 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     return units
 
 
-def left_out_nodes(state: Mapping[str, Any], plan: Plan | None = None) -> dict[EntityKey, str]:
-    """The graph node the user picked for each name a sum leaves out: those the plan `state`
+def left_out_nodes(
+    state: Mapping[str, Any], plan: Plan | None = None
+) -> dict[EntityKey, tuple[str, ...]]:
+    """The graph nodes the user picked for each name a sum leaves out: those the plan `state`
     holds, else `plan`, states, and over them the user's picks, as admission reads both
     (`harness.agents.planner.submit.pins.left_out_picks`)."""
     session = cast(Any, state)
@@ -554,9 +556,9 @@ class Readings:
     # The unit each part the user chose prices for is read in, by spec id
     # (`user_units`), which the server writes on a read of it.
     units: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    # The graph node the user picked for a name a sum leaves out, by the name and its side
+    # The graph nodes the user picked for a name a sum leaves out, by the name and its side
     # (`left_out_nodes`), which the server writes on it.
-    nodes: Mapping[EntityKey, str] = field(default_factory=dict)
+    nodes: Mapping[EntityKey, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_state(

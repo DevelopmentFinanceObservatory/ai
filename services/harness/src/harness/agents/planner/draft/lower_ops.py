@@ -247,7 +247,7 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
     for one in step.without:
         side = _left_out_side(held, one)
         if side in held:
-            stated.append(member_stated(state, one.name, side))
+            stated += members_stated(state, one.name, side)
             continue
         say = (
             f"{step.of} does not hold each {side} apart, so no total of it can leave out "
@@ -257,11 +257,20 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
     return stated
 
 
-def member_stated(state: Lowering, name: str, side: str) -> dict[str, Any]:
-    """The member `name` of `side`, as a sum leaving it out or a filter keeping it states it:
-    with the node the user picked for it (`Readings.nodes`)."""
-    node = state.readings.nodes.get(EntityKey(name=name, role=side))
-    return {"name": name, "role": side, **({"dcid": node} if node else {})}
+def members_stated(state: Lowering, name: str, side: str) -> list[dict[str, Any]]:
+    """The member `name` of `side`, as a sum leaving it out states it: once for each node the
+    user picked for it (`Readings.nodes`)."""
+    stated: dict[str, Any] = {"name": name, "role": side}
+    nodes = state.readings.nodes.get(EntityKey(name=name, role=side), ())
+    return [stated | {"dcid": node} for node in nodes] or [stated]
+
+
+def member_kept(state: Lowering, name: str, side: str) -> dict[str, Any]:
+    """The member `name` of `side`, as a filter keeping it states it: with the node the user
+    picked for it. A filter keeps one node a name, so where they picked several to leave out
+    it states none, and the user is asked."""
+    stated = members_stated(state, name, side)
+    return stated[0] if len(stated) == 1 else {"name": name, "role": side}
 
 
 def _where_apart(state: Lowering, step: Step, side: str) -> str:
@@ -819,7 +828,7 @@ def lower_filter(state: Lowering, step: Step) -> None:
         predicates.append(
             {
                 "kind": "member_in",
-                "members": [member_stated(state, name, open_side) for name in members],
+                "members": [member_kept(state, name, open_side) for name in members],
             }
         )
         names = [name for name in names if name not in members]
