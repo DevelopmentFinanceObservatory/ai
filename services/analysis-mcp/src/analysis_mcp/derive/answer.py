@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import pyarrow as pa
 from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion, reads_parties_alone
@@ -16,6 +17,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading
+from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
 from common.reading.version_notes import moved_note, series_lines, unstated_side_note
 from dfo_analysis_engine.run.artifact import Interval, Observation, Time
 from dfo_client_contract.analysis_summary import LIST_CAP
@@ -43,7 +45,6 @@ from analysis_mcp.digest.shared import (
     span_text,
     unit_of,
     unit_sentence,
-    whole_ranking_kept,
 )
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import (
@@ -72,6 +73,17 @@ class _Row:
     period: str
     value: float
     unit: UnitCell | None
+    # The two amounts a row of a share was divided from.
+    amounts: Amounts | None = None
+
+
+class DerivedDigest(NamedTuple):
+    """A digest's `text`, and the `[start, end)` lines of it that a reader short of room drops
+    one by one, the last first (`common.mcp.meta_keys.DIGEST_LIST_LINES_META_KEY`). A list of one
+    line is the figure itself, so it is none of them."""
+
+    text: str
+    list_lines: tuple[tuple[int, int], ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -96,6 +108,8 @@ class DerivedAnswer:
     carried: tuple[str, ...] = ()
     # The version of each dataset the call names, by the dataset's id.
     read: Mapping[str, str] = field(default_factory=dict)
+    # The amounts behind each row of a share.
+    amounts: ShareAmounts | None = None
 
     @property
     def ref(self) -> FrameRef:
@@ -121,16 +135,27 @@ class DerivedAnswer:
 
     def digest(self, labels: CellLabels = NO_LABELS) -> str:
         """The answer as text, its cells read as `labels` names them."""
+        return self.written(labels).text
+
+    def written(self, labels: CellLabels = NO_LABELS) -> DerivedDigest:
+        """The digest with where its list lines sit."""
         token = cell_label.set(labels.label)
         try:
-            sections = [self._heading(), unit_sentence(self.units), self._list(), self._latest()]
+            lines = self._figure_lines()
+            figures = "\n".join(lines) if lines else self._no_figures()
+            head = [text for text in (self._heading(), unit_sentence(self.units)) if text]
+            note = None if self.amounts is None or not lines else self.amounts.unit_note
+            sections = [*head, figures, note, self._latest()]
             if self.caveats:
                 sections.append(result_warnings_block(self.caveats, limit=_CAUTION_CHARS))
         finally:
             cell_label.reset(token)
         if isinstance(cited := self.version.facts.get("cite_as"), str):
             sections.append(f"Cite this result as {cited}")
-        return "\n\n".join(section for section in sections if section)
+        text = "\n\n".join(section for section in sections if section)
+        start = len("".join(f"{section}\n\n" for section in head).splitlines())
+        runs = tuple((start + at, start + at + 1) for at in range(len(lines)))
+        return DerivedDigest(text, runs if len(runs) > 1 else ())
 
     def _heading(self) -> str:
         if isinstance(sentence := self.version.facts.get("sentence"), str) and sentence:
@@ -139,25 +164,36 @@ class DerivedAnswer:
         years = "" if self.periods is None else f", {span_text(*self.periods)}"
         return f"The result has {size}{years}."
 
-    def _list(self) -> str | None:
+    def _figure_lines(self) -> list[str]:
+        """The lines that state the result's figures, its rows or its series, none where it has
+        too many of both. A caller that asks for lists as counts (`counts_only`) hands the digest
+        to a writer who may have no card to read a figure from, so it gets them too: a result over
+        several periods by its series, which take the fewest lines, and the caller cuts the lines
+        to its own bound (`DerivedDigest.list_lines`)."""
+        by_series = counts_only() and self._by_period and not isinstance(self.op_spec, RankOpSpec)
+        if by_series and (lines := self._series_lines()):
+            return lines
+        if not self.rows:
+            return self._series_lines()
+        lines = self._row_lines()
+        if len(self.rows) < self.result.rows:
+            more = self.result.rows - len(self.rows)
+            lines.append(f"  ... and {counted(more, ('row', 'rows'))} more.")
+        return lines
+
+    def _no_figures(self) -> str:
         if not self.result.rows:
             return "No row is left. Widen the call, or read other data."
-        if self.rows:
-            lines = self._row_lines()
-            ranking = self.kept_by_limit and whole_ranking_kept(self.result.rows, lines)
-            if len(self.rows) < self.result.rows:
-                more = self.result.rows - len(self.rows)
-                lines.append(f"  ... and {counted(more, ('row', 'rows'))} more.")
-        else:
-            lines, ranking = self._series_lines(), False
-        if lines and (ranking or not counts_only()):
-            return "\n".join(lines)
         return cut_list_sentence(
             self.result.rows,
             ("row", "rows"),
             columns=self.result.role_keys or (),
-            by_period=self.periods is not None and self.periods[0] != self.periods[1],
+            by_period=self._by_period,
         )
+
+    @property
+    def _by_period(self) -> bool:
+        return self.periods is not None and self.periods[0] != self.periods[1]
 
     def _row_lines(self) -> list[str]:
         by_unit: dict[UnitCell | None, list[float]] = {}
@@ -175,6 +211,8 @@ class DerivedAnswer:
                 value = _places_text(row.value, self._move(row))
             else:
                 value = f"rank {row.value:.0f}" if self.positions else texts[row.unit][row.value]
+            if self.amounts is not None and row.amounts is not None:
+                value += f" ({self.amounts.text(row.amounts)})"
             unit = readings[row.unit]
             if len(self.units) > 1 and not _reads_whole(unit):
                 value += f" ({unit.label})"
@@ -196,6 +234,7 @@ class DerivedAnswer:
             cap=LIST_CAP,
             unit=self.units[0],
             relative=self.op_spec.verb is not Verb.COMPARE,
+            amounts=self.amounts,
         )
         return [f"  - {line}" for line in lines]
 
@@ -234,16 +273,24 @@ def moves_places(words: CallWords) -> bool:
     )
 
 
+def lists_past_preview(version: DerivedVersion, words: CallWords) -> bool:
+    """Whether the digest can name a row that the preview of `version` does not reach: the head of
+    a ranking, or the latest year of a series among few enough to list."""
+    total = version.facts.get("series_total")
+    return isinstance(words.op_spec, RankOpSpec) or (type(total) is int and total <= LIST_CAP)
+
+
 def answer_of(
     version: DerivedVersion,
     rows: DerivedRows,
     *,
     words: CallWords,
     moves: Mapping[Member, tuple[int, int]] | None = None,
+    amounts: ShareAmounts | None = None,
 ) -> DerivedAnswer:
     """The answer of the call of `words`, from the `version` it built, whose warnings are in
     dfo-apis' words for a reader, and that version's `rows`. `moves` holds the two positions of each member whose change of position is known
-    by them (`analysis_mcp.derive.positions`)."""
+    by them (`analysis_mcp.derive.positions`), and `amounts` those behind each row of a share."""
     op_spec, lines = words.op_spec, words.derive.lines
     table = rows.frame.table
     count = table.num_rows
@@ -288,12 +335,15 @@ def answer_of(
         result=result,
         op_spec=op_spec,
         version=version,
-        rows=_listed_rows(table, keys, op_spec=op_spec, positions=positions),
+        rows=_listed_rows(
+            _with_amounts(table, amounts), keys, op_spec=op_spec, positions=positions
+        ),
         units=tuple(unit_of(cell) for cell in rows.units) or (unit_of(None),),
         periods=periods,
         positions=positions,
         places=moves_places(words),
         moves=moves or {},
+        amounts=amounts,
         carried=tuple(
             column for column in rows.keys if column_word(column) in lines.columns | lines.single
         ),
@@ -319,6 +369,18 @@ def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:
     return notes
 
 
+def _with_amounts(table: pa.Table, amounts: ShareAmounts | None) -> pa.Table:
+    """`table` with the amounts of each row beside it, so that a ranking orders both."""
+    if amounts is None:
+        return table
+    stated = [row.amounts for row in amounts.rows]
+    stated += [None] * (table.num_rows - len(stated))
+    for side, name in enumerate(AMOUNT_COLUMNS):
+        cells = [None if pair is None else pair[side] for pair in stated]
+        table = table.append_column(name, pa.array(cells, pa.float64()))
+    return table
+
+
 def _listed_rows(
     table: pa.Table, keys: Sequence[str], *, op_spec: OpSpecVariant, positions: bool
 ) -> tuple[_Row, ...]:
@@ -337,6 +399,7 @@ def _listed_rows(
     if table.num_rows > LIST_CAP:
         return ()
     names = [*keys, TIME_PERIOD_COLUMN, VALUE_COLUMN]
+    names += [name for name in AMOUNT_COLUMNS if name in table.column_names]
     column = table.column(UNIT_COLUMN)
     codes = unit_codes(column)
     cells = unit_cells(column, codes)
@@ -346,6 +409,7 @@ def _listed_rows(
             row[TIME_PERIOD_COLUMN],
             row[VALUE_COLUMN],
             cells[code],
+            amounts_of([row.get(name) for name in AMOUNT_COLUMNS]),
         )
         for row, code in zip(table.select(names).to_pylist(), codes.codes.to_pylist(), strict=True)
     )

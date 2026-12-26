@@ -54,6 +54,7 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.mcp.meta_keys import (
     CARRIED_COLUMNS_META_KEY,
+    DIGEST_LIST_LINES_META_KEY,
     DIGEST_LISTS_META_KEY,
     LATEST_YEAR_META_KEY,
     RESULT_CAVEATS_META_KEY,
@@ -541,7 +542,7 @@ async def _run_on_versions(
     )
     labels = await _read_labels(answer.cells)
     with stating_caveats() as caveats, listing(lists):
-        digest = answer.digest(labels)
+        digest, list_lines = answer.written(labels)
     if caveats:
         meta = {**meta, RESULT_CAVEATS_META_KEY: list(caveats)}
     if answer.carried:
@@ -553,6 +554,12 @@ async def _run_on_versions(
         for (spec_id, _), source in frames.versions.items()
         if not isinstance(source, FrameRef) and (read := answer.read_version(spec_id)) is not None
     ]
+    # The sentences are one line, with a blank one after it.
+    ahead = 2 if sentences else 0
+    meta = {
+        **meta,
+        DIGEST_LIST_LINES_META_KEY: [[start + ahead, end + ahead] for start, end in list_lines],
+    }
     return ToolResult(
         content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
         structured_content=answer.result.model_dump(mode="json"),

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.derive import run as derive_run
+from analysis_mcp.derive import sources as derive_sources
 from analysis_mcp.derive.answer import DerivedAnswer
 from analysis_mcp.derive.compile import SourceFrame
 from analysis_mcp.derive.lines import Lines
@@ -100,7 +101,7 @@ async def test_positions_are_those_of_the_ranking_the_change_was_computed_from(
         )
 
     monkeypatch.setattr(derive_run, "_built", build)
-    monkeypatch.setattr(derive_run, "derived_rows", rows)
+    monkeypatch.setattr(derive_sources, "derived_rows", rows)
     read = FrameRef(spec_id=_RANKING, content_version=_READ)
 
     answer = await derive_run.run_derived(

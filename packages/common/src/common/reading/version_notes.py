@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from common.reading.lists import joined
+from common.reading.share_amounts import ShareAmounts
 
 type Points = tuple[SeriesPoint, SeriesPoint, SeriesPoint, SeriesPoint]
 
@@ -80,11 +81,13 @@ def series_lines(
     unit: UnitReading | None = None,
     relative: bool = True,
     names_one: bool = True,
+    amounts: ShareAmounts | None = None,
 ) -> list[str]:
     """One line for each series `listed_series` lists, headed by its label, and by its unit where
     they have several. `unit` is how the rows' one unit prints. The facts state a unit by its label
     alone, which prints no symbol or scale. `relative` is that of `series_summary`. A lone series
-    has no label unless `names_one`."""
+    has no label unless `names_one`. `amounts` adds, for a share, the two amounts behind its first
+    and its latest value."""
     listed = listed_series(facts, cap=cap)
     several = len({entry.get("unit") for entry, _ in listed}) > 1
     lines = []
@@ -94,15 +97,27 @@ def series_lines(
         if len(listed) == 1 and not names_one:
             named = []
         reading = UnitReading(kind="other", label=stated) if isinstance(stated, str) else _NO_UNIT
-        lines.append(
-            series_summary(
-                first=first,
-                latest=latest,
-                lowest=lowest,
-                highest=highest,
-                unit=reading if several or unit is None else unit,
-                label=", ".join(text for text in named if isinstance(text, str) and text) or None,
-                relative=relative,
-            )
+        line = series_summary(
+            first=first,
+            latest=latest,
+            lowest=lowest,
+            highest=highest,
+            unit=reading if several or unit is None else unit,
+            label=", ".join(text for text in named if isinstance(text, str) and text) or None,
+            relative=relative,
         )
+        lines.append(line + _ends_amounts(first, latest, amounts=amounts))
     return lines
+
+
+def _ends_amounts(first: SeriesPoint, latest: SeriesPoint, *, amounts: ShareAmounts | None) -> str:
+    """The amounts behind the ends of a series of shares, to follow its line."""
+    if amounts is None:
+        return ""
+    ends = {point.period: point.value for point in (first, latest)}
+    texts = [
+        f"{amounts.text(pair)} ({period})"
+        for period, value in ends.items()
+        if (pair := amounts.at(period, value)) is not None
+    ]
+    return f"; {', '.join(texts)}" if texts else ""

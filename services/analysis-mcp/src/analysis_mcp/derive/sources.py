@@ -13,13 +13,14 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Collection, Coroutine, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.derive import DATASETS_ROUTE
+from common.apis.derive import DATASETS_ROUTE, DerivedRows, DerivedVersion, derived_rows
 from common.apis.edit import DatasetEdit, EditSet
 from common.apis.errors import ApisCallError
 from common.apis.versions import (
@@ -30,6 +31,7 @@ from common.apis.versions import (
     version_answered,
     wait_s,
 )
+from common.reading.share_amounts import AMOUNT_COLUMNS
 from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
 from dfo_frame_grammar.grammar import (
@@ -46,6 +48,9 @@ from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
 _MAX_SOURCES = 512
+# The most rows of a result whose rows a process keeps too: a Studio turn runs a calculation while
+# its plan waits for approval, and again once approved.
+_MAX_KEPT_ROWS = 50
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,6 +76,7 @@ class DerivedApis:
     timeout_s: float
     storage: httpx2.AsyncBaseTransport | None = None
     _sources: OrderedDict[tuple[str, str], Source] = field(default_factory=OrderedDict)
+    _rows: OrderedDict[tuple[str, str], DerivedRows] = field(default_factory=OrderedDict)
 
     def held(self, dataset_id: str, version_id: str) -> Source | None:
         source = self._sources.get((dataset_id, version_id))
@@ -84,6 +90,27 @@ class DerivedApis:
         self._sources.move_to_end(pair)
         while len(self._sources) > _MAX_SOURCES:
             self._sources.popitem(last=False)
+
+    def rows_of(
+        self, version: DerivedVersion, *, deadline: CallDeadline
+    ) -> AbstractAsyncContextManager[DerivedRows]:
+        """The rows of `version`, the ones a call of this process read where they are kept."""
+        if (kept := self._rows.get((version.dataset_id, version.version_id))) is not None:
+            return nullcontext(kept)
+        return derived_rows(
+            self.client,
+            version,
+            max_rows=self.max_rows,
+            deadline=deadline,
+            storage=self.storage,
+        )
+
+    def keep_rows(self, version: DerivedVersion, rows: DerivedRows) -> None:
+        if rows.frame.num_rows > _MAX_KEPT_ROWS:
+            return
+        self._rows[version.dataset_id, version.version_id] = rows
+        while len(self._rows) > _MAX_SOURCES:
+            self._rows.popitem(last=False)
 
     async def aclose(self) -> None:
         await self.client.aclose()
@@ -226,7 +253,7 @@ async def opened(
 _EDIT_REFUSED = frozenset({400, 409, 422})
 
 # The members of a preview row that are no role column.
-_PREVIEW_VALUES = frozenset({"period", "value", "variable"})
+_PREVIEW_VALUES = frozenset({"period", "value", "variable", *AMOUNT_COLUMNS})
 
 
 def _role_columns(facts: Mapping[str, Any]) -> tuple[str, ...]:
