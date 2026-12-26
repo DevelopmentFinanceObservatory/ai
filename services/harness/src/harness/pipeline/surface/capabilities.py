@@ -225,7 +225,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN,),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="8591be4cae4a90e67c49b24177790f3f71736e4ae6e6a19c78ed654de83df0f1",
+        input_schema_hash="aebe66533dd9e04e1a36f0d7d3455ffda725d9f48d9067753ea53e2fa0499564",
         output_schema_hash=_VERB_RESULT_HASH,
         call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),

@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping
+from typing import Any
 
 from common.apis.definition_roles import kept_apart
 from common.apis.identity_view import is_version_2
 
-from harness.pipeline.evidence.entities import RetrievalEvidence, left_out_codes
+from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.breakdowns import breakdown_read
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
-    LeftOut,
     Severity,
     StatVarReading,
 )
@@ -23,19 +22,17 @@ from harness.plan.terms.workflow import SelectedSource
 
 
 def reads_as_asked(
-    requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource,
     *,
-    left_out: Sequence[LeftOut] = (),
+    breakdown: tuple[str, int] | None = None,
 ) -> bool:
     """Whether the retrieval read what the plan asked of the approved dataset.
 
     That is the approved dataset itself, or the calculation `get_data` makes of it for the
-    arguments the plan's retrieval is compiled to: the sum of a source read summed
-    (`SelectedSource.stat_var_reading`), or the breakdown the requirement states
-    (`breakdown_read`), which is a sum within each code, at the level that holds each code of
-    `left_out`, the members a sum of the plan over the retrieval leaves out. dfo-apis stores a calculation as a
+    arguments of the approved step: the sum of a source read summed
+    (`SelectedSource.stat_var_reading`), or `breakdown`, a sum within each code of a code
+    system at one level (`asked_breakdown`). dfo-apis stores a calculation as a
     dataset with an id of its own, so its definition is read instead: the approved dataset is
     its only input, and its one step adds it up keeping apart the roles the approved
     definition states (`common.apis.definition_roles.kept_apart`) and the breakdown's codes, and
@@ -53,16 +50,9 @@ def reads_as_asked(
         or not is_version_2(definition)
     ):
         return False
-    if requirement.breakdown is not None:
-        breakdowns = {
-            breakdown_read(
-                requirement.breakdown, approved, left_out=left_out_codes(approved, left_out)
-            )
-        }
-    elif approved.stat_var_reading is StatVarReading.SUM:
-        breakdowns = set[tuple[str, int]]()
-    else:
+    if breakdown is None and approved.stat_var_reading is not StatVarReading.SUM:
         return False
+    breakdowns = set[tuple[str, int]]() if breakdown is None else {breakdown}
     if roles := kept_apart(definition):
         kept = (set(roles),)
     else:
@@ -70,12 +60,19 @@ def reads_as_asked(
     return summed.breakdowns == breakdowns and summed.by in kept
 
 
+def asked_breakdown(args: Mapping[str, Any]) -> tuple[str, int] | None:
+    """The code system and level the arguments of a `get_data` step break its total down by,
+    `None` where they state no breakdown."""
+    stated = args.get("breakdown")
+    return None if stated is None else (stated["code_system"], stated["level"])
+
+
 def drift_issues(
     requirement: DatasetRequirement,
     evidence: RetrievalEvidence,
     approved: SelectedSource,
     *,
-    left_out: Sequence[LeftOut] = (),
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """`SOURCE_DRIFT` when the retrieval is neither the dataset approved nor the sum or
     breakdown of it the plan asked for (`reads_as_asked`).
@@ -90,7 +87,7 @@ def drift_issues(
     An approved source that held no identity is recorded as `IDENTITY_UNVERIFIED`, a
     WARNING.
     """
-    if not reads_as_asked(requirement, evidence, approved, left_out=left_out):
+    if not reads_as_asked(evidence, approved, breakdown=breakdown):
         return [
             EvidenceIssue(
                 code=EvidenceIssueCode.SOURCE_DRIFT,

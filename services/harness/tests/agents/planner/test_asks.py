@@ -133,6 +133,65 @@ async def test_a_refusal_names_the_step_the_ask_and_what_to_change(
     assert "cause" not in found
 
 
+_US = {"name": "United States", "role": "donor"}
+_REST = {"id": "rest", "op": "aggregate", "of": "oda", "without": [_US]}
+_LEFT_OUT = [_ODA, _TOTAL, _REST, _change("all_change", "total"), _change("rest_change", "rest", 0)]
+_KEPT = [
+    {"id": "us", "op": "filter", "of": "oda", "keep": ["United States"]},
+    {"id": "us_total", "op": "aggregate", "of": "us"},
+    _change("us_change", "us_total"),
+]
+_LESS = {"id": "less", "op": "compare", "of": "all_change", "with": "rest_change"}
+
+
+def _part(of: str, per: str, how: str = "share") -> dict[str, Any]:
+    return {"id": "part", "op": "share_of", "of": of, "per": per, "how": how, "ask": [1]}
+
+
+_PART_REFUSED = [*_LEFT_OUT, _LESS, _part("less", "all_change")]
+
+
+@pytest.mark.parametrize(
+    ("refused", "corrected", "admitted"),
+    [
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT, _part("us_change", "all_change")], True),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT[:2], _part("us_total", "total")], False),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT, _part("us_change", "all_change", "ratio")], False),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT[:2], _change("us_change", "us_total", 1)], False),
+        (
+            [*_LEFT_OUT, _LESS, _change("less_change", "less", 1)],
+            [*_LEFT_OUT, *_KEPT[:2], _change("us_change", "us_total", 1)],
+            False,
+        ),
+    ],
+    ids=["same-share", "share-of-levels", "ratio", "no-share", "change-of-another-figure"],
+)
+async def test_an_ask_refused_a_calculation_is_answered_only_by_that_calculation(
+    monkeypatch: pytest.MonkeyPatch,
+    refused: list[dict[str, Any]],
+    corrected: list[dict[str, Any]],
+    admitted: bool,
+) -> None:
+    held = recordings.load_recording(_TASK)
+    held["translation"]["resolved"] = {
+        "United States": {"dcid": "country/USA", "name": "United States", "entity_type": "country"}
+    }
+    monkeypatch.setattr(recordings, "load_recording", lambda _: held)
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("change without", "part")]
+
+    answers, _, end = await _entry(monkeypatch, asks, refused, *[corrected] * 2)
+
+    assert [(found["code"], found["asks"]) for found in answers[0]] == [
+        ("operation_unsupported", [1])
+    ]
+    if admitted:
+        assert answers[1:] == [] and end.plan is not None
+    else:
+        assert [(found["code"], found["asks"]) for found in answers[1]] == [
+            ("decline_missing", [1])
+        ]
+
+
 async def test_asks_a_marked_read_only_feeds_are_sound_beside_one_that_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -144,6 +203,37 @@ async def test_asks_a_marked_read_only_feeds_are_sound_beside_one_that_fails(
 
     assert [each.sound for each in run.ask_outcomes] == [True, True, False]
     assert run.sound_part is not None and run.sound_part[1] == (0, 1)
+
+
+_BAD_MEAN = {"id": "mean", "op": "aggregate", "of": "oda", "how": "middle"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "failed", "code"),
+    [
+        ([_BAD_MEAN | {"ask": [2]}], {2: "mean"}, "bad_value"),
+        ([_BAD_MEAN, _change("mean_drop", "mean", 2)], {2: "mean"}, "bad_value"),
+        ([_BAD_MEAN | {"ask": [1, 2]}], {1: "mean", 2: "mean"}, "bad_value"),
+        ([_change("lost_drop", "lost", 2)], {2: "lost_drop"}, "unknown_step"),
+        ([_PEAK, _PEAK | {"ask": [2]}], {2: "peak"}, "duplicate_id"),
+    ],
+    ids=["its-own", "under-its-answer", "shared", "no-such-step", "id-taken"],
+)
+async def test_an_invalid_step_fails_only_the_asks_that_rest_on_it(
+    monkeypatch: pytest.MonkeyPatch,
+    steps: list[dict[str, Any]],
+    failed: dict[int, str],
+    code: str,
+) -> None:
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("total", "drop", "other")]
+    sound = [_ODA, _TOTAL | {"ask": [0]}, _change("drop", "total", 1)]
+
+    _, run, _ = await _entry(monkeypatch, asks, *[[*sound, *steps]] * 3)
+
+    assert {each.ask: each.step for each in run.ask_outcomes if not each.sound} == failed
+    assert {each.code for each in run.ask_outcomes if not each.sound} == {code}
+    assert run.sound_part is not None
+    assert run.sound_part[1] == tuple(ask for ask in range(3) if ask not in failed)
 
 
 async def test_an_entry_records_what_each_of_its_asks_came_to(

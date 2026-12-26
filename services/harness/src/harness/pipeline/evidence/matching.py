@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Sequence
 
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_source
@@ -11,7 +10,7 @@ from harness.pipeline.evidence.source_checks import reads_as_asked
 from harness.pipeline.evidence.units import CAMEL_BOUNDARY, COMBINING_CATEGORIES, WORD_CHAR
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_constraint_matches
-from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, LeftOut, Severity
+from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import SelectedSource
 
 
@@ -176,7 +175,7 @@ def source_issues(
     evidence: RetrievalEvidence,
     approved: SelectedSource | None = None,
     *,
-    left_out: Sequence[LeftOut] = (),
+    breakdown: tuple[str, int] | None = None,
 ) -> list[EvidenceIssue]:
     """`SOURCE_PIN_MISMATCH` when the evidence is not the definition the requirement pins.
 
@@ -185,9 +184,7 @@ def source_issues(
     the pin by the approved id.
     """
     issues: list[EvidenceIssue] = []
-    as_approved = approved is not None and reads_as_asked(
-        requirement, evidence, approved, left_out=left_out
-    )
+    as_approved = approved is not None and reads_as_asked(evidence, approved, breakdown=breakdown)
     read = approved.spec_id if approved is not None and as_approved else evidence.spec_id
     if requirement.source_spec_id is not None and read != requirement.source_spec_id:
         issues.append(
