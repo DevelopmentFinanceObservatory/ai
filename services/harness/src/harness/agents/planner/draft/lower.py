@@ -147,8 +147,8 @@ def lowered_for(draft: Draft, readings: Readings, asks: Collection[int]) -> Lowe
     whose years a change compares keeps them in the part without the change.
 
     Where the whole does not lower, the part is lowered alone and taken only where each of
-    its requirements is the one the whole holds. Raises `DraftError` with the part's own
-    problems where it has any, else with the whole's.
+    its requirements is the one the whole holds, less its invalid steps (`_valid_steps`).
+    Raises `DraftError` with the part's own problems where it has any, else with the whole's.
     """
     try:
         whole = lowered(draft, readings)
@@ -163,11 +163,28 @@ def lowered_for(draft: Draft, readings: Readings, asks: Collection[int]) -> Lowe
             if step.id in kept
         )
         part = lowered(Draft(steps=steps), readings)
-        held = {r["id"]: r for r in _lowering(draft, readings).requirements}
+        held = {r["id"]: r for r in _lowering(_valid_steps(draft), readings).requirements}
         if any(held.get(r["id"]) != r for r in part.proposal.evidence_requirements):
             raise
         return part
     return replace(whole, proposal=_cut(whole.proposal, asks, {s.id for s in draft.steps}))
+
+
+def _valid_steps(draft: Draft) -> Draft:
+    """`draft` without the steps `check` refuses and every step resting on one."""
+    try:
+        check(draft)
+    except DraftError as refused:
+        gone = {found.step for found in refused.problems}
+    else:
+        return draft
+    steps: list[Step] = []
+    for step in draft.steps:
+        if step.id in gone or not gone.isdisjoint(inputs(step)):
+            gone.add(step.id)
+        else:
+            steps.append(step)
+    return draft.model_copy(update={"steps": tuple(steps)})
 
 
 def _cut(proposal: Proposal, asks: Collection[int], step_ids: Collection[str]) -> Proposal:

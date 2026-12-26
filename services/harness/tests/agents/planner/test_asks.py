@@ -205,6 +205,37 @@ async def test_asks_a_marked_read_only_feeds_are_sound_beside_one_that_fails(
     assert run.sound_part is not None and run.sound_part[1] == (0, 1)
 
 
+_BAD_MEAN = {"id": "mean", "op": "aggregate", "of": "oda", "how": "middle"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "failed", "code"),
+    [
+        ([_BAD_MEAN | {"ask": [2]}], {2: "mean"}, "bad_value"),
+        ([_BAD_MEAN, _change("mean_drop", "mean", 2)], {2: "mean"}, "bad_value"),
+        ([_BAD_MEAN | {"ask": [1, 2]}], {1: "mean", 2: "mean"}, "bad_value"),
+        ([_change("lost_drop", "lost", 2)], {2: "lost_drop"}, "unknown_step"),
+        ([_PEAK, _PEAK | {"ask": [2]}], {2: "peak"}, "duplicate_id"),
+    ],
+    ids=["its-own", "under-its-answer", "shared", "no-such-step", "id-taken"],
+)
+async def test_an_invalid_step_fails_only_the_asks_that_rest_on_it(
+    monkeypatch: pytest.MonkeyPatch,
+    steps: list[dict[str, Any]],
+    failed: dict[int, str],
+    code: str,
+) -> None:
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("total", "drop", "other")]
+    sound = [_ODA, _TOTAL | {"ask": [0]}, _change("drop", "total", 1)]
+
+    _, run, _ = await _entry(monkeypatch, asks, *[[*sound, *steps]] * 3)
+
+    assert {each.ask: each.step for each in run.ask_outcomes if not each.sound} == failed
+    assert {each.code for each in run.ask_outcomes if not each.sound} == {code}
+    assert run.sound_part is not None
+    assert run.sound_part[1] == tuple(ask for ask in range(3) if ask not in failed)
+
+
 async def test_an_entry_records_what_each_of_its_asks_came_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
