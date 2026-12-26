@@ -18,6 +18,7 @@ from common.apis.components import (
     VERSION_ID,
     drawing_redirect,
 )
+from common.apis.frame_reference import DATASET_ROUTE, OPS_ID, redirected_dataset
 from common.apis.identity_view import is_version_2
 from common.apis.parsers import dataset_ref_id, retry_after_s
 from common.materialisation.rendering import record_bare_read
@@ -51,6 +52,7 @@ from presentation_mcp.assembler.native import (
 from presentation_mcp.assembler.refusals import (
     AUTHENTICATION_REQUIRED,
     REBUILT_AGAIN,
+    frame_ref_or_refusal,
     rebuild_waits,
     rebuilt_note,
     retry_shortly,
@@ -72,7 +74,7 @@ _OWNER_WRITES = {
     "PATCH": (_NATIVE_COMPONENT_ROUTE, "application/merge-patch+json"),
     "POST": (_NATIVE_COMPONENT_ROUTE + "/fix", "application/json"),
 }
-_DATASET_ROUTE = "/v2/datasets/{dataset_id}"
+_DATASET_ROUTE = DATASET_ROUTE
 _VERSIONS_ROUTE = _DATASET_ROUTE + "/versions"
 _VERSION_ROUTE = _VERSIONS_ROUTE + "/{version_id}"
 _CATALOGUE_ROUTE = "/internal/presentation/catalogue"
@@ -520,21 +522,23 @@ class V2PresentationClient:
             component_id=component_id
         )
 
-    async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal | None:
-        """The version of a bare Spec, or `None` for a registered legacy dataset."""
+    async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal:
+        """Read the current version of a bare dataset on the v2 route."""
         try:
-            return await self._latest_frame(dataset, allow_legacy=True)
+            return await self._latest_frame(dataset)
         except PlatformError as exc:
             return self._platform._refusal(exc)
 
-    async def _latest_frame(
-        self, dataset: str, *, allow_legacy: bool = False
-    ) -> tuple[str, str] | None:
+    async def _latest_frame(self, dataset: str) -> tuple[str, str]:
         path = _DATASET_ROUTE.format(dataset_id=dataset)
         answer = await self._platform.request("GET", path, route=_DATASET_ROUTE, redirect=True)
-        moved = answer.status_code == httpx2.codes.PERMANENT_REDIRECT
-        if moved:
-            dataset = self._redirected_dataset(answer, dataset)
+        if answer.status_code == httpx2.codes.PERMANENT_REDIRECT:
+            target = redirected_dataset(
+                self._platform._client.base_url, answer.headers.get("location"), dataset
+            )
+            if target is None:
+                raise invalid_response()
+            dataset = target
             path = _DATASET_ROUTE.format(dataset_id=dataset)
             answer = await self._platform.request("GET", path, route=_DATASET_ROUTE, redirect=True)
         if answer.status_code != httpx2.codes.OK:
@@ -544,6 +548,7 @@ class V2PresentationClient:
         definition = document.get("definition")
         if (
             document.get("id") != dataset
+            or not DATASET_ID.fullmatch(dataset)
             or document.get("kind") not in ("base", "derived")
             or not isinstance(links, dict)
             or links.get("versions") != _VERSIONS_ROUTE.format(dataset_id=dataset)
@@ -555,21 +560,6 @@ class V2PresentationClient:
         ):
             raise invalid_response()
         latest = document["latest_version"]
-        if (
-            latest is None
-            and allow_legacy
-            and not moved
-            and document["kind"] == "base"
-            and {
-                "definition",
-                "checked_at",
-                "expires_at",
-                "sentence",
-                "variables",
-                "whole",
-            }.isdisjoint(document)
-        ):
-            return None
         if latest is None:
             raise PlatformError(
                 status=404,
@@ -589,29 +579,6 @@ class V2PresentationClient:
             raise invalid_response()
         return dataset, version
 
-    def _redirected_dataset(self, answer: httpx2.Response, dataset: str) -> str:
-        """Accept one route 6 move to a canonical Spec on the same origin."""
-        location = answer.headers.get("location")
-        if not location:
-            raise invalid_response()
-        origin = self._platform._client.base_url
-        try:
-            target = origin.join(location)
-        except (httpx2.InvalidURL, ValueError):
-            raise invalid_response() from None
-        canonical = target.path.rsplit("/", 1)[-1]
-        if (
-            (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
-            or target.userinfo
-            or target.query
-            or target.fragment
-            or canonical == dataset
-            or not DATASET_ID.fullmatch(canonical)
-            or target.path != _DATASET_ROUTE.format(dataset_id=canonical)
-        ):
-            raise invalid_response()
-        return canonical
-
     async def read_frame_view(
         self,
         dataset: str,
@@ -621,6 +588,7 @@ class V2PresentationClient:
         query: str | None,
         rebuild_lost_frames: bool,
         remember_bare: bool = False,
+        exact: bool = False,
     ) -> Mapping[str, Any] | Refusal:
         if not DATASET_ID.fullmatch(dataset) or not VERSION_ID.fullmatch(version):
             return _incompatible_frame()
@@ -630,7 +598,7 @@ class V2PresentationClient:
         if query is not None:
             params["q"] = query
         try:
-            presentation = await self._version_view(dataset, version, params=params)
+            presentation = await self._version_view(dataset, version, params=params, exact=exact)
         except PlatformError as exc:
             if rebuild_lost_frames and version_expired(exc):
                 return await self._rebuilt_version_view(dataset, version, exc, params=params)
@@ -640,12 +608,12 @@ class V2PresentationClient:
         return presentation
 
     async def _version_view(
-        self, dataset: str, version: str, *, params: Mapping[str, str]
+        self, dataset: str, version: str, *, params: Mapping[str, str], exact: bool = False
     ) -> dict[str, Any]:
         """The frame view of `version`, its version drawing's `presentation`, with
         `params` (`dimension`, `q`) as the drawing takes them."""
         path = _VERSION_DRAWING_ROUTE.format(dataset_id=dataset, version_id=version)
-        response, moved = await self._version_drawing(path, params=params or None)
+        response, moved = await self._version_drawing(path, params=params or None, exact=exact)
         if moved is not None:
             # An old version's drawing is the kept version's, under its own dataset.
             found = VERSION_DRAWING.fullmatch(moved.url.path)
@@ -693,11 +661,7 @@ class V2PresentationClient:
         dataset, version = frame_ref.get("dataset"), frame_ref.get("version")
         if (
             not isinstance(dataset, str)
-            or not DATASET_ID.fullmatch(dataset)
-            or (
-                version is not None
-                and not (isinstance(version, str) and VERSION_ID.fullmatch(version))
-            )
+            or not (DATASET_ID.fullmatch(dataset) or OPS_ID.fullmatch(dataset))
             or frame_ref.keys() - {"dataset", "version"}
             or dimension is not None
             or query is not None
@@ -709,8 +673,17 @@ class V2PresentationClient:
                 pointer="/frame_ref",
             )
         try:
-            pair = (dataset, version) if version is not None else await self._latest_frame(dataset)
-            assert pair is not None
+            if version is None:
+                pair = await self._latest_frame(dataset)
+            else:
+                checked = frame_ref_or_refusal({"spec_id": dataset, "content_version": version})
+                if isinstance(checked, Refusal):
+                    return checked
+                assert isinstance(version, str)
+                sent = await self._platform._platform_pair(dataset, version)
+                if isinstance(sent, Refusal):
+                    return sent
+                pair = sent.pair
             return await self._read_version(*pair)
         except PlatformError as exc:
             return self._platform._refusal(exc)
@@ -746,7 +719,7 @@ class V2PresentationClient:
         return drawn
 
     async def _version_drawing(
-        self, path: str, *, params: Mapping[str, Any] | None
+        self, path: str, *, params: Mapping[str, Any] | None, exact: bool = False
     ) -> tuple[httpx2.Response, httpx2.Response | None]:
         """The version drawing `path`, with the 308 it answered first when it moved.
 
@@ -763,6 +736,8 @@ class V2PresentationClient:
         first = await self._platform.request("GET", path, route=route, params=params, redirect=True)
         if first.status_code != httpx2.codes.PERMANENT_REDIRECT:
             return first, None
+        if exact:
+            raise _redirect_refused("The certified version drawing redirected.")
         try:
             target = drawing_redirect(
                 self._platform._client.base_url, first.headers.get("location")

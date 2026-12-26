@@ -294,7 +294,9 @@ async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
         return NameOutsideContract()
 
 
-async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef | NameUnread | None:
+async def served_version(
+    ref: FrameRef, *, logger: logging.Logger
+) -> FrameRef | FrameNotNamed | NameUnread | None:
     """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
     the version route (`LiveApisClient.read_dataset_version`). A missing version, an explicit
     `dataset_not_carried_over`, or a pinned v1 redirect allows a legacy name lookup.
@@ -320,14 +322,19 @@ async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef |
 
 async def _read_version(
     client: LiveApisClient, ref: FrameRef, *, budget: float, logger: logging.Logger
-) -> FrameRef | NameUnread | None:
+) -> FrameRef | FrameNotNamed | NameUnread | None:
     """What dfo-apis' version route answers of `ref` within `budget` seconds."""
     try:
         async with asyncio.timeout(budget):
             facts = await client.read_dataset_version(
                 dataset_id=ref.spec_id, content_version=ref.content_version
             )
-        return FrameRef(spec_id=facts["dataset"]["id"], content_version=facts["id"])
+        if (facts["dataset"]["id"], facts["id"]) != (ref.spec_id, ref.content_version):
+            logger.warning(
+                "version %s/%s answered with another reference", ref.spec_id, ref.content_version
+            )
+            return NameUnread()
+        return ref
     except TimeoutError:
         logger.warning(
             "version %s/%s unread within %.1fs", ref.spec_id, ref.content_version, budget
@@ -349,12 +356,11 @@ async def _read_version(
 
 def _version_refused(
     ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
-) -> FrameRef | NameUnread | None:
+) -> FrameRef | FrameNotNamed | NameUnread | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
-    if exc.status == 308 or (exc.status, exc.code) in {
-        (404, "version_unknown"),
-        (410, "dataset_not_carried_over"),
-    }:
+    if exc.status == 308 or (exc.status, exc.code) == (410, "dataset_not_carried_over"):
+        return FrameNotNamed(legacy=True)
+    if (exc.status, exc.code) == (404, "version_unknown"):
         return None
     if exc.status == 410 and exc.code in {
         "version_expired",

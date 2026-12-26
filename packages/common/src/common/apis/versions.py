@@ -351,16 +351,24 @@ def _pause_s(deadline: CallDeadline) -> float:
 
 
 async def read_version(
-    sender: ApisSender, dataset: str, cv: str, *, deadline: CallDeadline
+    sender: ApisSender,
+    dataset: str,
+    cv: str,
+    *,
+    deadline: CallDeadline,
+    allow_redirect: bool = True,
 ) -> dict[str, Any]:
     """The facts of the version `cv` of `dataset` (route 10, `read_version_at`)."""
     return await read_version_at(
-        sender, VERSION_ROUTE.format(id=segment(dataset), cv=segment(cv)), deadline=deadline
+        sender,
+        VERSION_ROUTE.format(id=segment(dataset), cv=segment(cv)),
+        deadline=deadline,
+        allow_redirect=allow_redirect,
     )
 
 
 async def read_version_at(
-    sender: ApisSender, path: str, *, deadline: CallDeadline
+    sender: ApisSender, path: str, *, deadline: CallDeadline, allow_redirect: bool = True
 ) -> dict[str, Any]:
     """The facts of the version route `path` names. A pinned version's `cv_` answers 308
     to its kept version under that version's own dataset, which is followed once."""
@@ -369,6 +377,8 @@ async def read_version_at(
             "GET", path, route=VERSION_ROUTE, deadline=deadline, redirects=True
         )
         if response.status_code == 308:
+            if not allow_redirect:
+                raise AnswerUnusable(f"{VERSION_ROUTE} redirected a certified saved frame")
             path = api_path(_location(response, what=VERSION_ROUTE), what=VERSION_ROUTE)
             continue
         if response.is_success:

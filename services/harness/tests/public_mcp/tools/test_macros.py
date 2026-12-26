@@ -32,6 +32,7 @@ from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
+from data_mcp.settings import Settings as DataSettings
 from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame
 from fastmcp import Client
@@ -1417,6 +1418,32 @@ async def test_a_macro_over_a_v2_frame_sends_one_call_written_from_its_dimension
         ("describe_frame", {"frame_ref": ETH}),
         (verb, {"frame_ref": ETH, **sent}),
     ]
+
+
+@pytest.mark.parametrize("frame", [ETH, WHOLE], ids=["stored-spec", "stored-calculation"])
+async def test_a_saved_frame_macro_uses_v2_children_with_the_original_pair(
+    frame: dict[str, str],
+    records: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        macros,
+        "data_settings",
+        lambda: DataSettings(v2_graph_enabled=True, live_refresh_principal="refresh-grant"),
+    )
+    if frame == ETH:
+        await records.put_mint_record(rendering_record(frame, DIGEST))
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    with only_v2_apis_requests() as paths:
+        result = await macro_handlers(facts_of=stated_facts)["total_by"](
+            {"frame_ref": frame, "by": ["donor"]}, executor
+        )
+
+    assert result.ok
+    assert executor.sent("describe_frame") == [{"frame_ref": frame}]
+    assert executor.sent("aggregate")[0]["frame_ref"] == frame
+    assert paths == []
 
 
 async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:

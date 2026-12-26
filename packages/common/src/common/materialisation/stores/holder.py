@@ -87,7 +87,7 @@ class RecordUndecodable:
 
 
 async def frame_mint_record(
-    spec_id: str, content_version: str, *, logger: logging.Logger
+    spec_id: str, content_version: str, *, logger: logging.Logger, legacy_lookup: bool = True
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
     """The mint record of the frame `{spec_id, content_version}`, or what says it has
     none.
@@ -124,6 +124,8 @@ async def frame_mint_record(
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
+    if not legacy_lookup:
+        return version if isinstance(version, FrameNotNamed) else FrameNotNamed()
     named = await named_record(ref, logger=logger)
     if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
         return version

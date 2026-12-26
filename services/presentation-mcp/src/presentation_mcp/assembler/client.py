@@ -25,15 +25,14 @@ from typing import Any, Self
 import httpx2
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
 from common.apis.client import LiveApisClient
-from common.apis.components import (
-    COMPONENT_ID,
-    DATASET_ID,
-    VERSION_ID,
-)
+from common.apis.components import COMPONENT_ID
+from common.apis.errors import LiveApisError
+from common.apis.frame_reference import OPS_ID, read_saved_frame
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
-from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode, relayed_problem
 from common.service.caller import (
     WEBSITE_CALLER,
@@ -170,21 +169,11 @@ def _checked_create_frame_ref(
     content_version = frame_ref.get("content_version") if isinstance(frame_ref, Mapping) else None
     if content_keyed and not (isinstance(spec_id, str) and isinstance(content_version, str)):
         return frame_pair_required(spec_id if isinstance(spec_id, str) else None)
+    if v2_enabled and isinstance(frame_ref, Mapping):
+        return frame_ref_or_refusal(frame_ref, allow_ops_alone=True)
     if isinstance(spec_id, str) and content_version is None and not resolves_alone(spec_id):
         return frame_ref_incomplete(spec_id)
-    if v2_enabled and isinstance(frame_ref, Mapping):
-        return frame_ref_or_refusal(frame_ref)
     return None
-
-
-def _legacy_frame(spec_id: str, content_version: str | None, sent: Sent | None) -> bool:
-    """Whether the frame's id or stored mint identifies a v1 rendering."""
-    return (
-        spec_id.startswith("ops_")
-        or not DATASET_ID.fullmatch(spec_id)
-        or (content_version is not None and not VERSION_ID.fullmatch(content_version))
-        or (sent is not None and (sent.read.record is not None or sent.read.legacy))
-    )
 
 
 class PlatformAssembler:
@@ -342,16 +331,7 @@ class PlatformAssembler:
         if isinstance(presentable, Refusal):
             return presentable
         body, sent = presentable
-        legacy = not self._v2_components_enabled or (
-            checked is not None and _legacy_frame(*checked, sent)
-        )
-        latest = None
-        if not legacy and checked is not None and checked[1] is None:
-            latest = await self._v2.resolve_bare_frame(checked[0])
-            if isinstance(latest, Refusal):
-                return latest
-            legacy = latest is None
-        if legacy:
+        if not self._v2_components_enabled:
             return await self._legacy.create_component(
                 body,
                 intent=intent,
@@ -360,6 +340,11 @@ class PlatformAssembler:
                 rebuild=rebuild,
                 content_keyed=content_keyed,
             )
+        latest = None
+        if checked is not None and checked[1] is None:
+            latest = await self._v2.resolve_bare_frame(checked[0])
+            if isinstance(latest, Refusal):
+                return latest
         native = chart_create(body)
         if native is None:
             return Refusal(
@@ -370,7 +355,9 @@ class PlatformAssembler:
             )
         if latest is not None:
             native["source"] = {"dataset": latest[0], "version": latest[1]}
-        return await self._v2.create_chart(native, caller=caller, rebuild=rebuild)
+        return await self._v2.create_chart(
+            native, caller=caller, rebuild=rebuild and not (sent and sent.mapped)
+        )
 
     async def revise_component(
         self,
@@ -425,35 +412,37 @@ class PlatformAssembler:
     ) -> Mapping[str, Any] | Refusal:
         if self._v2_components_enabled and "dataset" in frame_ref:
             return await self._v2.read_dataset_facts(frame_ref, dimension=dimension, query=query)
-        checked = frame_ref_or_refusal(frame_ref)
+        checked = frame_ref_or_refusal(frame_ref, allow_ops_alone=self._v2_components_enabled)
         if isinstance(checked, Refusal):
             return checked
         spec_id, content_version = checked
-        sent = None
-        if self._v2_components_enabled:
-            if content_version is not None:
-                sent = await self._platform_pair(spec_id, content_version)
-                if isinstance(sent, Refusal):
-                    return sent
-            if not _legacy_frame(spec_id, content_version, sent):
-                pair = sent.pair if sent is not None else await self._v2.resolve_bare_frame(spec_id)
-                if isinstance(pair, Refusal):
-                    return pair
-                if pair is not None:
-                    return await self._v2.read_frame_view(
-                        *pair,
-                        dimension=dimension,
-                        query=query,
-                        rebuild_lost_frames=rebuild_lost_frames,
-                        remember_bare=sent is None,
-                    )
-        return await self._legacy.read_frame_view(
-            spec_id,
-            content_version,
+        if not self._v2_components_enabled:
+            return await self._legacy.read_frame_view(
+                spec_id,
+                content_version,
+                dimension=dimension,
+                query=query,
+                rebuild_lost_frames=rebuild_lost_frames,
+                sent=None,
+            )
+        if content_version is None:
+            pair = await self._v2.resolve_bare_frame(spec_id)
+            if isinstance(pair, Refusal):
+                return pair
+            mapped = False
+        else:
+            sent = await self._platform_pair(spec_id, content_version)
+            if isinstance(sent, Refusal):
+                return sent
+            pair = sent.pair
+            mapped = sent.mapped
+        return await self._v2.read_frame_view(
+            *pair,
             dimension=dimension,
             query=query,
-            rebuild_lost_frames=rebuild_lost_frames,
-            sent=sent,
+            rebuild_lost_frames=rebuild_lost_frames and not mapped,
+            remember_bare=content_version is None,
+            exact=mapped,
         )
 
     async def get_component(
@@ -666,29 +655,31 @@ class PlatformAssembler:
         }, sent
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
-        """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of its mint record (`common.materialisation.records.record_verdict.frame_verdict`:
-        the store's, else what dfo-apis names), or the refusal of a frame no pair can be
-        sent for (`refusals.verdict_refusal`).
-
-        A record names the dataset pair (`MintRecord.dataset`); one holding an option no
-        read carries refuses `rendering_not_recorded`, since the platform holds the
-        version's own rendering under that pair, not the frame's. A record that could
-        not be read refuses retryably, and a file or version dfo-apis no longer serves
-        refuses before the platform is called. A frame of a `/v2` dataset version, held
-        in the store or served by dfo-apis, goes as that version's pair
-        (`RecordVerdict.version`). So does a version 1 pair route 10 redirects to its
-        kept `cv_`, and a rendering of a version, the frame `get_data` reads with
-        `place_types`, whose stored trace names the version's pair
-        (`common.materialisation.stores.holder.stored_version`): it holds the version's
-        rows in the same order beside the places' type columns, and the platform
-        holds the version's canonical frame, those rows without the type columns, so
-        the pair `get_data` prints reads the same rows here. Any other pair, and one whose
-        stored record does not decode, goes to the platform as given, which refuses it
-        `frame_unavailable` when it does not hold it; `get_frame_view` and
-        `create_component` with `rebuild_lost_frames` then build it again.
-        """
-        read = await frame_verdict(spec_id, content_version, logger=logger)
+        """Select the stored native pair, the exact saved reference, or the legacy read."""
+        v2 = self._v2_components_enabled
+        if v2 and OPS_ID.fullmatch(spec_id):
+            read = RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, legacy=True)
+        else:
+            read = await frame_verdict(
+                spec_id, content_version, logger=logger, legacy_lookup=not v2
+            )
+        if v2 and read.needs_saved_reference:
+            try:
+                pair = await read_saved_frame(
+                    self, FrameRef(spec_id=spec_id, content_version=content_version)
+                )
+            except PlatformError as exc:
+                return self._refusal(exc)
+            except LiveApisError as exc:
+                return self._refusal(
+                    PlatformError(
+                        status=exc.status,
+                        code=exc.code,
+                        retryable=exc.retryable,
+                        detail=exc.detail,
+                    )
+                )
+            return Sent(pair=(pair.spec_id, pair.content_version), read=read, mapped=True)
         if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
         if read.version is not None:

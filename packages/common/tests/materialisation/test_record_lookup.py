@@ -551,6 +551,40 @@ async def test_a_lookup_after_the_process_closed_it_reads_as_unread(
     assert await _verdict() == _APIS_UNREAD
 
 
+async def test_v2_frame_selection_does_not_consult_the_legacy_name(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    version_path = f"/v2/datasets/{_FRAME.spec_id}/versions/{_FRAME.content_version}"
+    kept_path = f"/v2/datasets/{_DATASET.spec_id}/versions/{_DATASET.content_version}"
+    requested: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        if request.url.path == version_path:
+            return httpx2.Response(308, headers={"Location": kept_path})
+        assert request.url.path.startswith("/api/datasets/")
+        return _named()
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(reply, apis="https://apis.test"),
+            max_attempts=1,
+        )
+    )
+    with lookups_for_call():
+        read = await frame_verdict(
+            _FRAME.spec_id, _FRAME.content_version, logger=_LOGGER, legacy_lookup=False
+        )
+        assert read.needs_saved_reference
+        assert requested == [version_path]
+        rollback = await _verdict()
+
+    assert rollback.record is not None
+    assert requested[:2] == [version_path, version_path]
+    assert len(requested) == 3
+
+
 async def test_a_client_that_names_no_frames_reads_definitions_and_looks_no_frame_up(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

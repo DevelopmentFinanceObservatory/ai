@@ -58,7 +58,7 @@ from common.service.lifecycle import LIFECYCLE
 # (`lookups_for_call`). Work several requests join starts with none
 # (`common.service.caller.shared_work_context`), since the call that started it
 # cancels its reads when it ends.
-call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
+call_verdicts: ContextVar[dict[tuple[str, str, bool], asyncio.Task[Any]] | None] = ContextVar(
     "record_verdicts_for_call", default=None
 )
 
@@ -104,6 +104,15 @@ class RecordVerdict:
     version: FrameRef | None = None
     # A trace identifies a version 1 rendering even if its mint record was lost.
     legacy: bool = False
+
+    @property
+    def needs_saved_reference(self) -> bool:
+        """Whether the record identifies a legacy pair eligible for exact v2 resolution."""
+        return (
+            self.version is None
+            and (self.record is not None or self.legacy)
+            and self.verdict in {Verdict.READ, Verdict.UNKNOWN_RENDERING, Verdict.SEND_AS_GIVEN}
+        )
 
     @property
     def stated(self) -> FrameRendering | None:
@@ -167,7 +176,7 @@ def lookups_for_call() -> Generator[None]:
     if call_verdicts.get() is not None:
         yield
         return
-    held: dict[tuple[str, str], asyncio.Task[RecordVerdict]] = {}
+    held: dict[tuple[str, str, bool], asyncio.Task[RecordVerdict]] = {}
     token = call_verdicts.set(held)
     try:
         yield
@@ -179,21 +188,26 @@ def lookups_for_call() -> Generator[None]:
 
 
 async def frame_verdict(
-    spec_id: str, content_version: str, *, logger: logging.Logger
+    spec_id: str, content_version: str, *, logger: logging.Logger, legacy_lookup: bool = True
 ) -> RecordVerdict:
     """The verdict of reading the record of the frame `{spec_id, content_version}`
     (`holder.frame_mint_record`), or the one read earlier in the call
-    (`lookups_for_call`). A failed read is logged on `logger`, the first reader's own."""
+    (`lookups_for_call`). A v2 reader can disable the v1 rendering lookup. A failed
+    read is logged on `logger`, the first reader's own."""
+
+    async def first() -> RecordVerdict:
+        return verdict_of(
+            await frame_mint_record(
+                spec_id, content_version, logger=logger, legacy_lookup=legacy_lookup
+            )
+        )
+
     held = call_verdicts.get()
     if held is None:
-        return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
-    pair = (spec_id, content_version)
+        return await first()
+    pair = (spec_id, content_version, legacy_lookup)
     read = held.get(pair)
     if read is None:
-
-        async def first() -> RecordVerdict:
-            return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
-
         read = held[pair] = asyncio.ensure_future(first())
     # A reader that stops waiting leaves the read to the others.
     return await asyncio.shield(read)

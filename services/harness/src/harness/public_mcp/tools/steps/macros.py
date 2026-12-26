@@ -113,22 +113,30 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("spec_") and content_version.startswith("cv_"):
         return await _read_spec_frame_facts(spec_id, content_version, earlier_step=held is not None)
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-        return None if held is not None else await read_derived_facts(spec_id, content_version)
+        if held is not None:
+            return None
+        if data_settings().v2_graph_enabled:
+            return VersionFrame()
+        return await read_derived_facts(spec_id, content_version)
     return FrameNotHeld()
 
 
 async def _read_spec_frame_facts(
     spec_id: str, content_version: str, *, earlier_step: bool
 ) -> StatedFacts | None:
-    read = await frame_verdict(spec_id, content_version, logger=logger)
+    native = data_settings().v2_graph_enabled
+    read = await frame_verdict(spec_id, content_version, logger=logger, legacy_lookup=not native)
     if read.version is not None:
         return VersionFrame()
     if earlier_step:
         return None
-    if read.verdict in REFUSING_VERDICTS:
+    if read.verdict in REFUSING_VERDICTS and not (
+        native and read.verdict is Verdict.UNKNOWN_RENDERING
+    ):
         return read
-    if read.record is None and not read.legacy and data_settings().v2_graph_enabled:
-        return FrameNotHeld()
+    if native:
+        # The describing or calculating child verifies the saved pair before reading its rows.
+        return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
     return await read_spec_facts(spec_id, content_version, read)
 
 

@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from analysis_mcp.derive.run import SavedRead, _source_of
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
 from analysis_mcp.digest import header
 from analysis_mcp.digest.header import render_summary_digest
@@ -35,8 +36,10 @@ from analysis_mcp.runner.legacy.derived import read_derived_manifest
 from analysis_mcp.summary.checks import VerbSummary
 from common.apis.auth import SERVICE_TOKEN_HEADER, TOKEN_HEADER
 from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
+from common.apis.versions import AnswerUnusable
 from common.materialisation import rendering
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
@@ -63,7 +66,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 from starlette.requests import Request
-from testkit.identity_v2 import made
+from testkit.identity_v2 import made, vector
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, dataset, problem_response, version_facts
 
@@ -3032,6 +3035,147 @@ async def test_a_bare_spec_id_route_6_places_outside_v2_goes_to_the_runner(
     assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
 
+@pytest.mark.parametrize("old", [_FRAME, _DERIVED], ids=["spec-cv", "ops-ocv"])
+@pytest.mark.parametrize("missing", [False, True])
+async def test_saved_calculation_inputs_are_pinned_to_the_certified_version(
+    old: dict[str, str],
+    missing: bool,
+    store: InMemoryMaterialisationStore,
+) -> None:
+    runner = _install(_reading_spec)
+    runner_holder.get().v2_graph_enabled = True
+    frame = FrameRef(**old)
+    if old == _FRAME:
+        await store.put_mint_record(
+            MintRecord(frame=frame, dataset=FrameRef(**_OTHER_DATASET), options={})
+        )
+    paths: list[str] = []
+    reference = f"/internal/presentation/datasets/{frame.spec_id}/versions/{frame.content_version}/reference"
+    source = FrameRef(**_OTHER_FRAME)
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        assert request.url.path == reference
+        assert request.headers[SERVICE_TOKEN_HEADER] == "a.b.c"
+        assert request.headers["x-dfo-principal"] == "refresh-grant"
+        if missing:
+            return problem_response("version_unknown")
+        return httpx2.Response(
+            200, json={"dataset": source.spec_id, "version": source.content_version}
+        )
+
+    async with LiveApisClient(
+        base_url="http://apis.test",
+        auth=_workload,
+        live_refresh_principal="refresh-grant",
+        transport=StubTransport(reply, apis="http://apis.test"),
+    ) as client:
+        derived_apis_holder.set(DerivedApis(client=client, max_rows=10, timeout_s=5.0))
+        placed, refused = await runner_frames._placed(frame, newest=())
+    if missing:
+        assert placed is None
+        assert isinstance(refused, ToolRefusal)
+        refusal = _structured(to_tool_result(refused))
+        assert refusal["code"] == "frame_not_held"
+        assert refusal["fix"]["spec_id"] == frame.spec_id
+        assert refusal["fix"]["content_version"] == frame.content_version
+    else:
+        assert placed == SavedRead(source)
+        assert refused is None
+    assert paths == [reference]
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    ("redirect", "succeeds"),
+    [
+        ("/v2/datasets/" + _OTHER_SPEC, True),
+        ("https://other.invalid/v2/datasets/" + _OTHER_SPEC, False),
+    ],
+)
+async def test_a_bare_ops_alias_only_follows_its_same_origin_canonical_redirect(
+    redirect: str, succeeds: bool
+) -> None:
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == _V2_DATASETS + _OPS:
+            return httpx2.Response(308, headers={"Location": redirect})
+        assert request.url.path == _V2_DATASETS + _OTHER_SPEC
+        return httpx2.Response(200, json=dataset(_OTHER_SPEC, definition=vector("no-family")))
+
+    runner = RunnerClient(
+        base_url="http://runner.test",
+        timeout_s=5.0,
+        read_timeout_s=5.0,
+        caller_principal=None,
+        auth=_no_token,
+        v2_graph_enabled=True,
+        transport=StubTransport(reply, apis="http://runner.test"),
+    )
+    runner_holder.set(runner)
+    try:
+        read, refused = await runner_frames._placed(runner_frames.newest_ref(_OPS), newest=(_OPS,))
+    finally:
+        await runner.aclose()
+    if succeeds:
+        assert isinstance(read, Mapping)
+        assert read["id"] == _OTHER_SPEC
+        assert refused is None
+        assert paths == [_V2_DATASETS + _OPS, _V2_DATASETS + _OTHER_SPEC]
+    else:
+        assert read is None
+        assert isinstance(refused, ToolRefusal)
+        assert _structured(to_tool_result(refused))["upstream_code"] == "response_invalid"
+        assert paths == [_V2_DATASETS + _OPS]
+
+
+@pytest.mark.parametrize("route", ["dataset", "version"])
+async def test_a_certified_calculation_source_refuses_to_change_its_pair(route: str) -> None:
+    frame = FrameRef(**_OTHER_FRAME)
+    spec = _V2_DATASETS + frame.spec_id
+    version = f"{spec}/versions/{frame.content_version}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        paths.append(path)
+        assert request.url.host == "apis.test"
+        if path == spec:
+            if route == "dataset":
+                return httpx2.Response(308, headers={"Location": "https://other.invalid" + spec})
+            return httpx2.Response(200, json=dataset(frame.spec_id, definition=vector("no-family")))
+        assert path == version
+        if route == "version":
+            moved = f"{spec}/versions/{_DATASET_CV}"
+            return httpx2.Response(308, headers={"Location": moved})
+        return httpx2.Response(200, json=version_facts(frame.spec_id, frame.content_version))
+
+    async with LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(reply, apis="http://apis.test"),
+    ) as client:
+        apis = DerivedApis(client=client, max_rows=10, timeout_s=5.0)
+        with pytest.raises(LiveApisError if route == "dataset" else AnswerUnusable):
+            await _source_of(apis, SavedRead(frame), deadline=CallDeadline.after(5.0))
+
+    assert set(paths) <= {spec, version}
+    assert (spec if route == "dataset" else version) in paths
+
+
+async def test_an_unmapped_registered_bare_spec_refuses_in_v2_mode() -> None:
+    runner = _install(_reading_spec)
+    runner_holder.get().v2_graph_enabled = True
+    runner.v2_answer = httpx2.Response(200, json=dataset(_SPEC))
+
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    assert _structured(result)["code"] == "frame_not_held"
+    assert runner.v2_reads == [_V2_DATASETS + _SPEC]
+    assert runner.requests == []
+
+
 async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
     store: InMemoryMaterialisationStore,
 ) -> None:
@@ -3069,7 +3213,7 @@ async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_frames._v2_dataset("spec_a/../b") is None
+    assert await runner_frames._v2_dataset("spec_a/../b", v2_enabled=False) is None
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 
