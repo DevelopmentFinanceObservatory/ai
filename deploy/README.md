@@ -4,7 +4,8 @@ GitHub Actions in this repo builds the `ai` image (the harness plus the
 data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs in
 process) and swaps it onto an existing Cloud Run service. It never creates or
 reconfigures a service. Every deploy calls `ci.yml` first and runs only once
-it passes. Dev deploys on every push to `dev`, production on every push to
+it passes, except a push to `v2` whose tree already passed on its pull request
+(see "Skipping repeated CI on v2"). Dev deploys on every push to `dev`, production on every push to
 `main`, and the `v2` environment on every push to `v2`, when the commit the
 service serves lacks a change to a file the image or the deploy steps use.
 Changes only to docs, tests, evals, scripts and other files that never reach
@@ -38,6 +39,25 @@ skips a commit the serving commit contains, so a re-run of an older run
 cannot roll the service back. It ignores the service template, which names
 the image of a newer revision that failed to start. A serving commit the
 repository lacks fails the step. A manual dispatch always deploys.
+
+## Skipping repeated CI on v2
+
+`deploy-v2.yml` skips `ci.yml` when `.github/scripts/passed_on_pull_request.py`
+finds that the pushed tree already passed it. All of these must hold:
+
+- One merged pull request into `v2` has the pushed commit as its merge commit.
+- Its head commit has the same tree as the pushed commit, and contains the
+  commit `v2` was at before the merge.
+- No other pull request has the same head commit.
+- The newest `pull_request` run of `ci.yml` on that head succeeded and is under
+  7 days old.
+
+A direct push, a pull request merged while behind `v2`, an API error or any
+other doubt runs `ci.yml` in full. The `tested` job's log gives the reason.
+
+The `outside-tree` job runs on every push, because its answers can change while
+the tree stays the same. It checks the `v2` hold and that the `v2` branch of
+`apis` contains the pinned revision. The deploy needs it to pass.
 
 ## GitHub vars and secrets
 
@@ -174,8 +194,8 @@ Before the first real deploy, infra needs to set up, per environment:
   `JOB_LANGFUSE_EXPORT`.
   `deploy-v2.yml` deploys to it only while the repository variable
   `DEPLOY_V2` equals `true`, which a repository admin sets once the
-  environment is complete. While the variable is unset, a push to `v2` runs CI
-  and skips the deploy. `deploy-v2.yml` has no manual trigger.
+  environment is complete. While the variable is unset, a push to `v2` runs its
+  checks and skips the deploy. `deploy-v2.yml` has no manual trigger.
 - Staging is unbuilt. infra has no staging Terraform tree or GCP
   project, and standing one up means a new `infra/<env>/` directory with
   its own backend and state prefix. Once it exists, a `staging` GitHub
