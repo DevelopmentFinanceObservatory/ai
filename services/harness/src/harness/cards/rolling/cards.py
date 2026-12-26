@@ -770,8 +770,8 @@ async def _moving_periods(
     Raises:
         LiveApisError: dfo-apis did not serve the dataset or the version.
     """
-    definition = await client.read_dataset_definition(dataset_id=dataset_id)
-    if not (steps := definition.get("steps")):
+    definition = await client.read_rolling_definition(dataset_id=dataset_id)
+    if definition is None or not (steps := definition.get("steps")):
         return None
     facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
     built = facts.get("inputs") or {}
@@ -933,6 +933,8 @@ class RollingCards:
                 # The same read may succeed shortly, so whether the frame rolls is
                 # unknown, and a card written now would be fixed or refused wrongly.
                 raise recipe_pending(frame.spec_id) from exc
+            if exc.code not in {_RECIPE_NOT_FOUND, "snapshot_not_found", "spec_not_found"}:
+                raise _refused_frame() from exc
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             # An empty recipe records that dfo-apis holds none (`recipe_not_found`), so the

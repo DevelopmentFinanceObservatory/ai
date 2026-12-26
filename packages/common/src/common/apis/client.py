@@ -91,6 +91,7 @@ from common.apis.parsers import (
     json_object,
     rendering_name,
     required_frame,
+    rolling_definition,
     segment,
     stated_scope_reading,
     stored_dataset,
@@ -310,6 +311,16 @@ class LiveApisClient:
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
         return stored_dataset(await self._send("GET", path, follow_redirects=True))
+
+    async def read_rolling_definition(self, *, dataset_id: str) -> dict[str, Any] | None:
+        """Read a rolling definition, recognising a registered base with no public definition.
+
+        A base registered under a v1 identity has no public definition. The separate
+        reader keeps the stricter definition contract used by other consumers.
+        """
+        path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
+        response = await self._send("GET", path, follow_redirects=True)
+        return rolling_definition(response)
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
         """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""

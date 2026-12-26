@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 import httpx2
 
+from common.apis.components import DATASET_ID, VERSION_ID
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
@@ -118,7 +119,10 @@ def stored_dataset(response: httpx2.Response) -> dict[str, Any]:
     Raises:
         LiveApisError: The body is outside the contract (`response_invalid`).
     """
-    dataset = json_object(response, "dataset")
+    return _with_definition(response, json_object(response, "dataset"))
+
+
+def _with_definition(response: httpx2.Response, dataset: dict[str, Any]) -> dict[str, Any]:
     definition = dataset.get("definition")
     if (
         not isinstance(dataset.get("id"), str)
@@ -127,6 +131,63 @@ def stored_dataset(response: httpx2.Response) -> dict[str, Any]:
     ):
         raise invalid(response, "dataset")
     return dataset
+
+
+_BASE_FIELDS = {
+    "id": str,
+    "kind": str,
+    "links": dict,
+    "as_input": dict,
+    "sentence": str,
+    "checked_at": str,
+    "expires_at": str,
+    "whole": dict,
+    "variables": int,
+    "latest_version": (dict, type(None)),
+}
+
+
+def rolling_definition(response: httpx2.Response) -> dict[str, Any] | None:
+    """Only a registered base can be known to be fixed without its public definition."""
+    dataset = json_object(response, "dataset")
+    dataset_id = response.url.path.rsplit("/", 1)[-1]
+    if dataset.get("id") != dataset_id:
+        raise invalid(response, "dataset")
+    if "definition" in dataset:
+        return _with_definition(response, dataset)["definition"]
+    links = dataset.get("links")
+    if (
+        dataset.get("kind") != "base"
+        or not DATASET_ID.fullmatch(dataset_id)
+        or any(
+            key not in _BASE_FIELDS or not isinstance(value, _BASE_FIELDS[key])
+            for key, value in dataset.items()
+        )
+        or (
+            "variables" in dataset
+            and (type(dataset["variables"]) is not int or dataset["variables"] < 0)
+        )
+        or not isinstance(links, dict)
+        or links.get("versions") != f"/v2/datasets/{dataset_id}/versions"
+        or "latest_version" not in dataset
+        or not _valid_latest(dataset["latest_version"])
+    ):
+        raise invalid(response, "dataset")
+    return None
+
+
+def _valid_latest(latest: object) -> bool:
+    if latest is None:
+        return True
+    return (
+        isinstance(latest, dict)
+        and isinstance(latest.get("id"), str)
+        and VERSION_ID.fullmatch(latest["id"]) is not None
+        and latest.get("retention") in ("temporary", "kept", "permanent")
+        and (latest["retention"] == "temporary") == isinstance(latest.get("expires_at"), str)
+        and isinstance(latest.get("built_at"), str)
+        and isinstance(latest.get("href"), str)
+    )
 
 
 def frame_pair(value: object) -> FramePair | None:
