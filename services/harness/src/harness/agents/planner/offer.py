@@ -345,15 +345,19 @@ def _go_on(kept: int) -> str:
 
 
 def left_out_words(left: Sequence[Mapping[str, Any]]) -> str:
-    """What `left`, the asks a plan leaves out (`left_out`), come to as the user reads it: one
-    sentence for the asks each reason leaves out."""
+    """What `left`, the asks a plan leaves out (`left_out`), come to as the user reads it."""
+    return " ".join(left_out_sentences(left))
+
+
+def left_out_sentences(left: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One sentence for the asks of `left` each reason leaves out."""
     alike: dict[tuple[bool, str], list[str]] = {}
     for each in left:
         alike.setdefault((each["could_be_planned"], each["reason"]), []).append(each["ask"])
-    return " ".join(
+    return [
         _apart_words(asks) if could_be_planned else f"{quoted(asks)} cannot be planned: {reason}."
         for (could_be_planned, reason), asks in alike.items()
-    )
+    ]
 
 
 def _apart_words(asks: Sequence[str]) -> str:

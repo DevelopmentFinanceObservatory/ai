@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final, Required, TypedDict
 
 from harness.plan.state.slot import Slot, tuple_of, view_of, view_of_dict
+from harness.turn.events import ORCHESTRATOR_LEFT_ASKS_KEY
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 
 # The kind of the pause the `approve` node puts the plan card to the user
@@ -251,13 +252,14 @@ APPROVED_RUN_SLOT: Final[Slot[str | None]] = Slot(APPROVED_RUN_KEY)
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
 # Loaded as stored: `plan_done` tells an unset key from an empty list.
 ORCHESTRATOR_AMENDMENTS_SLOT: Final[Slot[Sequence[str] | None]] = Slot(ORCHESTRATOR_AMENDMENTS_KEY)
-# Each ask the user agreed to go on without that no step of the plan answers, with why
-# (`harness.agents.planner.offer.left_out`), once the plan of the others is on the card,
-# which every draft's card says (`harness.graph.nodes.planning`). Written by the planner's adapter
-# (`harness.agents.host.adapter.PlannerAdapter`) and handed to the agent with every
-# hand-back of a plan by `plan_done`. `plan_start` drops an ask its call lists again, and the
-# planner's run one a step of its plan answers (`harness.agents.planner.draft.left_asks`).
-ORCHESTRATOR_LEFT_ASKS_KEY = "orchestrator:left_asks"
+# Each part of the question no step of the plan answers, with why: an ask the user agreed to
+# go on without (`harness.agents.planner.offer.left_out`), written by the planner's adapter
+# (`harness.agents.host.adapter.PlannerAdapter`), and one the `plan` call says it leaves out,
+# marked `stated` and written by `plan_start`. Every plan card lists them among its caveats
+# (`harness.studio.translate.pauses`), and `plan_done` hands them to the agent with every
+# hand-back of a plan. `plan_start` drops an ask its call lists again, and each `stated` one for
+# those the call states, and the planner's run one a step of its plan answers
+# (`harness.agents.planner.draft.left_asks`).
 ORCHESTRATOR_LEFT_ASKS_SLOT: Final[
     Slot[tuple[Mapping[str, Any], ...], Sequence[Mapping[str, Any]]]
 ] = Slot(ORCHESTRATOR_LEFT_ASKS_KEY, load=tuple_of, dump=list)

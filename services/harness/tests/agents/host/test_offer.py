@@ -32,10 +32,14 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.state.plan_slots import ASKS_SLOT
+from harness.studio.translate.pauses import pause_frames
 from harness.studio.translate.questions import planner_question
 from harness.turn.budget import TurnBudget, current_turn_budget
+from harness.turn.conversation.state import ConversationState
+from harness.turn.events import Paused, pause_state
 from harness.turn.node import Next, Pause
-from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
+from harness.turn.slots.keys import APPROVE_PAUSE, ORCHESTRATOR_LEFT_ASKS_SLOT
+from harness.wire.frames import PlanProposed
 
 from ...support.agents.minimal_planner import _Turn
 
@@ -81,6 +85,14 @@ def _sound() -> dict[str, Any]:
     return {"steps": [step for step in steps if step["id"] in ("oda", "total", "change")]}
 
 
+def _caveats(turn: _Turn, card: Next) -> list[str]:
+    """The caveats of the plan card the user is shown for `card`."""
+    pause = Paused(APPROVE_PAUSE, "int_1", 1, card.output, state=pause_state(turn.state))
+    frames = pause_frames(ConversationState(conversation_id="conv_1"), pause, surface_recorder=None)
+    [shown] = [frame for frame in frames if isinstance(frame, PlanProposed)]
+    return shown.caveats
+
+
 async def _turn(*programs: dict[str, Any], asks: list[str] = _ASKS) -> _Turn:
     """A turn whose planner sends `programs`, one to a generation, for `asks`."""
     turn = await _Turn.open(_TASK)
@@ -123,7 +135,9 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     plan = Plan.model_validate_json(turn.state["plan"])
     assert plan.asks == (_TOTAL, _CHANGE)
     assert {step for answer in plan.answered for step in answer.outputs} == {"total", "change"}
-    assert done.output["refusal_note"] == f'"{_GAP}" cannot be planned: {_WHY}.'
+    said = _caveats(turn, done)
+    assert said[0] == f'"{_GAP}" cannot be planned: {_WHY}.'
+    assert "refusal_note" not in done.output
 
     done_node = plan_done_node(executor=None, run_ledger=None)  # ty: ignore[invalid-argument-type]
     handed = await done_node.run(turn.ctx, {})
@@ -138,7 +152,7 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     )
     assert isinstance(amended, Next) and amended.label == "ok"
     assert amended.output["version"] == 2
-    assert amended.output["refusal_note"] == done.output["refusal_note"]
+    assert _caveats(turn, amended) == said
 
     # A step for the ask that fails in every draft leaves the plan and what it left out.
     failing = [[("plan", _steps(gap=2, change=1))]] * minimal_agent.MAX_PLAN_CALLS
@@ -158,9 +172,47 @@ async def test_a_yes_puts_the_sound_part_on_the_card_with_no_model_call() -> Non
     restored = await turn.run(changed)
     assert isinstance(restored, Next) and restored.label == "ok"
     assert Plan.model_validate_json(turn.state["plan"]).asks == (_TOTAL, _CHANGE, _GAP)
-    assert "refusal_note" not in restored.output
+    assert _caveats(turn, restored) == said[1:]
     handed = await done_node.run(turn.ctx, {})
     assert isinstance(handed, Next) and "asks_left_out" not in handed.output["body"]
+
+
+async def test_a_part_the_plan_call_leaves_out_is_on_every_card_until_a_plan_answers_it() -> None:
+    """A later call's statement takes the place of the one before, and a call given back after a
+    stop, which states none, keeps it."""
+    turn = await _turn(_sound(), asks=[_TOTAL, _CHANGE])
+    nurses = {"ask": "How many nurses were hired", "reason": "search found no data for nurses"}
+    gap = {"ask": _GAP, "reason": _WHY}
+
+    async def call(**stated: Any) -> None:
+        asks = {"asks": [_TOTAL, _CHANGE], "ask_breakdowns": [{"ask": 0, "over": ["donor"]}]}
+        await plan_start.run(turn.ctx, {"brief": turn.task.question, **asks, **stated})
+
+    async def card(node_input: dict[str, Any], program: dict[str, Any]) -> list[str]:
+        await turn.script([[("plan", program)]])
+        done = await turn.run(node_input)
+        assert isinstance(done, Next) and done.label == "ok"
+        return _caveats(turn, done)
+
+    await call(left_out=[nurses, gap])
+    first = await card({}, _sound())
+    assert first[:2] == [
+        '"How many nurses were hired" cannot be planned: search found no data for nurses.',
+        f'"{_GAP}" cannot be planned: {_WHY}.',
+    ]
+    change = {"plan": json.loads(turn.state["plan"]), "answer": {"amendment": "Start in 2018."}}
+    assert await card(change, _sound()) == first
+
+    await call(left_out=None)
+    assert await card({}, _sound()) == first
+    await call(left_out=[gap])
+    assert await card({}, _sound()) == first[1:]
+
+    answered = _sound()
+    answered["steps"].append(
+        {"id": "peak", "op": "aggregate", "of": "oda", "how": "max", "ask": [2]}
+    )
+    assert await card({}, answered) == first[2:]
 
 
 async def test_a_part_that_answers_every_ask_is_the_plan_with_no_question() -> None:
@@ -172,7 +224,7 @@ async def test_a_part_that_answers_every_ask_is_the_plan_with_no_question() -> N
 
     assert isinstance(done, Next) and done.label == "ok"
     assert Plan.model_validate_json(turn.state["plan"]).asks == tuple(asks)
-    assert "refusal_note" not in done.output
+    assert not ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)
     assert OFFER_SLOT.read(turn.state) is None
 
 
@@ -443,7 +495,7 @@ async def test_a_left_out_ask_put_in_other_words_is_answered_by_the_steps_marked
     done = await turn.run()
 
     if planned:
-        assert isinstance(done, Next) and "refusal_note" not in done.output
+        assert isinstance(done, Next) and done.label == "ok"
         assert not ORCHESTRATOR_LEFT_ASKS_SLOT.read(turn.state)
         return
     assert isinstance(done, Pause)

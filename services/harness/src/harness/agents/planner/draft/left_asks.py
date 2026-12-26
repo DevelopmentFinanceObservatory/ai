@@ -1,4 +1,4 @@
-"""The asks the user agreed to go on without, numbered after the ones an entry plans.
+"""The parts of the question the plan leaves out, numbered after the asks an entry plans.
 
 The brief lists them (`harness.agents.planner.prompt.brief`), so a draft says by number which of
 them its steps now answer, as after a change that brings one back or a call that puts one in
@@ -26,7 +26,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_LEFT_ASKS_SLOT
 @dataclass
 class EntryAsks:
     """The asks an entry opened on, with their breakdowns and which are across years, and the
-    asks left out (`left`), as `harness.agents.planner.offer.left_out` gives them. `numbers` holds
+    asks left out (`left`), as `ORCHESTRATOR_LEFT_ASKS_SLOT` holds them. `numbers` holds
     each left-out ask the last draft answers, by its number in the brief, with its number among
     the asks of the plan."""
 

@@ -77,8 +77,9 @@ from ..support.graph.plan_turns import approve_answer, plan_nodes
 
 
 def call(name: str, **args: Any) -> types.Part:
-    """A model turn calling the tool `name` with `args`."""
-    return call_part(name, args)
+    """A model turn calling the tool `name` with `args`, a `plan` leaving no part of the
+    question out unless they say so."""
+    return call_part(name, {"left_out": [], **args} if name == "plan" else args)
 
 
 class _Turn:

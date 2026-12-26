@@ -4,8 +4,8 @@ Sections, each opened by a one-line header:
 
 - the question, as the orchestrator's brief states it;
 - the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
-  totals (`over`) and whether it is one figure across years, and after them the asks the user
-  agreed to go on without, numbered on (`harness.agents.planner.draft.left_asks`);
+  totals (`over`) and whether it is one figure across years, and after them the parts of the
+  question left out, numbered on (`harness.agents.planner.draft.left_asks`);
 - the readings: one line each, by spec id, with what it holds, its open sides in
   the words a `by` or `over` takes (`sector` too where the reading can be broken
   down by sector), its years and its warning codes; a part with no spec of its own

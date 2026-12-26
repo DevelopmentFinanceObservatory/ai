@@ -175,7 +175,8 @@ Draw straight from a fetch only when a published series is the answer: one
 measure for a few named places, over time or at one period. "Show" does not
 decide: a total, change, ranking or breakdown needs plan. Fetch every
 definite part a direct answer needs. The brief names each part's
-candidates, open prices and the reading you took.
+candidates, open prices and the reading you took. A part of the question you
+do not plan goes in left_out, so the card tells the user before they approve.
 
 One plan a turn, and it ends your turn. When the plan fails, fetch and draw
 the definite series search found before you write: label them as what they

@@ -11,7 +11,6 @@ from typing import Any, cast
 
 from harness.agents.host import switch_outcome
 from harness.agents.host.events import GraphEvent, PlannerStarted
-from harness.agents.planner.offer import left_out_words
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.graph.interfaces import PlannerModel
@@ -130,8 +129,7 @@ async def _draft(
     The first draft after `plan_done` gave the plan call back carries the
     note it left (`ORCHESTRATOR_RETRY_NOTE_KEY`) as `refusal_note`, naming the
     step the approved plan stopped at, after `UNREADABLE_PLAN_NOTE` where both
-    apply. A `note` the planner gives with its plan goes before it, and so does what
-    the user agreed to go on without (`ORCHESTRATOR_LEFT_ASKS_SLOT`).
+    apply. A `note` the planner gives with its plan goes before it.
 
     A first draft's plan also carries `"new_plan": True`, which starts a new
     plan card lineage in the turn. A re-offer of the plan on record does not
@@ -300,8 +298,6 @@ async def _draft(
     notes = [STALE_WHOLE_NOTE if stale_whole else UNREADABLE_PLAN_NOTE] if unreadable else []
     if note := drafted.get("note"):
         notes.append(str(note))
-    if left := ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state):
-        notes.append(left_out_words(left))
     if is_first_draft and (retry := ORCHESTRATOR_RETRY_NOTE_SLOT.read(ctx.state)):
         # `plan_done` gave the plan call back after an approved plan stopped.
         # The card says which step stopped and why it needs approving again.
@@ -479,10 +475,23 @@ async def _plan_start(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> N
     break down by under `ASK_BREAKDOWNS_STATE_KEY`, and the numbers of the
     asks across years under `ASKS_ACROSS_YEARS_STATE_KEY`. The last two are
     cleared when the call lists none, so no plan is held to an earlier
-    call's, and no earlier call's kept asks or amendments are listed. An ask the
-    user agreed to go on without stays one until a call lists it again. The
-    planner's first-draft entry is an empty payload."""
-    left = ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)
+    call's, and no earlier call's kept asks or amendments are listed. The parts
+    of the question the call says it leaves out take the place of those an
+    earlier call stated, which stand where the call states none
+    (`PendingPlan.left_out`). An ask the user agreed to go on without stays one
+    until a call lists it again. The planner's first-draft entry is an empty
+    payload."""
+    stated = node_input.get("left_out")
+    left = [
+        each
+        for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)
+        if stated is None or not each.get("stated")
+    ]
+    agreed = {each["ask"] for each in left}
+    unplanned = {"could_be_planned": False, "breakdown": None, "across_years": False}
+    left += [
+        {**part, **unplanned, "stated": True} for part in stated or () if part["ask"] not in agreed
+    ]
     ORCHESTRATOR_LEFT_ASKS_SLOT.write(
         ctx.state, [each for each in left if each["ask"] not in node_input["asks"]]
     )

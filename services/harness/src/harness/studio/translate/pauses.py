@@ -10,6 +10,7 @@ from typing import Any, cast
 from common.telemetry.tracing import record_span
 
 from harness.agents.host.switch_outcome import offered_slots
+from harness.agents.planner.offer import left_out_sentences
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card import titles
@@ -34,7 +35,7 @@ from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused
 from harness.turn.segment import wire_id
-from harness.turn.slots.keys import APPROVE_PAUSE
+from harness.turn.slots.keys import APPROVE_PAUSE, ORCHESTRATOR_LEFT_ASKS_SLOT
 from harness.turn.slots.units import card_unit_offers
 from harness.wire.frames import (
     ElicitationRequest,
@@ -302,7 +303,12 @@ def pause_frames(
             if payload.get("moved")
             else None,
             switch_failed=switch_failed(payload),
-            caveats=caveats(plan),
+            # The parts of the question the plan leaves out come first: approving the card
+            # agrees to go on without them.
+            caveats=[
+                *left_out_sentences(ORCHESTRATOR_LEFT_ASKS_SLOT.read(pause.state)),
+                *caveats(plan),
+            ],
             new_plan=True if new_plan else None,
         )
         frames.append(card)

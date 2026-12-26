@@ -694,6 +694,33 @@
           ],
           "title": "AskedOutput",
           "type": "object"
+        },
+        "LeftOutPart": {
+          "description": "Each part of the user's question no ask covers, as with no data; else [].",
+          "properties": {
+            "text": {
+              "description": "The part in the user's words, one line.",
+              "title": "Text",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why, as a short clause the user reads.",
+              "title": "Why",
+              "type": "string"
+            },
+            "search": {
+              "default": "",
+              "description": "Variable a search sent for it, as sent.",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "why"
+          ],
+          "title": "LeftOutPart",
+          "type": "object"
         }
       },
       "properties": {
@@ -707,11 +734,19 @@
           },
           "title": "Asks",
           "type": "array"
+        },
+        "left_out": {
+          "items": {
+            "$ref": "#/$defs/LeftOutPart"
+          },
+          "title": "Left Out",
+          "type": "array"
         }
       },
       "required": [
         "brief",
-        "asks"
+        "asks",
+        "left_out"
       ],
       "title": "planParams",
       "type": "object"

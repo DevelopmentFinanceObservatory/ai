@@ -139,7 +139,14 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
-from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
+from harness.turn.slots.asks import (
+    AskQuestion,
+    LeftPart,
+    PendingAsk,
+    PendingPlan,
+    UnitAsk,
+    unit_asks,
+)
 from harness.turn.slots.budgets import BUDGETS, pending_action
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, register_frames
 from harness.turn.slots.keys import (
@@ -553,7 +560,7 @@ async def _charts_state_too_many_with_a_number(tools: dict[str, Any], ctx: Any) 
 
 
 async def _plan_non_text_ask(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    return tools["plan"]("Kenya's aid", ["the total", 5], ctx)
+    return tools["plan"]("Kenya's aid", ["the total", 5], [], ctx)
 
 
 async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -2173,9 +2180,9 @@ async def test_the_download_surface_fetches_once_and_never_plans():
     assert "limit" in (await tools["fetch"](SPEC_LIFE, ctx))["error"]
     assert (
         "limit"
-        in tools["plan"]("Kenya's aid as a share of GDP", ["Kenya's aid as a share of GDP"], ctx)[
-            "error"
-        ]
+        in tools["plan"](
+            "Kenya's aid as a share of GDP", ["Kenya's aid as a share of GDP"], [], ctx
+        )["error"]
     )
     assert pending_action(ctx.state) is None
 
@@ -6668,7 +6675,7 @@ def test_ask_user_records_the_question_and_refuses_a_second_hand_off():
     assert "refusal" in tools["ask_user"]([], ctx)
     asked = tools["ask_user"](questions, ctx)
     later.state.update(ctx.state)
-    second = tools["plan"]("Congo's GDP", ["Congo's GDP"], later)
+    second = tools["plan"]("Congo's GDP", ["Congo's GDP"], [], later)
 
     assert asked[HANDED_OFF] == "ask"
     assert HANDED_OFF not in second
@@ -7206,9 +7213,13 @@ async def test_a_fetch_of_another_count_search_cannot_read_is_refused_without_ge
 def test_plan_records_the_brief_once_per_turn():
     tools, ctx = _tools()
 
-    first = tools["plan"]("Kenya's aid as a share of GDP since 2010", ["the share since 2010"], ctx)
+    first = tools["plan"](
+        "Kenya's aid as a share of GDP since 2010", ["the share since 2010"], [], ctx
+    )
     ctx.state["orchestrator:pending"] = None  # the workflow took it
-    again = tools["plan"]("Kenya's aid as a share of GDP since 2010", ["the share since 2010"], ctx)
+    again = tools["plan"](
+        "Kenya's aid as a share of GDP since 2010", ["the share since 2010"], [], ctx
+    )
 
     assert first["status"].startswith("Recorded")
     assert pending_action({"orchestrator:pending": {"kind": "plan", "brief": "b"}}) == PendingPlan(
@@ -7229,16 +7240,57 @@ def test_plan_records_the_brief_once_per_turn():
 def test_plan_refuses_asks_past_the_planner_limits_without_spending_the_call(asks):
     tools, ctx = _tools()
 
-    refused = tools["plan"]("France's aid to Guatemala", asks, ctx)
-    recorded = tools["plan"]("France's aid to Guatemala", [" the total since 2010 "], ctx)
+    refused = tools["plan"]("France's aid to Guatemala", asks, [], ctx)
+    recorded = tools["plan"]("France's aid to Guatemala", [" the total since 2010 "], [], ctx)
 
     assert refused["code"] == ToolErrorCode.REQUEST_INVALID.value
     assert refused["legal"] == {"asks": [1, MAX_PLAN_ASKS], "ask_chars": [1, MAX_ASK_CHARS]}
     assert HANDED_OFF not in refused
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
-        brief="France's aid to Guatemala", asks=["the total since 2010"]
+        brief="France's aid to Guatemala", left_out=[], asks=["the total since 2010"]
     )
+
+
+@pytest.mark.parametrize(
+    ("reading", "search", "reason"),
+    [
+        (
+            {"status": "unsupported", "category": "absent", "reason": "no_observations"},
+            " Nurses hired ",
+            "search found no data for nurses hired",
+        ),
+        (
+            {"status": "no_data", "category": "unresolved"},
+            "nurses hired",
+            "search found no match for nurses hired",
+        ),
+        ({"status": "definite", "spec_id": SPEC_AID}, "nurses hired", "no way to link them"),
+        ({"status": "no_data", "category": "unresolved"}, "", "no way to link them"),
+    ],
+    ids=["no-data", "unread-words", "found", "no-search"],
+)
+async def test_plan_states_each_part_it_leaves_out_with_the_reason_search_gave(
+    reading: dict[str, Any], search: str, reason: str
+):
+    tools, ctx = _tools(_resolver(_digest({"variable": "nurses hired", **reading})))
+    await tools["search"](ctx, [{"variable": "nurses hired"}])
+    part = {"text": "How many nurses were hired. ", "why": "no way to link them.", "search": search}
+
+    tools["plan"]("Health aid", ["Health aid"], [part], ctx)
+
+    pending = pending_action(ctx.state)
+    assert isinstance(pending, PendingPlan)
+    assert pending.left_out == [LeftPart(ask="How many nurses were hired", reason=reason)]
+
+
+def test_plan_is_refused_until_it_says_what_it_leaves_out():
+    tools, ctx = _tools()
+
+    refused = tools["plan"](brief="Health aid", asks=["Health aid"], call=ctx)
+
+    assert refused["invalid"] == [{"loc": "left_out", "type": "missing"}]
+    assert pending_action(ctx.state) is None
 
 
 _BY_CREDITOR = {
@@ -7261,10 +7313,11 @@ async def _searched(part: dict[str, Any], status: str = "definite"):
 async def test_plan_refuses_asks_that_leave_out_a_party_the_search_held_open():
     tools, ctx = await _searched(_BY_CREDITOR)
 
-    refused = tools["plan"]("Debt service by creditor", ["Debt service by creditor"], ctx)
+    refused = tools["plan"]("Debt service by creditor", ["Debt service by creditor"], [], ctx)
     recorded = tools["plan"](
         "Debt service by creditor",
         [{"text": "Debt service by creditor", "by": ["creditor", "creditor"]}],
+        [],
         ctx,
     )
 
@@ -7273,6 +7326,7 @@ async def test_plan_refuses_asks_that_leave_out_a_party_the_search_held_open():
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Debt service by creditor",
+        left_out=[],
         asks=["Debt service by creditor"],
         ask_breakdowns=[AskBreakdown(ask=0, by=("creditor",))],
     )
@@ -7291,10 +7345,12 @@ async def test_plan_takes_asks_without_parties_when_no_settled_search_held_one_o
 ):
     tools, ctx = await _searched(part, status)
 
-    recorded = tools["plan"]("the brief", ["the total"], ctx)
+    recorded = tools["plan"]("the brief", ["the total"], [], ctx)
 
     assert recorded[HANDED_OFF] == "plan"
-    assert pending_action(ctx.state) == PendingPlan(brief="the brief", asks=["the total"])
+    assert pending_action(ctx.state) == PendingPlan(
+        brief="the brief", left_out=[], asks=["the total"]
+    )
 
 
 _FROM_ANY_ORIGIN = {**_BY_CREDITOR, "open_roles": ["origin"]}
@@ -7309,7 +7365,10 @@ async def test_plan_takes_an_ask_naming_the_held_side_in_another_word(parts: lis
         await tools["search"](ctx, [part])
 
     recorded = tools["plan"](
-        "Debt service by creditor", [{"text": "Debt service by creditor", "by": ["creditor"]}], ctx
+        "Debt service by creditor",
+        [{"text": "Debt service by creditor", "by": ["creditor"]}],
+        [],
+        ctx,
     )
 
     assert recorded[HANDED_OFF] == "plan"
@@ -7338,13 +7397,14 @@ async def test_an_ask_by_country_names_a_receiving_party_the_search_held_open(
 
     texts = ["aid by country", "debt by country"][:asks]
     result = tools["plan"](
-        "aid by country", [{"text": text, "by": ["country"]} for text in texts], ctx
+        "aid by country", [{"text": text, "by": ["country"]} for text in texts], [], ctx
     )
 
     if not missing:
         assert result[HANDED_OFF] == "plan"
         assert pending_action(ctx.state) == PendingPlan(
             brief="aid by country",
+            left_out=[],
             asks=texts,
             ask_breakdowns=[AskBreakdown(ask=n, by=("country",)) for n in range(asks)],
         )
@@ -7371,7 +7431,7 @@ async def test_country_is_the_receiving_party_of_an_ask_and_no_party_to_total(
 ):
     tools, ctx = _tools()
 
-    result = tools["plan"]("aid", [{"text": "aid", **ask}], ctx)
+    result = tools["plan"]("aid", [{"text": "aid", **ask}], [], ctx)
 
     if by is None:
         assert [problem["loc"].startswith("asks.0") for problem in result["invalid"]] == [True]
@@ -7379,7 +7439,10 @@ async def test_country_is_the_receiving_party_of_an_ask_and_no_party_to_total(
         return
     assert AskedOutput.model_validate({"text": "aid", **ask}).by == list(by)
     assert pending_action(ctx.state) == PendingPlan(
-        brief="aid", asks=["aid"], ask_breakdowns=[AskBreakdown(ask=0, by=by, over=over)]
+        brief="aid",
+        left_out=[],
+        asks=["aid"],
+        ask_breakdowns=[AskBreakdown(ask=0, by=by, over=over)],
     )
 
 
@@ -7388,7 +7451,7 @@ async def test_plan_refuses_asks_naming_one_of_two_parties_two_flows_held_open()
     await tools["search"](ctx, [_BY_CREDITOR])
 
     refused = tools["plan"](
-        "brief", [{"text": "aid by donor", "by": ["donor"]}, "total debt service"], ctx
+        "brief", [{"text": "aid by donor", "by": ["donor"]}, "total debt service"], [], ctx
     )
 
     assert refused["invalid"] == [{"loc": "asks", "type": "breakdown_missing", "party": "creditor"}]
@@ -7399,11 +7462,12 @@ async def test_plan_refuses_an_ask_listing_two_parties_of_one_side_and_takes_an_
     await tools["search"](ctx, [_BY_CREDITOR])
 
     refused = tools["plan"](
-        "brief", [{"text": "aid by donor, debt by creditor", "by": ["donor", "creditor"]}], ctx
+        "brief", [{"text": "aid by donor, debt by creditor", "by": ["donor", "creditor"]}], [], ctx
     )
     recorded = tools["plan"](
         "brief",
         [{"text": "aid by donor", "by": ["donor"]}, {"text": "debt", "by": ["creditor"]}],
+        [],
         ctx,
     )
 
@@ -7411,6 +7475,7 @@ async def test_plan_refuses_an_ask_listing_two_parties_of_one_side_and_takes_an_
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="brief",
+        left_out=[],
         asks=["aid by donor", "debt"],
         ask_breakdowns=[
             AskBreakdown(ask=0, by=("donor",)),
@@ -7423,7 +7488,7 @@ async def test_plan_names_the_parties_of_a_side_the_search_held_open_by_its_colu
     tools, ctx = await _searched(_FROM_ANY_ORIGIN)
 
     refused = tools["plan"](
-        "Debt service by debtor", [{"text": "Debt service by debtor", "by": ["debtor"]}], ctx
+        "Debt service by debtor", [{"text": "Debt service by debtor", "by": ["debtor"]}], [], ctx
     )
 
     assert refused["invalid"] == [
@@ -7443,12 +7508,14 @@ async def test_plan_carries_the_asks_put_across_years_by_number():
             {"text": "Debt service by creditor", "by": ["creditor"]},
             {"text": "The total between 2015 and 2022", "over": ["creditor"], "across_years": True},
         ],
+        [],
         ctx,
     )
 
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Total debt service between 2015 and 2022",
+        left_out=[],
         asks=["Debt service by creditor", "The total between 2015 and 2022"],
         ask_breakdowns=[
             AskBreakdown(ask=0, by=("creditor",)),
@@ -7469,12 +7536,13 @@ async def test_plan_takes_a_party_the_search_held_open_that_an_ask_totals_across
     tools, ctx = await _searched(_BY_CREDITOR)
 
     recorded = tools["plan"](
-        "Total debt service", [{"text": "Total debt service", "over": list(over)}], ctx
+        "Total debt service", [{"text": "Total debt service", "over": list(over)}], [], ctx
     )
 
     assert recorded[HANDED_OFF] == "plan"
     assert pending_action(ctx.state) == PendingPlan(
         brief="Total debt service",
+        left_out=[],
         asks=["Total debt service"],
         ask_breakdowns=[AskBreakdown(ask=0, over=over)],
     )
@@ -7485,7 +7553,7 @@ async def test_plan_refuses_an_ask_that_lists_and_totals_one_party(by: str):
     tools, ctx = await _searched(_BY_CREDITOR)
 
     refused = tools["plan"](
-        "brief", [{"text": "Debt service", "by": [by], "over": ["creditor"]}], ctx
+        "brief", [{"text": "Debt service", "by": [by], "over": ["creditor"]}], [], ctx
     )
 
     assert refused["invalid"] == [{"loc": "asks.0", "type": "value_error"}]
@@ -7496,8 +7564,8 @@ async def test_the_breakdown_refusal_spends_the_invalid_argument_budget_not_the_
     tools, ctx = await _searched(_BY_CREDITOR)
 
     for _ in range(BUDGETS["invalid_arguments"]):
-        assert "invalid" in tools["plan"]("brief", ["Debt service"], ctx)
-    spent = tools["plan"]("brief", ["Debt service"], ctx)
+        assert "invalid" in tools["plan"]("brief", ["Debt service"], [], ctx)
+    spent = tools["plan"]("brief", ["Debt service"], [], ctx)
 
     assert "limit" in spent["error"]
     assert "plan" not in ctx.state[ORCHESTRATOR_CALLS_KEY]

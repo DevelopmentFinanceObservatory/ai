@@ -16,6 +16,7 @@ from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
+from harness.cards.records.search import unmet
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
@@ -646,14 +647,13 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series. A part Search marks unsupported with the
-    reason `no_observations` has a dataset that holds no value for what was asked, and
-    its `year_unavailable` departure says the years asked are what it lacks."""
-    if part.get("status") == "unsupported" and part.get("reason") != "no_observations":
-        return f"no supported dataset for {variable}"
-    codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if "year_unavailable" in codes else ""
-    return f"no data for {variable}{years}"
+    """Why the search part `part` has no series (`harness.cards.records.search.unmet`)."""
+    return unmet(
+        variable,
+        status=str(part.get("status")),
+        reason=part.get("reason"),
+        departures=[departure.get("code") for departure in part.get("departures") or []],
+    )
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:

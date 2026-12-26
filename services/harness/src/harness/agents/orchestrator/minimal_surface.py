@@ -65,7 +65,7 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
             "parts.open_roles",
         }
     ),
-    "plan": frozenset({"asks", "asks.by", "asks.over", "asks.across_years"}),
+    "plan": frozenset({"asks", "asks.by", "asks.over", "asks.across_years", "left_out"}),
 }
 
 MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -113,6 +113,10 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
         "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
+        "left_out": "Each part of the user's question no ask covers, as with no data; else [].",
+        "left_out.text": "The part in the user's words, one line.",
+        "left_out.why": "Why, as a short clause the user reads.",
+        "left_out.search": "Variable a search sent for it, as sent.",
     },
     "sources": {
         "ref": "A catalogue ref; unset for the catalogue.",
