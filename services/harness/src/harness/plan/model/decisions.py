@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from harness.plan.model.requirements import (
@@ -43,6 +43,7 @@ from harness.plan.terms.records import (
     RankDirection,
     RankLimit,
     Reduction,
+    RequirementRefusedError,
     SpecId,
     StatVarReading,
     StrictModel,
@@ -464,10 +465,11 @@ def check_population_claims_are_cited(
             and decision.fixes.denominator_scope is DenominatorScope.POOLED
             for decision in cited
         ):
-            raise ValueError(
+            raise RequirementRefusedError(
                 f"{requirement.id!r} holds denominator_scope='pooled', a total over entities "
                 "nobody named, but cites no decision whose `fixes` names `denominator_scope`; "
-                "cite one"
+                "cite one",
+                requirement_ids=[requirement.id],
             )
 
 
@@ -540,9 +542,10 @@ def check_requirements_honour_their_decisions(
             disagreements = fix_disagreements(requirement, decisions_by_slot[slot])
             if disagreements:
                 field, fixed, stated = disagreements[0]
-                raise ValueError(
+                raise RequirementRefusedError(
                     f"{requirement.id!r} states {field} {stated!r}, but the decision "
-                    f"{slot!r} it cites fixes {fixed!r}"
+                    f"{slot!r} it cites fixes {fixed!r}",
+                    requirement_ids=[requirement.id],
                 )
 
 

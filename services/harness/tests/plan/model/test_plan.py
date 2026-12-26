@@ -6,6 +6,7 @@ import copy
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any, Literal, get_args
 
 import pytest
 from data_mcp.search.tool import SearchSource
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner.submit.chain import _Patch
 from harness.pipeline.translation.mechanical import build_translation
@@ -137,6 +138,8 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     GrowthChange,
+    LeftOut,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -2044,6 +2047,21 @@ def _countries(input_id: str, **overrides: Any) -> FilterRequirement:
         "predicates": (PlaceLevel(level=PlaceType.COUNTRY),),
     }
     return FilterRequirement(**(fields | overrides))
+
+
+@pytest.mark.parametrize(
+    ("role", "admits"), [("donor", True), ("recipient", False)], ids=["open", "named"]
+)
+def test_a_filter_keeps_members_only_of_a_side_its_input_holds_open(
+    decision: DecisionFactory, requirement: RequirementFactory, role: str, admits: bool
+) -> None:
+    dataset = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
+    kept = _countries(
+        dataset.id, predicates=(MemberIn(members=(LeftOut(name="France", role=role),)),)
+    )
+
+    with nullcontext() if admits else pytest.raises(ValidationError, match="does not hold each"):
+        _plan(_population_decision(decision), evidence_requirements=[dataset, kept])
 
 
 def _every_place(requirement: RequirementFactory, **overrides: Any) -> DatasetRequirement:
@@ -4141,7 +4159,7 @@ def test_the_json_schema_advertises_kind_as_required(tagged: type[TaggedModel]) 
 
 
 def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> None:
-    # Ten requirements, the five predicates a filter carries, and the ten
+    # Ten requirements, the six predicates a filter carries, and the ten
     # operations a plan's `translation` holds.
     definitions = Plan.model_json_schema()["$defs"]
     tagged = {
@@ -4150,7 +4168,7 @@ def test_the_plan_schema_advertises_kind_as_required_for_every_tagged_part() -> 
         if "kind" in schema.get("properties", {})
     }
 
-    assert len(tagged) == 25
+    assert len(tagged) == 26
     assert all(schema["required"][0] == "kind" for schema in tagged.values())
 
 

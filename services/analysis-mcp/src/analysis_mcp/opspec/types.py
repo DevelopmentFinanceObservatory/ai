@@ -8,15 +8,15 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
-from dfo_analysis_engine.place_type import PlaceLevel
-from dfo_analysis_engine.rolling import (
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.rolling import (
     canonical_bindings,
     canonical_keys,
     canonical_levels,
     canonical_strict_levels,
     population_order,
 )
+from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 from dfo_frame_grammar import shift_period
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, DeflationBasis, validate_time_period
 from pydantic import (
@@ -42,6 +42,8 @@ MAX_AGGREGATION_NAME_CHARS = 64
 # filter's typed interval refusal.
 _MAX_ORDERED_THRESHOLD_STRING_CHARS = 21
 MAX_RANK_LIMIT = 1000
+# The members one entry of `leave_out` names at most, as dfo-apis takes them.
+MAX_LEFT_OUT_VALUES = 100
 
 # The closed aggregation vocabulary of `aggregate` and `rank`.
 # `AggregateOpSpec.aggregation` is a plain `str`, not a pydantic `Literal`, so a
@@ -58,6 +60,15 @@ ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION = (
     "Empty cells are not read as 0: each aggregation reads only the rows present, so 100 "
     "for one purpose in a year and no row for it the next averages 100, not 50. "
     "Recipients, donors, years and stat_var still count every missing cell."
+)
+# What the `aggregate` tool tells a caller about `leave_out`.
+LEAVE_OUT_DESCRIPTION = (
+    "Members a sum adds up without: aid from every donor but the United States is "
+    '[{"column": "origin", "values": ["country/USA"]}]. Takes aggregation sum only, on a column '
+    "the frame holds member by member; where group_by names it too, every other member keeps "
+    "its own row. A donor takes its agencies with it, a sector its sub-sectors, and a group "
+    "its current members, in every year. "
+    "Use this, not a difference of two totals."
 )
 # The furthest a rolling period can sit behind the latest one, since the frame
 # grammar's years run from 0000 to 9999.

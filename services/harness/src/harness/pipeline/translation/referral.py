@@ -125,12 +125,16 @@ class ReferralKind(StrEnum):
     DISCOVERY_BUDGET_EXHAUSTED = "discovery_budget_exhausted"
     PINNED_SOURCE_NOT_FOUND = "pinned_source_not_found"
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
-    # A `search` that timed out or that data-mcp refused outright (a
-    # transport failure, or an envelope `outcome_from_envelope` could not
-    # read) -- a fact about the data service right now, not about the
-    # requirement's own content, so it is never `requirement_unmeetable`:
-    # nothing about the requirement needs to change for a retry to work.
+    # A `search` that timed out, or that data-mcp could not carry out for a
+    # service it could not reach -- a fact about the data service right now,
+    # not about the requirement's own content, so it is never
+    # `requirement_unmeetable`: nothing about the requirement needs to change
+    # for a retry to work.
     DISCOVERY_UNAVAILABLE = "discovery_unavailable"
+    # A `search` that data-mcp answered with a refusal, or with an envelope
+    # `outcome_from_envelope` could not read: the same call is answered the
+    # same way, so the requirement changes or its ask is declined.
+    SEARCH_REFUSED = "search_refused"
     # A compile issue the planner repairs in the requirement it names, carrying
     # the issue's code as `constraint` and the permitted change as `repair`.
     REQUIREMENT_NEEDS_REPAIR = "requirement_needs_repair"
@@ -176,6 +180,7 @@ OUTCOME_OF: Mapping[ReferralKind, Outcome] = {
     ReferralKind.REQUIREMENT_UNMEETABLE: Outcome.INVALID_INPUT,
     ReferralKind.ASK_NOT_UNDERSTOOD: Outcome.INVALID_INPUT,
     ReferralKind.DISCOVERY_BUDGET_EXHAUSTED: Outcome.INVALID_INPUT,
+    ReferralKind.SEARCH_REFUSED: Outcome.INVALID_INPUT,
     ReferralKind.REQUIREMENT_NEEDS_REPAIR: Outcome.INVALID_INPUT,
     ReferralKind.UNSUPPORTED_ASK: Outcome.UNSUPPORTED,
     ReferralKind.NO_OPERATION_COVERS: Outcome.UNSUPPORTED,
@@ -209,6 +214,7 @@ ABOUT_A_REQUIREMENT = frozenset(
         ReferralKind.PINNED_SOURCE_NOT_FOUND,
         ReferralKind.ASK_NOT_UNDERSTOOD,
         ReferralKind.DISCOVERY_UNAVAILABLE,
+        ReferralKind.SEARCH_REFUSED,
         ReferralKind.NO_OPERATION_COVERS,
         ReferralKind.REQUIREMENT_NEEDS_REPAIR,
     }
@@ -499,8 +505,9 @@ class Referral(StrictModel):
         elif self.ambiguous_sources:
             raise ValueError("only a source_name_ambiguous referral carries ambiguous_sources")
         if self.kind is ReferralKind.ENTITY_NAME_AMBIGUOUS:
+            # A name can fit one node loosely, which the user confirms.
             if not self.ambiguous_entities or any(
-                len(reading.candidates) < 2 for reading in self.ambiguous_entities
+                not reading.candidates for reading in self.ambiguous_entities
             ):
                 raise ValueError(
                     "an entity_name_ambiguous referral carries the offered graph nodes"

@@ -47,6 +47,10 @@ class ToolErrorCode(StrEnum):
     DERIVED_INPUT_UNRECOVERABLE = "derived_input_unrecoverable"
     DERIVED_INPUT_ORDINAL = "derived_input_ordinal"
     PLACE_LEVELS_MIXED = "place_levels_mixed"
+    LEFT_OUT_MEMBER_ABSENT = "left_out_member_absent"
+    LEFT_OUT_GROUP_WITHOUT_MEMBERS = "left_out_group_without_members"
+    LEFT_OUT_MEMBER_HELD = "left_out_member_held"
+    BREAKDOWN_LABEL_AMBIGUOUS = "breakdown_label_ambiguous"
     ROLLING_ANCHOR_UNRESOLVED = "rolling_anchor_unresolved"
     ROLLING_GRAIN_UNSUPPORTED = "rolling_grain_unsupported"
     ROLLING_REANCHOR_UNAVAILABLE = "rolling_reanchor_unavailable"
@@ -115,6 +119,10 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.DERIVED_INPUT_UNRECOVERABLE: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DERIVED_INPUT_ORDINAL: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.PLACE_LEVELS_MIXED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.LEFT_OUT_MEMBER_ABSENT: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.LEFT_OUT_GROUP_WITHOUT_MEMBERS: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.LEFT_OUT_MEMBER_HELD: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.BREAKDOWN_LABEL_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_ANCHOR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_GRAIN_UNSUPPORTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,

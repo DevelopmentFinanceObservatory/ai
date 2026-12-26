@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from harness.agents.host.events import GraphEvent, StepProgress
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import worded_fix
 from harness.cards.records.text import SearchReading
@@ -373,14 +374,18 @@ def _kept_asks(
     executed (`plan_revision`), whose steps the step ids name, per answering
     step its id, tool, frame ref, store ref, digest and list lines, the notes on how
     those frames were computed (`answer_notes`: family totals and keys left
-    out), and for an ask `plan` answers in part, the part not computed with
-    its reason, as `_ask_status` reports it. A plan call's asks are fixed
-    (`plan_start`), so an ask's number names the same ask in every plan the
-    call runs."""
+    out), what a card of each frame states of it: the whole its shares divide
+    by (`share_wholes`), who its values leave out (`left_out_clauses`) and the
+    step it holds the change of (`change_inputs`), and for an ask `plan` answers
+    in part, the part not computed with its reason, as `_ask_status` reports it.
+    A plan call's asks are fixed (`plan_start`), so an ask's number names the
+    same ask in every plan the call runs."""
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
     rows = steps_.ask_rows(plan)
     kept = dict(kept or {})
+    wholes, left_out = populations.share_wholes(plan), populations.left_out_clauses(plan)
+    changes = plan_display.change_inputs(plan)
     for number in _computed_asks(plan, answers):
         row = rows[number]
         steps = cast("list[str]", row["answered_by"])
@@ -396,6 +401,9 @@ def _kept_asks(
                     "rows": records[step].row_count,
                     "ranked_before_limit": records[step].ranked_before_limit,
                     "list_lines": records[step].list_lines,
+                    "whole": wholes.get(step),
+                    "left_out": left_out.get(step),
+                    "change_of": changes.get(step),
                 }
                 for step in steps
             ],
@@ -687,6 +695,7 @@ def execute_node(
                     outcome,
                     workflow=workflow,
                     ledger=run_ledger,
+                    plan=finished,
                     published=published,
                 )
         except LedgerUnavailableError as exc:
@@ -747,7 +756,7 @@ def execute_node(
         # whose draft would ask the user to approve again.
         replannable = not _is_dead_end(outcome) and remedy(failed_step(outcome)) is Remedy.REPLAN
         answers = answer_frames(outcome)
-        link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow)
+        link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow, plan=finished)
         if finished.asks:
             ORCHESTRATOR_KEPT_ASKS_SLOT.write(
                 ctx.state,

@@ -30,7 +30,11 @@ from harness.agents.planner.translate.core import build_translator_core
 from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
-from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ToolCallResult,
+    ToolSurfaceUnavailableError,
+)
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation import mechanical
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -549,6 +553,24 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
     assert {c["spec_id"] for c in referral["candidates"]} == {SPEC_OTHER, SPEC_THIRD}
     assert all(c["coverage_window"] for c in referral["candidates"])
     assert "recommendation" not in referral
+
+
+@pytest.mark.parametrize(
+    ("retry_mode", "kind"),
+    [
+        ("retry_after_delay", ReferralKind.DISCOVERY_UNAVAILABLE),
+        ("correct_and_retry", ReferralKind.SEARCH_REFUSED),
+    ],
+)
+async def test_a_refused_search_is_told_apart_from_a_service_that_did_not_answer(
+    draft: DraftFactory, context_holding: ContextHolding, retry_mode: str, kind: ReferralKind
+) -> None:
+    refused = ToolCallResult(is_error=True, structured_content={"retry_mode": retry_mode})
+    core = build_translator_core(surface=FixtureSurface(schemas=[], responses={"search": refused}))
+
+    referred = await run_translate(context_holding(draft()).state, core=core)
+
+    assert referred["referral"]["kind"] == kind.value
 
 
 async def test_run_translate_refers_a_timed_out_search_as_discovery_unavailable(

@@ -24,25 +24,30 @@ from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.echoed_text import quoted_value
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.held_note import held_lines
 from common.reading.lists import joined
+from common.reading.one_year import MAX_STATED, OneYearChange, one_year_lines
 from common.reading.period_note import period_note
 from common.reading.periods import period_year
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.spec.rolling import flat_populations
+from dfo_analysis_engine.vocabulary.place_type import (
     FLOW_ROLE_COLUMNS,
     IDENTITY_KEY_AXES,
     PARTY_ROLES,
     enrichment_role,
 )
-from dfo_analysis_engine.rolling import flat_populations
 
 from harness.agents.host.events import StepSettled
 from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
+from harness.cards.plan_card.display import plan_words
+from harness.cards.plan_card.steps import step_label
 from harness.pipeline.evidence.series import series_rank
 from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    AnalysisWarning,
     EvidenceRecord,
     RunOutcome,
     StepEnding,
@@ -66,7 +71,13 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     copy_origins,
 )
-from harness.plan.search.groups import MembersAnswer, members_reading, total_reading
+from harness.plan.search.groups import (
+    MembersAnswer,
+    mapping,
+    members_reading,
+    sequence_of_any,
+    total_reading,
+)
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
@@ -327,6 +338,7 @@ def link_evidence_to_terminal_frames(
     outcome: RunOutcome,
     *,
     workflow: PlanWorkflow,
+    plan: PlannerPlan | None = None,
     published: bool = True,
 ) -> None:
     """Link each terminal frame's provenance to every retrieval that feeds it.
@@ -361,7 +373,9 @@ def link_evidence_to_terminal_frames(
     distinct StatVars under its sides, and a quotient's ref the same way.
     It carries the warnings the terminal step's answer raised
     (`StepRecord.warnings`), which hold for the whole frame, so its card
-    states them even when the frame's derived manifest does not read back.
+    states them even when the frame's derived manifest does not read back, and for a
+    frame of totals the one-year members of the change taken of them (`_frame_warnings`),
+    named as `plan` names each change.
 
     All-or-nothing: a frame with no retrieval under it (a workflow defect), or one whose retrieval
     has no `EvidenceRecord`, is not linked and a warning names it.
@@ -379,6 +393,7 @@ def link_evidence_to_terminal_frames(
     records = {record.step_id: record for record in _ran(outcome)}
     stat_var_counts = {step_id: record.stat_var_count for step_id, record in records.items()}
     memo: dict[str, frozenset[str]] = {}
+    change_names = _change_names(outcome, plan)
     for step_id, frame in answer_frames(outcome, published=published).items():
         frame_ref = frame.presented
         sources = sorted(
@@ -435,10 +450,11 @@ def link_evidence_to_terminal_frames(
                 for source in sources
                 if (count := carried.get(source)) is not None
             ],
-            warnings=[
-                warning.model_dump(mode="json")
-                for warning in (records[step_id].warnings if step_id in records else ())
-            ],
+            warnings=(
+                _frame_warnings(records[step_id], outcome, names=change_names)
+                if step_id in records
+                else []
+            ),
         )
 
 
@@ -448,6 +464,7 @@ async def link_accepted_run(
     *,
     workflow: PlanWorkflow,
     ledger: RunLedger,
+    plan: PlannerPlan | None = None,
     published: bool = True,
 ) -> None:
     """Link accepted run `outcome`'s terminal frames to their retrievals
@@ -467,7 +484,9 @@ async def link_accepted_run(
         async with store_faults(outcome.run_id):
             retrievals = await ledger.retrievals(outcome.run_id)
         await restore(retrievals or [])
-    link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow, published=published)
+    link_evidence_to_terminal_frames(
+        tool_surface, outcome, workflow=workflow, plan=plan, published=published
+    )
 
 
 async def store_run_plan(ledger: RunLedger, *, revision: str, plan: PlannerPlan) -> None:
@@ -586,8 +605,10 @@ def answer_notes(
     terminals: Collection[str] | None = None,
 ) -> list[str]:
     """The notes on how an answer's figures were computed, over every
-    answer frame (`answer_frames`) or only those of `terminals`: one per
-    summed family (`_stat_var_totals`), one per named set a retrieval reads
+    answer frame (`answer_frames`) or only those of `terminals`: first one per
+    change that rests on members with a figure in one of its two years alone
+    (`_headline_lines`), then one per summed family (`_stat_var_totals`), one
+    per named set a retrieval reads
     (`_group_reading_sentences`), one per entity a retrieval left out
     (`_left_out_entity_sentences`), one per window of the user's that a
     series misses part of and one per window a series misses years inside
@@ -597,6 +618,7 @@ def answer_notes(
     earlier year is named (`_period_notes`), then one per partial or
     projected run of years a retrieval holds or left out (`_held_lines`)."""
     return [
+        *_headline_lines(outcome, plan=plan, terminals=terminals),
         *_stat_var_totals(tool_surface, outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
@@ -607,6 +629,113 @@ def answer_notes(
         *_period_notes(tool_surface, outcome, plan=plan, terminals=terminals),
         *_held_lines(tool_surface, outcome, plan=plan, terminals=terminals),
     ]
+
+
+class _StatedChange(NamedTuple):
+    """One change an answer states with its one-year members, and `step`, the step whose
+    totals it compares, or the step that states it where no step of the run wrote them."""
+
+    step: str
+    change: OneYearChange
+
+
+def _stated_changes(
+    outcome: RunOutcome, terminals: Collection[str] | None = None
+) -> list[_StatedChange]:
+    """Each change an answer frame's own step says rests on members with a figure in one
+    year alone (`AnalysisWarning.changes`), over every answer frame or only those of
+    `terminals`, each once."""
+    answers = answer_frames(outcome)
+    writers = {_pair(record.frame_ref): record.step_id for record in _ran(outcome)}
+    stated: list[_StatedChange] = []
+    for record in _ran(outcome):
+        if record.step_id not in answers or (
+            terminals is not None and record.step_id not in terminals
+        ):
+            continue
+        for change in _changes_of(record):
+            if all(change != one.change for one in stated):
+                stated.append(
+                    _StatedChange(writers.get(_pair(change.frame), record.step_id), change)
+                )
+    return stated
+
+
+def _changes_of(record: StepRecord) -> list[OneYearChange]:
+    return [change for warning in record.warnings for change in warning.changes]
+
+
+def _pair(ref: FrameRef) -> tuple[str, str]:
+    return ref.spec_id, ref.content_version
+
+
+def _change_names(outcome: RunOutcome, plan: PlannerPlan | None) -> dict[str, str]:
+    """What the plan calls the total behind each change of the run's answer, by the
+    `spec_id` of its frame: its name on the plan card (`plan_words`), or its step's label,
+    which no other step has, where two totals share a name. Empty for an answer that states
+    one change."""
+    stated = _stated_changes(outcome)
+    if plan is None or plan.translation is None or len(stated) < 2:
+        return {}
+    requirement_of = {
+        operation.id: operation.requirement_id for operation in plan.translation.operations
+    }
+    origins = copy_origins(plan.rolling_copies)
+    names = plan_words(plan).names
+    totals: dict[str, str] = {}
+    for step, change in stated:
+        requirement_id = requirement_of.get(step, "")
+        requirement_id = origins.get(requirement_id, requirement_id)
+        if requirement_id in names:
+            totals[change.frame.spec_id] = requirement_id
+    shared = Counter(names[requirement_id] for requirement_id in totals.values())
+    return {
+        spec_id: names[requirement_id]
+        if shared[names[requirement_id]] == 1
+        else step_label(requirement_id, plan)
+        for spec_id, requirement_id in totals.items()
+    }
+
+
+def _headline_lines(
+    outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None = None
+) -> list[str]:
+    """One `headline:` line per change an answer frame says rests on members with a figure
+    in one year alone (`one_year_lines`), under the plan's name for it (`_change_names`).
+    The reply states it beside the change (`harness.agents.orchestrator.instructions`)."""
+    changes = [one.change for one in _stated_changes(outcome, terminals)]
+    lines = one_year_lines(changes, names=_change_names(outcome, plan))
+    return [f"headline: {line}" for line in lines]
+
+
+def _frame_warnings(
+    record: StepRecord, outcome: RunOutcome, *, names: Mapping[str, str]
+) -> list[dict[str, str]]:
+    """The warnings a card over `record`'s frame states: those its own answer raised, the
+    one on one-year members worded under the plan's `names`. A frame of totals whose own
+    answer states none takes it from the steps that take the change of those totals, since
+    its card draws the two years side by side."""
+    changes = _changes_of(record) or list(
+        {
+            (change.window_start, change.window_end): change
+            for reader in reversed(_ran(outcome))
+            for change in _changes_of(reader)
+            if change.frame == record.frame_ref
+        }.values()
+    )
+    stated = (
+        [
+            AnalysisWarning(
+                code=ONE_YEAR_MEMBERS,
+                severity="warn",
+                message=" ".join(one_year_lines(changes, names=names if len(changes) > 1 else {})),
+            )
+        ]
+        if changes
+        else []
+    )
+    others = [warning for warning in record.warnings if warning.code != ONE_YEAR_MEMBERS]
+    return [warning.model_dump(mode="json") for warning in (*stated, *others)]
 
 
 def _period_notes(
@@ -741,10 +870,56 @@ def _group_reading_sentences(
                         memo=memo,
                     )
                 )
-                sentence = total_reading(group, labels) or members_reading(group, answer=answer)
+                without = (
+                    ()
+                    if column is None
+                    else _names_left_out(
+                        {column, group.role},
+                        source,
+                        [
+                            steps_by_id[step_id]
+                            for step_id in _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+                            if retrieval_id
+                            in _upstream_retrievals(
+                                step_id,
+                                steps_by_id=steps_by_id,
+                                retrieval_step_ids=retrieval_step_ids,
+                                memo=memo,
+                            )
+                            # A list of the members lacks only those a sum that keeps
+                            # them apart leaves out.
+                            and (
+                                answer is not MembersAnswer.EACH
+                                or column in (role_keys_by_step.get(step_id) or ())
+                            )
+                        ],
+                    )
+                )
+                sentence = total_reading(group, labels) or members_reading(
+                    group, answer=answer, without=without
+                )
                 if sentence is not None and sentence not in sentences:
                     sentences.append(sentence)
     return sentences
+
+
+def _names_left_out(
+    columns: Collection[str], source: SelectedSource, steps: Iterable[WorkflowStep]
+) -> tuple[str, ...]:
+    """Who the sums among `steps`, all over the retrieval of `source`, leave out of the
+    side `columns` name, by the names the plan gives them."""
+    names = {node.ref: node.name for node in source.left_out_nodes}
+    names |= {entity.ref: entity.label for entity in source.entities if entity.ref not in names}
+    entries = [
+        mapping(entry) for step in steps for entry in sequence_of_any(step.args.get("leave_out"))
+    ]
+    refs = [
+        str(ref)
+        for entry in entries
+        if entry.get("column") in columns
+        for ref in sequence_of_any(entry.get("values"))
+    ]
+    return tuple(dict.fromkeys(names.get(ref, ref) for ref in refs))
 
 
 def _members_answer(
@@ -804,7 +979,7 @@ def _members_answer(
 def _group_column(group: ResolvedGroup, role_keys: Sequence[str] | None) -> str | None:
     """The column of a retrieval frame carrying `role_keys` that `group` sits on.
 
-    On a flow side (`dfo_analysis_engine.place_type.FLOW_ROLE_COLUMNS`), the frame's one
+    On a flow side (`dfo_analysis_engine.vocabulary.place_type.FLOW_ROLE_COLUMNS`), the frame's one
     party role column on that axis (`PARTY_ROLES`): `financingProvider` on
     the CRS's origin side, `financingExtender` on IATI's. On any other role,
     the frame's one role column besides its type and kind columns. `None`
@@ -960,6 +1135,10 @@ def _short_series_sentences(
     still is. The partial
     years are read from the retrieval's recorded `get_data` manifest
     (`incomplete_after`, `_partial_years`) through `tool_surface`.
+
+    A series that lacks one year of its window alone is not stated where a `headline:`
+    line of these answer frames names or counts its member as having no figure for that year
+    in the same retrieval (`_stated_years`), so a reader is told of it once.
     """
     written = {
         requirement.id: requirement
@@ -974,6 +1153,7 @@ def _short_series_sentences(
     anchors: dict[str, dict[str, _Anchoring]] = {}
     reaches: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
     holes: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
+    stated = _stated_years(outcome, plan=plan, terminals=terminals)
     manifest_of = getattr(tool_surface, "retrieval_manifest", None)
     for terminal_id, record in _terminal_evidence(outcome, plan=plan, terminals=terminals):
         origin = origins.get(record.requirement_id, record.requirement_id)
@@ -1011,6 +1191,8 @@ def _short_series_sentences(
                     and window.end in partial_years(gap.stat_var)
                 ):
                     measured = Period(start=window.start, end=window.end - 1)
+                if _is_stated(reach, measured, gap.entities, stated.get(record.step_id, ())):
+                    continue
                 short = _short_reach(reach, measured)
                 if short is not None:
                     reaches.setdefault(window, {}).setdefault(
@@ -1037,6 +1219,84 @@ def _short_series_sentences(
     return [
         _short_series_note(by_series) for notes in (reaches, holes) for by_series in notes.values()
     ]
+
+
+class _StatedYear(NamedTuple):
+    """The members a `headline:` line says have no figure for `year`, on the role column
+    `role`: those in `names`, None for every one. Where `of` is given, the line speaks of
+    their figures with one of those entities alone."""
+
+    role: str
+    year: int | None
+    names: frozenset[str] | None
+    of: frozenset[str] | None
+
+    def covers(self, entities: Sequence[SeriesEntity], *, lacked: int) -> bool:
+        """Whether the line names or counts the member of `entities`, whose series lacks
+        the year `lacked` alone."""
+        if lacked != self.year:
+            return False
+        return any(
+            entity.role == self.role
+            and (self.names is None or entity.label in self.names)
+            and (
+                self.of is None
+                or any(other.label in self.of for other in entities if other is not entity)
+            )
+            for entity in entities
+        )
+
+
+def _is_stated(
+    reach: Period,
+    window: Period,
+    entities: Sequence[SeriesEntity],
+    stated: Iterable[_StatedYear],
+) -> bool:
+    """Whether a series of `entities` that reaches `reach` lacks one year of `window` alone,
+    and a `headline:` line says so of a member it is of (`_StatedYear.covers`)."""
+    lacked = [
+        year for year in range(window.start, window.end + 1) if not reach.start <= year <= reach.end
+    ]
+    return len(lacked) == 1 and any(one.covers(entities, lacked=lacked[0]) for one in stated)
+
+
+def _stated_years(
+    outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None
+) -> dict[str, set[_StatedYear]]:
+    """The members the `headline:` lines say lack a year, by the step id of every retrieval
+    the change's totals read."""
+    workflow = plan.workflow
+    if workflow is None:
+        return {}
+    steps_by_id = {step.id: step for step in workflow.steps}
+    retrieval_step_ids = frozenset(binding.step_id for binding in workflow.evidence_bindings)
+    memo: dict[str, frozenset[str]] = {}
+    years: dict[str, set[_StatedYear]] = {}
+    for step, change in _stated_changes(outcome, terminals)[:MAX_STATED]:
+        said = _years_said(change)
+        for retrieval_id in _upstream_retrievals(
+            step, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids, memo=memo
+        ):
+            years.setdefault(retrieval_id, set()).update(said)
+    return years
+
+
+def _years_said(change: OneYearChange) -> list[_StatedYear]:
+    """The members the words for `change` name or count (`one_year_lines`). A role stated
+    over several entities names its chief members and counts none. One stated for one change
+    covers every member that has a figure in one year alone where it counts others."""
+    said: list[_StatedYear] = []
+    for role in change.roles:
+        if role.entities is not None:
+            of = frozenset(role.entities.names) or None
+        else:
+            of = None if change.entity is None else frozenset({change.entity})
+        for missing in role.missing:
+            counts_all = role.entities is None and missing.others > 0
+            names = None if counts_all else frozenset(one.name for one in missing.members)
+            said.append(_StatedYear(role.role, period_year(missing.year), names, of))
+    return said
 
 
 def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:

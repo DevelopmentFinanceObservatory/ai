@@ -48,11 +48,11 @@ from common.reading.figures import (
     unit_reading,
 )
 from common.reading.figures import printed as printed_figure
-from common.reading.lists import joined
+from common.reading.lists import joined, listed
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
-from dfo_analysis_engine.artifact import Exclusion, Interval, Time
-from dfo_analysis_engine.place_type import party_roles_on
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.run.artifact import Exclusion, Interval, Time
+from dfo_analysis_engine.vocabulary.place_type import party_roles_on
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_client_contract.analysis_summary import LIST_CAP, NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -208,7 +208,7 @@ def cell_name(column: str, value: str) -> str:
 
 
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
-# `private`, a member or a whole total alike (`dfo_analysis_engine.engine.common.private_parties`).
+# `private`, a member or a whole total alike (`dfo_analysis_engine.kernel.common.private_parties`).
 PRIVATE_TAG = " (private)"
 
 
@@ -231,15 +231,6 @@ def separated(texts: Sequence[str]) -> str:
     """`texts` joined by commas, or by semicolons when one of them holds a comma, so a
     label such as "Gavi, the Vaccine Alliance" reads as one."""
     return ("; " if any("," in text for text in texts) else ", ").join(texts)
-
-
-def listed(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
-    """`items` as an English list (`common.reading.lists.joined`), in their order, or,
-    when one of them holds a comma, separated by semicolons: "Gavi, the Vaccine
-    Alliance; International Development Association; or Germany"."""
-    if not any("," in item for item in items) or len(items) < 2:
-        return joined(items, conjunction=conjunction)
-    return f"{'; '.join(items[:-1])}; {conjunction} {items[-1]}"
 
 
 # The origin-axis party roles: CRS's `financingProvider` and IATI's `financingExtender`,
@@ -582,7 +573,7 @@ def _exclusion_sentence(
 ) -> str:
     """One reason's sentence: how many distinct `entities` it names, in their role's
     nouns, else how many `rows`, and why. `truncated` entities are the first
-    `dfo_analysis_engine.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
+    `dfo_analysis_engine.run.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
     ("At least 20 residuals")."""
     roles = {role for role, _ in entities}
     role = next(iter(roles)) if len(roles) == 1 else None

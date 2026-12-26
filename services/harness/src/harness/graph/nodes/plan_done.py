@@ -48,6 +48,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
+    ORCHESTRATOR_LEFT_ASKS_SLOT,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
@@ -475,6 +476,13 @@ def _ask_status(
 _DROPPED = "The user's amendment removed this ask from the plan; nothing computes it."
 
 
+# What every hand-back of a plan the user agreed to have without some asks tells the agent.
+_LEFT_OUT_OPENING = (
+    "No plan answers the parts of the question in asks_left_out. Open the reply with what "
+    "was not answered and why, as each entry's reason says."
+)
+
+
 def _dropped_status(ask: str) -> dict[str, Any]:
     """`ask`, which the user's amendment removed, as `plan_done` reports it."""
     return {"ask": ask, "dropped": _DROPPED}
@@ -738,6 +746,7 @@ class HandBack:
     not_chartable: list[dict[str, Any]] = field(default_factory=list)
     reads: list[bool] = field(default_factory=list)
     wholes: dict[str, str] = field(default_factory=dict)
+    left_out: dict[str, str] = field(default_factory=dict)
     # Frame id -> the plan step that gave it, None for a frame two steps gave
     # or one described with no step. A card drawn on it names no step.
     plan_steps: dict[str, PlanStepRef | None] = field(default_factory=dict)
@@ -764,6 +773,7 @@ class HandBack:
         tool: str,
         store_ref: dict[str, Any] | None,
         whole: str | None = None,
+        left_out: str | None = None,
         plan_step: PlanStepRef | None = None,
         step_id: str | None = None,
         change_of: str | None = None,
@@ -787,6 +797,8 @@ class HandBack:
             frame_id = frame_id_for(ref)
             if whole is not None:
                 self.wholes[frame_id] = whole
+            if left_out is not None:
+                self.left_out[frame_id] = left_out
             if step_id is not None:
                 self.step_frames[step_id] = frame_id
             if change_of is not None:
@@ -810,6 +822,7 @@ class HandBack:
                 state,
                 self.described,
                 wholes=self.wholes,
+                left_out=self.left_out,
                 changes={
                     frame_id: self.step_frames[step]
                     for frame_id, step in self.change_steps.items()
@@ -967,8 +980,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         A planner refusal the planner did not mark final gives the plan call
         back, unless it refused to replan past a stop
         (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan. A
-        planner that spent its drafts names, under `last_refusal`, the code its
-        last draft was refused on, so the agent can say why.
+        planner that planned nothing says, under `asks_planned`, what each ask
+        came to (`harness.agents.host.answers.asks_said`), in its own words, so
+        the agent can say why.
         A stopped run gives the plan call back (`_give_plan_back`) only when
         a new plan is its remedy (`harness.pipeline.execution.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
@@ -1012,6 +1026,12 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             if (words := ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state))
             else {}
         )
+        left = [
+            {key: each[key] for key in ("ask", "reason", "could_be_planned")}
+            for each in ORCHESTRATOR_LEFT_ASKS_SLOT.read(ctx.state)
+        ]
+        left_asks = {"asks_left_out": left} if left else {}
+        opening = f" {_LEFT_OUT_OPENING}" if left else ""
         hand_back = HandBack(
             executor,
             summaries=[StepSummary.of(stored) for stored in node_input.get("step_summaries", [])],
@@ -1022,6 +1042,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             """Ask `number` as an earlier run of this plan call computed it,
             from its kept frames, adding their summaries and notes."""
             entry = kept[str(number)]
+
+            def of_its_plan(step_id: str | None) -> str | None:
+                """`step_id` told apart from the same id in another plan."""
+                return None if step_id is None else f"{entry.get('plan_revision')}/{step_id}"
+
             hand_back.summaries.extend(
                 StepSummary.of(step) for step in entry["steps"] if step["digest"]
             )
@@ -1037,6 +1062,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                             step["frame_ref"],
                             tool=step["tool"],
                             store_ref=step.get("store_ref"),
+                            # An ask kept with none of these states none.
+                            whole=step.get("whole"),
+                            left_out=step.get("left_out"),
+                            step_id=of_its_plan(step.get("step_id")),
+                            change_of=of_its_plan(step.get("change_of")),
                             # The plan the earlier run executed, which the
                             # step id names a step of.
                             plan_step=_named_plan_step(
@@ -1101,19 +1131,29 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     )
                 if removed:
                     computed += f"{_removed_asks([brief_asks[n] for n in sorted(removed)])} "
+            listed_asks = ASKS_SLOT.read(ctx.state)
             refused = AgentHandBack(
                 answers="plan",
                 status=ORCHESTRATOR_PLAN_FAILED_STATUS,
                 # The refusal's code, which words the failed step the user sees.
                 failure={"code": node_input.get("code")},
                 text="The planner could not make a plan: "
-                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}" + after,
+                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}"
+                + after
+                + opening,
                 body={
                     **listing,
                     **amendments,
+                    **left_asks,
                     **(
-                        {"last_refusal": last}
-                        if isinstance(last := node_input.get("last_refusal"), str)
+                        {
+                            "asks_planned": [
+                                {"ask": listed_asks[said["number"]]}
+                                | {k: v for k, v in said.items() if k != "number"}
+                                for said in node_input["asks_planned"]
+                            ]
+                        }
+                        if node_input.get("asks_planned")
                         else {}
                     ),
                 },
@@ -1121,6 +1161,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             return Next("next", refused.model_dump(mode="json"))
         plan = readable_plan(ctx, ctx.state.get("plan"))
         wholes = populations.share_wholes(plan) if plan is not None else {}
+        left_out = populations.left_out_clauses(plan) if plan is not None else {}
         changes = plan_display.change_inputs(plan) if plan is not None else {}
         # Final step id -> its output's status, as `_ask_status` reports it.
         ran: dict[str, dict[str, Any]] = {}
@@ -1133,6 +1174,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     tool=step.get("tool", ""),
                     store_ref=step.get("store_ref"),
                     whole=wholes.get(step_id),
+                    left_out=left_out.get(step_id),
                     plan_step=_named_plan_step(
                         node_input.get("plan_revision"), step_id, frame_ref=ref
                     ),
@@ -1230,8 +1272,8 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         ran_back = AgentHandBack(
             answers="plan",
             status=ORCHESTRATOR_PLAN_RAN_STATUS,
-            text=lead,
-            body={**result, **record, **amendments},
+            text=lead + opening,
+            body={**result, **record, **amendments, **left_asks},
         )
         if delivery is not None:
             ctx.after_commit(delivery.acknowledge)

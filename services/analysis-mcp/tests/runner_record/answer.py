@@ -3,15 +3,15 @@
 Runs in a dfo-apis checkout, from its root with `PYTHONPATH=.` so its `tests`
 package imports (`record.py` runs it so). Reads the accumulated requests
 (`record.py` writes them, each with the round it was first sent in) and writes
-the answers: each request runs through `datasets_api.analysis.run_analysis` or
-`run_anchor` over a root source holding the recorded frames, in round order and
+the answers: each request runs through `run_analysis` or `run_anchor`
+(`dfo_apis.datasets.analysis.runner`) over a root source holding the recorded frames, in round order and
 over one set of stores, so a derived root finds the recipe of the call that
 returned it. A refusal or a pending root is the analysis door's own body.
 
 A root's frame is recorded under its pair and the columns it is read with, and a
 root read with columns, a groupby or the party-totals cut is the read
-`analysis_roots` makes: the recorded frame, and a mint record naming the frame
-pair those columns, that groupby and that cut give (`analysis_roots.frame_ref_for`,
+`dfo_apis.datasets.analysis.roots` makes: the recorded frame, and a mint record naming the frame
+pair those columns, that groupby and that cut give (`roots.frame_refs.frame_ref_for`,
 with no enrichment stamp). The
 recorded frame of a groupby root is the dataset version apis summed, which a
 mint record names as the root's dataset, so it is read as recorded. A root that
@@ -20,7 +20,7 @@ root source gives the roles its frame holds, the place type for a frame of no fl
 role (`default_enrichment.with_default_enrichment`).
 
 Each root carries the facts dfo-apis stores beside its rendering's file
-(`analysis_roots.carried_facts`) for a version whose judged record serves no partly
+(`roots.rendering.carried_facts`) for a version whose judged record serves no partly
 reported or projected year, as no recorded frame states one: complete through the last
 period the frame it reads holds (`calls.CarriedFacts.complete_through`), so a result
 states the calls its engine checked (`MoveFacts.calls`). Whether its values add up
@@ -52,25 +52,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
-from code_index.shared import get_index
-from datasets_api.analysis import (
-    AnalysisPending,
-    AnalysisRecipeInvalid,
-    AnalysisRequest,
-    AnalysisStoreDiverges,
-    AnchorRequest,
-    DatasetRoot,
-    ResolvedRoot,
-    SpecRoot,
-    derived_facts_stamp,
-    overlapping_reporters,
-    run_analysis,
-    run_anchor,
-)
-from datasets_api.analysis_roots import frame_ref_for
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import with_default_enrichment
-from datasets_api.derived import (
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.run.move_facts import period_facts
+from dfo_apis.datasets.analysis.derived import (
     DerivedReads,
     locate_derived_frame,
     manifest_body,
@@ -78,27 +62,45 @@ from datasets_api.derived import (
     render_derived_file,
     root_rendering,
 )
-from datasets_api.doors.analysis import (
+from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
+from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisPending,
+    AnalysisRecipeInvalid,
+    AnalysisRequest,
+    AnalysisStoreDiverges,
+    Latest,
+    LocatedRoot,
+    ResolvedRoot,
+    SpecRoot,
+)
+from dfo_apis.datasets.analysis.runner.verification import AnchorRequest, run_anchor
+from dfo_apis.datasets.doors.computed.analysis import (
     _REFUSED,
     AnalysisReady,
     AnchorAnswer,
     LeftOutSeriesBody,
-    _pending,
-    _refused,
+    pending_response,
+    refused_response,
 )
-from datasets_api.doors.derived import DerivedManifest
-from datasets_api.doors.files import selector_options
-from datasets_api.doors.recipe import _read_recipe, _read_replay
-from datasets_api.refusals import classify_datasets_refusal
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.engine.move_facts import period_facts
+from dfo_apis.datasets.doors.computed.derived import DerivedManifest
+from dfo_apis.datasets.doors.computed.recipe import _read_recipe, _read_replay
+from dfo_apis.datasets.doors.stored.files import selector_options
+from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.release.serving.service import get_release_service
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
-from dfo_platform.config import PublicSiteSettings
-from graph_release.context import URI_ENV_VAR, bound_served_release
-from graph_release.service import get_release_service
-from materialise.formats import read_canonical_frame
-from tests.datasets_api._analysis_doubles import FakeRootSource, Stores
-from tests.graph_release.support import build_session_release
+from tests.apis.datasets._analysis_doubles import FakeRootSource, Stores
+from tests.data_tools.release.support import build_session_release
 
 # The derived door's content version is a bare path segment, so it answers any
 # version, `ocv_` or not (`doors.derived.MANIFEST_PATH`).
@@ -115,7 +117,10 @@ class _RenderedRoots(FakeRootSource):
     """`FakeRootSource` over frames by pair and by the columns each is read with."""
 
     def __init__(self, *, rendered: Mapping[_Rendered, Frame], stores: Stores) -> None:
-        frames = {(spec_id, version): frame for (spec_id, version, _), frame in rendered.items()}
+        # A pair recorded with columns and without them is read here without them, whatever
+        # the order of the records.
+        plain_last = sorted(rendered.items(), key=lambda recorded: not recorded[0][2])
+        frames = {(spec_id, version): frame for (spec_id, version, _), frame in plain_last}
         # A Spec root reads the version its frame is recorded under: each key is a pair.
         newest = dict(frames.keys())
         super().__init__(frames=frames, newest=newest, recipes=stores.recipe_store)
@@ -125,7 +130,7 @@ class _RenderedRoots(FakeRootSource):
         self,
         root: SpecRoot | DatasetRoot,
         *,
-        latest: bool,
+        latest: Latest,
         trace_id: str | None,
         **planned: Any,
     ) -> ResolvedRoot:
@@ -169,7 +174,7 @@ class _RenderedRoots(FakeRootSource):
             carried=_complete(read if read is not None else self.frames[pair]),
         )
 
-    def _roles(self, root: SpecRoot | DatasetRoot, *, latest: bool) -> tuple[str, ...]:
+    def _roles(self, root: SpecRoot | DatasetRoot, *, latest: Latest) -> tuple[str, ...]:
         """The columns of the frame `root` reads, as `FakeRootSource.resolve` picks its
         version, among which `with_default_enrichment` finds the frame's roles."""
         given = root.content_version if isinstance(root, DatasetRoot) else None
@@ -177,7 +182,7 @@ class _RenderedRoots(FakeRootSource):
         frame = self.frames.get((root.spec_id, version)) if version is not None else None
         return () if frame is None else tuple(frame.table.column_names)
 
-    def read(self, root: ResolvedRoot) -> Frame:
+    def read(self, root: LocatedRoot) -> Frame:
         if isinstance(root.source, tuple):
             key = (root.dataset.spec_id, root.dataset.content_version, root.source)
             if key in self.rendered:
@@ -215,7 +220,7 @@ def _read(entry: dict[str, Any], *, stores: Stores) -> dict[str, Any]:
         version_writer=stores.version_writer,
         artifact_store=stores.artifact_store,
         recipe_reader=stores.recipe_store,
-        facts_stamp=derived_facts_stamp(get_index()),
+        facts_stamp=derived_facts_stamp(serving_facts_stamp(get_index())),
         now=lambda: stores.now,
         frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
     )
@@ -289,9 +294,9 @@ def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) ->
             result = run_analysis(request, source=source, stores=stores.analysis())
             answer = AnalysisReady.model_validate(result.body()).model_dump(mode="json")
     except AnalysisPending as pending:
-        return _door_answer(_pending(pending))
+        return _door_answer(pending_response(pending))
     except _REFUSED as refused:
-        return _door_answer(_refused(refused))
+        return _door_answer(refused_response(refused))
     except (AnalysisRecipeInvalid, AnalysisStoreDiverges) as faulted:
         # The door answers 500 `internal_error` when the store refuses what the run built.
         return _problem(faulted)

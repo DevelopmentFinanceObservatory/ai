@@ -43,11 +43,11 @@ recipe. Only the runner computes it.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, TypedDict
 
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
-from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.rolling import ANCHOR_KEY_PATTERN
 from dfo_frame_grammar.grammar import ComposedUnit as ComposedUnitCell
 from dfo_frame_grammar.grammar import StatVarPart as StatVarPartCell
 from dfo_frame_grammar.grammar import UnitCell, UnitRequest, unit_cell_from_json
@@ -61,12 +61,14 @@ from pydantic import (
     WithJsonSchema,
     field_validator,
     model_validator,
+    with_config,
 )
 
 from analysis_mcp.opspec.types import (
     MAX_AGGREGATION_NAME_CHARS,
     MAX_CATEGORY_VALUE_CHARS,
     MAX_COLUMN_NAME_CHARS,
+    MAX_LEFT_OUT_VALUES,
     MAX_RANK_LIMIT,
     ConvertedUnit,
     FilterRolling,
@@ -146,6 +148,61 @@ class _OpSpecBase(BaseModel):
     frame_ref: FrameRef
 
 
+_LeftOutColumn = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=MAX_COLUMN_NAME_CHARS,
+        description="The column the members are on, such as origin, destination or crsPurpose.",
+    ),
+]
+_LeftOutValues = Annotated[
+    tuple[Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...],
+    Field(
+        min_length=1,
+        max_length=MAX_LEFT_OUT_VALUES,
+        description="The members: dcids, or a sector's code or label.",
+    ),
+]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class LeaveOutArgument(TypedDict):
+    """Members of one column a sum leaves out."""
+
+    column: _LeftOutColumn
+    values: _LeftOutValues
+
+
+class LeftOutCoverage(BaseModel):
+    """What one name left out covers: the cells `refs` left out besides its own, whether it
+    is a `group`, whose members those are, and the codes of a sector the data holds and
+    the graph says nothing of (`unstated`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refs: tuple[str, ...]
+    group: Annotated[bool, HASHED_WHEN_SET] = False
+    unstated: Annotated[tuple[str, ...], HASHED_WHEN_SET] = ()
+
+
+class LeaveOut(BaseModel):
+    """Members of one column a sum leaves out, as an op-spec holds them.
+
+    `covered` states what each of `values` covers. dfo-apis fills it when it computes
+    the sum and refuses a request stating it, so a stored op-spec holds it and a
+    call's arguments (`LeaveOutArgument`, `tool_arguments`) do not.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: _LeftOutColumn
+    values: _LeftOutValues
+    covered: Annotated[dict[str, LeftOutCoverage] | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda covered: covered is None
+    )
+
+
 class AggregateOpSpec(_OpSpecBase):
     """`aggregate`'s own reduction parameters.
 
@@ -168,6 +225,9 @@ class AggregateOpSpec(_OpSpecBase):
     counts as no gap. Every other column, `stat_var` included, still counts.
     The reduction reads only the rows present either way, so an empty cell
     adds nothing to a sum and is left out of a mean, a min and a max.
+
+    `leave_out` names members a sum adds up without. On a column `group_by` keeps apart,
+    every other member keeps its own group. It is left out of a dump while empty.
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
@@ -175,6 +235,16 @@ class AggregateOpSpec(_OpSpecBase):
     aggregation: str = Field(min_length=1, max_length=MAX_AGGREGATION_NAME_CHARS)
     unit: PinnedUnit | None = None
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
+    leave_out: Annotated[tuple[LeaveOut, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda left_out: not left_out
+    )
+
+    @model_validator(mode="after")
+    def _leaves_out_of_a_sum(self) -> Self:
+        """Refuse `leave_out` under another reduction."""
+        if self.leave_out and self.aggregation != "sum":
+            raise ValueError("leave_out takes aggregation sum only")
+        return self
 
 
 _Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
@@ -234,7 +304,7 @@ class _SlicePairOpSpec(_OpSpecBase):
     heterogeneous unit refusal never blocks resolving the other.
 
     `on` pairs the two sides member by member, as dfo-apis'
-    `dfo_analysis_engine.engine.paired` computes it. It maps each member column
+    `dfo_analysis_engine.paired_verbs.paired` computes it. It maps each member column
     of the call's `data` side to the column of its `other` side holding the
     same entities, as `{"destination": "observationAbout"}`, or lists columns
     both sides name alike, which it stores as each column mapped to itself.
@@ -292,7 +362,7 @@ class GrowthOpSpec(_OpSpecBase):
     """`growth`'s own endpoint policy parameters.
 
     `window_start`/`window_end` are whole calendar years (`YYYY`) -- the
-    endpoint policy (`dfo_analysis_engine.engine.growth`'s own docstring) reads each
+    endpoint policy (`dfo_analysis_engine.verbs.growth`'s own docstring) reads each
     entity's rows in those two years and counts coverage over the integer
     calendar span between them, so both are pinned to that
     format at the schema layer rather than the general `time_period` grammar
@@ -307,7 +377,7 @@ class GrowthOpSpec(_OpSpecBase):
     `(value_end - value_start) / value_start`, undefined -- and refused --
     over a zero or sign-crossing base; `absolute` computes
     `value_end - value_start` directly, defined over any base including
-    zero or a sign crossing (`dfo_analysis_engine.engine.growth`'s own docstring).
+    zero or a sign crossing (`dfo_analysis_engine.verbs.growth`'s own docstring).
     A `Literal` rather than `AggregateOpSpec.aggregation`'s open,
     engine-enforced `str`: the vocabulary is fixed at two members forever,
     so there is no retry-friendlier engine refusal being traded away by
@@ -361,7 +431,7 @@ class RankOpSpec(_OpSpecBase):
     `True`, the window's periods stay apart: each period is ranked on its
     own, and the output carries one row per entity per period whose own
     `value` is that entity's rank *position* in that period, not the
-    measured value the collapsing mode emits (`dfo_analysis_engine.engine.rank`'s
+    measured value the collapsing mode emits (`dfo_analysis_engine.verbs.rank`'s
     own module docstring). `aggregation` still means "reduce to one value
     before ranking", now per (entity, period) cell rather than per entity,
     needed only when a cell carries more than one row.
@@ -478,7 +548,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
     own docstring explains). `numerator_entity`/`denominator_entity` narrow
     each side; empty binds nothing, and -- unlike `compare`'s ambiguous-
     slice refusal -- more than one row per period on a side is not an
-    error here, it is summed (`dfo_analysis_engine.engine.share_of`'s own
+    error here, it is summed (`dfo_analysis_engine.paired_verbs.share_of`'s own
     docstring: "fsum for any summed side").
 
     `numerator_unit`/`denominator_unit` pin each side's unit independently,
@@ -508,7 +578,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
 class QuotientOfOpSpec(_TwoSidedOpSpec):
     """`quotient_of`'s parameters: `ShareOfOpSpec`'s two slices and keying,
     divided per key and period over the periods each key shares with its
-    denominator (`dfo_analysis_engine.engine.quotient_of`).
+    denominator (`dfo_analysis_engine.paired_verbs.quotient_of`).
 
     A non-empty `denominator_by` names every `numerator_by` column. A
     partial mapping pairs the columns it leaves out with nothing, so it is
@@ -540,7 +610,7 @@ class JoinOpSpec(_OpSpecBase):
 
     `join_keys` names the role columns to match rows on, beyond the
     `time_period` every join also matches on implicitly
-    (`dfo_analysis_engine.engine.join`'s own docstring). Left empty (the default),
+    (`dfo_analysis_engine.verbs.join`'s own docstring). Left empty (the default),
     the engine auto-detects the role columns both frames declare in common;
     a non-empty tuple pins the key list explicitly instead of relying on
     that auto-detection. The key list stays minimal and closed: no facet
@@ -713,9 +783,14 @@ def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec
 
 def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
-    `compare`'s `on` turned back to the tool's direction (`turn_on`), every
+    `compare`'s `on` turned back to the tool's direction (`turn_on`), an
+    `aggregate`'s `leave_out` without the coverage dfo-apis filled in
+    (`LeaveOut.covered`), so a group goes by its members when it is sent, and every
     other parameter as stored. A stored `sum_of` came from either tool's sum and
     replays through the `sum_of` tool, whose `on` is its op-spec's."""
     if verb == Verb.COMPARE and (on := parameters.get("on")):
         return {**parameters, "on": turn_on(on)}
+    if left_out := parameters.get("leave_out"):
+        named = [{"column": one["column"], "values": one["values"]} for one in left_out]
+        return {**parameters, "leave_out": named}
     return dict(parameters)

@@ -8,7 +8,8 @@ from enum import Enum
 from typing import Any, Literal
 
 from harness.cards.charts.binding import dimension_count, period_inside
-from harness.cards.charts.facts import ChangeDropped, ChartRequest, ChartType, Order
+from harness.cards.charts.cuts import ChosenOrder
+from harness.cards.charts.facts import UNORDERED, ChangeDropped, ChartRequest, ChartType, Order
 from harness.cards.charts.intent import window_held_whole, window_of
 from harness.pipeline.contracts import HarnessCode
 from harness.wire.base import ErrorCode
@@ -41,8 +42,9 @@ class Edit:
     """What a revise names of a stored chart, in terms each surface maps its own to.
 
     `select`, `window` and `order` each say one of three things: None, not named, so
-    the stored one stays; `CLEARED`, cleared (every series, no window, no order); or a
-    value, which replaces the stored one whole. `type` is a type other than the
+    the stored one stays; `CLEARED`, cleared (every series, no window, no order stated, so
+    a ranked frame orders the chart); or a value, which replaces the stored one whole. An
+    `order` of `UNORDERED` asks for the members in no order. `type` is a type other than the
     stored one, None for the stored one. `new_frame` says the chart is drawn on
     another frame than the stored one. Either makes the revise a create
     (`revised_request`).
@@ -112,18 +114,23 @@ def stored_compare(stored: Mapping[str, Any], view: Mapping[str, Any]) -> str | 
     return next((key for key, value in select.items() if key in plural and value), None)
 
 
-def stored_order(stored: Mapping[str, Any]) -> Order | None:
+def stored_order(stored: Mapping[str, Any], *, chosen: ChosenOrder | None = None) -> Order | None:
     """The order a stored intent names, None for none and for one an `Order` cannot
     state: one by anything but value, or with no direction. A surface keeps such an
-    order as stored when its edit names none."""
+    order as stored when its edit names none. `chosen` is the order the card's user chose
+    (`harness.cards.charts.cuts.CardRecord.chosen_order`): a stored order in another
+    direction, or with none chosen, is one DFO gave the chart, and a user who chose no
+    order keeps that choice (`UNORDERED`)."""
     order = stored.get("order")
+    if chosen == "unordered" and (not order or order.get("by", "value") == "value"):
+        return UNORDERED
     if not isinstance(order, Mapping) or order.get("by", "value") != "value":
         return None
     direction = order.get("direction")
     if direction not in ("ascending", "descending"):
         return None
     period = order.get("period")
-    return Order(direction, None if period is None else str(period))
+    return Order(direction, None if period is None else str(period), chosen=direction == chosen)
 
 
 # The change a headline built new states unless its request names one: the percent
@@ -253,18 +260,29 @@ def revised_change(
     return {key: value for key, value in change.items() if key != "basis"}
 
 
-def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order]:
+# The order DFO gives a bar chart no order is stated for: largest first, where its
+# frame's plan holds no one ranking to follow (`ChartRequest.stated_direction`).
+BAR_ORDER = Order("descending", chosen=False)
+
+
+def members_order(
+    stored: Mapping[str, Any], *, type_: ChartType, chosen: ChosenOrder | None = None
+) -> Named[Order]:
     """The order an edit naming other members of the `stored` chart, and naming no
     order, gives a `type_` chart. An order that ranks at no period orders any members
     alike (by value at the platform's own period, or by label), so it stays (None, not
     named). One that ranks at a period ranked the old members there, and none stored
-    is none chosen; either takes the order a create of the members takes: largest
-    first on a bar chart, none on any other. Studio's Edit Card and `/mcp`'s `chart`
-    both name it (`harness.studio.edit`, `harness.public_mcp.tools.chart`)."""
+    is none chosen. An order the user chose (`chosen`, as `stored_order` takes it) keeps
+    its direction and drops that period; any other takes the order DFO gives a create of
+    the members: largest first on a bar chart, none on any other. Studio's Edit Card and
+    `/mcp`'s `chart` both name it (`harness.studio.edit`,
+    `harness.public_mcp.tools.chart`)."""
     order = stored.get("order")
     if isinstance(order, Mapping) and order.get("period") is None:
         return None
-    return Order("descending") if type_ == "bar_chart" else CLEARED
+    if (held := stored_order(stored, chosen=chosen)) is not None and held.chosen:
+        return replace(held, period=None)
+    return BAR_ORDER if type_ == "bar_chart" else CLEARED
 
 
 # The fields of a stored intent a revise patches by value; a select is patched when it
@@ -383,7 +401,11 @@ def _revise_changes(
 
 
 def revised_request(
-    stored: Mapping[str, Any], edit: Edit, view: Mapping[str, Any]
+    stored: Mapping[str, Any],
+    edit: Edit,
+    view: Mapping[str, Any],
+    *,
+    chosen: ChosenOrder | None = None,
 ) -> ChartRequest | None:
     """The request a revise of the `stored` intent (as the platform returns it) by
     `edit` asks `decide` for, on the frame `view` describes; None when the edit names
@@ -407,7 +429,8 @@ def revised_request(
     frame are the stored ones and no `compare` is named without a `show`; otherwise it
     drops, and the platform ranks at its own period. A new type keeps it, since the
     series ranked and the period labels they hold are the same. A period the edit
-    names afresh stands; one equal to the stored period counts as stored.
+    names afresh stands; one equal to the stored period counts as stored. `chosen` is the
+    order the card's user chose (`stored_order`).
 
     `change` is None: each surface sets a headline's change from its own recipe.
 
@@ -429,7 +452,7 @@ def revised_request(
     type_: ChartType = stored["type"] if edit.type is None else edit.type
     stored_select = dict(stored.get("select") or {})
     stored_window = window_of(stored.get("window"))
-    stored_order_ = stored_order(stored)
+    stored_order_ = stored_order(stored, chosen=chosen)
 
     select: dict[str, Any] = {}
     compare: str | None = None

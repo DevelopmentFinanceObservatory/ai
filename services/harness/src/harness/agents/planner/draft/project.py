@@ -32,6 +32,7 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
+    Without,
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
@@ -229,6 +230,11 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         if "entities" in requirement:
             requirement["entities"] = sorted(
                 requirement["entities"], key=lambda e: (str(e.get("role")), str(e.get("name")))
+            )
+        if "without" in requirement:
+            requirement["without"] = sorted(
+                requirement["without"],
+                key=lambda one: (one["role"], one["name"], one.get("dcid") or ""),
             )
         for name in ("across", "group_by"):
             if name in requirement:
@@ -634,6 +640,8 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             by = None
             if "breakdown" in group_by:
                 by = SECTOR
+            elif requirement.get("by") is not None:
+                by = requirement["by"]
             elif "entity" in group_by:
                 by = _group_side(by_id, step_id) or _role_word(by_id, ref(requirement["input_id"]))
             return Step(
@@ -643,6 +651,13 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
+                # A name the user picked several nodes for is stated once in a draft.
+                without=tuple(
+                    Without(name=name, role=role)
+                    for name, role in dict.fromkeys(
+                        (one["name"], one["role"]) for one in requirement.get("without") or ()
+                    )
+                ),
             )
         case "rank":
             if requirement.get("among") not in (None, "population"):
@@ -777,6 +792,9 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
             case "entity_in":
                 keep += list(predicate["names"])
                 role = predicate.get("role")
+            case "member_in":
+                keep += dict.fromkeys(one["name"] for one in predicate["members"])
+                role = predicate["members"][0]["role"]
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")
     return Step(

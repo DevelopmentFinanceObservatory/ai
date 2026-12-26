@@ -79,8 +79,11 @@ def card_changes(
     (`UnitCard.cut`) offers neither, since other years or places have other
     largest members, and nor does a card stored with no encoding
     (`UnitCard.roles` is `None`), since a change of its years or places
-    cannot be checked against what it draws."""
+    cannot be checked against what it draws, or one on a sum that leaves
+    someone out with no words for it (`UnitCard.left_out`)."""
     if block is None or card.roles is None or (card.facets_unread and card.total is None):
+        return None
+    if card.total is not None and card.total.left_out_columns and card.left_out is None:
         return None
     held = _years_of(card, block)
     window = (
@@ -444,10 +447,13 @@ def _summed_roles(
     whether it takes several, and the most places each can draw: a role
     whose column the sum keeps as `roles` and `most` have it, and a role
     whose column the sum adds up only while the card shows one place for it,
-    one place at a time, so the sum still runs over one place."""
+    one place at a time, so the sum still runs over one place. A role the sum
+    leaves a member out of offers none."""
     kept: dict[str, bool] = {}
     limits = dict(most)
     for role, several in roles.items():
+        if role_column(role) in total.left_out_columns:
+            continue
         if role_column(role) in total.group_by:
             kept[role] = several
         elif len(shown.get(role) or ()) == 1:

@@ -63,15 +63,15 @@ from harness.agents.planner.prompt.refusals import (
     repairable_codes,
     translation_problems,
 )
-from harness.agents.planner.run import NO_CALL_NUDGE
+from harness.agents.planner.run import NO_CALL_NUDGE, MinimalRun
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card.sentence_tables import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode, referral_reason
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
-from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
@@ -308,16 +308,16 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ends = _ends(monkeypatch)
-    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
+    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b", "ask": [0]}]}
     run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry names the code the third counted call was refused on, never the
-    # refusal of the extra call after it.
+    # The entry's ask fails on the code the third counted call was refused on, never on
+    # the refusal of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
-    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+    assert [said["code"] for said in ends[-1].asks] == [counted]
 
 
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
@@ -336,7 +336,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
-    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+    assert [said["code"] for said in ends[-1].asks] == [last]
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
@@ -826,10 +826,15 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     assert run.budget_closed == reported
 
 
-def _search_answering(window: bool) -> Any:
+def _search_answering(found: str) -> Any:
     """A tools surface over the recording's that answers `search` with the Malawi
-    task's recorded envelope, whose source holds 1960 to 2024, or with a refusal."""
+    task's recorded envelope, whose source holds 1960 to 2024, or, by `found`, with no data, with
+    two readings that fit, or not at all."""
     envelope = recordings.load_recording(MALAWI)["searches"][0]["envelope"]
+    if found in ("no_data", "candidates"):
+        [part, *_] = envelope["parts"]
+        held = {"specs": [part["spec"]] * 2} if found == "candidates" else {}
+        envelope = {**envelope, "parts": [{"part_id": 0, "status": found, found: held}]}
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -847,26 +852,48 @@ def _search_answering(window: bool) -> Any:
             if op != "search":
                 return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
-            if not window:
-                return ToolCallResult(is_error=True, text="no data")
+            if found == "outage":
+                raise ToolSurfaceUnavailableError("no answer", retryable=True)
+            if found in ("refused", "unreached"):
+                mode = "retry_after_delay" if found == "unreached" else "correct_and_retry"
+                refusal = {"retry_mode": mode}
+                return ToolCallResult(is_error=True, text="no", structured_content=refusal)
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
 
     return Surface
 
 
 @pytest.mark.parametrize(
-    ("window", "years", "period"),
+    ("found", "years", "expected"),
     [
-        (True, {}, {"start": 1960, "end": 2024}),
-        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
-        (True, {"from": "latest-4"}, {"start": 2020, "end": 2024}),
-        (False, {}, None),
+        ("found", {}, {"start": 1960, "end": 2024}),
+        ("found", {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
+        ("found", {"from": "latest-4"}, {"start": 2020, "end": 2024}),
+        ("no_data", {}, "no_data_found"),
+        ("candidates", {}, "window_unknown"),
+        ("refused", {}, "search_refused"),
+        ("unreached", {}, "discovery_unavailable"),
+        ("outage", {}, "discovery_unavailable"),
     ],
-    ids=["found", "to-latest", "from-latest-n", "not_found"],
+    ids=[
+        "found",
+        "to-latest",
+        "from-latest-n",
+        "no-data",
+        "unsettled",
+        "refused",
+        "unreached",
+        "outage",
+    ],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, str], period: dict[str, int] | None
+    monkeypatch: pytest.MonkeyPatch,
+    found: str,
+    years: dict[str, str],
+    expected: dict[str, int] | str,
 ) -> None:
+    """An outage and an unsettled reading are told apart from data that does not exist, to the
+    model and to the user."""
     program = {
         "steps": [
             {
@@ -880,15 +907,25 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
-    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(window))
+    runs: list[MinimalRun] = []
+    ended = planner_adapter.ended
+    monkeypatch.setattr(planner_adapter, "ended", lambda ran: runs.append(ran) or ended(ran))
+    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(found))
 
-    if window:
+    if found == "found":
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
-        assert read["period"] == period
+        assert read["period"] == expected
     else:
         (answer,) = _answers(model.requests[1])
-        assert [p["code"] for p in answer["problems"]] == ["no_data_found"]
-        assert [p["code"] for p in run.fields["proposals"]] == ["no_data_found"]
+        [problem] = answer["problems"]
+        assert problem["code"] == expected and "user_why" not in problem
+        assert [p["code"] for p in run.fields["proposals"]] == [expected]
+        [outcome] = runs[0].ask_outcomes
+        assert outcome.code == expected
+        no_data = referral_reason(ReferralKind.NO_DATA)
+        assert (outcome.why == no_data) is (found == "no_data")
+        late = referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE)
+        assert (outcome.why == late) is (expected == "discovery_unavailable")
 
 
 @pytest.mark.parametrize(
@@ -980,7 +1017,7 @@ async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing
             }
         ]
     }
-    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering(True))
+    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering("found"))
 
     (answer,) = _answers(model.requests[1])
     assert [(p["step"], p["code"]) for p in answer["problems"]] == [("oda", "bad_field")]
@@ -1256,6 +1293,8 @@ _REPAIRED = {
     "rank_reduction_required",
     "share_axis_required",
     "share_key_unknown",
+    "share_part_outside_whole",
+    "unknown_entity",
     "window_outside_period",
 }
 

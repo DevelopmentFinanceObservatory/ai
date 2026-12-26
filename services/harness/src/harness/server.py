@@ -75,6 +75,7 @@ from harness.turn.conversation.store.live import (
     make_canvas_cards,
     make_canvas_series,
     make_carried_history,
+    make_cut_titles,
     make_recall_part,
     make_remove_cards,
 )
@@ -611,6 +612,7 @@ def create_app(
             recall_part=make_recall_part(store),
             canvas_series=make_canvas_series(store),
             canvas_cards=make_canvas_cards(store),
+            cut_titles=make_cut_titles(store),
             remove_cards=make_remove_cards(store),
             stated_scope=stated_scope,
             early=early,

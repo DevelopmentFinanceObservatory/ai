@@ -12,9 +12,11 @@ from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
 from harness.agents.host.events import StepProgress
 from harness.agents.planner.submit.chain import SEARCH_DEFAULT_RATIONALE
+from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
+from harness.cards.records.search import unmet
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
@@ -645,14 +647,13 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series. A part Search marks unsupported with the
-    reason `no_observations` has a dataset that holds no value for what was asked, and
-    its `year_unavailable` departure says the years asked are what it lacks."""
-    if part.get("status") == "unsupported" and part.get("reason") != "no_observations":
-        return f"no supported dataset for {variable}"
-    codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if "year_unavailable" in codes else ""
-    return f"no data for {variable}{years}"
+    """Why the search part `part` has no series (`harness.cards.records.search.unmet`)."""
+    return unmet(
+        variable,
+        status=str(part.get("status")),
+        reason=part.get("reason"),
+        departures=[departure.get("code") for departure in part.get("departures") or []],
+    )
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
@@ -802,7 +803,8 @@ def cut_at_word(text: str, cap: int) -> str:
 def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
     states in `holds.cut` (`harness.cards.charts.reply_figures.card_holds`): how many
-    members it draws of how many with a value at its period, then how many
+    members it draws of how many with a value at its period and which it kept, the
+    largest where `kept` names no other, then how many
     were left out as totals, unallocated amounts or other levels and how many
     for having no value there, each named only when it is more than none."""
     left_out = [
@@ -813,11 +815,14 @@ def cut_sentence(cut: Mapping[str, Any]) -> str:
         )
         if count
     ]
+    kept = cut.get("kept", "largest")
+    among = f"of {cut['with_a_value']:,} with a value in {cut['period']}"
     drawn = (
-        f"The chart shows the {cut['drawn']:,} largest of {cut['with_a_value']:,} "
-        f"with a value in {cut['period']}"
+        f"The chart shows {cut['drawn']:,} {among}, {kept},"
+        if kept == ANOTHER_MEASURE
+        else f"The chart shows the {cut['drawn']:,} {kept} {among}"
     )
-    return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn}."
+    return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn.rstrip(',')}."
 
 
 def charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepStatus, str | None]:

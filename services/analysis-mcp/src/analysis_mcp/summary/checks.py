@@ -8,7 +8,7 @@ from typing import Annotated, Any, Self
 
 from common.apis.move_facts import LineOnly, MoveFacts
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
     DETAIL_OMITTED_MEMBER,
@@ -39,6 +39,7 @@ from analysis_mcp.summary.models import (
     folded,
     refusal,
 )
+from analysis_mcp.summary.one_year import OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed, VerbResult
 
 logger = logging.getLogger(__name__)
@@ -104,9 +105,23 @@ def _ranked_within(parameters: Facts) -> tuple[str, ...]:
     return parameters.partition_by if isinstance(parameters, RankParameters) else ()
 
 
+class _Coverage(Facts):
+    group: bool = False
+
+
+class LeftOutParameter(Facts):
+    """Members of `column` a sum left out, with what dfo-apis read each of `values` to
+    cover: whether it is a group."""
+
+    column: str
+    values: tuple[str, ...]
+    covered: dict[str, _Coverage] = Field(default_factory=dict)
+
+
 class AggregateParameters(Facts):
     aggregation: str
     group_by: tuple[str, ...] = ()
+    leave_out: tuple[LeftOutParameter, ...] = ()
 
 
 class GrowthParameters(Facts):
@@ -269,7 +284,9 @@ class VerbSummary(BaseModel):
     with none. `stat_vars_summed` is each dataset version the call read summed over
     its StatVars, which the answer also states beside the summary, and
     `answer_warnings` each warning the answer raises for the whole answer
-    (`AnalysisWarning`), which `verb_result` states as `warnings`. `move_facts` is
+    (`AnalysisWarning`), which `verb_result` states as `warnings`. `one_year_members` is
+    what the answer states of the members behind each change with a figure in one of its
+    two years, empty when it states none or does not say. `move_facts` is
     `None` when dfo-apis states none.
     """
 
@@ -299,6 +316,7 @@ class VerbSummary(BaseModel):
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
     answer_warnings: tuple[AnalysisWarning, ...] = ()
+    one_year_members: tuple[OneYearMembers, ...] = ()
     move_facts: Annotated[MoveFacts | None, LineOnly] = None
 
     @property

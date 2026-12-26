@@ -6,7 +6,7 @@ import json
 import typing
 from collections.abc import Mapping
 
-from harness.cards.plan_card.steps import selected_source
+from harness.cards.plan_card.steps import SOME_LEFT_OUT, left_out_clause, selected_source
 from harness.pipeline.evidence.entities import open_axes_for, resolve_group, resolve_name
 from harness.plan.model.phrasing import datasets_of, entities_phrase
 from harness.plan.model.plan import Plan, covered, frame_shapes
@@ -50,6 +50,43 @@ def share_wholes(plan: Plan) -> dict[str, str]:
         ):
             wholes[step.id] = whole
     return wholes
+
+
+# The longest clause saying who is left out that a card's title states. It holds one long
+# name, as "without International Development Association" is.
+_LEFT_OUT_CHARS = 48
+
+
+def left_out_clauses(plan: Plan) -> dict[str, str]:
+    """Who the values of each step of the compiled `plan` leave out, as a card's title says
+    it, by step id (`harness.cards.plan_card.steps.left_out_clause`); no entry for a step
+    leaving nobody out. A clause longer than `_LEFT_OUT_CHARS` names the first members that
+    fit and counts the rest, and one too long with every member counted, as of a step whose
+    two sides both leave some out, is `SOME_LEFT_OUT`. Empty before compile."""
+    if plan.translation is None or plan.workflow is None:
+        return {}
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    most = max(
+        (
+            len(requirement.without)
+            for requirement in plan.evidence_requirements
+            if isinstance(requirement, AggregateRequirement)
+        ),
+        default=0,
+    )
+    clauses: dict[str, str] = {}
+    for step in plan.workflow.steps:
+        requirement = plan.requirement(operations[step.operation_id].requirement_id)
+        for stated in range(most, -1, -1):
+            clause = left_out_clause(requirement, plan, stated=stated)
+            if clause is None:
+                break
+            if len(clause) <= _LEFT_OUT_CHARS:
+                clauses[step.id] = clause
+                break
+        else:
+            clauses[step.id] = SOME_LEFT_OUT
+    return clauses
 
 
 def _keeps_shares(
@@ -267,7 +304,8 @@ def _reads_whole(
 
     A total and a rank keeping every member pass their input's members on,
     as does a filter keeping some years only. A filter on any other field,
-    a rank keeping its top members (`limit`), an aggregate or a rank
+    a rank keeping its top members (`limit`), a sum leaving members out
+    (`AggregateRequirement.without`), an aggregate or a rank
     reducing by anything but a total (`Reduction.SUM`), whose values are no
     total of the members, and any other step narrow them or read them in a
     way no population names.
@@ -281,9 +319,12 @@ def _reads_whole(
         ):
             return None
     elif isinstance(requirement, RankRequirement | AggregateRequirement):
-        if requirement.reduction not in (None, Reduction.SUM):
-            return None
-        if isinstance(requirement, RankRequirement) and requirement.limit is not None:
+        narrowed = (
+            requirement.limit is not None
+            if isinstance(requirement, RankRequirement)
+            else bool(requirement.without)
+        )
+        if narrowed or requirement.reduction not in (None, Reduction.SUM):
             return None
     else:
         return None

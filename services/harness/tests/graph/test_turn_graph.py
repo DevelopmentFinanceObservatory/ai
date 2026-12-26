@@ -125,7 +125,7 @@ async def test_a_plan_hand_off_leaves_on_the_plan_edge_with_the_action(
     assert isinstance(done, NodeDone)
     assert (done.node, done.label) == ("orchestrate", "plan")
     assert PendingPlan.model_validate(done.output) == PendingPlan(
-        brief="rank donors", asks=["the top 5"]
+        brief="rank donors", asks=["the top 5"], left_out=[]
     )
     assert ORCHESTRATOR_PENDING_KEY not in run.cursor.state
     # This graph has no `plan_start`, so the plan edge ends the turn. A

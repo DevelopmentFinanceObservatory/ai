@@ -234,6 +234,7 @@ OPTIONAL_ORDER = (
     "how",
     "change",
     "per_period",
+    "without",
     "unit",
     "code",
     "source",

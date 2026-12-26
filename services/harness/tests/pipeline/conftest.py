@@ -72,6 +72,7 @@ AGGREGATE_PARAMETERS: dict[str, Any] = {
         "aggregation": {"type": "string", "minLength": 1, "maxLength": 64},
         "group_by": {"type": "array", "items": {"type": "string"}, "default": []},
         "unit": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+        "leave_out": {"type": "array", "items": {"type": "object"}, "default": []},
     },
     "required": ["frame_ref", "aggregation"],
     "additionalProperties": False,

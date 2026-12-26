@@ -8,10 +8,11 @@ from typing import Annotated
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from analysis_mcp.opspec.models import PinnedUnit
+from analysis_mcp.opspec.models import LeaveOutArgument, PinnedUnit
 from analysis_mcp.opspec.types import (
     AGGREGATIONS,
     ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION,
+    LEAVE_OUT_DESCRIPTION,
     FrameRefArgument,
 )
 
@@ -69,6 +70,9 @@ async def aggregate(
     allow_sparse_breakdowns: Annotated[
         bool, Field(default=False, description=ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION)
     ] = False,
+    leave_out: Annotated[
+        tuple[LeaveOutArgument, ...], Field(default=(), description=LEAVE_OUT_DESCRIPTION)
+    ] = (),
 ) -> ToolResult:
     """Group a stored frame by `group_by` and reduce each group's `value` with `aggregation`.
 
@@ -98,6 +102,7 @@ async def aggregate(
         group_by: Column names to group by. Empty reduces the whole frame to one row.
         unit: Pins the unit, to answer a prior unit_heterogeneous refusal.
         allow_sparse_breakdowns: Let empty breakdown cells pass the coverage check.
+        leave_out: Members a sum adds up without, by column.
 
     Returns:
         A digest: the computed numbers per group, the resolved unit, coverage,

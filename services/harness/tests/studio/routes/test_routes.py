@@ -73,9 +73,11 @@ from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
+from harness.agents.planner.offer import GO_ON
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import KindsUnread
 from harness.cards.frames.provenance import (
@@ -140,6 +142,7 @@ from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail,
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn import segment
 from harness.turn.conversation import usage
+from harness.turn.conversation.digest import card_record
 from harness.turn.conversation.pending import (
     PendingChoice,
     PendingInterrupt,
@@ -5887,7 +5890,28 @@ class ScriptedEditModel:
         return self.result
 
 
-async def test_component_ref_edit_patch_streams_component_revised() -> None:
+_TWO_OF_TEN = Cut(drawn=2, ranking=Ranking.LARGEST, holding=10, period="2023")
+
+
+@pytest.mark.parametrize(
+    ("record", "title"),
+    [
+        (CardRecord(), "Aid to Kenya, 2018-2024"),
+        (CardRecord(left_out="without France"), "Aid to Kenya, without France, 2018-2024"),
+        (
+            CardRecord(title=CutTitle(subject="Aid", cut=_TWO_OF_TEN), left_out="without France"),
+            "Aid to Kenya, without France, 2018-2024 (2 largest of 10 in 2023)",
+        ),
+    ],
+    ids=["whole", "a-donor-left-out", "cut"],
+)
+async def test_component_ref_edit_patch_streams_component_revised(
+    monkeypatch: pytest.MonkeyPatch, record: CardRecord, title: str
+) -> None:
+    monkeypatch.setattr(
+        "harness.studio.translate.translator.card_records",
+        lambda state: {"cmp_01test0001": record},
+    )
     revised_component = {
         **COMPONENT,
         "revision": 2,
@@ -5930,7 +5954,7 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
     assert revised["changed"] == ["title"]
     manifest = frame_of(frames, "done")["composition"]
     assert manifest["blocks"][0]["revision"] == 2
-    assert manifest["blocks"][0]["title"] == "Aid to Kenya, 2018-2024"
+    assert manifest["blocks"][0]["title"] == title
     assert edit_model.calls[0]["stored_intent"] == STORED_INTENT
     # the edit turn's exact call sequence and the write's exact arguments
     assert [c["tool"] for c in executor.calls[3:]] == [
@@ -5939,7 +5963,7 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
         "write_component",
     ]
     assert executor.calls[-1]["args"] == {
-        "intent": {"title": "Aid to Kenya, 2018-2024"},
+        "intent": {"title": title},
         "component_id": "cmp_01test0001",
         "write_token": WRITE_TOKEN,
         CARD_FRAME_KEY: STORED_INTENT["frame_ref"],
@@ -7575,13 +7599,27 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
     )
 
 
-async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or_places(
-    held_rows: Any,
+@pytest.mark.parametrize(
+    ("ordered", "falls", "ranking", "members"),
+    [
+        pytest.param(None, 0, "largest", _DONORS[4:], id="largest"),
+        pytest.param("ascending", 0, "smallest", _DONORS[:8], id="smallest"),
+        pytest.param("descending", 2, "highest", _DONORS[4:], id="highest"),
+    ],
+)
+async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places(
+    held_rows: Any, ordered: str | None, falls: int, ranking: str, members: list[str]
 ) -> None:
-    """A patch leaving the donors unbound on a line chart of 12 is cut to the 8
-    largest, as a create is. The reply states the cut after the model's own sentence,
-    and the revised card offers no other years or places."""
-    patch = {"select": {"stat_var": "dcid:Aid"}}
+    """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
+    the order the patch names, else to the largest, as a create is. The title and the
+    reply state the cut, the reply after the model's own sentence, and the revised card
+    offers no other years or places."""
+    patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
+    if ordered is not None:
+        patch["order"] = {"by": "value", "direction": ordered}
+    values = _donor_values()
+    for donor in _DONORS[:falls]:
+        values[donor] = dict.fromkeys(values[donor], -50.0)
 
     frames, executor = await _edited(
         _STORED_LINE_OF_THREE,
@@ -7589,13 +7627,14 @@ async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or
         view=_donor_view(),
         writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         hold=held_rows,
-        values=_donor_values(),
+        values=values,
     )
 
     (write,) = _edit_writes(executor)
-    assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
+    assert sorted(write["intent"]["select"]["financingProvider"]) == members
+    assert write["intent"]["title"] == f"Aid by donor (8 {ranking} of 12 in 2023)"
     assert frame_of(frames, "message.complete")["text"] == (
-        "Done. The chart shows the 8 largest of 12 with a value in 2023."
+        f"Done. The chart shows the 8 {ranking} of 12 with a value in 2023."
     )
     assert frame_of(frames, "component.revised").get("card_changes") is None
 
@@ -8474,6 +8513,54 @@ async def test_an_edit_writes_the_same_card_by_every_path(
     assert intent == {**stored, **patch}
 
 
+@pytest.mark.parametrize("path", ["revise", "no-op", "recreate", "chat"])
+async def test_a_card_keeps_the_order_its_user_picked(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """An edit naming an order keeps its direction with the card, whether the card is
+    revised, rebuilt as another type, or drawn in that order already. A card drawn in an
+    order its user asked for in chat keeps it when it is rebuilt as another type."""
+    if path == "chat":
+        monkeypatch.setattr(
+            "harness.studio.translate.translator.card_records",
+            lambda state: {"cmp_01test0001": CardRecord(chosen_order="ascending")},
+        )
+    order = {"by": "value", "direction": "ascending"}
+    stored = {**_STORED_LINE_OF_THREE, **({"order": order} if path in {"no-op", "chat"} else {})}
+    asked = {key: value for key, value in stored.items() if key != "frame_ref"}
+    recreate = {**asked, "type": "table", "order": order} if path in {"recreate", "chat"} else None
+    write = {
+        "revise": {"outcome": "ok", "frame_refs": [], "component": _REVISED},
+        "no-op": {"outcome": "ok", "frame_refs": [], "component": COMPONENT},
+        "recreate": _REBUILT_CARD,
+        "chat": _REBUILT_CARD,
+    }[path]
+    executor = ScriptedExecutor(
+        [
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(stored_intent=stored),
+            _donor_view(),
+            write,
+        ],
+        strict=True,
+    )
+    patch = None if recreate else {"order": order}
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=ScriptedEditModel({"text": "Done.", "patch": patch, "recreate": recreate}),
+    )
+    async with app_client(app) as client:
+        await _conversation_with_component(client)
+        await held_rows(_donor_values(), kinds=True)
+        await stream_frames(client, "/api/studio/turn", edit_body("smallest first"))
+        conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+
+    card = write["component"]["component_id"]
+    assert card_record(conversation.components[card]).chosen_order == "ascending"
+
+
 async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
     """A narration note draws no chart and names no frame, so its draft goes to the
     platform as drafted, which states what a note takes."""
@@ -8660,7 +8747,11 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
+    async def no_ranking(ref: Any) -> None:
+        return None
+
     monkeypatch.setattr(decide, "placement_facts", rows)
+    monkeypatch.setattr(decide, "frame_ranking", no_ranking)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
     frames, executor = await _edited(
@@ -15627,15 +15718,15 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
 
 @pytest.mark.parametrize(
     ("option_id", "user_words"),
-    [("prices:constant", True), (SERVED_READING, False)],
-    ids=["prices-option", "stated-drop-reading"],
+    [("prices:constant", True), (SERVED_READING, False), (GO_ON, False)],
+    ids=["prices-option", "stated-drop-reading", "going-on-with-some-asks"],
 )
 def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
     option_id: str, user_words: bool
 ) -> None:
     """A pick of a prices option is the user's words in the turn's record. A pick of a
-    reading of the question about a stated choice Search left out names a label code
-    wrote, which Search would read as scope the user stated, so it is none."""
+    reading of the question about a stated choice Search left out, or of going on with some
+    asks, names a label code wrote, which Search would read as scope the user stated, so it is none."""
     label = "bilateral flows to countries and regions, in constant 2024 USD"
     pending = PendingInterrupt(
         adk_id="int_1",

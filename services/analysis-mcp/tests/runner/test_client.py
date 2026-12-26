@@ -44,7 +44,8 @@ from common.moves.jev import jev_settings, start_next_line
 from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
-from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import CarriedFacts, admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, LIST_CAP, bound_summary
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
@@ -1477,6 +1478,89 @@ async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digest
     assert "reporters_summed" not in result.content[0].text
 
 
+_ONE_YEAR = {
+    "frame": {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32},
+    "window_start": "2024",
+    "window_end": "2025",
+    "end_is_latest": True,
+    "role": "financingProvider",
+    "unit": "USDollar",
+    "groups": [
+        {
+            "key": {},
+            "value_start": 5000.0,
+            "value_end": 4000.0,
+            "start_only": {
+                "count": 1,
+                "amount": 500.0,
+                "largest": [{"member": "country/USA", "amount": 500.0}],
+            },
+            "end_only": {"count": 0, "amount": 0.0, "largest": []},
+        }
+    ],
+    "groups_omitted": 0,
+}
+
+
+async def test_a_change_resting_on_one_year_members_is_stated_first_by_their_labels(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The result and the digest carry one text, and the result the facts it words."""
+    body = {
+        **_recorded_ready("growth"),
+        "warnings": [_REPORTERS_SUMMED],
+        "one_year_members": [_ONE_YEAR],
+    }
+    _install(
+        httpx2.Response(200, json=body),
+        nodes={"country/USA": {"ref": "country/USA", "kind": "country", "label": "United States"}},
+    )
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert result.is_error is False, result.content
+    own, other = _structured(result)["warnings"]
+    assert own["code"] == "one_year_members"
+    [role] = own["changes"][0]["roles"]
+    assert role["role"] == "financingProvider"
+    assert role["missing"] == [
+        {"year": "2025", "members": [{"name": "United States", "amount": "US$500"}], "others": 0}
+    ]
+    assert "United States (US$500 in 2024) has no figure for 2025." in own["message"]
+    assert other == _REPORTERS_SUMMED
+    lines = result.content[0].text.split("\n")
+    at = lines.index("Read before using these figures:")
+    assert lines[at + 1] == f"  - {own['message']}"
+    assert RESULT_CAVEATS_META_KEY not in (result.meta or {})
+
+
+@pytest.mark.parametrize("stated", [{}, {"one_year_members": []}], ids=["absent", "none"])
+async def test_an_answer_with_no_one_year_member_states_nothing(
+    store: InMemoryMaterialisationStore, stated: dict[str, Any]
+) -> None:
+    _install(httpx2.Response(200, json={**_recorded_ready("growth"), **stated}))
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert _structured(result)["warnings"] == []
+    assert "Read before using these figures:" not in result.content[0].text
+    assert RESULT_CAVEATS_META_KEY not in (result.meta or {})
+
+
+async def test_one_year_members_outside_the_contract_refuse_the_answer(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("growth"), "one_year_members": [{"role": "recipient"}]}
+        )
+    )
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert result.is_error is True
+
+
 @pytest.mark.parametrize("caveats", [["A facet the engine chose."], []], ids=["stated", "none"])
 async def test_the_caveats_a_digest_lists_reach_meta_beside_it(
     store: InMemoryMaterialisationStore, caveats: list[str]
@@ -1536,6 +1620,24 @@ async def test_a_warning_code_this_service_does_not_name_is_kept(
     assert "  - Added." in text
     assert f"  - {_REPORTERS_SUMMED['message']}" in text
     assert "Stale." not in text
+
+
+async def test_the_digest_states_the_whole_note_of_each_sum_that_leaves_members_out(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A note as long as the longest dfo-apis writes, 569 characters, is shown uncut, and so
+    is the note of a second sum."""
+    notes = [f"The sum leaves out France. {'x' * 542}", "The sum leaves out Italy."]
+    stated = [{"code": "leave_out_notes", "severity": "info", "message": note} for note in notes]
+    _install(httpx2.Response(200, json={**_recorded_ready("aggregate"), "warnings": stated}))
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert result.structured_content["warnings"] == stated
+    lines = result.content[0].text.split("\n")
+    at = lines.index("Read before using these figures:")
+    assert lines[at + 1 : at + 3] == [f"  - {note}" for note in notes]
 
 
 async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(

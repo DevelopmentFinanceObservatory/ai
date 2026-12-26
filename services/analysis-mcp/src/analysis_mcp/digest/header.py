@@ -8,13 +8,14 @@ from contextvars import ContextVar
 from typing import Any
 
 from common.mcp.echoed_text import escape_control_chars, truncate_value
-from common.mcp.warning_audience import for_model
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels, widest_cell_text
 from dfo_client_contract.analysis_summary import LIST_CAP
 
 from analysis_mcp.digest.aggregate import render_aggregate_digest
 from analysis_mcp.digest.compare import render_compare_digest, render_sum_of_digest
 from analysis_mcp.digest.growth import render_growth_digest
+from analysis_mcp.digest.one_year import one_year_cells, one_year_warning
 from analysis_mcp.digest.paired import render_paired_digest
 from analysis_mcp.digest.quotient_of import render_quotient_of_digest
 from analysis_mcp.digest.rank import render_rank_digest
@@ -22,15 +23,17 @@ from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
     cell_label,
+    cell_name,
     counted,
     derived_note,
     exclusions_sentences,
     forget_caveats,
+    listed,
     missing_periods_sentence,
     result_warnings_block,
     stating_move_facts,
 )
-from analysis_mcp.summary.checks import RecomputedInput, Rolling, VerbSummary
+from analysis_mcp.summary.checks import LeftOutParameter, RecomputedInput, Rolling, VerbSummary
 from analysis_mcp.summary.models import (
     AggregateFacts,
     CompareFacts,
@@ -103,6 +106,8 @@ def _rolling_section(rolling: Rolling) -> str:
 
 # The longest warning message `_answer_warnings_section` shows, once escaped. dfo-apis
 # writes each message to be read alone, so the cap sits above the catalogue's longest.
+# This service's own `one_year_members` shows whole: it words at most
+# `common.reading.one_year.MAX_STATED` changes, each naming a few members, and counts the rest.
 _WARNING_MESSAGE_CHARS = 600
 
 
@@ -112,7 +117,7 @@ def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
     lines = ["Read before using these figures:"]
     for warning in warnings[:LIST_CAP]:
         message = escape_control_chars(warning.message)
-        if len(message) > _WARNING_MESSAGE_CHARS:
+        if len(message) > _WARNING_MESSAGE_CHARS and warning.code != ONE_YEAR_MEMBERS:
             message = message[:_WARNING_MESSAGE_CHARS] + _TRUNCATED
         lines.append(f"  - {message}")
     if len(warnings) > LIST_CAP:
@@ -121,10 +126,29 @@ def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
     return "\n".join(lines)
 
 
+def stating_one_year(summary: VerbSummary, *, labels: CellLabels) -> VerbSummary:
+    """`summary` with its `one_year_members` worded as the first of its
+    `answer_warnings` (`one_year_warning`), each member and entity by its label in
+    `labels`, so its result and its digest state one text."""
+    token = cell_label.set(labels.label)
+    try:
+        answer_warnings = _stated_warnings(summary)
+    finally:
+        cell_label.reset(token)
+    return summary.model_copy(update={"answer_warnings": answer_warnings, "one_year_members": ()})
+
+
+def _stated_warnings(summary: VerbSummary) -> tuple[AnalysisWarning, ...]:
+    own = one_year_warning(summary.one_year_members, role_keys=summary.role_keys)
+    return summary.answer_warnings if own is None else (own, *summary.answer_warnings)
+
+
 def digest_cells(summary: VerbSummary) -> tuple[str, list[Cell]]:
     """`render_summary_digest` of `summary` with no labels, and the `(column, value)`
     cells it names, in the order it names them: the cells whose labels the digest can
     show (`common.reading.breakdown_labels.label_cells`), and no cell the list caps leave out.
+    Those of the one-year statement (`one_year_cells`) come first, so a cut in how many
+    labels are read never leaves the statement unnamed.
     A caller that reads no label for any of them shows this digest as it is."""
     named: list[Cell] = []
 
@@ -134,7 +158,8 @@ def digest_cells(summary: VerbSummary) -> tuple[str, list[Cell]]:
     token = cell_label.set(record)
     named_token = _named_cells.set(named)
     try:
-        return _render_summary_digest(summary), named
+        digest = _render_summary_digest(summary)
+        return digest, [*one_year_cells(summary.one_year_members), *named]
     finally:
         _named_cells.reset(named_token)
         cell_label.reset(token)
@@ -291,19 +316,37 @@ def _render_verb_digest(summary: VerbSummary) -> str:
     return _with_added(summary, digest)
 
 
+def _left_out_sentence(summary: VerbSummary) -> str | None:
+    """The members a sum left out on request (`AggregateOpSpec.leave_out`), `None` for a
+    call that left none out."""
+    entries = [LeftOutParameter(**one) for one in summary.parameters.get("leave_out", ())]
+    if not entries:
+        return None
+    named = [cell_name(entry.column, value) for entry in entries for value in entry.values]
+    said = f"The sum leaves out {listed(named)}."
+    if any(coverage.group for entry in entries for coverage in entry.covered.values()):
+        said += " A group goes by its current members in every period."
+    return said
+
+
 def _with_added(summary: VerbSummary, digest: str) -> str:
-    """`digest` with each warning the answer raised for the whole answer after its
-    heading block (`_answer_warnings_section`), and the latest year the call's
+    """`digest` with the members the call left out (`_left_out_sentence`) and each
+    warning the answer raised for the whole answer after its heading block
+    (`_answer_warnings_section`), and the latest year the call's
     relative periods were filled from at its end. The heading block is the first line
     and each line after it that is indented or follows a line ending in a colon, so a
-    sub-heading (a ranking's period or partitions) stays with its list. Only the warnings a model reads show
-    (`common.mcp.warning_audience`). The StatVars each summed read added up stay in
+    sub-heading (a ranking's period or partitions) stays with its list. The statement of
+    a change's one-year members comes first (`one_year_warning`). Only the warnings a
+    model reads show (`common.mcp.warning_audience`). The StatVars each summed read added up stay in
     `structuredContent` (`VerbResult.stat_vars_summed`)."""
-    if shown := for_model(summary.answer_warnings):
+    headed = [] if (left_out := _left_out_sentence(summary)) is None else [left_out]
+    if shown := for_model(_stated_warnings(summary)):
+        headed.append(_answer_warnings_section(shown))
+    if headed:
         lines = digest.split("\n")
         end = 1
         while end < len(lines) and (lines[end].startswith(" ") or lines[end - 1].endswith(":")):
             end += 1
-        digest = "\n".join([*lines[:end], _answer_warnings_section(shown), *lines[end:]])
+        digest = "\n".join([*lines[:end], *headed, *lines[end:]])
     added = [] if summary.rolling is None else [_rolling_section(summary.rolling)]
     return "\n".join([digest, *added])

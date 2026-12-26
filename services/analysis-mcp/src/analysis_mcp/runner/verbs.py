@@ -45,15 +45,15 @@ from typing import Annotated, Any
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecord
 from common.materialisation.stores.holder import get_store
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.spec.rolling import canonical_roots
+from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
     PlaceLevel,
     enrichment_role,
     type_column,
 )
-from dfo_analysis_engine.rolling import canonical_roots
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -407,6 +407,7 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
         group_by=a["group_by"],
         unit=a["unit"],
         allow_sparse_breakdowns=a["allow_sparse_breakdowns"],
+        leave_out=a["leave_out"],
     )
 
 

@@ -1264,6 +1264,18 @@ def test_summed_members_state_only_the_residuals_search_names(
     )
 
 
+def test_a_sum_of_a_sets_members_names_who_it_leaves_out() -> None:
+    group = {"origin": {"ref": "DAC", "label": "DAC members", "total": None, "sum_differs": True}}
+    (read,) = source_from_spec_block(_spec(entities=_ENTITIES, entity_groups=group)).groups
+
+    said = members_reading(read, answer=MembersAnswer.SUMMED, without=("France",))
+    listed = members_reading(read, answer=MembersAnswer.EACH, without=("France",))
+
+    assert said == "The figure for DAC members without France adds up its other members' figures."
+    assert listed is not None
+    assert "without France" in listed and listed.endswith("each on its own.")
+
+
 def test_an_unknown_answer_still_states_that_the_published_figure_can_differ() -> None:
     group = {"origin": {"ref": "DAC", "label": "DAC members", "total": None, "sum_differs": True}}
     (read,) = source_from_spec_block(_spec(entities=_ENTITIES, entity_groups=group)).groups

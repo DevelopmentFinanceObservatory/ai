@@ -247,6 +247,19 @@ approval card releases every pick. An ask the tool refused offered
 nothing. An entity nobody asked about, or one
 the user answered in their own words, the planner settles.
 
+A name an aggregate step leaves out (`without`) or a filter keeps of an open side
+can fit several nodes too
+(`harness.pipeline.translation.discovery.definitions.resolve_left_out`). The
+referral holds each such name of the plan once, with every node it fits and all of
+them together as one more choice, and only the user settles it. The server writes
+the nodes they picked on the name in every step that states it, so it means the same
+bodies in a sum that leaves it out and in a filter that keeps it, and
+`propose_plan` refuses any other statement of it
+(`harness.agents.planner.submit.pins._left_out_dcid_unpicked`). A filter keeping
+several nodes for one name yields a row for each, so a share, a comparison, or a change
+that feeds one, reads their total per period, which the server adds
+(`harness.agents.planner.draft.lower_ops.bodies_totalled`).
+
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the
 group's registered name. The candidate carries that name as `restate_as` and
@@ -590,7 +603,7 @@ stable across a JSON round trip and across approval, and changes whenever any
 reviewed content does.
 
 **A saved plan keeps its revision when a model gains a field.** A field added to
-any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.hashed_fields`) in its
+any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.spec.hashed_fields`) in its
 annotation and declares a default. `revision_content()`, which `plan_revision()`
 and `harness.pipeline.translation.discovery.describe.requirement_revision()` hash, leaves such a field out
 while it holds that default, so a plan saved without the field hashes as it did,

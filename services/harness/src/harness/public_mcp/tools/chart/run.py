@@ -8,7 +8,8 @@ dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
 compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
 (`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
-decides the rest from the frame's rows: the cut to the largest values, the window, the
+decides the rest from the frame's rows: the cut to the members the frame's ranking puts
+first, else to the largest values, the window, the
 order and a headline's change. Its reads run through the driver Studio shares
 (`harness.cards.charts.read_protocol.decide_with_reads`, at most two). With no compare the chart
 draws
@@ -28,7 +29,9 @@ a chart over a limit is cut or refused `chart_over_limit`. A chart whose rows co
 be read, and one whose window counts back from the latest on a frame that rolls, is
 written as asked, and the platform's refusal of it reaches the caller. With no `show`, a
 compare holding more values is cut to the largest at the period most of them hold
-(`harness.cards.charts.binding.top_members`), inside a stated window, and its answer says so;
+(`harness.cards.charts.binding.top_members`), inside a stated window, or to the members the
+one ranking of its frame's plan puts first, in that ranking's order
+(`harness.cards.charts.facts.ChartFacts.follows_plan`), and its answer says so;
 with no column of one value to bind beside it, the chart refuses `show_over_cap`, since
 its select would ask for every series. A chart whose period moves with the data is not
 cut: one whose window counts back from the latest, or on a frame that rolls (its
@@ -78,7 +81,8 @@ those reads no frame and keeps the stored select and window. A window revise kee
 stored members, a cut trend's the largest in the old window; a `show` names the members
 of the stored compare, beside every other key of the stored select; a `compare` with no
 `show` works its members out again, as a create does: every value, or past the cap the
-largest. A compare naming no dimension, such as the years, draws the frame's one series.
+first by the frame's ranking, else the largest. A compare naming no dimension, such as
+the years, draws the frame's one series.
 `/mcp` names no order, so every order it writes is derived. A revise naming members, a
 `show` or a `compare` alone, is ordered as a create of them is, unless its `show`
 selects the stored members; one naming neither keeps the stored order, its period only
@@ -89,7 +93,7 @@ stored ones writes nothing and answers that nothing changed. A window of `{}` cl
 stored one, and the chart's window is worked out as on a chart created with none. A
 stored list over what the admitted release draws refuses `show_over_cap`, naming the
 stored list and the fixes a revise takes: `show` with fewer values, or `compare` alone
-to draw the largest.
+to draw the first by the frame's ranking, else the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
   members that came out different (`harness.cards.charts.revise.revise_patch`), each whole,
@@ -222,6 +226,7 @@ from harness.cards.charts.facts import (
 from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import decide_with_reads
 from harness.cards.charts.revise import (
+    BAR_ORDER,
     CLEARED,
     Edit,
     Named,
@@ -238,15 +243,19 @@ from harness.cards.charts.revise import (
     stored_compare,
 )
 from harness.cards.charts.rows import (
+    FrameUnread,
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    follows_plan,
+    frame_ranking,
     frame_reads_once,
     kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.derived import PlanRanking
 from harness.cards.rolling.cards import (
     WINDOW_RETRY_S,
     AdmittedWrite,
@@ -875,8 +884,9 @@ async def _drawn(
     """The intent a create of `recipe` draws of the frame `view` describes (`Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
-    the cut to the largest values, the window, the order and a headline's change are
-    decided as Studio decides them (`harness.cards.charts.intent.decide`), from the frame's
+    the cut (by the frame's ranking, else to the largest values), the window, the order
+    and a headline's change are decided as Studio decides them
+    (`harness.cards.charts.intent.decide`), from the frame's
     rows (`_decided`)."""
     bound = bind(view, recipe=recipe, compare=compare)
     listed = None if bound is None else await _shown(view, bound, show=show, run=run)
@@ -886,7 +896,7 @@ async def _drawn(
         compare=bound,
         show=None if listed is None else tuple(listed),
         window=None if window is None else dict(window),
-        order=Order("descending") if recipe == "ranked_bar" and bound is not None else None,
+        order=BAR_ORDER if recipe == "ranked_bar" and bound is not None else None,
     )
     return await _drawn_of(
         request, view, recipe=recipe, title=title, run=run, change=new_headline_change(None)
@@ -923,6 +933,7 @@ async def _drawn_of(
         rolls=True if view.rolling else (False if run.rolling is None else None),
         # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
         reads_kinds=kinds_known(view.frame, view.raw),
+        follows_plan=follows_plan(view.frame),
     )
     decided = await placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
@@ -1167,6 +1178,16 @@ class _McpReader:
     def refusals(self) -> tuple[type[Exception], ...]:
         return (ChartRefusalError, ChildRefusedError)
 
+    async def ranking(self) -> PlanRanking | FrameUnread | None:
+        """The ranking of the plan behind the frame (`harness.cards.charts.rows.frame_ranking`),
+        read no later than the call's deadline less `WRITE_RESERVE_S` (`in_time`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, for a read still
+                running then.
+        """
+        return await in_time(frame_ranking(self.frame))
+
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
         return await within_reserve(placement_facts(self.frame, query))
 
@@ -1356,13 +1377,14 @@ async def _bound_edit(
     as the edit's select. In place with neither named, the stored select stands and
     nothing is bound.
 
-    `/mcp` names no order, so every order it writes is derived. A create names the
-    order a create of its members takes, largest first on a ranked bar and none on any
-    other chart. In place, an edit naming other members names the order
-    `harness.cards.charts.revise.members_order` gives, as Studio's Edit Card does; one whose
-    `show` selects what is stored (`harness.cards.charts.revise.shown_select`), or naming no
-    members, leaves the stored order to `harness.cards.charts.revise.revised_request`'s
-    period rule."""
+    `/mcp` names no order, so every order it writes is derived, and a frame of one plan
+    ranking gives it (`harness.cards.charts.facts.ChartRequest.stated_direction`). A create
+    names the order a create of its members takes, largest first on a ranked bar
+    (`BAR_ORDER`) and none on any other chart. In place, an edit naming other members
+    names the order `harness.cards.charts.revise.members_order` gives, as Studio's Edit
+    Card does; one whose `show` selects what is stored
+    (`harness.cards.charts.revise.shown_select`), or naming no members, leaves the
+    stored order to `harness.cards.charts.revise.revised_request`'s period rule."""
     creates = edit.type is not None or edit.new_frame
     if not (creates or edit.compare is not None or edit.show is not None):
         return edit
@@ -1382,7 +1404,7 @@ async def _bound_edit(
     listed = await _shown(view, compare, show=arguments.get("show"), run=run)
     show = None if listed is None else tuple(listed)
     type_ = MEMBER[recipe]
-    order: Named[Order] = Order("descending") if recipe == "ranked_bar" else CLEARED
+    order: Named[Order] = BAR_ORDER if recipe == "ranked_bar" else CLEARED
     if not creates:
         order = members_order(stored, type_=type_)
         if show is not None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from harness.plan.terms.records import (
@@ -27,6 +27,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    LeftOut,
     Predicate,
     RankAmong,
     RankDirection,
@@ -101,6 +102,16 @@ class AggregateOperation(TaggedModel):
             "Which columns to group by before reducing: period, entity, or both; empty for "
             "one figure over every row."
         ),
+    )
+    by: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        exclude_if=lambda by: by is None,
+        description="The one side a group by entity keeps apart, every other summed.",
+    )
+    without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
+        default=(),
+        exclude_if=lambda names: not names,
+        description="The members a sum leaves out of a side its input holds.",
     )
 
 

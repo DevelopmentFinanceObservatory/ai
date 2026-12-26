@@ -86,6 +86,7 @@ from harness.studio.edit.reads import (
     with_years,
 )
 from harness.studio.translate.recording import RecordingExecutor
+from harness.turn.conversation.digest import card_record
 from harness.turn.conversation.state import ConversationState, block_index
 from harness.turn.slots.frames import frame_store_ref
 
@@ -347,6 +348,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         pair=pair,
         write_deadline_s=write_deadline_s,
         drawn_at=drawn_at,
+        record=card_record(conversation.components.get(move.component_id)),
     )
     if isinstance(decided, str):
         yield step("u3", "Redraw the card", failed=decided)
@@ -489,6 +491,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         fetched=fetched_with,
         unit_served=unit_served,
         cut=decided.cut,
+        record=decided.record,
     )
     yield swap
     if landed is None or served is None:

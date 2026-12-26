@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.digest.paired import _paired_names
-from analysis_mcp.opspec.models import tool_arguments, turn_on
+from analysis_mcp.opspec.models import AggregateOpSpec, tool_arguments, turn_on
 from analysis_mcp.runner import verbs
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.models import Bounded, PairedFacts
@@ -643,6 +643,27 @@ async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
     # Each tool's `on` runs left to right; compare's op-spec holds it turned.
     assert first["tree"]["arguments"]["on"] == (turn_on(on) if verb == "compare" else on)
     assert again == first
+
+
+async def test_a_stored_sum_is_sent_again_without_the_coverage_apis_filled_in(
+    store: InMemoryMaterialisationStore, runner: ReplayedRunner
+) -> None:
+    """dfo-apis refuses a request stating what a left-out name covers, which it writes
+    into the stored op-spec, and an op-spec read from a recipe keeps it."""
+    aid = await _seed(store, flows(FLOWS[0]))
+    named = [{"column": PROVIDER, "values": ["groups/OECD.DAC"]}]
+    covered = {
+        "groups/OECD.DAC": {"refs": ["country/FRA"], "group": True, "unstated": ["NotApplicable"]}
+    }
+    parameters = {"aggregation": "sum", "group_by": ["time_period"]}
+    stored = {**parameters, "leave_out": [{**named[0], "covered": covered}]}
+
+    read = AggregateOpSpec.model_validate({"frame_ref": aid, **stored})
+    await verbs.aggregate(frame_ref=aid, **tool_arguments("aggregate", stored))
+
+    assert read.model_dump(mode="json")["leave_out"] == stored["leave_out"]
+    (sent,) = runner.requests
+    assert sent["tree"]["arguments"]["leave_out"] == named
 
 
 def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:

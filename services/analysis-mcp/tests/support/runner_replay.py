@@ -9,9 +9,9 @@ the runner was recorded answering. A read of a frame the runner stored (`GET
 the manifest as JSON or the file as base64 `content`. Another suite replays
 its own file through `replayed_runner(..., replies_path=...)`.
 
-The answers are recorded from dfo-apis' own runner (`datasets_api.analysis.
-run_analysis` and its door's refusal bodies) over the frames these tests seed,
-under the pairs they seed them at. To record new ones, run the tests with
+The answers are recorded from dfo-apis' own runner (`run_analysis` in
+`dfo_apis.datasets.analysis.runner` and its door's refusal bodies) over the frames these
+tests seed, under the pairs they seed them at. To record new ones, run the tests with
 `RUNNER_RECORD=<path>`: each request with no recorded answer is written there
 with the frames its roots name, as base64 Parquet under the root's pair and the
 columns it is read with, and answers 409 `unrecorded`. `runner_record/record.py`

@@ -140,11 +140,15 @@ def unbound_sentences(dimensions: Iterable[Dimension]) -> str:
     )
 
 
+# The members a chart past its cap draws when the call names none.
+_FIRST = "the first by the frame's ranking, or the largest where it has none"
+
+
 def _shown_over_cap(
     *, recipe: str, compare: str, count: int, cap: int, cuts: bool, kept: bool | None = None
 ) -> ChartRefusalError:
     """The refusal of a list naming `count` values of `compare`, more than `recipe`
-    draws, offering a cut to the largest only where `decide` found the chart would then
+    draws, offering a cut only where `decide` found the chart would then
     be cut (`cuts`, `harness.cards.charts.facts.ChartRefusal.cuts_without_show`). On a create
     the list is the call's `show`, and leaving it out cuts. On an in-place revise
     (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
@@ -152,11 +156,11 @@ def _shown_over_cap(
     chart's."""
     plural = role_nouns(compare)[1]
     if kept is None:
-        leave = ", or leave show out to draw the largest" if cuts else ""
+        leave = f", or leave show out to draw {_FIRST}" if cuts else ""
         message = f"A {recipe} draws at most {cap} {plural}, and show names {count}. "
         message += f"Name fewer{leave}."
     else:
-        alone = ", or send compare alone to draw the largest" if cuts else ""
+        alone = f", or send compare alone to draw {_FIRST}" if cuts else ""
         if kept:
             message = (
                 f"The stored chart lists {count} {plural}, more than the {cap} a "
@@ -247,8 +251,8 @@ def moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRe
     cap = int((decided.refusal.get("fix") or {}).get("cap") or 0)
     return ChartRefusalError(
         "show_over_cap",
-        f"This chart's period moves with the latest data, so a list of its largest values "
-        f"chosen today would not follow it. Pass show with at most {cap} values.",
+        f"This chart's period moves with the latest data, so a list of members "
+        f"ranked today would not follow it. Pass show with at most {cap} values.",
         {"argument": "show", "cap": cap},
     )
 
@@ -264,6 +268,9 @@ def uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
 
 
 def unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+    if decided.refusal.get("code") == HarnessCode.TRANSIENT_UNAVAILABLE:
+        # The ranking went unread, which naming a compare does not mend.
+        return transient_words(decided, recipe, view)
     return ChartRefusalError(
         "service_unavailable",
         "The frame's rows could not be read just now to find the series to draw. Name "

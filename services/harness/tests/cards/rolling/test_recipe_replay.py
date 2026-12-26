@@ -430,7 +430,7 @@ async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
 ) -> None:
     """A predicate that is no object or a rolling reference without an integer offset
     is refused whichever way the period's roots are found; any other exception the
-    engine's walk of the tree (`dfo_analysis_engine.rolling.rolling_roots`) raises
+    engine's walk of the tree (`dfo_analysis_engine.spec.rolling.rolling_roots`) raises
     is refused too, logged at error as an engine fault or unreadable stored tree.
     `op_spec_invalid` comes before any tool is called."""
     _, recipe = await scene.rolling_beside_fixed()

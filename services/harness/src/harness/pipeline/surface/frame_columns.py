@@ -46,8 +46,8 @@ from enum import Enum, auto
 from functools import partial
 from typing import Any
 
-from dfo_analysis_engine.place_type import enrichment_columns
-from dfo_analysis_engine.rolling import canonical_populations
+from dfo_analysis_engine.spec.rolling import canonical_populations
+from dfo_analysis_engine.vocabulary.place_type import enrichment_columns
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, normalize_role_keys
 from pydantic import JsonValue
 
@@ -64,7 +64,7 @@ FRAME_PARAMETER = "frame_ref"
 ROLLING_PARAMETER = "rolling"
 _POPULATION = "population"
 # The member of a pairing population holding the populations of its two sides
-# (`dfo_analysis_engine.rolling`).
+# (`dfo_analysis_engine.spec.rolling`).
 _PAIR = "pair"
 # The members of one population that are keyed by column name.
 _POPULATION_COLUMN_MEMBERS = ("bindings", "levels")
@@ -175,6 +175,7 @@ class _Form(Enum):
     ENTITIES = auto()  # an object keyed by column name, each value an entity ref
     VALUES = auto()  # an object whose values are column names
     PREDICATES = auto()  # a list of predicate objects, each naming its `column`
+    MEMBERS = auto()  # a list of objects, each naming a `column` and values of it
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +208,10 @@ _DIVIDING_SITES = (
 )
 
 _COLUMN_SITES: Mapping[ToolId, tuple[_ColumnSite, ...]] = {
-    _analysis("aggregate"): (_ColumnSite("group_by", _Form.NAMES, FRAME_PARAMETER),),
+    _analysis("aggregate"): (
+        _ColumnSite("group_by", _Form.NAMES, FRAME_PARAMETER),
+        _ColumnSite("leave_out", _Form.MEMBERS, FRAME_PARAMETER),
+    ),
     _analysis("growth"): (_ColumnSite("entity_by", _Form.NAMES, FRAME_PARAMETER),),
     _analysis("rank"): (_ColumnSite("rank_by", _Form.NAMES, FRAME_PARAMETER),),
     _analysis("filter"): (_ColumnSite("predicates", _Form.PREDICATES, FRAME_PARAMETER),),
@@ -341,7 +345,7 @@ def bound_populations(
     against those frames, whichever frame the step carrying it is bound to.
     A pairing's sides are bound the same way, and each of its keys against
     the frames that key is read from (`_key_frames`). The result is in the
-    canonical spelling and order (`dfo_analysis_engine.rolling.canonical_populations`),
+    canonical spelling and order (`dfo_analysis_engine.spec.rolling.canonical_populations`),
     which depend on the column names.
 
     Args:
@@ -469,9 +473,9 @@ def bound_role_keys(
     Every other verb's output role columns are the ones its arguments name,
     which the compiler predicted as `expected` in its own spelling; each is
     spelled the way `frame` spells it. A verb keeps each of those roles'
-    enrichment columns (`dfo_analysis_engine.place_type.enrichment_columns`: its type, and a
+    enrichment columns (`dfo_analysis_engine.vocabulary.place_type.enrichment_columns`: its type, and a
     party's kind, class and whole columns) that its input carries
-    (`dfo_analysis_engine.engine.common.frame_keeping_role_types`), so the keys
+    (`dfo_analysis_engine.kernel.common.frame_keeping_role_types`), so the keys
     take them too when `input_role_keys` holds them. With neither known,
     `expected` stands as compiled.
 
@@ -520,7 +524,7 @@ def _one_unless_grouped(arguments: Mapping[str, JsonValue], input_count: int | N
 
 # The most distinct StatVars each verb's non-empty result holds, from its
 # arguments and the StatVar count of its `FRAME_PARAMETER` input, as
-# `dfo_analysis_engine.engine` computes it:
+# dfo-apis' analysis engine computes it:
 #
 # - `get_data` reads no input. Asked to sum a family (`stat_vars="sum"`),
 #   apis collapses every member into one series under the family's own
@@ -604,7 +608,7 @@ def _rewrite(value: JsonValue, form: _Form, column: Callable[[str], str]) -> Jso
         return {column(key): item for key, item in value.items()}
     if form is _Form.VALUES and isinstance(value, dict):
         return {key: column(item) if isinstance(item, str) else item for key, item in value.items()}
-    if form is _Form.PREDICATES and isinstance(value, list):
+    if form in (_Form.PREDICATES, _Form.MEMBERS) and isinstance(value, list):
         return [
             {**item, "column": column(name)}
             if isinstance(item, dict) and isinstance(name := item.get("column"), str)
