@@ -188,6 +188,7 @@ from harness.pipeline.evidence.series import (
     unlabelled_series_cells,
     with_series_labels,
 )
+from harness.pipeline.evidence.source_checks import asked_breakdown
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
     declared_dropped_key_counts,
@@ -292,7 +293,7 @@ from harness.pipeline.surface.tool_surface import (
     schema_matches_pin,
     step_budget,
 )
-from harness.plan.model.requirements import DatasetRequirement, left_out_beneath, reached
+from harness.plan.model.requirements import DatasetRequirement, reached
 from harness.plan.terms.records import EvidenceIssue, Severity
 from harness.plan.terms.workflow import (
     ArtifactKind,
@@ -2036,7 +2037,7 @@ class Run:
             requirement,
             evidence,
             approved=approved,
-            left_out=left_out_beneath(self.requirements.values()).get(requirement_id, ()),
+            breakdown=asked_breakdown(step.args),
         )
         failed = errors(findings)
         if failed:
