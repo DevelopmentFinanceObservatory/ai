@@ -163,8 +163,7 @@
                         "type": "object",
                         "properties": {
                           "name": {
-                            "type": "string",
-                            "description": "As the question names it."
+                            "type": "string"
                           },
                           "role": {
                             "type": "string",
@@ -174,8 +173,7 @@
                         "required": [
                           "name"
                         ]
-                      },
-                      "description": "Who a sum leaves out."
+                      }
                     },
                     "n": {
                       "type": "integer",
