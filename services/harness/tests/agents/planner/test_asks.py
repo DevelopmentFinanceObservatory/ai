@@ -10,7 +10,7 @@ import pytest
 from evals.planner_entry import recordings
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host.answers import RunEnd, ended
-from harness.agents.planner.asks import DECLINED, SentDraft, ask_outcomes
+from harness.agents.planner.asks import SentDraft, ask_outcomes
 from harness.agents.planner.carried import from_draft
 from harness.agents.planner.draft.model import Declined, Draft, Problem
 from harness.agents.planner.prompt.refusals import (
@@ -19,7 +19,7 @@ from harness.agents.planner.prompt.refusals import (
     translation_problems,
 )
 from harness.agents.planner.run import MinimalRun
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, refusal_clause
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import ASKS_STATE_KEY
@@ -205,6 +205,7 @@ _LONG = "K" * 20_000
     "found",
     [
         from_draft(Problem(_LONG, _LONG, "unknown_step", f"no step {_LONG!r}: name a step")),
+        from_draft(Problem("a", "of", "unknown_step", "name a step", ({"id": "a", "of": _LONG},))),
         translation_problems(
             {
                 "outcome": "invalid_input",
@@ -217,7 +218,7 @@ _LONG = "K" * 20_000
             {"code": "invalid_plan", "message": f"Invalid plan data: {_LONG}: name a step"}, {}
         )[0],
     ],
-    ids=["draft", "translation", "admission"],
+    ids=["draft", "fix", "translation", "admission"],
 )
 def test_a_name_the_model_wrote_is_repeated_within_a_bound(found: dict[str, Any]) -> None:
     """However long a name a refusal quotes, the problem and the reason kept for the ask stay
@@ -234,5 +235,10 @@ async def test_an_ask_declined_in_the_planners_own_words_claims_no_cause() -> No
 
     [outcome] = await ask_outcomes([SentDraft(draft)], {ASKS_STATE_KEY: ["the ask"]}, admit)
 
-    assert outcome.code == DECLINED
-    assert outcome.why not in DECLINE_REASONS.values() and _LONG[:80] not in str(outcome.said())
+    said = outcome.said()
+    assert not outcome.sound and "code" not in said and _LONG[:80] not in str(said)
+    # The plan card's clause for the same decline, other than what a refusal of the system's says.
+    assert said["reason"] == DECLINE_REASONS[UnsupportedOperation.NO_OPERATION_COVERS]
+    assert said["reason"] != refusal_clause(
+        {"code": "operation_unsupported", "detail": {"operation": "no_operation_covers"}}
+    )

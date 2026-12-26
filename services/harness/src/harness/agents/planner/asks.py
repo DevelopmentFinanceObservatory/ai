@@ -51,11 +51,6 @@ NOT_JUDGED = "not_judged"
 # Why an ask failed, as the user reads it, where the draft itself was refused.
 NOT_DRAFTED_WHY = refusal_clause({"code": ProblemCode.INVALID_PLAN.value})
 
-# The code and the user's reading of an ask the planner declined in words of its own, which
-# nothing checks.
-DECLINED = "declined"
-_DECLINED_WHY = "the planner found no way to answer this"
-
 
 @dataclass
 class SentDraft:
@@ -73,9 +68,10 @@ class SentDraft:
 class AskOutcome:
     """What ask number `ask` of an entry came to. With no `code` it is sound in `draft`,
     whose part answering it `harness.agents.planner.draft.lower.lowered_for` gives. Else it
-    failed: on `code`, at the draft's `step`, empty where the refusal names none, for
-    `reason`, empty where the planner declined the ask. `why` is the reason as the user reads
-    it, a clause naming no step, code or field."""
+    failed: on `code`, empty where the planner declined it in words of its own, at the
+    draft's `step`, empty where the refusal names none, for `reason`, empty where the planner
+    declined the ask. `why` is the reason as the user reads it, a clause naming no step, code
+    or field."""
 
     ask: int
     draft: Draft | None = None
@@ -91,11 +87,13 @@ class AskOutcome:
     def said(self) -> dict[str, Any]:
         """The outcome as the orchestrator reads it: the ask's number as its call listed it,
         whether a plan of it alone passes admission (`could_be_planned`), and, where none
-        does, why as the user reads it (`reason`), the code, and the draft's own reason, which
-        serves another brief alone (`for_next_brief`)."""
+        does, why as the user reads it (`reason`), the code where there is one, and the draft's
+        own reason, which serves another brief alone (`for_next_brief`)."""
         told: dict[str, Any] = {"number": self.ask, "could_be_planned": self.sound}
         if not self.sound:
-            told |= {"reason": self.why, "code": self.code}
+            told["reason"] = self.why
+            if self.code:
+                told["code"] = self.code
             if self.reason:
                 told["for_next_brief"] = self.reason
         return told
@@ -204,10 +202,11 @@ async def _outcome(
 
 
 def _declined_as(why: str) -> tuple[str, str]:
-    """The code of a decline for `why`, and its reason as the user reads it: a decline code's
-    own, or, for words of the planner's, one that claims no cause."""
+    """The code of a decline for `why`, and its reason as the user reads it, as the plan card
+    gives it. Words of the planner's own hold no code, and read as the code lowering gives
+    them, which claims no cause."""
     if why not in DECLINE_CODES:
-        return DECLINED, _DECLINED_WHY
+        return "", DECLINE_REASONS[UnsupportedOperation.NO_OPERATION_COVERS]
     return why, DECLINE_REASONS[UnsupportedOperation(why)]
 
 
@@ -298,7 +297,6 @@ def narrowed(state: Mapping[str, Any], asks: Collection[int]) -> dict[str, Any]:
 
 
 __all__ = [
-    "DECLINED",
     "NOT_JUDGED",
     "AskOutcome",
     "SentDraft",
