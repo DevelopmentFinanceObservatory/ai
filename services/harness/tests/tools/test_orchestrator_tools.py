@@ -11143,7 +11143,8 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
 ) -> None:
     """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
     reads route 5's copy, of the series in constant prices over several years. The card
-    drawn on the copy offers currencies, years and places of that copy, in its prices, and
+    drawn on the copy offers currencies, years and places of that copy, in its prices, its
+    donor too, which is the published total of official donors, and
     no search is said to have found it. The years are every one its series hold where the
     copy states them (`held`), else the copy's own. A change of its years then reads an edit
     of the copy, so it keeps the prices shown."""
@@ -11191,7 +11192,7 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
     assert offered_units.offer.start.model_dump(mode="json", exclude_none=True) == unit
     assert [
         (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
-    ] == [("destination", [place])]
+    ] == [("destination", [place]), ("origin", ["DACOfficialDonors"])]
     if held is None and years[0] == years[1]:
         assert changes.window is None
         return
