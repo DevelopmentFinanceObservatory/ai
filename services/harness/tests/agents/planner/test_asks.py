@@ -133,6 +133,65 @@ async def test_a_refusal_names_the_step_the_ask_and_what_to_change(
     assert "cause" not in found
 
 
+_US = {"name": "United States", "role": "donor"}
+_REST = {"id": "rest", "op": "aggregate", "of": "oda", "without": [_US]}
+_LEFT_OUT = [_ODA, _TOTAL, _REST, _change("all_change", "total"), _change("rest_change", "rest", 0)]
+_KEPT = [
+    {"id": "us", "op": "filter", "of": "oda", "keep": ["United States"]},
+    {"id": "us_total", "op": "aggregate", "of": "us"},
+    _change("us_change", "us_total"),
+]
+_LESS = {"id": "less", "op": "compare", "of": "all_change", "with": "rest_change"}
+
+
+def _part(of: str, per: str, how: str = "share") -> dict[str, Any]:
+    return {"id": "part", "op": "share_of", "of": of, "per": per, "how": how, "ask": [1]}
+
+
+_PART_REFUSED = [*_LEFT_OUT, _LESS, _part("less", "all_change")]
+
+
+@pytest.mark.parametrize(
+    ("refused", "corrected", "admitted"),
+    [
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT, _part("us_change", "all_change")], True),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT[:2], _part("us_total", "total")], False),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT, _part("us_change", "all_change", "ratio")], False),
+        (_PART_REFUSED, [*_LEFT_OUT, *_KEPT[:2], _change("us_change", "us_total", 1)], False),
+        (
+            [*_LEFT_OUT, _LESS, _change("less_change", "less", 1)],
+            [*_LEFT_OUT, *_KEPT[:2], _change("us_change", "us_total", 1)],
+            False,
+        ),
+    ],
+    ids=["same-share", "share-of-levels", "ratio", "no-share", "change-of-another-figure"],
+)
+async def test_an_ask_refused_a_calculation_is_answered_only_by_that_calculation(
+    monkeypatch: pytest.MonkeyPatch,
+    refused: list[dict[str, Any]],
+    corrected: list[dict[str, Any]],
+    admitted: bool,
+) -> None:
+    held = recordings.load_recording(_TASK)
+    held["translation"]["resolved"] = {
+        "United States": {"dcid": "country/USA", "name": "United States", "entity_type": "country"}
+    }
+    monkeypatch.setattr(recordings, "load_recording", lambda _: held)
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("change without", "part")]
+
+    answers, _, end = await _entry(monkeypatch, asks, refused, *[corrected] * 2)
+
+    assert [(found["code"], found["asks"]) for found in answers[0]] == [
+        ("operation_unsupported", [1])
+    ]
+    if admitted:
+        assert answers[1:] == [] and end.plan is not None
+    else:
+        assert [(found["code"], found["asks"]) for found in answers[1]] == [
+            ("decline_missing", [1])
+        ]
+
+
 async def test_asks_a_marked_read_only_feeds_are_sound_beside_one_that_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -541,7 +541,8 @@ def _unsupported_problems(
             why = f"{step} computes from {ref}, which gives {_COMBINED[kind]}, and no step computes from that."
             instead = (
                 "For a total less named members, aggregate its read with those members in "
-                "without, and compute from that"
+                "without, and compute from that. For those members' own part, filter the read "
+                "to keep them, and compute from that"
                 if kind == "comparison"
                 else f"Compute it from one of the results {ref} joins"
             )

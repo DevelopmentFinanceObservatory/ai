@@ -44,17 +44,23 @@ from harness.plan.model.plan import (
 )
 from harness.plan.model.requirements import (
     MAX_GROUP_BY,
+    TERMINAL_REQUIREMENTS,
     AggregateRequirement,
     AlignedInput,
+    ComparisonRequirement,
     DatasetRequirement,
     Decline,
     Entity,
     EvidenceRequirement,
+    FilterRequirement,
     GrowthRequirement,
     OneYearRead,
+    QuotientRequirement,
     RankRequirement,
+    ShareOfRequirement,
     SumOfRequirement,
     UnsupportedOperation,
+    UnsupportedPlanError,
     dataset_roots,
     inputs_of,
     members_named,
@@ -67,10 +73,12 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     OPTIONAL_DECLINES_SLOT,
+    OWED_ASKS_SLOT,
     PIN_SOURCES_SLOT,
     REDUCTION_REFUSED_ASKS_SLOT,
     TERMINAL_DECLINES_SLOT,
     UNSUPPORTED_SLOT,
+    OwedAsk,
     PinSource,
 )
 from harness.plan.terms.licence import (
@@ -100,19 +108,117 @@ from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
 
+def owed_asks(
+    refused: UnsupportedPlanError,
+    requirements: Iterable[EvidenceRequirement],
+    *,
+    answered: Mapping[int, Sequence[str]],
+    asks: Sequence[str],
+) -> list[OwedAsk]:
+    """The asks the steps `refused` names serve, those `answered` gives an output reading one.
+
+    An ask a refused step itself answers carries that step's `_calculation`, which a later
+    plan may answer it with. Empty where a refused step serves no ask, so the plan as a
+    whole owes the operation.
+    """
+    by_id = {requirement.id: requirement for requirement in requirements}
+
+    def reads(output: str, step_id: str) -> bool:
+        return output == step_id or (
+            output in by_id and any(reads(each, step_id) for each in inputs_of(by_id[output]))
+        )
+
+    owed: list[OwedAsk] = []
+    for step_id in refused.requirement_ids:
+        serves = [
+            OwedAsk(
+                refused.operation,
+                asks[ask],
+                _calculation(by_id[step_id], by_id) if step_id in outputs else None,
+            )
+            for ask, outputs in answered.items()
+            if ask < len(asks) and any(reads(output, step_id) for output in outputs)
+        ]
+        if not serves:
+            return []
+        owed += serves
+    return owed
+
+
+def _calculation(
+    step: EvidenceRequirement, by_id: Mapping[str, EvidenceRequirement]
+) -> tuple[str, ...] | None:
+    """What `step` computes from two sides: its kind, then each side's figure, empty for a
+    side that is itself a comparison or a join.
+
+    `None` for a step with no side to know it by: one of a single input, one whose sides
+    are both combined, or a join, which sets two results beside each other.
+    """
+    if not isinstance(
+        step, ComparisonRequirement | SumOfRequirement | ShareOfRequirement | QuotientRequirement
+    ):
+        return None
+    figures = [_figure(by_id.get(input_id), by_id) for input_id in inputs_of(step)]
+    return (step.kind, *figures) if any(figures) else None
+
+
+def _figure(step: EvidenceRequirement | None, by_id: Mapping[str, EvidenceRequirement]) -> str:
+    """The kind of figure `step` gives, with how it reduces or changes its input; a filter
+    gives the figure it reads."""
+    while isinstance(step, FilterRequirement):
+        step = by_id.get(step.input_id)
+    if step is None or isinstance(step, TERMINAL_REQUIREMENTS):
+        return ""
+    if isinstance(step, AggregateRequirement):
+        return f"{step.kind}:{step.reduction.value}"
+    if isinstance(step, GrowthRequirement):
+        return f"{step.kind}:{step.change.value}"
+    return step.kind
+
+
+def _settled(owed: OwedAsk, plan: Plan) -> bool:
+    """Whether `plan` declines the ask `owed` names, or answers it with the calculation
+    refused: a step of the same kind with the same figure on each side that was not combined."""
+    numbers = {number for number, ask in enumerate(plan.asks) if ask == owed.ask}
+    if any(
+        decline.code is owed.operation
+        and (not numbers or decline.ask_ref is None or decline.ask_ref in numbers)
+        for decline in plan.declined
+    ):
+        return True
+    if owed.calculation is None:
+        return False
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    return any(
+        (made := _calculation(by_id[output], by_id)) is not None
+        and len(made) == len(owed.calculation)
+        and all(was in ("", now) for was, now in zip(owed.calculation, made, strict=True))
+        for answer in plan.answered
+        if answer.ask in numbers
+        for output in answer.outputs
+    )
+
+
 def _decline_missing(plan: Plan, view: SessionView, proposer: Proposer) -> dict[str, object] | None:
     """Return the refusal for a plan that drops an ask answered `unsupported`.
 
     Each `unsupported` answer `propose_plan` or its translation gave in this
     planner entry (`UNSUPPORTED_SLOT`) needs a `Decline` with its operation
     as `code`, so the ask stays on the record instead of vanishing from a
-    reshaped plan. An optional decline (`OPTIONAL_DECLINES_SLOT`) is owed by
-    no plan.
+    reshaped plan. Where the answer named the asks that owe it (`OWED_ASKS_SLOT`),
+    each needs that decline or the calculation refused, in a form the system
+    computes (`_settled`), and `detail.asks` lists those with neither. An optional
+    decline (`OPTIONAL_DECLINES_SLOT`) is owed by no plan.
     """
     declined = {decline.code for decline in plan.declined}
-    missing = sorted(code.value for code in UNSUPPORTED_SLOT.read(view.state) - declined)
+    owed = OWED_ASKS_SLOT.read(view.state)
+    unsettled = [each for each in owed if not _settled(each, plan)]
+    whole = UNSUPPORTED_SLOT.read(view.state) - declined - {each.operation for each in owed}
+    missing = sorted(code.value for code in whole | {each.operation for each in unsettled})
     if not missing:
         return None
+    unsettled_asks = {each.ask for each in unsettled}
+    asks = [number for number, ask in enumerate(plan.asks) if ask in unsettled_asks]
     return problem(
         ProblemCode.DECLINE_MISSING,
         f"An `unsupported` answer named {missing!r} earlier in this turn, and this plan does "
@@ -122,7 +228,7 @@ def _decline_missing(plan: Plan, view: SessionView, proposer: Proposer) -> dict[
         action=proposer.action(
             {"declined": [{"code": code} for code in missing]}, needs=("declined.ask",)
         ),
-        detail={"operations": list(missing)},
+        detail={"operations": list(missing)} | ({"asks": asks} if asks else {}),
     )
 
 
