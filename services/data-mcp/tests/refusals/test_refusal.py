@@ -1744,6 +1744,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "upstream_response_unusable": ("search", {"detail": "the upstream detail"}),
     "service_unavailable": ("get_data", {"service": "dfo-apis", "retry_after_s": 1.0}),
+    "allowance_exhausted": ("get_data", {"tool": "get_data", "wait_s": 76_523.0}),
     "definition_not_held": ("get_data", {"definition_id": _SPEC}),
     "open_role_unavailable": (
         "get_data",
@@ -2018,10 +2019,11 @@ def test_to_tool_result_carries_capability_version_in_structured_content_alone_a
 @pytest.mark.parametrize("code", sorted(problem_codes()))
 def test_every_v2_problem_refuses_as_its_action_says_with_the_wait_it_states(code: str) -> None:
     """The retry mode of every refusal, typed or not, follows the problem's `action`, and
-    its text agrees. No argument mends a refused credential, whose `fix` reads as `stop`. A
-    code no typed refusal stands for refuses `upstream_error` naming it."""
+    its text agrees. No argument mends a refused credential, whose `fix` reads as `stop`, and
+    neither does another call of the same turn a spent allowance. A code no typed refusal
+    stands for refuses `upstream_error` naming it."""
     status, action = problem_codes()[code]
-    if code in ("unauthenticated", "invalid_api_key"):
+    if code in ("unauthenticated", "invalid_api_key", "allowance_exhausted"):
         action = "stop"
     answered = problem_response(code, detail="What happened.", headers={"Retry-After": "9"})
     exc = UpstreamClient(settings=Settings())._to_upstream_error(answered)

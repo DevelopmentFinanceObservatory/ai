@@ -21,6 +21,7 @@ class ToolErrorCode(StrEnum):
     ENTITY_AMBIGUOUS = "entity_ambiguous"
     UPSTREAM_ERROR = "upstream_error"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
     DEFINITION_NOT_HELD = "definition_not_held"
     REQUEST_INVALID = "request_invalid"
     NODE_NOT_HELD = "node_not_held"
@@ -51,6 +52,8 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ENTITY_AMBIGUOUS: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.UPSTREAM_ERROR: RetryMode.RETRY_AFTER_DELAY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
+    # The allowance starts again at the next UTC midnight, which no caller waits for.
+    ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.DEFINITION_NOT_HELD: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.REQUEST_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.NODE_NOT_HELD: RetryMode.CORRECT_AND_RETRY,

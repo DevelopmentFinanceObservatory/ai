@@ -19,7 +19,7 @@ from harness.plan.terms.workflow import ResolvedGroup
 def period_issues(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> list[EvidenceIssue]:
-    period = requirement.period
+    period = _asked_period(requirement, evidence)
     if evidence.series is not None and evidence.series.num_rows:
         # Non-empty per-series statistics: each series is checked against the
         # period on its own, in `series_issues`, since the union of their
@@ -55,12 +55,22 @@ def period_issues(
     return []
 
 
+def _asked_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
+    """The years `evidence` has to cover: `requirement.period`, or, for a dataset of the
+    latest year (`period_latest`), a later year it has moved to since."""
+    period, window = requirement.period, evidence.window
+    if requirement.period_latest and window is not None and window.end > period.end:
+        return Period(start=window.end, end=window.end)
+    return period
+
+
 def held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
     """The years `series_issues` holds each series to: `requirement.period`,
     running on, where its end is open (`period_end_open`), to the newest year
     the retrieval holds (`RetrievalEvidence.window`), so a series the rest
-    outlast is recorded however the run's newest year falls."""
-    period = requirement.period
+    outlast is recorded however the run's newest year falls. A dataset of the
+    latest year is held to the year it has (`_asked_period`)."""
+    period = _asked_period(requirement, evidence)
     window = evidence.window
     if not requirement.period_end_open or window is None or window.end <= period.end:
         return period
@@ -130,7 +140,8 @@ def scope_issues(
             issues.append(_unnamed_axes_issue(requirement, {axis: bound[axis] for axis in unnamed}))
     requested = _requested_window(evidence)
     if isinstance(requested, dict):
-        issues.extend(_scope_window_issues(requirement, requested))
+        period = _asked_period(requirement, evidence)
+        issues.extend(_scope_window_issues(requirement, requested, period=period))
     return issues
 
 
@@ -297,9 +308,8 @@ def _scope_entity_issues(
 
 
 def _scope_window_issues(
-    requirement: DatasetRequirement, requested: dict[str, JsonValue]
+    requirement: DatasetRequirement, requested: dict[str, JsonValue], *, period: Period
 ) -> list[EvidenceIssue]:
-    period = requirement.period
     kind = requested.get("kind")
     if kind == "latest":
         return [

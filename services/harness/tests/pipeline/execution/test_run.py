@@ -21,17 +21,26 @@ from typing import Any, override
 
 import harness.pipeline.execution.run as executor_run
 import pytest
+from analysis_mcp.derive.refusals import refusal_of_problem
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from common.apis.v2_problem import V2Problem, v2_problem
 from common.apis.versions import FileUnread
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
-from data_mcp.upstream.errors import UpstreamError
+from common.service.caller import set_supplied_end_caller
+from data_mcp.refusals import refusal as data_refusals
+from data_mcp.upstream.errors import UpstreamError, v2_upstream_error
 from data_mcp.upstream.graph_wire import CodeNode, NotHeldEntry, OrganisationNode, OtherNode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.execute import _replan_refusal
-from harness.graph.nodes.plan_done import StepSummary, _hand_back_text, _user_sentence
+from harness.graph.nodes.plan_done import (
+    StepSummary,
+    _after_stop,
+    _hand_back_text,
+    _user_sentence,
+)
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.artifacts import read_retrieval
 from harness.pipeline.execution.classify import (
@@ -1007,6 +1016,107 @@ async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
     assert sleeps.delays == []
     assert _user_sentence(failed_step(outcome)) == failure_sentence(
         "recipe_not_migrated", "retry_after_delay"
+    )
+
+
+def _refused_by(tool: str, body: Mapping[str, Any]) -> ToolCallResult:
+    """What `tool` answers when dfo-apis refuses its call with the `/v2` problem `body`."""
+    problem = v2_problem({"type": "about:blank", **body})
+    assert isinstance(problem, V2Problem)
+    served = (
+        data_refusals.to_tool_result(
+            data_refusals.from_upstream_error(v2_upstream_error(problem, body=b""), tool=tool)
+        )
+        if tool == "get_data"
+        else to_tool_result(refusal_of_problem(problem, words=None))
+    )
+    return ToolCallResult(is_error=True, structured_content=served.structured_content)
+
+
+_BUILDS_SPENT = "has used today's allowance of new calculations and data builds"
+_STARTS_AGAIN = "starts again at 00:00 UTC, in about 22 hours."
+
+
+@pytest.mark.parametrize("tool", ["get_data", "aggregate"])
+@pytest.mark.parametrize(
+    ("caller", "told", "signs_in"),
+    [
+        ("ip:" + "1" * 32, f"Your network {_BUILDS_SPENT}, which {_STARTS_AGAIN}", True),
+        ("user:" + "1" * 32, f"Your account {_BUILDS_SPENT}, which {_STARTS_AGAIN}", False),
+        (
+            None,
+            f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
+            False,
+        ),
+    ],
+    ids=["guest", "signed-in", "unnamed"],
+)
+async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_it_returns(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    tool: str,
+    caller: str | None,
+    told: str,
+    signs_in: bool,
+) -> None:
+    set_supplied_end_caller(caller)
+    refused = _refused_by(
+        tool,
+        {
+            "status": 429,
+            "code": "allowance_exhausted",
+            "action": "retry",
+            "retry_after": 76523,
+            "detail": "this caller has used today's build allowance of 200",
+        },
+    )
+    # What the agent reads when it makes the call itself.
+    assert told in (refused.structured_content or {})["message"]
+    answers = {"get_data": [ok(manifest())]} | {tool: [refused]}
+    surface = _surface(real_schemas, manifest(), **answers)
+    sleeps = _Sleeps()
+
+    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
+
+    assert isinstance(outcome, Refused), outcome
+    assert [called for called, _ in surface.calls].count(tool) == 1
+    assert sleeps.delays == []
+    failed = failed_step(outcome)
+    assert failed["code"] == "allowance_exhausted"
+    assert _user_sentence(failed) == told
+    # The agent reads the reader's sentence and starts no other plan or fetch. `ctx` is
+    # read only to give the plan call back.
+    after, given_back = _after_stop(None, failed, None)  # type: ignore[arg-type]
+    assert not given_back
+    assert "No other plan, fetch or calculation" in after
+    assert told in after
+    assert ("Signing in" in after) is signs_in
+
+
+@pytest.mark.parametrize("tool", ["get_data", "aggregate"])
+def test_a_build_too_large_for_a_guest_reads_as_one_to_narrow_or_sign_in_for(tool: str) -> None:
+    refused = _refused_by(
+        tool,
+        {
+            "status": 401,
+            "code": "unauthenticated",
+            "action": "fix",
+            "cause": "build_over_anonymous_cap",
+            "params": {"rows_estimated": 1_200_000, "cap": 300_000},
+            "detail": "The build needs about 1,200,000 rows, over the 300,000 that a caller "
+            "who is not signed in may build. Sign in, or post a narrower definition.",
+            "next": [
+                {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+            ],
+        },
+    ).structured_content
+    assert refused is not None
+
+    assert refused["retry_mode"] == "correct_and_retry"
+    assert failure_sentence(refused["code"], refused["retry_mode"], refused["fix"]) == (
+        "That asks for more data than a visitor without an account can fetch, so sign in, or "
+        "ask about fewer places or years."
     )
 
 

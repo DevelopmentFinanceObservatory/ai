@@ -908,8 +908,11 @@ def _users_window(
     the model wrote it, ending, where that end is open (`period_end_open`),
     at the newest year the run read. That is the `anchor` year of the
     answer's rolling steps the retrieval roots, where it roots any, and
-    otherwise the newest year the retrieval holds (`EvidenceRecord.window`)."""
+    otherwise the newest year the retrieval holds (`EvidenceRecord.window`).
+    A dataset of the latest year (`period_latest`) is asked for the one year it holds."""
     period = requirement.period
+    if requirement.period_latest and record.window is not None:
+        return Period(start=record.window.end, end=record.window.end)
     if not requirement.period_end_open:
         return period
     if anchor is not None:

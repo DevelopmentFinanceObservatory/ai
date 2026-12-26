@@ -223,6 +223,8 @@ STOP_CODES = frozenset(
         "spec_not_exportable",
         "member_not_resolvable",
         "capability_unavailable",
+        # The caller's allowance for the day is used up, whatever the call.
+        "allowance_exhausted",
         "entity_not_found",
         "node_not_held",
         # apis cannot sum the family a `get_data` asked to sum (a gross/net

@@ -39,6 +39,7 @@ from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
 from common.apis.v2_problem import Action, V2Problem
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED
 from common.mcp.echoed_text import MAX_DETAIL_CHARS, fenced_value
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.reading.lists import joined
@@ -72,6 +73,26 @@ RETRY_MODE_BY_ACTION: Mapping[Action, RetryMode] = {
 _CREDENTIAL_CODES = frozenset({"unauthenticated", "invalid_api_key"})
 
 
+# The longest a Studio turn runs, in seconds (`harness.settings.Settings.turn_wall_s`).
+LONGEST_TURN_S = 600.0
+
+
+def _outlasts_the_turn(problem: V2Problem) -> bool:
+    """Whether the call `problem` refused cannot pass within the turn that made it: the wait
+    it names is longer than a turn runs, or a day's allowance is used up."""
+    wait = problem.retry_after_s
+    return problem.code == ALLOWANCE_EXHAUSTED or (wait is not None and wait > LONGEST_TURN_S)
+
+
+def _relayed_action(problem: V2Problem) -> Action:
+    """What a tool's refusal tells its caller to do about `problem`: its own `action`, or
+    `stop` for a refused credential, which no corrected call mends, unless its `next` names
+    a request, and for a retry that cannot pass this turn (`_outlasts_the_turn`)."""
+    refused_credential = problem.code in _CREDENTIAL_CODES and not problem.next
+    hopeless_retry = problem.action == "retry" and _outlasts_the_turn(problem)
+    return "stop" if refused_credential or hopeless_retry else problem.action
+
+
 def fenced_detail(detail: str) -> str:
     """A `/v2` problem's `detail`, fenced and capped to `MAX_DETAIL_CHARS`
     (`common.mcp.echoed_text.fenced_value`): a model reads it, and a publisher's catalogue
@@ -94,12 +115,11 @@ def fenced_alternatives(
 
 def relayed_problem(problem: V2Problem) -> V2Problem:
     """`problem` as a tool's refusal relays it: its text fenced (`fenced_detail`,
-    `fenced_alternatives`), and the action of a refused credential `stop`, which no
-    corrected call mends. One whose `next` names a request keeps its action. `document`
-    stays as answered."""
+    `fenced_alternatives`), and its action the one that helps the caller
+    (`_relayed_action`). `document` stays as answered."""
     return replace(
         problem,
-        action="stop" if problem.code in _CREDENTIAL_CODES and not problem.next else problem.action,
+        action=_relayed_action(problem),
         detail=None if problem.detail is None else fenced_detail(problem.detail),
         alternatives=fenced_alternatives(problem.alternatives),
     )
@@ -199,6 +219,10 @@ MINTED_FRAME = "minted_frame"
 # On `rollup_not_summable`: two of the series share amounts, so their total surely counts
 # those twice. It is the cause dfo-apis states for any calculation that does.
 SERIES_COUNTED_TWICE = "series_counted_twice"
+
+# On a ceiling refusal: the build is over what dfo-apis makes for a caller who is not signed
+# in. It is the cause dfo-apis states for one.
+BUILD_OVER_ANONYMOUS_CAP = "build_over_anonymous_cap"
 
 # The codes a request sent once more, unchanged, can get past.
 # `upstream_version_changed` comes from a read of a source's newest version whose upstream

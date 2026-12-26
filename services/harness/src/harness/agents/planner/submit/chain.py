@@ -253,6 +253,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
     FULL_HISTORIES_SLOT,
+    LATEST_WINDOW,
     MINTED_WINDOWS_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
@@ -2291,6 +2292,9 @@ def _window_pins(
     reads from its dataset's first year, since only a dataset on record
     has one (`_first_year_refusal`).
 
+    A requirement stating `period_latest` keeps a pin whose own window is the latest
+    year, so it is read as Search found it, with no copy.
+
     Returns the moved plan and every copy it pins, each a `WindowedPin`.
 
     A window of fixed years that reaches a held-back run the plan licenses
@@ -2355,6 +2359,8 @@ def _window_pins(
         )
         if requirement.period_end_open:
             window = _open_window(requirement, whole_history=whole_history)
+        elif requirement.period_latest:
+            window = dict(LATEST_WINDOW)
         else:
             window = period_window(requirement.period, include=include)
         stated = dataset_window(window)

@@ -301,6 +301,7 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # caller's own ids, prose and service names. A refusal's `argument` crosses as
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
+    "allowance_exhausted": {"resets_in"},
     "calculation_too_long": {"detail", "reason"},
     "derived_dataset_unavailable": {"content_version"},
     "derived_input_unrecoverable": {"frame_refs", "root"},

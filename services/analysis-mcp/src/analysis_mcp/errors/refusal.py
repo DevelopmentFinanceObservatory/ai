@@ -187,6 +187,9 @@ the frame store fails a read (`frame_store_unavailable`). It is the one
 `retry_after_delay` code. The same call succeeds once the wait it names has
 passed.
 
+`allowance_exhausted` fires when the caller's allowance of builds and calculations for the
+UTC day is used up. The same call is refused until the next midnight, so it is `do_not_retry`.
+
 `rolling_anchor_unresolved` fires when the latest period a rolling call stands
 on is not established. `resolve_anchor` raises it when its populations and
 root frames do not fit together or no period is held by half of the series,
@@ -232,6 +235,7 @@ from typing import Any, Self
 from common.apis.client import SNAPSHOT_REVOKED
 from common.apis.v2_problem import Action
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.allowance import allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     RETRY_MODE_BY_ACTION,
@@ -877,6 +881,14 @@ class ToolRefusal:
             fix={"service": service, "spec_id": spec_id, "content_version": content_version},
             retry_after_s=retry_after_s,
         )
+
+    @classmethod
+    def allowance_exhausted(cls, *, builds: bool, wait_s: float | None) -> Self:
+        """The caller's allowance for the day is used up, of calculations and builds or
+        (`builds` false) of reads, and starts again in `wait_s`
+        (`common.mcp.allowance.allowance_spent`)."""
+        message, fix = allowance_spent(builds=builds, wait_s=wait_s)
+        return cls(code=ToolErrorCode.ALLOWANCE_EXHAUSTED, message=message, fix=fix)
 
     @classmethod
     def analysis_pending(cls, *, retry_after_s: float, operations: Sequence[str]) -> Self:

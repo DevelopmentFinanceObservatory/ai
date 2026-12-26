@@ -145,6 +145,8 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
     }
     if open_end:
         body["period_end_open"] = True
+    elif reading.latest_year and step.from_ is None and step.to is None:
+        body["period_latest"] = True
     if reading.across:
         body["across"] = list(reading.across)
     body["source_spec_id"] = step.spec
@@ -181,6 +183,14 @@ def counted_last(step: Step, reading: Reading) -> int | None:
     latest year where it runs from the newest on."""
     from_newest = step.from_ == "latest" and _runs_to_newest(step, reading)
     return step.last or (1 if from_newest else None)
+
+
+def named_years(step: Step, reading: Reading | None) -> tuple[int, int] | None:
+    """The first and last years a read covers by name; `None` where it runs to the newest data
+    or its years are unknown."""
+    if reading is None:
+        return _stated_years(step)
+    return None if _runs_to_newest(step, reading) else _years(step, reading)
 
 
 def own_newest_years(state: Lowering) -> dict[str, int]:

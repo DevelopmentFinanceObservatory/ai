@@ -24,7 +24,13 @@ from common.apis.versions import (
     VersionUnread,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.refusal import RetryMode, fenced_detail, relayed_problem
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED
+from common.mcp.refusal import (
+    BUILD_OVER_ANONYMOUS_CAP,
+    RetryMode,
+    fenced_detail,
+    relayed_problem,
+)
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
@@ -205,6 +211,8 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         problem = replace(problem, detail=problem.detail and words.text(problem.detail))
     # Fenced once its names are the call's own.
     problem = relayed_problem(problem)
+    if problem.code == ALLOWANCE_EXHAUSTED:
+        return ToolRefusal.allowance_exhausted(builds=True, wait_s=problem.retry_after_s)
     detail = problem.detail or problem.title or problem.code
     if words is not None and problem.code == "request_invalid":
         # The compiler wrote the body, so dfo-apis has no form for what the call asks.
@@ -233,6 +241,12 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
             code=ToolErrorCode(problem.code),
             message=f"{detail.rstrip('.')}. {_READ_AGAIN}.",
             fix={"detail": detail, "tool": "get_data", **fix},
+        )
+    if problem.cause == BUILD_OVER_ANONYMOUS_CAP:
+        return ToolRefusal(
+            code=ToolErrorCode.FRAME_TOO_LARGE,
+            message=detail,
+            fix={"detail": detail, **fix, "kind": BUILD_OVER_ANONYMOUS_CAP},
         )
     if words is not None and problem.code == "request_invalid":
         detail = f"{detail.rstrip('.')}. Change {argument or 'the arguments named'}"

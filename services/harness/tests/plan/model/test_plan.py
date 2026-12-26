@@ -5928,6 +5928,23 @@ def test_a_requirement_is_retrieved_over_its_period_or_an_open_range_from_where_
     assert retrieves_period(window, stated, first_year=first_year) is retrieved
 
 
+@pytest.mark.parametrize(
+    ("window", "retrieved"),
+    [
+        ({"kind": "latest"}, True),
+        ({"kind": "range", "start_year": 2024, "end_year": 2024}, False),
+    ],
+)
+def test_a_dataset_of_the_latest_year_is_retrieved_as_it_is(
+    requirement: RequirementFactory, window: object, retrieved: bool
+) -> None:
+    year = Period(start=2024, end=2024)
+    stated = requirement(period=year, period_latest=True)
+
+    assert retrieves_period(window, stated, first_year=None) is retrieved
+    assert retrieves_period(window, requirement(period=year), first_year=None) is not retrieved
+
+
 def test_an_operation_stating_other_rolling_than_its_requirement_is_a_mismatch() -> None:
     growth = _rolling_growth("d")
     carried = GrowthOperation(

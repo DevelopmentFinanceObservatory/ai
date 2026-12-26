@@ -290,6 +290,12 @@ class DatasetRequirement(TaggedModel):
     period_end_open: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False,
     )
+    # Set when the pinned dataset is itself the latest year, which `period` states as it stands
+    # today: the dataset is read as it is, and its year moves with the data.
+    period_latest: Annotated[bool, HASHED_WHEN_SET] = Field(
+        default=False,
+        exclude_if=lambda latest: not latest,
+    )
     # Annual is the only frequency a plan states.
     frequency: Literal["annual"] = Field(
         default="annual",
@@ -379,6 +385,18 @@ class DatasetRequirement(TaggedModel):
         if self.source is None and (self.source_ref is not None or self.source_exclude):
             raise ValueError("source_ref and source_exclude require source wording")
         return self
+
+    @model_validator(mode="after")
+    def _latest_year_is_one_year(self) -> DatasetRequirement:
+        if self.period_latest and (self.period_end_open or self.period.start != self.period.end):
+            raise ValueError("period_latest takes a period of one year and no period_end_open")
+        return self
+
+    @property
+    def follows_newest(self) -> bool:
+        """Whether the years this requirement reads move with the newest data. dfo-apis leaves
+        held-back years out of such a read."""
+        return self.period_end_open or self.period_latest
 
     @model_validator(mode="after")
     def _entities_are_unique(self) -> DatasetRequirement:

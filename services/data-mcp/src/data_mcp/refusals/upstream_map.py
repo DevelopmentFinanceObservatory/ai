@@ -66,6 +66,7 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     "upstream_version_changed": ToolErrorCode.UPSTREAM_VERSION_CHANGED,
     "upstream_error": ToolErrorCode.UPSTREAM_ERROR,
     "service_unavailable": ToolErrorCode.SERVICE_UNAVAILABLE,
+    "allowance_exhausted": ToolErrorCode.ALLOWANCE_EXHAUSTED,
     "request_invalid": ToolErrorCode.REQUEST_INVALID,
     # `invalid_role_ref`/`role_incompatible` (both 422, `mint.py`) fire when a
     # caller names a scope role a definition doesn't accept — the single most

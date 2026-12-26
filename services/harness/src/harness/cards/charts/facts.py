@@ -516,12 +516,13 @@ def basis_of(request: ChartRequest, view: Mapping[str, Any], facts: Known) -> Ba
     the one before it. A basis counted from the latest is written as asked, and
     dropped when its two ends are one period, as the window of the latest period
     alone gives; one of period labels, or of the period drawn, is checked against
-    the series' values, and dropped outright on a frame covering one period. On a frame of
-    one span (`frame_span`) any basis is dropped before whether the frame rolls
-    is read: nothing counts from the span and no period comes before it."""
+    the series' values. On a frame covering one period, or of one span (`frame_span`),
+    any basis is dropped whether or not the frame rolls: a frame of the latest year
+    holds no year before it, and nothing counts from a span."""
     if request.type != "stat_card" or request.change is None:
         return None
-    if frame_span(view) is not None:
+    covered = _covered_range(view, rolls=False)
+    if frame_span(view) is not None or (covered is not None and not covered[1]):
         return _Dropped(reason="one_period")
     ends = request.change.get("basis")
     if ends is None and request.window is not None:
@@ -533,9 +534,6 @@ def basis_of(request: ChartRequest, view: Mapping[str, Any], facts: Known) -> Ba
         ends = _latest_ends()
     if ends is not None and any(isinstance(end, Mapping) for end in ends):
         return _Dropped(reason="one_period") if ends[0] == ends[1] else _Relative(ends=list(ends))
-    covered = _covered_range(view, rolls=False)
-    if covered is not None and not covered[1]:
-        return _Dropped(reason="one_period")
     if ends is None:
         return _Drawn()
     return _Labels(labels=[str(end) for end in ends])

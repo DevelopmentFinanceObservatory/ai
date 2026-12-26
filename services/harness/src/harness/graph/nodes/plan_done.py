@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from analysis_mcp.digest.shared import RESULT_WARNING_BULLET, RESULT_WARNINGS_HEADING
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED
 from common.mcp.warning_audience import for_model
 from data_mcp.refusals.codes import ToolErrorCode
 
@@ -385,7 +386,9 @@ def _after_stop(
                 f"Tell the user: {sentence}"
             )
         case Remedy.USER:
-            tail = f" No other plan this turn gets past it. Tell the user: {sentence}"
+            spent = failed.get("code") == ALLOWANCE_EXHAUSTED
+            ways = "plan, fetch or calculation" if spent else "plan"
+            tail = f" No other {ways} this turn gets past it. Tell the user: {sentence}"
         case Remedy.SYSTEM:
             tail = (
                 f" No other plan this turn gets past it. Tell the user: {sentence} The fault is "
