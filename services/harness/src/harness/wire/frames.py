@@ -486,7 +486,9 @@ class ComponentCreated(WireModel):
     Presentation revision, deliberately opaque here -- pass it to the
     renderer untouched. `warnings` are the component's own warnings as the
     platform states them (`code`, `severity`, `detail`, `params`), in its
-    order, absent when it states none."""
+    order, absent when it states none. `description` is what the platform says
+    the card shows and how its figures were made, passed on untouched and
+    opaque here too, absent when it gives none."""
 
     event: Literal["component.created"]
     seq: int = Field(ge=0)
@@ -498,6 +500,7 @@ class ComponentCreated(WireModel):
     payload: dict[str, Any]
     fact_summary: FactSummary
     warnings: list[dict[str, Any]] | None = None
+    description: dict[str, Any] | None = None
     provenance: Provenance
     created_from: CreatedFrom | None = None
     # Set only when the card reads from one convertible spec.
@@ -618,7 +621,11 @@ class ComponentRevised(WireModel):
 
     `warnings` has `component.created`'s shape and is the revised card's own.
     It is an empty list where the revision has none and the card held some
-    before (`revised_warnings`), and absent where neither has any."""
+    before (`revised_warnings`), and absent where neither has any.
+
+    `description` has `component.created`'s shape and is the new revision's
+    own. Its absence says the revision has none, so the reader drops the one
+    it holds."""
 
     event: Literal["component.revised"]
     seq: int = Field(ge=0)
@@ -628,6 +635,7 @@ class ComponentRevised(WireModel):
     fact_summary: FactSummary
     payload: dict[str, Any] | None = None
     warnings: list[dict[str, Any]] | None = None
+    description: dict[str, Any] | None = None
     card_changes: CardChanges | None = None
 
     @model_serializer(mode="wrap")
@@ -662,6 +670,7 @@ def component_revised(
             "fact_summary": _frame_fact_summary(component),
             "payload": component.get("payload"),
             "warnings": component.get("warnings"),
+            "description": component.get("description"),
         }
     )
 
@@ -931,7 +940,8 @@ class StoredCard(WireModel):
     now, as `apply_unit` and `apply_change` read them from what the
     conversation keeps with the card, set while the card is on the canvas.
     `warnings` has the name and shape of the member on those two frames, as
-    the latest of them carried it.
+    the latest of them carried it. The card's `description` is not stored: the
+    read of the resolved revision carries it.
 
     `replaces` names the card whose canvas slot this one took, on the closed
     turn that swapped it in. A card an earlier release stored carries no

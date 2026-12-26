@@ -2215,6 +2215,31 @@ async def test_the_component_warnings_ride_the_card_as_the_platform_states_them(
 
 
 @pytest.mark.parametrize(
+    ("given", "carried"),
+    [
+        ({"description": {"title": "Aid to Kenya", "lead": None}}, True),
+        ({}, False),
+        ({"description": None}, False),
+        ({"description": "Aid to Kenya"}, False),
+    ],
+    ids=["given", "none", "null", "not-an-object"],
+)
+async def test_the_component_description_rides_the_card_as_the_platform_gives_it(
+    given: dict[str, object], carried: bool
+) -> None:
+    """A description that is no object costs the card nothing but the description."""
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **given}
+
+    component = await _assembled_component(executor, reply=reply, envelope=envelope)
+
+    assert component is not None
+    stated = {key: component[key] for key in ("description",) if key in component}
+    assert stated == (given if carried else {})
+
+
+@pytest.mark.parametrize(
     "unit",
     [
         None,

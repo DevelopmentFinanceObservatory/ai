@@ -97,6 +97,8 @@ EVENT_FIXTURES = {
     "event-24-activity-step-coming-cards.json": ActivityStep,
     "event-25-activity-step-expected-cards.json": ActivityStep,
     "event-26-session-title.json": SessionTitle,
+    "event-27-component-description.json": ComponentCreated,
+    "event-28-component-revised-description.json": ComponentRevised,
 }
 
 REQUEST_FIXTURES = {

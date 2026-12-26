@@ -175,7 +175,7 @@ class Refusal:
 class WriteReply:
     """The reply to a successful create or revise.
 
-    Every field but `resolved_payload` is model vocabulary.
+    Every field but `resolved_payload` and `description` is model vocabulary.
     """
 
     component_id: str
@@ -217,6 +217,10 @@ class WriteReply:
     period_end: str | None = None
     latest_periods: int | None = None
     period_grain: PeriodGrain | None = None
+    # What the card shows and how its figures were made, as the platform composed it for
+    # this revision, verbatim. Not model vocabulary: it rides in the reply's `_meta`
+    # payload and no text states it. `None` when the platform gave none.
+    description: Mapping[str, Any] | None = None
 
 
 class Assembler(Protocol):

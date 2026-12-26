@@ -957,14 +957,14 @@ class McpExecutor:
         names, which a revise patch does not carry). The wire fact summary is
         mapped from the platform's, and the wire provenance is assembled
         from the cached mint manifest(s) of that frame. The component's own
-        `warnings`, where `reply` states any, ride as given. A card drawn from a
-        derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`calculated_frame`) under codes the step
-        that produced the frame did not raise, then those the step raised
-        (`ProvenanceStore.warnings`), after the retrievals' own and each code
-        and message once, so a failed manifest read still states what the
-        step raised. `period`, the period members
-        the result carries in `_meta` (`Written.period`), rides under
+        `warnings` and its `description`, where `reply` states any, ride as
+        given. A card drawn from a derived (`ops_`) frame also states the
+        warnings dfo-apis serves in that frame's manifest (`calculated_frame`)
+        under codes the step that produced the frame did not raise, then those
+        the step raised (`ProvenanceStore.warnings`), after the retrievals'
+        own and each code and message once, so a failed manifest read still
+        states what the step raised. `period`, the period members the result
+        carries in `_meta` (`Written.period`), rides under
         `STREAM_PERIOD_KEY`, which only the stream frames read.
 
         A frame resting on several retrievals (a join, a compare) has a
@@ -1056,6 +1056,8 @@ class McpExecutor:
         }
         if warnings := stated_warnings(reply.get("warnings")):
             component["warnings"] = warnings
+        if isinstance(description := reply.get("description"), dict):
+            component["description"] = description
         if period:
             component[STREAM_PERIOD_KEY] = dict(period)
         return _Assembled(
