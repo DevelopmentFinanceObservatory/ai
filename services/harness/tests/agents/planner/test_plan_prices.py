@@ -144,7 +144,7 @@ from harness.turn.slots.units import (
 from harness.wire.units import UnitChoice, UnitPrices
 from pydantic import TypeAdapter
 from testkit import identity_v2
-from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
+from testkit.harness.data_mcp_definitions import StubDataset, price_edit, serving_apis
 
 from ...support.agents.planner_agent import _FakeToolContext
 from ...support.agents.planner_tools import (
@@ -1017,22 +1017,25 @@ def _in_currency(dataset: StubDataset, currency: str) -> StubDataset:
         "id": currency,
         "label": currency,
         "current": {"coverage": years, "active": True},
-        "constant": {
-            **usd["constant"],
-            "edit": {
-                "base": restated.id,
-                "set": {"unit": {**served, "prices": "constant", "base_year": 2024}},
-            },
-        },
+        "constant": usd["constant"],
+        "edits": [
+            price_edit(
+                "constant",
+                {
+                    "base": restated.id,
+                    "set": {"unit": {**served, "prices": "constant", "base_year": 2024}},
+                },
+            )
+        ],
     }
     current_usd = {"currency": "USD", "prices": "current"}
     usd = {
         **usd,
-        "current": {
-            "coverage": years,
-            "active": False,
-            "edit": {"base": restated.id, "set": {"unit": current_usd}},
-        },
+        "current": {"coverage": years, "active": False},
+        "edits": [
+            price_edit("current", {"base": restated.id, "set": {"unit": current_usd}}),
+            *usd["edits"],
+        ],
     }
     return replace(restated, currencies=(own, usd))
 

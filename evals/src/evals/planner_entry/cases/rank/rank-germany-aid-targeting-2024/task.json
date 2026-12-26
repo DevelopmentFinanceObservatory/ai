@@ -32,7 +32,7 @@
       ]
     }
   ],
-  "brief": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_78c6b8aea25ff768651b4ee05476b686, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
+  "brief": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_ef7f1cc9ca7ad414dcc4359b9076f86d, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
   "asks": [
     {
       "across_years": false,
@@ -57,11 +57,11 @@
   "unit_asked": true,
   "period_reduction": "none",
   "reference_payload": {
-    "question": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_78c6b8aea25ff768651b4ee05476b686, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
+    "question": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_ef7f1cc9ca7ad414dcc4359b9076f86d, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
     "answer_mode": "computed",
     "evidence_requirements": [
       {
-        "source_spec_id": "spec_78c6b8aea25ff768651b4ee05476b686",
+        "source_spec_id": "spec_ef7f1cc9ca7ad414dcc4359b9076f86d",
         "kind": "dataset",
         "id": "german_aid_recipients",
         "frequency": "annual",
@@ -140,7 +140,7 @@
     {
       "description": "Join the top 10 recipients to each recipient's share, so one table holds the ten values and their shares.",
       "payload": {
-        "question": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_78c6b8aea25ff768651b4ee05476b686, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
+        "question": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_ef7f1cc9ca7ad414dcc4359b9076f86d, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
         "answer_mode": "computed",
         "decisions": [
           {
@@ -176,7 +176,7 @@
             "across": [
               "recipient"
             ],
-            "source_spec_id": "spec_78c6b8aea25ff768651b4ee05476b686",
+            "source_spec_id": "spec_ef7f1cc9ca7ad414dcc4359b9076f86d",
             "unit": {
               "currency": "USD",
               "prices": "current"

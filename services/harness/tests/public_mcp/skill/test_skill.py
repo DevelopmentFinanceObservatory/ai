@@ -19,11 +19,12 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import Lines, column_word
+from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.skills.client import frontmatter_block
 from data_mcp.skills.client import skill_entry as data_mcp_skill_entry
+from dfo_analysis_engine.definition.lines import Lines, column_word
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
@@ -126,10 +127,9 @@ class _Compiling:
                 version_id=ref["content_version"],
                 lines=Lines(
                     keys=frozenset(map(column_word, sizes)),
-                    single=frozenset(column_word(name) for name, n in sizes.items() if n == 1),
-                    base=True,
-                    unit="CurrencyUSD",
+                    one_member=frozenset(column_word(name) for name, n in sizes.items() if n == 1),
                 ),
+                rows=RowFacts(unit="CurrencyUSD"),
             )
             for ref, sizes in ((example_frame(name), s) for name, s in _EXAMPLE_FRAMES.items())
         }
@@ -140,7 +140,7 @@ class _Compiling:
             lines = self.frames[frame["spec_id"], frame["content_version"]].lines
             sides = {column_word(name): name for name in (_PROVIDER, _RECIPIENT)}
             dimensions = [
-                {"name": sides[key], "values": [], "total_count": 1 + (key in lines.members)}
+                {"name": sides[key], "values": [], "total_count": 1 + (key not in lines.one_member)}
                 for key in sorted(lines.keys)
             ]
             view = {"coverage": ["2015", "2023"], "dimensions": dimensions}
@@ -161,6 +161,7 @@ class _Compiling:
             dataset_id=ref["spec_id"],
             version_id=ref["content_version"],
             lines=derive.lines,
+            rows=derive.rows,
             depth=derive.depth,
         )
         return OpResult(op=tool, content=[], frame_ref=ref)

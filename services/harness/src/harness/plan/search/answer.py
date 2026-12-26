@@ -191,25 +191,31 @@ def _sent_source(
 
 
 def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
-    """The parties and places `part`'s names say it serves, each by the column it
+    """The parties and places `part`'s names say it serves, each once by the column it
     fills (`name_column`), its node and its label; asked names stand for served ones.
     A group the part reads as its members (a node a name's `member_of` states) is no
-    party it serves; its members are. A name stating `total_of` is the total its
-    dataset publishes for a group (`answer_groups`), and is left out likewise."""
-    entities = []
+    party it serves; its members are. A group read as the total its dataset publishes
+    (`total_of`) is one party, the total at the total's own node."""
     names = sequence(part.get("names"))
     expanded = {text(name.get("member_of")) for name in names} - {None}
+    totalled = {
+        group
+        for name in names
+        if (group := text(name.get("total_of"))) is not None and group != text(name.get("node"))
+    }
+    entities: dict[tuple[str, str], dict[str, str]] = {}
     for name in names:
         column = name_column(name, names)
         node = text(name.get("node"))
         if name.get("kind") not in _ENTITY_KINDS or not column or node is None:
             continue
-        if node in expanded or text(name.get("total_of")) is not None:
+        if node in expanded | totalled or text(name.get("total_of")) in expanded:
             continue
         if name.get("origin") not in ("asked", "served", "assumed"):
             continue
-        entities.append({"role": column, "ref": node, "label": text(name.get("label")) or node})
-    return entities
+        label = text(name.get("label")) or node
+        entities.setdefault((column, node), {"role": column, "ref": node, "label": label})
+    return list(entities.values())
 
 
 def provider_reported(part: Mapping[str, object]) -> bool:

@@ -824,8 +824,27 @@ def _provider(node: str, label: str, **stated: str) -> dict[str, str]:
         pytest.param(
             [_provider("DACAfrica", "Africa, total", total_of="africa", about="origin:")],
             [("africa", "africa", "DACAfrica")],
-            [],
+            ["DACAfrica"],
             id="total-under-the-groups-node",
+        ),
+        pytest.param(
+            [
+                _provider("DACAfrica", "Africa, total", total_of="africa", about="origin:"),
+                _provider("africa", "Africa"),
+                _provider("country/IND", "India", about="origin:"),
+            ],
+            [("africa", "Africa", "DACAfrica")],
+            ["DACAfrica", "country/IND"],
+            id="total-beside-the-groups-node-and-another-party",
+        ),
+        pytest.param(
+            [
+                _provider("G7", "G7", total_of="G7", about="origin:"),
+                _provider("G7", "G7"),
+            ],
+            [("G7", "G7", "G7")],
+            ["G7"],
+            id="total-named-twice",
         ),
         pytest.param(
             [
@@ -853,14 +872,14 @@ def _provider(node: str, label: str, **stated: str) -> dict[str, str]:
         ),
     ],
 )
-def test_a_name_stating_total_of_is_its_groups_total_and_no_served_party(
+def test_a_name_stating_total_of_is_its_groups_total_and_the_party_served(
     names: list[dict[str, str]],
     groups: list[tuple[str, str, str | None]],
     served: list[str],
 ) -> None:
     """A name stating `total_of` is the total its dataset publishes for the group
     that node names: the group's `total`, made a group even with no member names, and
-    no party the part serves."""
+    the one party the part serves for it, unless the part names its members."""
     part = {"names": names}
 
     assert [(g.ref, g.label, g.total) for g in answer_groups(part)] == groups

@@ -55,6 +55,7 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
+from harness.cards.charts.cuts import Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
@@ -334,6 +335,7 @@ def _tools(
     recall_part=None,
     canvas_series=None,
     canvas_cards=None,
+    cut_titles=None,
     remove_cards=None,
     stated_scope=None,
 ):
@@ -345,6 +347,7 @@ def _tools(
         recall_part=recall_part,
         canvas_series=canvas_series,
         canvas_cards=canvas_cards,
+        cut_titles=cut_titles,
         remove_cards=remove_cards,
         stated_scope=stated_scope,
     )
@@ -4184,15 +4187,19 @@ class BarPlatform(WideFrameExecutor):
 
 
 async def _draw_ten(
-    monkeypatch: pytest.MonkeyPatch, cap: int = 2
+    monkeypatch: pytest.MonkeyPatch,
+    cap: int = 2,
+    *,
+    values: dict[str, dict[str, float]] = TEN_PROVIDERS,
+    **chart: Any,
 ) -> tuple[BarPlatform, OrchestratorCall]:
-    """Draw `TEN_PROVIDERS` as one bar chart under a series cap of `cap`."""
+    """Draw `values` as one bar chart under a series cap of `cap`."""
     admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=cap))
-    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
-    executor = BarPlatform(TEN_PROVIDERS)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(values))
+    executor = BarPlatform(values)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
-    await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
+    await tools["make_charts"]([_wide_chart(type="bar_chart", **chart)], ctx)
     return executor, ctx
 
 
@@ -4205,7 +4212,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
-    assert charts_.cut_cards(ctx.state) == (frozenset({drawn}) if cap == 2 else frozenset())
+    assert charts_.cut_cards(ctx.state).keys() == ({drawn} if cap == 2 else set())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -4256,6 +4263,22 @@ async def test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at(
     assert intent["select"]["financingProvider"] == ["A", "B"]
     assert intent["window"] == {"start": "2023", "end": "2023"}
     assert intent["title"] == "Aid to Kenya (2 largest of 10 in 2023)"
+
+
+@pytest.mark.parametrize("ordered", [False, True])
+async def test_make_charts_keeps_the_largest_fall_whether_or_not_it_orders_the_bars(
+    monkeypatch: pytest.MonkeyPatch, ordered: bool
+) -> None:
+    """`order_by_value` orders the bars drawn and does not choose them, so of nine rises
+    and one deep fall the fall is drawn, and the title says how they were chosen."""
+    values = {f"P{n}": {"2023": float(n)} for n in range(1, 10)} | {"FALL": {"2023": -50.0}}
+
+    executor, _ = await _draw_ten(monkeypatch, values=values, order_by_value=ordered)
+
+    (intent,) = _intents(executor)
+    assert intent["select"]["financingProvider"] == ["FALL", "P9"]
+    assert intent["order"] == {"by": "value", "direction": "descending"}
+    assert intent["title"] == "Aid to Kenya (2 largest, positive or negative, of 10 in 2023)"
 
 
 # `TEN_PROVIDERS` described as the frame apis serves them, over the years they hold.
@@ -5407,17 +5430,30 @@ async def test_a_chart_over_its_cap_offers_a_cut_within_the_turns_time(
     assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
+@pytest.mark.parametrize("ranking", [None, *Ranking])
 async def test_make_charts_cut_title_carries_one_suffix(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, ranking: Ranking | None
 ) -> None:
-    """A chart titled with the title of a card already cut, as the model copies
-    it from the first card's result, ends in one suffix."""
-    cut = "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
+    """A chart titled with the title of a card already cut, one drawn this turn or one the
+    conversation holds with a cut by `ranking`, ends in one suffix."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
+    held = CutTitle(
+        subject="Aid to Kenya",
+        clause=", 2019 to 2022",
+        cut=Cut(drawn=8, ranking=ranking or Ranking.LARGEST, holding=30, period="2022"),
+    )
+    executor, tools, ctx = _landing_tools(WideFrameExecutor(), cut_titles=lambda: [held])
+    await tools["fetch"](SPEC_LIFE, ctx)
+    copied = held.text
+    if ranking is None:
+        drawn = await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
+        copied = drawn["charts"][0]["title"]
+        assert copied != held.text
 
-    executor, _ = await _draw_wide(monkeypatch, HeldFrames(), type="table", title=cut)
+    await tools["make_charts"]([_wide_chart(type="table", title=copied)], ctx)
 
-    (intent,) = _intents(executor)
-    assert intent["title"] == cut
+    title = _intents(executor)[-1]["title"]
+    assert title == "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
 class Landing:
@@ -5470,7 +5506,9 @@ class Landing:
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
-def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
+def _landing_tools(
+    executor: FakeExecutor, **callables: Any
+) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
     """The tools over `executor`, its cards landing on one conversation's
     canvas, which the tools read through the Studio interfaces."""
     state = ConversationState(conversation_id="c1")
@@ -5480,6 +5518,7 @@ def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], Sim
         canvas_series=state.canvas_series_ids,
         canvas_cards=state.canvas_cards,
         remove_cards=_remove_callable(state),
+        **callables,
     )
     return landing, tools, ctx
 
@@ -11104,7 +11143,8 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
 ) -> None:
     """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
     reads route 5's copy, of the series in constant prices over several years. The card
-    drawn on the copy offers currencies, years and places of that copy, in its prices, and
+    drawn on the copy offers currencies, years and places of that copy, in its prices, its
+    donor too, which is the published total of official donors, and
     no search is said to have found it. The years are every one its series hold where the
     copy states them (`held`), else the copy's own. A change of its years then reads an edit
     of the copy, so it keeps the prices shown."""
@@ -11152,7 +11192,7 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
     assert offered_units.offer.start.model_dump(mode="json", exclude_none=True) == unit
     assert [
         (offer.role, [place.id for place in offer.chosen]) for offer in changes.places or ()
-    ] == [("destination", [place])]
+    ] == [("destination", [place]), ("origin", ["DACOfficialDonors"])]
     if held is None and years[0] == years[1]:
         assert changes.window is None
         return

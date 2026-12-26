@@ -37,7 +37,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
-from harness.pipeline.evidence.entities import compared_parties
+from harness.pipeline.evidence.entities import own_parties
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.requirements import (
     DatasetRequirement,
@@ -297,19 +297,17 @@ def _resolved_parties(
     words: Mapping[str, str],
 ) -> list[list[Any]]:
     """What a pinned read holds on each side, by the graph refs its pinned source
-    resolves its parties to (`harness.pipeline.evidence.entities.compared_parties`), so "G7" and "Group
+    resolves its parties to (`harness.pipeline.evidence.entities.own_parties`), so "G7" and "Group
     of Seven" hold the same party. A side the source covers in full
     (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
     its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
     name. A set the source reads as the total its dataset publishes
-    (`ResolvedGroup.total`) binds that total, which names it whatever words state the
-    set, and is the one party of a column binding no entity (`_totals`)."""
+    (`ResolvedGroup.total`) is that total, whatever words state the set."""
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
-    totals = _totals(source)
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
-        members = compared_parties(entity, source)
+        members = own_parties(entity, source)
         for member in members:
             named.setdefault(member.role, set()).add(member.ref)
         if not members:
@@ -319,8 +317,6 @@ def _resolved_parties(
     bound: dict[str, set[str]] = {}
     for one in source.entities:
         bound.setdefault(one.role, set()).add(one.ref)
-    for column, total in totals.items():
-        bound[column] = {total}
     columns = set(bound) | open_columns | set(named)
     held: list[list[Any]] = []
     for column in sorted(columns):
@@ -332,20 +328,6 @@ def _resolved_parties(
             refs = refs or bound.get(column, set())
         held.append([column, how, sorted(refs)])
     return held
-
-
-def _totals(source: SelectedSource) -> dict[str, str]:
-    """The total each set of `source` binds as its one party, by its role column: its
-    `total`, where the column binds no entity. A part's name stating `total_of` is no
-    entity it serves (`harness.plan.search.answer.source_of_answer`), so a set read
-    as its published total, "Group of Seven" as `GroupOfSeven`, leaves its column
-    with no entity and binds its total there."""
-    columns = {one.role for one in source.entities}
-    return {
-        group.role: group.total
-        for group in source.groups
-        if group.total is not None and group.role not in columns
-    }
 
 
 def _scope_fields(requirements: Sequence[Mapping[str, Any]], lowered: Proposal) -> None:

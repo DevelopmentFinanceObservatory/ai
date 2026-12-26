@@ -1,0 +1,90 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "key"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:50:32Z",
+      "definition": {
+        "facets": {
+          "provenance": "provenance/OECDCreditorReportingSystem"
+        },
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/TGO"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2016,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_fd5814e466fdcdc49d2bd535eb0ed50d",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:50:33Z",
+        "data_built_at": "2026-12-26T06:50:33Z",
+        "expires_at": "2027-01-25T06:25:33Z",
+        "href": "/v2/datasets/spec_fd5814e466fdcdc49d2bd535eb0ed50d/versions/cv_dcb693623f869ab3210e4c820405984f",
+        "id": "cv_dcb693623f869ab3210e4c820405984f",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_fd5814e466fdcdc49d2bd535eb0ed50d/versions"
+      },
+      "sentence": "Gross disbursements to Togo for ODA for health and population policy, programme, and reproductive health",
+      "variables": 90
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_fd5814e466fdcdc49d2bd535eb0ed50d {\"body\":null}"
+}

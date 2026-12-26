@@ -33,6 +33,7 @@ from common.moves import jev
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns
+from harness.cards.charts.cuts import CardRecord, Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartFacts, ChartIntent, Placement
 from harness.cards.charts.read_protocol import decide_with_reads
 from harness.cards.charts.revise import revised_request
@@ -72,7 +73,7 @@ from harness.studio.edit.reads import FETCHED_KEY
 from harness.studio.edit.titles import _composed_title, changed_title
 from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
-from harness.turn.conversation.digest import PLAN_LINK_KEY
+from harness.turn.conversation.digest import PLAN_LINK_KEY, card_record
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.segment import DatabaseUnavailable
@@ -97,6 +98,7 @@ from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
+    price_edit,
     serving_apis,
 )
 from testkit.harness.scripted_genai import call_part, text_part
@@ -310,15 +312,21 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
             usd_currency(dataset_id),
             {
                 **euros,
-                "constant": {
-                    **euros["constant"],
-                    "edit": {
-                        "base": dataset_id,
-                        "set": {
-                            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2023}
+                "edits": [
+                    price_edit(
+                        "constant",
+                        {
+                            "base": dataset_id,
+                            "set": {
+                                "unit": {
+                                    "currency": "EUR",
+                                    "prices": "constant",
+                                    "base_year": 2023,
+                                }
+                            },
                         },
-                    },
-                },
+                    )
+                ],
             },
         )
     )
@@ -3221,6 +3229,15 @@ def test_a_composed_title_keeps_its_period_whole_and_counts_the_places_it_cannot
         assert title.endswith(f" and {rest} other{'s' if rest > 1 else ''}, 2015 to 2023")
 
 
+_CUT_RECORD = CardRecord(
+    title=CutTitle(
+        subject="Aid to Kenya",
+        clause=", 2015 to 2023",
+        cut=Cut(drawn=8, ranking=Ranking.LARGEST_OF_EITHER_SIGN, holding=36, period="2023"),
+    ),
+)
+
+
 class _Retitle:
     """An Edit Card model that retitles the card, in place."""
 
@@ -3244,13 +3261,14 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
     """Its members are the largest at one period, so another year or other
     places would draw them under a ranking they do not hold. It offers
     neither, a change of either is refused as one it does not offer, and the
-    stored card keeps the mark, whether or not its unit can change, through
+    stored card keeps the mark and its record of the cut, whether or not its unit can change, through
     an Edit Card retitle in place and a rebuild in its slot. A card stored
     before encodings were kept holds no mark (`UnitCard.roles` `None`, `cut`
     false), so whether it was cut cannot be read: it offers no years or
     places through either edit, and keeps its unit offer."""
     monkeypatch.setattr(
-        "harness.studio.translate.translator.cut_cards", lambda state: frozenset({"cmp_01unit0001"})
+        "harness.studio.translate.translator.cut_cards",
+        lambda state: {"cmp_01unit0001": _CUT_RECORD},
     )
     if unencoded:
         # The first turn writes the card as a writer that kept no encoding did.
@@ -3313,6 +3331,7 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
     stored = app.state.studio.store.current(PRINCIPAL, CONVERSATION).components[edited_id]
     assert stored["unit_card"].get("cut", False) is not unencoded
     assert ("roles" in stored["unit_card"]) is not unencoded
+    assert card_record(written["cmp_01unit0001"]) == card_record(stored) == _CUT_RECORD
 
 
 def _places_only() -> tuple[ConversationState, dict[str, Any], CardLineage]:

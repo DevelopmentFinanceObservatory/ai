@@ -12,7 +12,13 @@ from typing import Any, Literal, get_args
 from dfo_frame_grammar.grammar import TimeGrain
 from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
-from harness.cards.charts.binding import TopMembers, dimension_count, frame_span, held_period
+from harness.cards.charts.binding import (
+    TopMembers,
+    dimension_count,
+    frame_span,
+    held_period,
+)
+from harness.cards.charts.cuts import Direction
 from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
 
 logger = logging.getLogger(__name__)
@@ -23,10 +29,13 @@ type ChartType = Literal["line_chart", "bar_chart", "stat_card", "table"]
 @dataclass(frozen=True)
 class Order:
     """An order of a chart's members by value: its `direction`, and the `period` it
-    ranks at, None for the platform's own choice."""
+    ranks at, None for the platform's own choice. `chosen` is False for an order DFO
+    gives a chart whose request names none, which does not decide the members a cut
+    lists (`harness.cards.charts.cuts.Ranking`)."""
 
-    direction: Literal["ascending", "descending"]
+    direction: Direction
     period: str | None = None
+    chosen: bool = field(default=True, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)

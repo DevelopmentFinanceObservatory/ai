@@ -52,6 +52,7 @@ from dfo_frame_grammar.rolling import RollingError
 from presentation_mcp.assembler.contract import ChartLimits
 
 from harness.cards.charts.binding import (
+    Direction,
     FrameColumns,
     MembersUnkinded,
     SeriesCount,
@@ -460,8 +461,7 @@ class Unranked:
 @dataclass(frozen=True)
 class Narrowed:
     """A select with its one multiplying dimension listing members in rank
-    order, and for a select cut to what its chart draws, the cut, which a card
-    draws largest first."""
+    order, and for a select cut to what its chart draws, the cut."""
 
     select: dict[str, Any]
     cut: TopMembers | None
@@ -499,8 +499,10 @@ def plan_cut(
     periods: int | None,
     within: Within | None = None,
     kept: Mapping[str, Any] | None = None,
+    direction: Direction | None = None,
 ) -> Narrowed | Unranked:
-    """`select` cut to the largest members of `dimension` a `type_` chart
+    """`select` cut to the largest members of `dimension`, or those `direction` and
+    the signs of their values rank first (`top_members`), a `type_` chart
     draws under `limits` over the `periods` its window draws (`chart_draws`)
     among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
     plan's rank positions, rows that give no ranking and members with no anchor
@@ -555,6 +557,7 @@ def plan_cut(
             dimension=dimension,
             limit=draws,
             cells=cells,
+            direction=direction,
         )
     except RollingError:
         return Unranked("not_ranked")
@@ -586,7 +589,7 @@ def _fitting(
     kept: Mapping[str, Any] | None,
     limits: ChartLimits,
 ) -> TopMembers:
-    """`top` with its members, largest first, as many as resolve to at most
+    """`top` with its members, in rank order, as many as resolve to at most
     `draws` series (`member_series`) and, with `kept`, keep at most a table's
     rows of points over that window (`kept_points`). The first member stays
     when none fits, and the chart's count then refuses it."""
@@ -645,7 +648,8 @@ class PlacementQuery:
     draws. `values` asks, beside each such period, for the values of the one
     series a stat card draws (`PlacementFacts.values`). `compare` is the
     chart's named compare, the dimension a cut lists (`cut_dimension_of`), None
-    for a select that names none. `limits`, given for a chart whose series are
+    for a select that names none. `direction` is the order by value the request
+    names, None for none, which a cut ranks by (`top_members`). `limits`, given for a chart whose series are
     counted, asks for the count of each select it may write uncut
     (`PlacementFacts.counts`), and a cut is planned only for a select over
     them; `table_periods` is the periods a table's window draws, by which its
@@ -673,6 +677,7 @@ class PlacementQuery:
     window: Within | None = None
     values: bool = False
     compare: str | None = None
+    direction: Direction | None = None
     limits: ChartLimits | None = None
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
@@ -846,6 +851,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 periods=count.periods if query.recount is not None else query.table_periods,
                 within=window,
                 kept=query.kept_window,
+                direction=query.direction,
             )
         if isinstance(cut, Narrowed):
             counts[_select_key(cut.select)] = _counted(

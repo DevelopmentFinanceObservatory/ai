@@ -31,7 +31,6 @@ from pydantic import ValidationError
 from harness.pipeline.evidence.units import read_unit_dcid
 from harness.plan.search.dataset_definition import (
     NO_HELD_CURRENCIES,
-    ConversionPrices,
     CurrencyOption,
     HeldCurrencies,
 )
@@ -122,10 +121,11 @@ def _part_currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
     return offered
 
 
-def _offered(prices: ConversionPrices | None) -> bool:
+def _offered(option: CurrencyOption, prices: UnitPrices) -> bool:
     """Whether a currency's conversion at one price basis is offered: it converts there,
-    and route 5 stores it (`edit`) or it is the unit in force (`active`)."""
-    return prices is not None and (prices.edit is not None or prices.active)
+    and route 5 stores it (`edits`) or it is the unit in force (`active`)."""
+    basis = option.current if prices is UnitPrices.CURRENT else option.constant
+    return basis is not None and (option.edit(prices) is not None or basis.active)
 
 
 def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurrency]:
@@ -135,9 +135,13 @@ def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurren
     offered: dict[str, UnitCurrency] = {}
     for code, option in held.items():
         constant = option.constant
-        years = constant.base_years if constant is not None and _offered(constant) else None
+        years = (
+            constant.base_years
+            if constant is not None and _offered(option, UnitPrices.CONSTANT)
+            else None
+        )
         prices = [
-            *([UnitPrices.CURRENT] if _offered(option.current) else []),
+            *([UnitPrices.CURRENT] if _offered(option, UnitPrices.CURRENT) else []),
             *([UnitPrices.CONSTANT] if years is not None else []),
         ]
         if not prices:
@@ -170,13 +174,12 @@ def held_edit(
     option = (dataset_currencies(block, currencies) or {}).get(unit.currency)
     if option is None:
         return None
-    if unit.prices is UnitPrices.CURRENT:
-        prices = option.current
-    elif option.constant is not None and option.constant.base_year == unit.base_year:
-        prices = option.constant
-    else:
+    if unit.prices is UnitPrices.CONSTANT and (
+        option.constant is None or option.constant.base_year != unit.base_year
+    ):
         return None
-    return dict(prices.edit) if prices is not None and prices.edit is not None else None
+    edit = option.edit(unit.prices)
+    return dict(edit) if edit is not None else None
 
 
 def _default_base_year(

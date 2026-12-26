@@ -1,0 +1,358 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "period",
+          "comparison": "=",
+          "value": "latest"
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "step0",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/GHA"
+          ]
+        }
+      },
+      {
+        "as": "step2",
+        "op": "aggregate",
+        "input": "step1",
+        "by": [
+          "period"
+        ],
+        "operation": "sum"
+      },
+      {
+        "as": "step3",
+        "op": "filter",
+        "input": "step0",
+        "where": {
+          "column": "recipient",
+          "in": [
+            "country/KEN"
+          ]
+        }
+      },
+      {
+        "as": "step4",
+        "op": "aggregate",
+        "input": "step3",
+        "by": [
+          "period"
+        ],
+        "operation": "sum"
+      },
+      {
+        "as": "step5",
+        "op": "compare",
+        "input": "step2",
+        "of": "step4",
+        "operation": "difference"
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+  },
+  "dataset_id": "spec_debeeae4c47b5532ac2f56689351cf56",
+  "version_id": "cv_72027ec7a92129068ecd58cd8c187fda",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "period",
+                "comparison": "=",
+                "value": "latest"
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "step0",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/GHA"
+                ]
+              }
+            },
+            {
+              "as": "step2",
+              "op": "aggregate",
+              "input": "step1",
+              "by": [
+                "period"
+              ],
+              "operation": "sum"
+            },
+            {
+              "as": "step3",
+              "op": "filter",
+              "input": "step0",
+              "where": {
+                "column": "recipient",
+                "in": [
+                  "country/KEN"
+                ]
+              }
+            },
+            {
+              "as": "step4",
+              "op": "aggregate",
+              "input": "step3",
+              "by": [
+                "period"
+              ],
+              "operation": "sum"
+            },
+            {
+              "as": "step5",
+              "op": "compare",
+              "input": "step2",
+              "of": "step4",
+              "operation": "difference"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56"
+        },
+        "body": {
+          "id": "spec_debeeae4c47b5532ac2f56689351cf56",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_dba335e395694bba7bb120151c1ee1ba"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": "=",
+                  "value": "latest"
+                }
+              },
+              {
+                "as": "step1",
+                "input": "step0",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/GHA"
+                  ]
+                }
+              },
+              {
+                "as": "step2",
+                "by": [
+                  "period"
+                ],
+                "input": "step1",
+                "op": "aggregate",
+                "operation": "sum"
+              },
+              {
+                "as": "step3",
+                "input": "step0",
+                "op": "filter",
+                "where": {
+                  "column": "recipient",
+                  "in": [
+                    "country/KEN"
+                  ]
+                }
+              },
+              {
+                "as": "step4",
+                "by": [
+                  "period"
+                ],
+                "input": "step3",
+                "op": "aggregate",
+                "operation": "sum"
+              },
+              {
+                "as": "step5",
+                "input": "step2",
+                "of": "step4",
+                "op": "compare",
+                "operation": "difference"
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [],
+            "kind": "points",
+            "spans": false,
+            "one_period": true,
+            "values": "figures",
+            "depth": 2
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_72027ec7a92129068ecd58cd8c187fda",
+          "dataset": {
+            "id": "spec_debeeae4c47b5532ac2f56689351cf56",
+            "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56"
+          },
+          "built_at": "2026-12-26T05:06:00Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series": [
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": -744058023.0,
+                "period": "2022"
+              },
+              "label": "Difference in net disbursements for official development assistance",
+              "latest": {
+                "value": -744058023.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": -744058023.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": -744058023.0,
+                "period": "2022"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": -744058023.0,
+              "period": "2022"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2022,
+            "rows": 1,
+            "series": 1
+          },
+          "sentence": "Calculated the difference between two series of net disbursements for official development assistance for each period both report.",
+          "dimensions": [],
+          "rows_sha256": "07c07eb714d14f344b594d5a868f045ea3395d2799f96017bfabd97d20321841",
+          "series_total": 1,
+          "party_totals_left_out": [],
+          "resolved_periods": {
+            "period": "2022",
+            "rule": "half1",
+            "left_out": []
+          },
+          "inputs": {
+            "in0": "cv_36bc24c5622755ff6154087cdd6e6a4a"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=csv",
+              "bytes": 324,
+              "sha256": "ec45d6baaee2268cc22bdac26217340fcd412d22b8f7e2330c9195283d3b7733",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=frame",
+              "bytes": 3361,
+              "sha256": "9d97c321d6b6eda0fffdb7251167c2470aa4430feaf5b41ac7be5d9376b8c426",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=parquet",
+              "bytes": 3552,
+              "sha256": "e50ab385519cd24cfc0f1067750eb2d209bb825eb82d0ed57966abe0d1ca8491",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:40:59Z",
+          "cite_as": "https://data.example/v/cv_72027ec7a92129068ecd58cd8c187fda"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_debeeae4c47b5532ac2f56689351cf56/versions/cv_72027ec7a92129068ecd58cd8c187fda/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_72027ec7a92129068ecd58cd8c187fda.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_72027ec7a92129068ecd58cd8c187fda.frame": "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BhlGAAIAAAAAACYAHBUMGTUABhAZOAR1bml0B3JlcXVlc3QGcHJpY2VzFQwWAhZUFngmjgkm4AgcNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGUYAAgAAAAAAJgAcFQQZNQAGEBk4BHVuaXQHcmVxdWVzdAliYXNlX3llYXIVDBYCFlQWeCaGCibYCRw2AgAZLBUEFQAVAgAVABUQFQIAPCkGGUYAAgAAAAAAJgAcFQwZNQAGEBkoBHVuaXQIY29tcG9zZWQVDBYCFlQWeCb+CibQChw2AgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZNgACAAAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUMFgIWVBZ4JvYLJsgLHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhkmAgAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUMFgIWlAIWuAImrg0mwAwcNgAoHHByb3ZlbmFuY2UvT05FREFDMmFCaWxhdGVyYWwYHHByb3ZlbmFuY2UvT05FREFDMmFCaWxhdGVyYWwREQAZLBUEFQAVAgAVABUQFQIAPBY4GQYZJgACAAAAJgAcFQIZNQAGEBkYBnN0YXR1cxUMFgIWUBZ0JqYPJvgOKSwVBBUAFQIAFQAVEBUCADwpBhkmAgAAAAAW2AwWAiYIFuQPABkcGAxBUlJPVzpzY2hlbWEYrAcvLy8vLzdnQ0FBQVFBQUFBQUFBS0FBd0FCZ0FGQUFnQUNnQUFBQUFCQkFBTUFBQUFDQUFJQUFBQUJBQUlBQUFBQkFBQUFBY0FBQUJZQWdBQUdBSUFBT1FCQUFDWUFBQUFZQUFBQURBQUFBQUVBQUFBMVAzLy93QUFBUUVRQUFBQUdBQUFBQVFBQUFBQUFBQUFCZ0FBQUhOMFlYUjFjd0FBd1AzLy8vejkvLzhBQUFFRkVBQUFBQndBQUFBRUFBQUFBQUFBQUFvQUFBQndjbTkyWlc1aGJtTmxBQURzL2YvL0tQNy8vd0FBQVFVUUFBQUFKQUFBQUFRQUFBQUFBQUFBRVFBQUFHMWxZWE4xY21WdFpXNTBUV1YwYUc5a0FBQUFJUDcvLzF6Ky8vOEFBQUVOSEFBQUFDUUFBQUFFQUFBQUF3QUFBQXdCQUFCRUFBQUFGQUFBQUFRQUFBQjFibWwwQUFBQUFGVCsvLytRL3YvL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUlBQUFBWTI5dGNHOXpaV1FBQUFBQWdQNy8vN3orLy84QUFBRU5IQUFBQUNRQUFBQUVBQUFBQXdBQUFJQUFBQUJVQUFBQUZBQUFBQWNBQUFCeVpYRjFaWE4wQUxUKy8vL3cvdi8vQUFBQkFoQUFBQUFrQUFBQUJBQUFBQUFBQUFBSkFBQUFZbUZ6WlY5NVpXRnlBQUFBQ0FBTUFBZ0FCd0FJQUFBQUFBQUFBVUFBQUFBcy8vLy9BQUFCQlJBQUFBQVlBQUFBQkFBQUFBQUFBQUFHQUFBQWNISnBZMlZ6QUFBWS8vLy9WUC8vL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUNBQUFBR04xY25KbGJtTjVBQUFBQUVULy8vK0EvLy8vQUFBQkJSQUFBQUFVQUFBQUJBQUFBQUFBQUFBREFBQUFjbVZtQUdqLy8vK2svLy8vQUFBQkF4QUFBQUFjQUFBQUJBQUFBQUFBQUFBRkFBQUFkbUZzZFdVQUJnQUlBQVlBQmdBQUFBQUFBZ0RVLy8vL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUxBQUFBZEdsdFpWOXdaWEpwYjJRQXhQLy8veEFBRkFBSUFBWUFCd0FNQUFBQUVBQVFBQUFBQUFBQkJSQUFBQUFnQUFBQUJBQUFBQUFBQUFBSUFBQUFjM1JoZEY5MllYSUFBQUFBQkFBRUFBUUFBQUE9ABggcGFycXVldC1jcHAtYXJyb3cgdmVyc2lvbiAyNi4wLjEZvBwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAAAAjCQAAUEFSMQ=="
+  }
+}

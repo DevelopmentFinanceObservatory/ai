@@ -1056,6 +1056,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.SOURCE_GONE: frozenset(
         {
             "dataset_unknown",
+            "version_unknown",
             "dataset_not_carried_over",
             "version_expired",
             "version_replaced",

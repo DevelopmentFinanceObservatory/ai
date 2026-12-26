@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 from analysis_mcp.derive import run as derive_run
+from analysis_mcp.derive import sources as derive_sources
 from analysis_mcp.derive.answer import DerivedAnswer
 from analysis_mcp.derive.compile import SourceFrame
-from analysis_mcp.derive.lines import Lines
 from analysis_mcp.derive.sources import DerivedApis, Source
 from analysis_mcp.opspec.models import GrowthOpSpec
 from common.apis.client import LiveApisClient
@@ -20,6 +20,8 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.service.call_limit import CallDeadline
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.definition.values import Values
 from dfo_frame_grammar import Frame
 
 _RANKING = "spec_" + "a" * 32
@@ -70,7 +72,7 @@ async def test_positions_are_those_of_the_ranking_the_change_was_computed_from(
     apis = DerivedApis(
         client=LiveApisClient(base_url="https://apis.test"), max_rows=100, timeout_s=5.0
     )
-    lines = Lines(keys=frozenset({"recipient"}), positions=True)
+    lines = Lines(keys=frozenset({"recipient"}), values=Values.POSITIONS)
     apis.keep(
         Source(
             frame=SourceFrame(dataset_id=_RANKING, version_id=_READ, lines=lines),
@@ -100,7 +102,7 @@ async def test_positions_are_those_of_the_ranking_the_change_was_computed_from(
         )
 
     monkeypatch.setattr(derive_run, "_built", build)
-    monkeypatch.setattr(derive_run, "derived_rows", rows)
+    monkeypatch.setattr(derive_sources, "derived_rows", rows)
     read = FrameRef(spec_id=_RANKING, content_version=_READ)
 
     answer = await derive_run.run_derived(

@@ -1,0 +1,49 @@
+{
+  "created_at": "2026-12-26T07:03:58Z",
+  "drawn_on": {
+    "since": "2026-12-26T07:03:58.397654+00:00",
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "id": "comp_01MARJKN55GY0T8K91697BTJ61",
+  "kind": "line",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T07:03:58Z",
+      "revision": 1,
+      "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending",
+        "period": "2021"
+      },
+      "select": {
+        "observationAbout": [
+          "nuts/CH013",
+          "nuts/CH070",
+          "nuts/ES415",
+          "nuts/CH032",
+          "nuts/ES300",
+          "nuts/ES412",
+          "nuts/CH064",
+          "nuts/ES211"
+        ],
+        "stat_var": "dcid:LifeExpectancy_Person"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc",
+      "id": "spec_999860e798252a3368e08288150a61bc"
+    },
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "title": "Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)"
+}

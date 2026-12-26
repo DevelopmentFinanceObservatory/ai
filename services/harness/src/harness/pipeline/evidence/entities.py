@@ -312,7 +312,8 @@ def _binds_group(
     bound: tuple[str, ...], group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
 ) -> bool:
     """Whether the refs `bound` for one entity are `group`: its own ref, total or registry id,
-    or exactly the parties `source` binds on its role column, whole or less the first ref.
+    or exactly the parties `source` binds on its role column (`held_as`), whole or less
+    the first ref.
     A set read as its published total binds that total alone, so other parties on the
     column are those of a set beside it.
     """
@@ -320,8 +321,19 @@ def _binds_group(
         return True
     if group.total is not None:
         return False
-    parties = {one.ref for one in source.entities if one.role == group.role}
+    parties = {one.ref for one in held_as(group, source)}
     return bool(parties) and parties in (set(bound), set(bound[1:]))
+
+
+def held_as(
+    group: ResolvedGroup, source: SelectedSource | RetrievalEvidence
+) -> tuple[ResolvedEntity, ...]:
+    """The parties `source` binds on `group`'s role column, less the published totals of
+    the other sets it states there."""
+    others = {
+        one.total for one in source.groups if one.role == group.role and one.total != group.total
+    }
+    return tuple(one for one in parties_on(source, group.role) if one.ref not in others)
 
 
 def named_members(
@@ -332,14 +344,14 @@ def named_members(
     A name matching one of the source's named sets (`resolve_group`) names
     every entity the source resolves on that set's role column, which is the
     set's members or the one party that is its published total
-    (`ResolvedGroup.total`). Any other name names the one entity
-    `resolve_name` finds, by label or by the ref the graph resolved the
-    name to. Callers compare the result by `ref`, so a member is named
+    (`ResolvedGroup.total`), but no other set's total (`held_as`). Any
+    other name names the one entity `resolve_name` finds, by label or by
+    the ref the graph resolved the name to. Callers compare the result by `ref`, so a member is named
     whatever label it carries.
     """
     group = resolve_group(entity, source)
     if group is not None:
-        return tuple(one for one in source.entities if one.role == group.role)
+        return held_as(group, source)
     resolved = resolve_name(entity, source)
     return () if resolved is None else (resolved,)
 
@@ -350,68 +362,28 @@ def own_parties(
     """The parties of `source` that `entity` alone names, for a reader that tells them from
     every other party on their column.
 
-    A set read as its published total is that total, which `source.entities` leaves out or
-    states as the set's own node, unless the source states each of the set's members as
-    well. A set read as its members is the parties the source states as its members
-    (`ResolvedGroup.members`), whoever else is on the column. Any other name is what
-    `named_members` gives, which reads a set as every party on its column.
+    A set read as its published total is that one party, at the total's node or, on a copy
+    of a dataset (`harness.plan.search.groups.with_sets_of`), the set's own. A set read as
+    its members is the parties the source states as its members (`ResolvedGroup.members`),
+    whoever else is on the column. Any other name is what `named_members` gives, which
+    reads a set as the parties on its column.
     """
     group = resolve_group(entity, source)
     if group is None:
         return named_members(entity, source)
-    held = tuple(one for one in source.entities if one.role == group.role)
-    if group.total is None or _states_each_member(group, held):
-        return tuple(one for one in held if one.ref in group.members)
-    node = next((one for one in held if one.ref in _set_keys(group)), None)
-    label = group.label if node is None else node.label
-    return (ResolvedEntity(role=group.role, ref=group.total, label=label),)
-
-
-def compared_parties(
-    entity: Entity, source: SelectedSource | RetrievalEvidence
-) -> tuple[ResolvedEntity, ...]:
-    """The parties `entity` alone names (`own_parties`), for a reader that compares them by
-    ref with what another name or another source holds (`parties_on`). A set the source
-    states by its own node is that node, as a source naming the set as a plain party has
-    it."""
-    group = resolve_group(entity, source)
-    if group is not None and group.total is not None:
-        keys = _set_keys(group)
-        if node := tuple(
-            one for one in source.entities if one.role == group.role and one.ref in keys
-        ):
-            return node
-    return own_parties(entity, source)
-
-
-def _set_keys(group: ResolvedGroup) -> set[str]:
-    """The refs that are `group` itself: its node, its published total and its registry id."""
-    return {key for key in (group.ref, group.total, group.group_id) if key is not None}
-
-
-def _states_each_member(group: ResolvedGroup, held: Sequence[ResolvedEntity]) -> bool:
-    """Whether `held` states every member Search lists for `group`, and it lists some. One
-    member of several is a party named beside the set ("Africa and Kenya")."""
-    return bool(group.members) and set(group.members) <= {one.ref for one in held}
+    held = parties_on(source, group.role)
+    if group.total is not None:
+        keys = {group.ref, group.total, group.group_id}
+        if total := tuple(one for one in held if one.ref in keys):
+            return total
+    return tuple(one for one in held if one.ref in group.members)
 
 
 def parties_on(
     source: SelectedSource | RetrievalEvidence, column: str
 ) -> tuple[ResolvedEntity, ...]:
-    """The parties a read of `source` holds a series for on the role column `column`: its
-    entities there, and beside them each set read as its published total that no entity
-    there states, by its node or its members. Empty for a column binding no entity."""
-    held = tuple(one for one in source.entities if one.role == column)
-    refs = {one.ref for one in held}
-    totals = tuple(
-        ResolvedEntity(role=column, ref=group.total, label=group.label)
-        for group in source.groups
-        if group.role == column
-        and group.total is not None
-        and not refs & _set_keys(group)
-        and not _states_each_member(group, held)
-    )
-    return (*held, *totals) if held else ()
+    """The parties `source` binds on the role column `column`."""
+    return tuple(one for one in source.entities if one.role == column)
 
 
 def named_by_column(
@@ -429,9 +401,6 @@ def named_by_column(
     for entity in requirement.entities:
         for member in own_parties(entity, source):
             named.setdefault(member.role, set()).add(member.ref)
-        if (group := resolve_group(entity, source)) is not None and group.role in named:
-            # The set's own node is no other party.
-            named[group.role] |= _set_keys(group)
     return {column: frozenset(refs) for column, refs in named.items()}
 
 
@@ -755,8 +724,8 @@ def _group_present(
     the approved source resolved as the set's own (`own_parties`), so a party
     beside the set is no proof of it, or the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
     definition binds the total, such as `DACCountriesTotal` for "DAC
-    countries", while its source may resolve the set's node on the column,
-    or no entity there at all.
+    countries", while an approved source recorded in a stored conversation may
+    state the set's node on the column, or no entity there at all.
     """
     if evidence.origin == "discovery":
         return True

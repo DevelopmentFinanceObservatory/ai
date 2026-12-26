@@ -169,12 +169,14 @@ async def test_the_facts_a_reader_is_told_are_typed(
     # The pinned contract states no `frame` file.
     files = {name: each for name, each in facts["files"].items() if name != "frame"}
     location = held.exchanges[1]["reply"]["headers"]["location"]
+    lacking = {"input": "aid", "label": "country/GRC, country/GHA"}
+    periods = facts["resolved_periods"] | {"left_out": [lacking]}
     apis.answer_next(
         "POST",
         _VERSIONS,
         httpx2.Response(
             201,
-            json={**facts, "files": files, "warnings": [warning]},
+            json={**facts, "files": files, "warnings": [warning], "resolved_periods": periods},
             headers={"location": location},
         ),
     )
@@ -187,7 +189,7 @@ async def test_the_facts_a_reader_is_told_are_typed(
     assert [each.code for each in version.warnings] == ["members_left_out"]
     assert version.resolved_periods is not None
     assert (version.resolved_periods.period, version.resolved_periods.rule) == ("2022", "half1")
-    assert {name for name, _ in version.resolved_periods.left_out} == {"aid"}
+    assert version.resolved_periods.left_out == (("aid", "country/GRC, country/GHA"),)
 
 
 @pytest.mark.parametrize("fault", ["another_dataset", "no_inputs"])

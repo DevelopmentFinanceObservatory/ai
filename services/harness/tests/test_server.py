@@ -243,7 +243,12 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
             self.reads += 1
             page = {
                 "items": [
-                    {"kind": "entity", "id": "country/USA", "label": "United States", "edit": _USA}
+                    {
+                        "kind": "entity",
+                        "id": "country/USA",
+                        "label": "United States",
+                        "edits": [{"label": "United States", "change": "set", "edit": _USA}],
+                    }
                 ]
             }
             path = f"/v2/datasets/{dataset_id}/options"

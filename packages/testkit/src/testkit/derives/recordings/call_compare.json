@@ -119,9 +119,10 @@
         }
       },
       "reply": {
-        "status": 200,
+        "status": 201,
         "headers": {
-          "content-type": "application/json"
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_e88d725c598734601d93abe414418718"
         },
         "body": {
           "id": "spec_e88d725c598734601d93abe414418718",
@@ -181,6 +182,19 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "provider",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "figures",
+            "depth": 1
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_e88d725c598734601d93abe414418718/versions"
@@ -205,11 +219,16 @@
             "id": "spec_e88d725c598734601d93abe414418718",
             "href": "/v2/datasets/spec_e88d725c598734601d93abe414418718"
           },
-          "built_at": "2026-12-24T11:28:06Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:03:54Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 948203.0,
                 "period": "2018"
@@ -231,7 +250,7 @@
               "change_value": 5408595.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 5088383.0,
                 "period": "2018"
@@ -253,7 +272,7 @@
               "change_value": -8197160.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 13182557.0,
                 "period": "2018"
@@ -275,7 +294,7 @@
               "change_value": -2504177.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -33252051.0,
                 "period": "2018"
@@ -296,7 +315,7 @@
               "change_value": 3799681.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -4901250.0,
                 "period": "2018"
@@ -317,7 +336,7 @@
               "change_value": 3990388.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -65135.0,
                 "period": "2018"
@@ -338,7 +357,7 @@
               "change_value": -307738.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 11819833.0,
                 "period": "2018"
@@ -360,7 +379,7 @@
               "change_value": -38216586.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -2097274.0,
                 "period": "2018"
@@ -381,7 +400,7 @@
               "change_value": 52292723.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -64457.0,
                 "period": "2018"
@@ -402,7 +421,7 @@
               "change_value": 2321404.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 23604.0,
                 "period": "2018"
@@ -424,7 +443,7 @@
               "change_value": 965985.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 15506003.0,
                 "period": "2018"
@@ -446,7 +465,7 @@
               "change_value": -9407071.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 24080708.0,
                 "period": "2018"
@@ -468,7 +487,7 @@
               "change_value": 25816224.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 104632233.0,
                 "period": "2018"
@@ -490,7 +509,7 @@
               "change_value": -68232494.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -7775.0,
                 "period": "2018"
@@ -511,7 +530,7 @@
               "change_value": 2739846.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 1036809.0,
                 "period": "2018"
@@ -533,7 +552,7 @@
               "change_value": -222780.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 7669340.0,
                 "period": "2018"
@@ -555,7 +574,7 @@
               "change_value": 4104593.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 112227.0,
                 "period": "2020"
@@ -575,7 +594,7 @@
               }
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 13493099.0,
                 "period": "2018"
@@ -597,7 +616,7 @@
               "change_value": 5994214.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 67863606.0,
                 "period": "2018"
@@ -619,7 +638,7 @@
               "change_value": 55882593.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 4026754.0,
                 "period": "2018"
@@ -641,7 +660,7 @@
               "change_value": -4763758.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -3135.0,
                 "period": "2020"
@@ -662,7 +681,7 @@
               "change_value": -17561.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 180371.0,
                 "period": "2018"
@@ -684,7 +703,7 @@
               "change_value": 197042.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 2971.0,
                 "period": "2022"
@@ -704,7 +723,7 @@
               }
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -2816383.0,
                 "period": "2018"
@@ -725,7 +744,7 @@
               "change_value": 9382247.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 10482910.0,
                 "period": "2018"
@@ -747,7 +766,7 @@
               "change_value": -8132092.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 894411.0,
                 "period": "2018"
@@ -769,7 +788,7 @@
               "change_value": -199064.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 7895306.0,
                 "period": "2018"
@@ -791,7 +810,7 @@
               "change_value": -6496119.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": -53816.0,
                 "period": "2021"
@@ -812,7 +831,7 @@
               "change_value": -91331.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 2316470.0,
                 "period": "2021"
@@ -832,7 +851,7 @@
               }
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 23453.0,
                 "period": "2020"
@@ -854,7 +873,7 @@
               "change_value": 517003.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 53743335.0,
                 "period": "2018"
@@ -876,7 +895,7 @@
               "change_value": -10161644.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 611251690.0,
                 "period": "2018"
@@ -1150,15 +1169,91 @@
               "financingProvider": "Estonia"
             }
           ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
           "coverage": {
             "to": 2022,
             "from": 2018,
             "rows": 137,
             "series": 32
           },
+          "sentence": "Calculated the difference between two series of net disbursements for official development assistance for each period both report.",
+          "warnings": [
+            {
+              "code": "members_left_out",
+              "detail": "13 figures of the side subtracted from for Greece, Iceland, Latvia, Portugal, and Slovakia are left out, because the side subtracted has no figure for the same years.",
+              "params": {
+                "kind": "some_periods_unmatched",
+                "rows": 13,
+                "step": "step4",
+                "count": 5,
+                "input": "step1",
+                "members": [
+                  {
+                    "id": "country/GRC",
+                    "label": "Greece"
+                  },
+                  {
+                    "id": "country/ISL",
+                    "label": "Iceland"
+                  },
+                  {
+                    "id": "country/LVA",
+                    "label": "Latvia"
+                  },
+                  {
+                    "id": "country/PRT",
+                    "label": "Portugal"
+                  },
+                  {
+                    "id": "country/SVK",
+                    "label": "Slovakia"
+                  }
+                ]
+              },
+              "severity": "warn"
+            },
+            {
+              "code": "members_left_out",
+              "detail": "3 figures of the side subtracted for Lithuania and Latvia are left out, because the side subtracted from has no figure for the same years.",
+              "params": {
+                "kind": "some_periods_unmatched",
+                "rows": 3,
+                "step": "step4",
+                "count": 2,
+                "input": "step3",
+                "members": [
+                  {
+                    "id": "country/LTU",
+                    "label": "Lithuania"
+                  },
+                  {
+                    "id": "country/LVA",
+                    "label": "Latvia"
+                  }
+                ]
+              },
+              "severity": "warn"
+            }
+          ],
+          "dimensions": [
+            {
+              "axis": "origin",
+              "name": "financingProvider",
+              "noun": {
+                "plural": "providers",
+                "singular": "provider"
+              }
+            }
+          ],
           "rows_sha256": "2e9e60d1c7f8c0ec963a4b246c1bf4f70495064f2034e924d5e110370719923d",
-          "facts_format": 1,
           "series_total": 32,
+          "party_totals_left_out": [],
           "inputs": {
             "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
           },
@@ -1170,8 +1265,8 @@
             },
             "csv": {
               "href": "/v2/datasets/spec_e88d725c598734601d93abe414418718/versions/cv_3424464f61b327753671f0bfc37362dd/data?format=csv",
-              "bytes": 25292,
-              "sha256": "689e80fa374f472bf7c3f2986a858a6fd2ba97f84e934556b0c497a078307be2",
+              "bytes": 35567,
+              "sha256": "de3988e3a1b3f1c689a3c42a7e78938fa3c7858b6015524750413e2e999f37f1",
               "state": "stored"
             },
             "frame": {
@@ -1182,18 +1277,17 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_e88d725c598734601d93abe414418718/versions/cv_3424464f61b327753671f0bfc37362dd/data?format=parquet",
-              "bytes": 7915,
-              "sha256": "703c46d040174ffd1ba82c979d58725b32e5d9e8d708392912e7f35b3e16392f",
+              "bytes": 8315,
+              "sha256": "032a35f27959d3dbaa4694d4feb9a1ea6345970a49b24b02ddc564f3dcfb0d5d",
               "state": "stored"
             },
             "xlsx": {
               "href": "/v2/datasets/spec_e88d725c598734601d93abe414418718/versions/cv_3424464f61b327753671f0bfc37362dd/data?format=xlsx",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T11:03:05Z",
+          "expires_at": "2027-01-25T04:38:53Z",
           "cite_as": "https://data.example/v/cv_3424464f61b327753671f0bfc37362dd"
         }
       }
@@ -1205,7 +1299,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_3424464f61b327753671f0bfc37362dd.frame"
         },
         "body": null

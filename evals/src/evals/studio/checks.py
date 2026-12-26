@@ -337,9 +337,9 @@ def _drawn_ends(frame: dict[str, Any]) -> set[float]:
     }
 
 
-# The suffix `make_charts` writes on the title of a card cut to its largest
-# members: how many it draws, of how many with a value.
-_CUT_TITLE = re.compile(r"\((\d+) largest of (\d+) in ")
+# The suffix `make_charts` writes on the title of a cut card
+# (`harness.cards.charts.cuts.Cut.words`): how many it draws, of how many with a value.
+_CUT_TITLE = re.compile(r"\((\d+) [a-z, ]+ of (\d+) in ")
 
 
 def _card_counts(frame: dict[str, Any]) -> set[float]:

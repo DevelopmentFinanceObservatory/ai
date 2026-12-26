@@ -156,9 +156,10 @@ def _hand_back_text(summary: StepSummary) -> str:
     """`summary` as the orchestrator reads it, cut to `_HAND_BACK_CAP` characters, or
     `_WHOLE_RANKING_CHARS` for a ranking that ran with a limit. Studio's verb calls ask
     each digest for its lists as counts (`harness.agents.host.surface.digest_lists_meta`),
-    so an analysis digest arrives with its headings and totals, and a limited ranking
-    keeps its rank lines within that bound. A `get_data` digest arrives with its series
-    lines whole and declares where they sit (`StepSummary.list_lines`).
+    so a version 1 analysis digest arrives with its headings and totals, and a limited ranking
+    keeps its rank lines within that bound. The digest of a `/v2` calculation or of `get_data`
+    arrives with the lines of its figures and declares where they sit
+    (`StepSummary.list_lines`), so the reply can state a figure that no card was drawn of.
 
     A digest past its bound that declares its list lines drops whole runs of them, the
     last run first, until the text fits, and says in place of each stretch of dropped

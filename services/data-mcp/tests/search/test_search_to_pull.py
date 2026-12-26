@@ -69,7 +69,6 @@ def _facts() -> dict[str, Any]:
         "retention": "temporary",
         "expires_at": "2027-01-15T11:00:41Z",
         "built_at": "2026-12-14T10:00:00Z",
-        "facts_format": 1,
         "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),

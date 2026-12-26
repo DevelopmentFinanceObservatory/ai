@@ -1,0 +1,348 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+      "in1": "spec_0dd96154409f7b37474d049a1262f8f2"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "period",
+          "comparison": "=",
+          "value": "latest"
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "in1",
+        "where": {
+          "column": "period",
+          "comparison": "=",
+          "value": "latest"
+        }
+      },
+      {
+        "as": "step2",
+        "op": "share",
+        "input": "step0",
+        "of": "step1",
+        "operation": "share",
+        "by": "recipient",
+        "match": "keyed"
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+    "in1": "cv_4f0d0c08940ba6561b628a0f21da097f"
+  },
+  "dataset_id": "spec_e14df4594d66ccde1270f10e9eac725a",
+  "version_id": "cv_3a781cc32c7ce3fc4526aba7ac8dbd65",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+            "in1": "spec_0dd96154409f7b37474d049a1262f8f2"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "period",
+                "comparison": "=",
+                "value": "latest"
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "in1",
+              "where": {
+                "column": "period",
+                "comparison": "=",
+                "value": "latest"
+              }
+            },
+            {
+              "as": "step2",
+              "op": "share",
+              "input": "step0",
+              "of": "step1",
+              "operation": "share",
+              "by": "recipient",
+              "match": "keyed"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a"
+        },
+        "body": {
+          "id": "spec_e14df4594d66ccde1270f10e9eac725a",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
+              "in1": "spec_0dd96154409f7b37474d049a1262f8f2"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": "=",
+                  "value": "latest"
+                }
+              },
+              {
+                "as": "step1",
+                "input": "in1",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": "=",
+                  "value": "latest"
+                }
+              },
+              {
+                "as": "step2",
+                "by": "recipient",
+                "input": "step0",
+                "match": "keyed",
+                "of": "step1",
+                "op": "share",
+                "operation": "share"
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [
+              {
+                "name": "recipient",
+                "state": "key",
+                "one_member": true
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": true,
+            "values": "shares",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_3a781cc32c7ce3fc4526aba7ac8dbd65",
+          "dataset": {
+            "id": "spec_e14df4594d66ccde1270f10e9eac725a",
+            "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a"
+          },
+          "built_at": "2026-12-26T05:05:43Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "Percent",
+            "label": "Percent"
+          },
+          "series": [
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 8.174136623813721,
+                "period": "2022"
+              },
+              "label": "Ghana",
+              "latest": {
+                "value": 8.174136623813721,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 8.174136623813721,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 8.174136623813721,
+                "period": "2022"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": 8.174136623813721,
+              "period": "2022",
+              "part_value": 486658155.0,
+              "whole_value": 5953633727.9,
+              "financingRecipient": "Ghana"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            },
+            {
+              "url": "https://datacatalog.worldbank.org/search/dataset/0038015/international-debt-statistics",
+              "source": "World Bank International Debt Statistics (IDS)",
+              "licence": "Creative Commons Attribution License"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2022,
+            "rows": 1,
+            "series": 1
+          },
+          "sentence": "Took net disbursements for official development assistance as a share of external debt service of Ghana for each period both report.",
+          "warnings": [
+            {
+              "code": "amounts_overlap",
+              "detail": "A figure here gives \"net disbursements (bilateral flows), official development assistance\" as a share of \"Debt service on external debt\". It could not be checked whether \"Debt service on external debt\" includes all of \"net disbursements (bilateral flows), official development assistance\", so the figure may not be a true share.",
+              "params": {
+                "check": "share",
+                "inputs": [
+                  "in0",
+                  "in1"
+                ],
+                "period": "2022",
+                "amounts": [
+                  "\"net disbursements (bilateral flows), official development assistance\"",
+                  "\"Debt service on external debt\""
+                ],
+                "members": [
+                  {
+                    "id": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                    "label": "Official development assistance (net disbursements)"
+                  },
+                  {
+                    "id": "Amount_FinancialFlow_ServicingPayment_Nominal",
+                    "label": "Debt service on external debt"
+                  }
+                ]
+              },
+              "severity": "warn"
+            },
+            {
+              "code": "members_left_out",
+              "detail": "Kenya is left out, because the denominator has no figure for it.",
+              "params": {
+                "kind": "unmatched",
+                "step": "step2",
+                "count": 1,
+                "input": "step0",
+                "members": [
+                  {
+                    "id": "country/KEN",
+                    "label": "Kenya"
+                  }
+                ]
+              },
+              "severity": "warn"
+            }
+          ],
+          "dimensions": [
+            {
+              "axis": "destination",
+              "name": "financingRecipient"
+            }
+          ],
+          "rows_sha256": "a7a777902b1da0a4ef0380200ee03d8171d892259bd6ecacdffda9c4b9cc6ce6",
+          "amounts_unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series_total": 1,
+          "party_totals_left_out": [],
+          "resolved_periods": {
+            "period": "2022",
+            "rule": "half1",
+            "left_out": []
+          },
+          "inputs": {
+            "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
+            "in1": "cv_4f0d0c08940ba6561b628a0f21da097f"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=bundle",
+              "state": "pending"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=csv",
+              "bytes": 648,
+              "sha256": "1e4937e3066d6c249040bb3fc37a5ace5414781b938f1339b1619db2616e06f9",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=frame",
+              "bytes": 3504,
+              "sha256": "7f254c1aca59aff12af56ed81fe5b3710695796d50dabafaa9e2f9542164e752",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=parquet",
+              "bytes": 6595,
+              "sha256": "48c10c94ec21100f6ac6aa299b38f8306699971bac69ab2f1dc0a76b65a9f33d",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:40:42Z",
+          "cite_as": "https://data.example/v/cv_3a781cc32c7ce3fc4526aba7ac8dbd65"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_e14df4594d66ccde1270f10e9eac725a/versions/cv_3a781cc32c7ce3fc4526aba7ac8dbd65/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_3a781cc32c7ce3fc4526aba7ac8dbd65.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_3a781cc32c7ce3fc4526aba7ac8dbd65.frame": "UEFSMRUEFVoVbEwVAhUAEgAAKLUv/SAtaQEAKQAAAGRjaWQ6b3BzX2U2MzUzYWE5MmRjYzQ4NDU3Yzk0ZjBmZTU1ZDU5OThkFQAVEhUkLBUCFRAVBhUGHDYAKClkY2lkOm9wc19lNjM1M2FhOTJkY2M0ODQ1N2M5NGYwZmU1NWQ1OTk4ZBgpZGNpZDpvcHNfZTYzNTNhYTkyZGNjNDg0NTdjOTRmMGZlNTVkNTk5OGQREQAAACi1L/0gCUkAAAIAAAACAQECABUEFR4VMEwVAhUAEgAAKLUv/SAPeQAACwAAAGNvdW50cnkvR0hBFQAVEhUkLBUCFRAVBhUGHDYAKAtjb3VudHJ5L0dIQRgLY291bnRyeS9HSEEREQAAACi1L/0gCUkAAAIAAAACAQECABUEFRAVIkwVAhUAEgAAKLUv/SAIQQAABAAAADIwMjIVABUSFSQsFQIVEBUGFQYcNgAoBDIwMjIYBDIwMjIREQAAACi1L/0gCUkAAAIAAAACAQECABUEFRAVIkwVAhUAEgAAKLUv/SAIQQAAr6GAbyhZIEAVABUSFSQsFQIVEBUGFQYcGAivoYBvKFkgQBgIr6GAbyhZIEAWACgIr6GAbyhZIEAYCK+hgG8oWSBAEREAAAAotS/9IAlJAAACAAAAAgEBAgAVBBUWFShMFQIVABIAACi1L/0gC1kAAAcAAABQZXJjZW50FQAVEhUkLBUCFRAVBhUGHDYAKAdQZXJjZW50GAdQZXJjZW50EREAAAAotS/9IAlJAAACAAAAAgIBAgAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAQAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAAAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhw2AgAAACi1L/0gBzkAAAIAAAACAAAVBBUAFRJMFQAVABIAACi1L/0gAAEAABUAFQ4VICwVAhUQFQYVBhwAAAAotS/9IAc5AAACAAAAAgAAFQQZ/A81ABgGc2NoZW1hFRAAFQwlAhgIc3RhdF92YXIlAEwcAAAAFQwlAhgSZmluYW5jaW5nUmVjaXBpZW50JQBMHAAAABUMJQIYC3RpbWVfcGVyaW9kJQBMHAAAABUKJQIYBXZhbHVlADUCGAR1bml0FQYAFQwlAhgDcmVmJQBMHAAAADUCGAdyZXF1ZXN0FQYAFQwlAhgIY3VycmVuY3klAEwcAAAAFQwlAhgGcHJpY2VzJQBMHAAAABUEJQIYCWJhc2VfeWVhcgAVDCUCGAhjb21wb3NlZCUATBwAAAAVDCUCGBFtZWFzdXJlbWVudE1ldGhvZCUATBwAAAAVDCUCGApwcm92ZW5hbmNlJQBMHAAAABUCJQIYBnN0YXR1c2y8AAAAFgIZHBnMJgAcFQwZNQAGEBkYCHN0YXRfdmFyFQwWAhbiAhaGAyaQASYIHDYAKClkY2lkOm9wc19lNjM1M2FhOTJkY2M0ODQ1N2M5NGYwZmU1NWQ1OTk4ZBgpZGNpZDpvcHNfZTYzNTNhYTkyZGNjNDg0NTdjOTRmMGZlNTVkNTk5OGQREQAZLBUEFQAVAgAVABUQFQIAPBZSGQYZJgACAAAAJgAcFQwZNQAGEBkYEmZpbmFuY2luZ1JlY2lwaWVudBUMFgIWrgEW0gEm2gMmjgMcNgAoC2NvdW50cnkvR0hBGAtjb3VudHJ5L0dIQRERABksFQQVABUCABUAFRAVAgA8FhYZBhkmAAIAAAAmABwVDBk1AAYQGRgLdGltZV9wZXJpb2QVDBYCFoQBFqgBJp4FJuAEHDYAKAQyMDIyGAQyMDIyEREAGSwVBBUAFQIAFQAVEBUCADwWCBkGGSYAAgAAACYAHBUKGTUABhAZGAV2YWx1ZRUMFgIWvAEW4AEmxgYmiAYcGAivoYBvKFkgQBgIr6GAbyhZIEAWACgIr6GAbyhZIEAYCK+hgG8oWSBAEREAGSwVBBUAFQIAFQAVEBUCADwpBhkmAAIAAAAmABwVDBk1AAYQGSgEdW5pdANyZWYVDBYCFpYBFroBJqwIJugHHDYAKAdQZXJjZW50GAdQZXJjZW50EREAGSwVBBUAFQIAFQAVEBUCADwWDhkGGTYAAAIAAAAmABwVDBk1AAYQGTgEdW5pdAdyZXF1ZXN0CGN1cnJlbmN5FQwWAhZUFngm0AkmogkcNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGUYAAgAAAAAAJgAcFQwZNQAGEBk4BHVuaXQHcmVxdWVzdAZwcmljZXMVDBYCFlQWeCbICiaaChw2AgAZLBUEFQAVAgAVABUQFQIAPBYAGQYZRgACAAAAAAAmABwVBBk1AAYQGTgEdW5pdAdyZXF1ZXN0CWJhc2VfeWVhchUMFgIWVBZ4JsALJpILHDYCABksFQQVABUCABUAFRAVAgA8KQYZRgACAAAAAAAmABwVDBk1AAYQGSgEdW5pdAhjb21wb3NlZBUMFgIWVBZ4JrgMJooMHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhk2AAIAAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQwWAhZUFngmsA0mgg0cNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYCAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQwWAhZUFngmqA4m+g0cNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYCAAAAACYAHBUCGTUABhAZGAZzdGF0dXMVDBYCFlAWdCagDybyDiksFQQVABUCABUAFRAVAgA8KQYZJgIAAAAAFq4MFgImCBbeDwAZHBgMQVJST1c6c2NoZW1hGPgHLy8vLy8vQUNBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWdBQUFDUUFnQUFTQUlBQUJnQ0FBRGtBUUFBbUFBQUFHQUFBQUF3QUFBQUJBQUFBS0Q5Ly84QUFBRUJFQUFBQUJnQUFBQUVBQUFBQUFBQUFBWUFBQUJ6ZEdGMGRYTUFBSXo5Ly8vSS9mLy9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFLQUFBQWNISnZkbVZ1WVc1alpRQUF1UDMvLy9UOS8vOEFBQUVGRUFBQUFDUUFBQUFFQUFBQUFBQUFBQkVBQUFCdFpXRnpkWEpsYldWdWRFMWxkR2h2WkFBQUFPejkvLzhvL3YvL0FBQUJEUndBQUFBa0FBQUFCQUFBQUFNQUFBQU1BUUFBUkFBQUFCUUFBQUFFQUFBQWRXNXBkQUFBQUFBZy92Ly9YUDcvL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUNBQUFBR052YlhCdmMyVmtBQUFBQUV6Ky8vK0kvdi8vQUFBQkRSd0FBQUFrQUFBQUJBQUFBQU1BQUFDQUFBQUFWQUFBQUJRQUFBQUhBQUFBY21WeGRXVnpkQUNBL3YvL3ZQNy8vd0FBQVFJUUFBQUFKQUFBQUFRQUFBQUFBQUFBQ1FBQUFHSmhjMlZmZVdWaGNnQUFBQWdBREFBSUFBY0FDQUFBQUFBQUFBRkFBQUFBK1A3Ly93QUFBUVVRQUFBQUdBQUFBQVFBQUFBQUFBQUFCZ0FBQUhCeWFXTmxjd0FBNVA3Ly95RC8vLzhBQUFFRkVBQUFBQndBQUFBRUFBQUFBQUFBQUFnQUFBQmpkWEp5Wlc1amVRQUFBQUFRLy8vL1RQLy8vd0FBQVFVUUFBQUFGQUFBQUFRQUFBQUFBQUFBQXdBQUFISmxaZ0EwLy8vL2NQLy8vd0FBQVFNUUFBQUFIQUFBQUFRQUFBQUFBQUFBQlFBQUFIWmhiSFZsQUFZQUNBQUdBQVlBQUFBQUFBSUFvUC8vL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUN3QUFBSFJwYldWZmNHVnlhVzlrQUpELy8vL00vLy8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBU0FBQUFabWx1WVc1amFXNW5VbVZqYVhCcFpXNTBBQURFLy8vL0VBQVVBQWdBQmdBSEFBd0FBQUFRQUJBQUFBQUFBQUVGRUFBQUFDQUFBQUFFQUFBQUFBQUFBQWdBQUFCemRHRjBYM1poY2dBQUFBQUVBQVFBQkFBQUFBPT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI2LjAuMRnMHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAALUJAABQQVIx"
+  }
+}

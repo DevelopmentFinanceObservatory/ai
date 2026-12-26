@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Group of Seven's net disbursements to all recipients (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2A.",
+      "spec_id": "spec_f13f860047ee8e42a223ee2abd3c685f",
+      "status": "definite"
+    },
+    "text": "spec_f13f860047ee8e42a223ee2abd3c685f: Group of Seven's net disbursements to all recipients (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2A."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_638bbcb49566db19fc52d78c392ec0da\"}"
+}

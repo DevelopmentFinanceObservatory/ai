@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,8 @@ from analysis_mcp.derive.compile import (
     API_GAPS,
     MAX_DEPTH,
     MAX_INPUTS,
+    MAX_KEYS,
+    MAX_NODES,
     MAX_STEPS,
     Definition,
     Derive,
@@ -29,14 +31,18 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import Lines, base_lines, column_word, derived_lines
+from analysis_mcp.derive.lines import RowFacts, dataset_rows
 from analysis_mcp.derive.sources import definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
-from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
+from dfo_analysis_engine.definition.as_input import read_as_input
+from dfo_analysis_engine.definition.lines import Lines, column_word, step_lines
+from dfo_analysis_engine.definition.values import Values
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from dfo_spec_kit.identity import canonicalize
 from pydantic import TypeAdapter
+from testkit.v2_contract import as_input, contract
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CALLS: list[dict[str, Any]] = json.loads((_FIXTURES / "verb_call_arguments.json").read_text())
@@ -56,7 +62,15 @@ type Call = tuple[str, dict[str, Any]]
 
 def _lines(*keys: str, **fields: Any) -> Lines:
     named = {k: frozenset(v) if isinstance(v, set) else v for k, v in fields.items()}
-    return Lines(keys=frozenset(keys), base=True, **named)
+    return Lines(keys=frozenset(keys), **named)
+
+
+def _after(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> Lines:
+    """The lines of the last of `steps` over `inputs`."""
+    lines = dict(inputs)
+    for step in steps:
+        lines[step["as"]] = step_lines(step, lines)
+    return lines[steps[-1]["as"]]
 
 
 def _dataset(digit: str) -> dict[str, str]:
@@ -72,16 +86,26 @@ def _result(index: int) -> dict[str, str]:
 # sector to one recipient.
 _AID, _DEBT, _PEOPLE, _SECTOR = (_dataset(digit) for digit in "adef")
 _FRAMES = {
-    "a": _lines("provider", "recipient", unit="CurrencyUSD"),
-    "d": _lines(columns={"recipient"}, unit="CurrencyUSD"),
+    "a": _lines("provider", "recipient"),
+    "d": _lines(columns={"recipient"}),
     "e": _lines("place"),
-    "f": _lines("crsPurpose", columns={"recipient"}, unbound={"provider"}),
+    "f": _lines("crsPurpose", columns={"recipient"}),
+}
+_ROWS = {
+    "a": RowFacts(unit="CurrencyUSD"),
+    "d": RowFacts(unit="CurrencyUSD"),
+    "f": RowFacts(unbound=frozenset({"provider"})),
 }
 
 
 def _frames(**changes: SourceFrame) -> dict[tuple[str, str], SourceFrame]:
     frames = {
-        digit: SourceFrame(dataset_id="spec_" + digit * 32, version_id="cv_0", lines=lines)
+        digit: SourceFrame(
+            dataset_id="spec_" + digit * 32,
+            version_id="cv_0",
+            lines=lines,
+            rows=_ROWS.get(digit, RowFacts()),
+        )
         for digit, lines in _FRAMES.items()
     }
     return {
@@ -91,7 +115,12 @@ def _frames(**changes: SourceFrame) -> dict[tuple[str, str], SourceFrame]:
 
 
 def _frame(digit: str, lines: Lines | None = None, **fields: Any) -> SourceFrame:
-    fields = {"dataset_id": "spec_" + digit * 32, "version_id": "cv_0", **fields}
+    fields = {
+        "dataset_id": "spec_" + digit * 32,
+        "version_id": "cv_0",
+        "rows": _ROWS.get(digit, RowFacts()),
+        **fields,
+    }
     return SourceFrame(lines=lines or _FRAMES[digit], **fields)
 
 
@@ -647,6 +676,35 @@ def test_a_rank_of_one_year_of_rates_reads_each_line_s_own_value() -> None:
     assert derive.steps[1] == _rank("step1", "step0", "all", "all", operation="mean")
 
 
+_PER_PERSON = ComposedUnit(
+    numerator=UnitRequest("USD", "current"), denominator=StatVarPart("dcid:Count_Person")
+)
+
+
+@pytest.mark.parametrize(
+    ("values", "unit"),
+    [(Values.POSITIONS, None), (Values.RATES, None), (None, _PER_PERSON)],
+    ids=["positions", "rates", "a-ratio-by-its-unit-alone"],
+)
+def test_values_with_no_sum_are_reduced_to_the_pairs_by_a_mean(
+    values: Values | None, unit: ComposedUnit | None
+) -> None:
+    """No build adds them up, and each group has one."""
+    frame = _frame("a", replace(_FRAMES["a"], values=values), rows=RowFacts(unit=unit))
+    sides = {
+        "left_entity": {"origin": "country/DEU"},
+        "right_entity": {"origin": "country/FRA"},
+    }
+
+    derive = _compiled(
+        ("compare", {"frame_ref": _AID, **sides, "on": ["destination"]}), frames=_frames(a=frame)
+    )
+
+    assert isinstance(derive, Derive), derive
+    added = [step["operation"] for step in derive.steps if step["op"] == "aggregate"]
+    assert added == ["mean", "mean"]
+
+
 def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
     derive = _compiled(
         (
@@ -658,7 +716,7 @@ def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
                 "on": ["stat_var_crsPurpose"],
             },
         ),
-        frames=_frames(f=_frame("f", _lines("crsPurpose", "recipient", slots={"crsPurpose"}))),
+        frames=_frames(f=_frame("f", _lines("crsPurpose", "recipient"), rows=RowFacts())),
     )
 
     assert isinstance(derive, Derive), derive
@@ -815,6 +873,10 @@ _RATE: Call = (
     "quotient_of",
     {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
 )
+_PART: Call = (
+    "share_of",
+    {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["origin"]},
+)
 _POSITIONS = _ranked(per_period=True)
 _MOVED: Call = (
     "growth",
@@ -941,6 +1003,46 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
         ),
         (
             [
+                _RATE,
+                (
+                    "sum_of",
+                    {
+                        "frame_ref": _result(0),
+                        "right_frame_ref": _result(0),
+                        "on": ["origin"],
+                    },
+                ),
+            ],
+            Reason.RATE_SUM,
+        ),
+        # Shares of one year add up, and those of several years do not.
+        (
+            [
+                _PART,
+                (
+                    "aggregate",
+                    {"frame_ref": _result(0), "aggregation": "sum", "group_by": ["origin"]},
+                ),
+            ],
+            Reason.RATE_SUM,
+        ),
+        ([_RATE, ("share_of", {"frame_ref": _result(0)})], Reason.RATE_DIVIDED),
+        (
+            [
+                _POSITIONS,
+                (
+                    "aggregate",
+                    {
+                        "frame_ref": _result(0),
+                        "aggregation": "sum",
+                        "group_by": ["origin", "time_period"],
+                    },
+                ),
+            ],
+            Reason.POSITIONS,
+        ),
+        (
+            [
                 (
                     "aggregate",
                     {
@@ -1055,7 +1157,7 @@ _YEARLY = {"group_by": ["origin", "destination", "time_period"], "aggregation": 
 _ALL_DONORS = {"group_by": ["destination", "time_period"], "aggregation": "sum"}
 _HEALTH, _EDUCATION = _AID, _SECTOR
 _SECTORS_BY_DONOR = {
-    digit: _frame(digit, _lines("provider", "recipient", "crsPurpose", unit="CurrencyUSD"))
+    digit: _frame(digit, _lines("provider", "recipient", "crsPurpose"), rows=_ROWS["a"])
     for digit in "af"
 }
 
@@ -1080,6 +1182,7 @@ def _apart(*calls: Call, frames: Mapping[tuple[str, str], SourceFrame]) -> _Made
             dataset_id=f"spec_{index}",
             version_id=f"cv_{index}",
             lines=derive.lines,
+            rows=derive.rows,
             depth=derive.depth,
             definition=definition_at(derive.depth, inputs=derive.sources, steps=derive.steps),
         )
@@ -1160,7 +1263,7 @@ def test_steps_made_one_at_a_time_compute_what_one_unit_of_them_does(calls: list
     assert isinstance(unit, Derive)
     last, apart = made[f"spec_{len(calls) - 1}"]
     assert _tree(apart, made) == _tree(unit, {})
-    assert last.lines == unit.lines
+    assert (last.lines, last.rows) == (unit.lines, unit.rows)
     contents = [canonicalize({k: v for k, v in s.items() if k != "as"}) for s in apart.steps]
     assert len(contents) == len(set(contents))
 
@@ -1179,18 +1282,20 @@ def test_only_a_frame_too_deep_to_be_an_input_is_written_out() -> None:
 def _deep(digit: str, *steps: dict[str, Any], **versions: str) -> SourceFrame:
     """The frame `digit` at `MAX_DEPTH`: `steps` over the dataset `spec_read` at each of
     `versions`, by input name."""
+    rows = RowFacts(unbound=frozenset({"recipient"}))
     inputs = {
         name: SourceFrame(
             dataset_id="spec_read",
             version_id=version,
-            lines=_lines("provider", unbound={"recipient"}),
+            lines=_lines("provider"),
+            rows=rows,
             depth=MAX_DEPTH - 1,
         )
         for name, version in versions.items()
     }
-    lines = derived_lines({"steps": steps}, {name: read.lines for name, read in inputs.items()})
+    lines = _after(steps, {name: read.lines for name, read in inputs.items()})
     definition = Definition(inputs=inputs, steps=steps)
-    return _frame(digit, lines, depth=MAX_DEPTH, definition=definition)
+    return _frame(digit, lines, rows=rows, depth=MAX_DEPTH, definition=definition)
 
 
 _CUT = _filter("cut", "read", "provider", "country/DEU")
@@ -1316,7 +1421,8 @@ def _named_columns(op_spec: Any) -> tuple[set[str], set[str]]:
 
 def _recorded(call: dict[str, Any]) -> str:
     """What a recorded call compiles to. The recording holds no fact of its frames, so each has
-    the columns the call names as keys, the unit the call pins, and one year when the call
+    the columns the call names as keys, the unit the call pins, whose build says whether it adds up,
+    and one year when the call
     ranks it by neither a year nor an aggregation."""
     if "refused" in call["sent"]:
         return "no op-spec"
@@ -1349,10 +1455,10 @@ def _recorded(call: dict[str, Any]) -> str:
             version_id=pair[1],
             lines=_lines(
                 *map(column_word, columns),
-                unit=units[pair],
-                rate=isinstance(units[pair], ComposedUnit),
+                values=None if isinstance(units[pair], ComposedUnit) else Values.AMOUNTS,
                 one_period=one_period,
             ),
+            rows=RowFacts(unit=units[pair]),
         )
         for pair, columns in keys.items()
     }
@@ -1369,12 +1475,10 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 150,
+        "compiled": 153,
         "no op-spec": 42,
         # The form here that `/v2` has no step for: a rank by the class of a provider.
         Reason.PARTY_ATTRIBUTE: 1,
-        # Version 1 refuses these too: a rate summed.
-        Reason.RATE_SUM: 3,
         # Joins that name no key, over frames whose columns the recording does not hold.
         Reason.COLUMN_UNKNOWN: 5,
         # A frame paired with itself by two of its own columns.
@@ -1388,30 +1492,15 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
 # --- Lines ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("bound", "unit"),
-    [
-        (
-            {"unit": {"currency": "USD", "prices": "constant", "base_year": 2020}},
-            UnitRequest(currency="USD", prices="constant", base_year=2020),
-        ),
-        ({"facets": {"unit": "USDollar"}}, "USDollar"),
-        # Each recipient's own currency, or a set of units, is several units.
-        ({"unit": {"currency": {"role": "recipient"}, "prices": "current"}}, None),
-        ({"facets": {"unit": {"set": ["USDollar", "Euro"]}}}, None),
-    ],
-)
-def test_the_unit_a_definition_binds_answers_a_pin_of_it(bound: dict[str, Any], unit: Any) -> None:
-    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound}, columns=[])
+@pytest.mark.parametrize("unit", [UnitRequest("USD", "constant", 2020), None])
+def test_a_pin_is_answered_by_the_unit_of_the_lines(unit: UnitRequest | None) -> None:
     pin = {"currency": "USD", "prices": "constant", "base_year": 2020}
-    pinned = pin if isinstance(unit, UnitRequest) else "USDollar"
 
     outcome = _compiled(
-        ("growth", {"frame_ref": _DEBT, "unit": pinned, **_WINDOW}),
-        frames=_frames(d=_frame("d", lines)),
+        ("growth", {"frame_ref": _DEBT, "unit": pin, **_WINDOW}),
+        frames=_frames(d=_frame("d", rows=RowFacts(unit=unit))),
     )
 
-    assert lines.unit == unit
     assert isinstance(outcome, DeriveRefusal) == (unit is None)
 
 
@@ -1432,58 +1521,74 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
     assert isinstance(derive, Derive)
     inputs = {"in0": _FRAMES["a"], "in1": _FRAMES["e"]}
 
-    assert derived_lines({"inputs": derive.inputs, "steps": derive.steps}, inputs) == derive.lines
+    assert _after(derive.steps, inputs) == derive.lines
     assert (derive.lines.keys, derive.lines.kind) == ({"recipient"}, "span")
 
 
 @pytest.mark.parametrize(
-    ("definition", "columns", "lines"),
+    ("stated", "columns", "unbound"),
     [
         (
-            {
-                "roles": {"provider": ["country/FRA"]},
-                "open_roles": ["recipient"],
-                "shape": {"slots": {"crsPurpose": {"set": ["A", "B"]}, "nettingBasis": "Gross"}},
-                "window": {"kind": "range", "from": 2022, "to": 2022},
-            },
+            as_input("recipient", single=["provider"], summed=["crsPurpose"]),
             ("origin", "destination"),
-            _lines(
-                "recipient",
-                "crsPurpose",
-                columns={"provider"},
-                slots={"crsPurpose"},
-                one_period=True,
-            ),
+            set(),
         ),
+        # A column of the frame that no step can name, and one the frame does not have.
         (
-            {
-                "roles": {"place": ["country/KEN", "country/GHA"]},
-                "window": {"kind": "range", "from": 2022},
-            },
-            ("observationAbout", "origin"),
-            _lines("place", unbound={"provider"}),
+            as_input("recipient", unstated=["provider"]),
+            ("destination", "origin", "observationAbout"),
+            {"provider", "place"},
         ),
-        # A definition that names no role holds every place, and any other leaves it unbound.
+        # What a later contract may state.
         (
-            {"roles": {"provider": ["country/FRA"]}, "window": {"kind": "all"}},
-            ("origin", "observationAbout"),
-            _lines(columns={"provider"}, unbound={"place"}),
+            as_input(columns=[{"name": "place", "state": "other"}]),
+            ("observationAbout",),
+            {"place"},
         ),
-        ({"window": {"kind": "all"}}, ("observationAbout",), _lines("place")),
-        ({"window": {"kind": "latest"}}, (), _lines(one_period=True)),
     ],
+    ids=["all-named", "unbound", "unknown"],
 )
-def test_base_lines_reads_a_definition_as_dfo_apis_does(
-    definition: dict[str, Any], columns: tuple[str, ...], lines: Lines
+def test_the_columns_a_definition_leaves_out_are_unbound(
+    stated: dict[str, Any], columns: tuple[str, ...], unbound: set[str]
 ) -> None:
-    assert base_lines(definition, columns=columns) == lines
+    lines = read_as_input(stated)
+
+    assert dataset_rows(lines, columns=columns, unit=None).unbound == unbound
 
 
-def test_the_role_columns_of_a_dataset_are_never_assumed() -> None:
-    definition: Any = {"window": {"kind": "latest"}}
+@pytest.mark.parametrize(
+    ("one_member", "one_period", "refused"),
+    [
+        (["provider"], True, None),
+        ([], True, Reason.SEVERAL_SERIES),
+        (["provider"], False, Reason.SEVERAL_PERIODS),
+    ],
+    ids=["one-donor-one-year", "several-donors", "several-years"],
+)
+def test_a_rank_by_sector_reads_one_donor_and_one_year_from_the_dataset(
+    one_member: list[str], one_period: bool, refused: Reason | None
+) -> None:
+    stated = as_input("provider", "crsPurpose", one_member=one_member, one_period=one_period)
+    lines = read_as_input(stated)
+    rank = ("rank", {"frame_ref": _dataset("a"), "rank_by": ["stat_var_crsPurpose"]})
 
-    with pytest.raises(TypeError, match="columns"):
-        base_lines(definition)  # ty: ignore[missing-argument]
+    outcome = _compiled(rank, frames=_frames(a=_frame("a", lines)))
+
+    assert (outcome.reason if isinstance(outcome, DeriveRefusal) else None) == refused
+
+
+def test_the_bounds_of_a_derive_are_the_contracts() -> None:
+    bounds = contract()["x-input-bounds"]
+    by = contract()["components"]["schemas"]["StoredDerivedV2_Compare"]["properties"]["by"]
+    keys = {form["maxItems"] for form in by["anyOf"] if "maxItems" in form}
+
+    assert (
+        bounds["derive_inputs"],
+        bounds["derive_steps"],
+        bounds["derive_depth"],
+        bounds["derive_nodes"],
+    ) == (MAX_INPUTS, MAX_STEPS, MAX_DEPTH, MAX_NODES)
+    assert keys == {MAX_KEYS}
 
 
 def test_every_gap_has_a_reason_no_other_table_names() -> None:

@@ -33,11 +33,12 @@ from typing import Any
 
 import pytest
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import base_lines
+from analysis_mcp.derive.lines import RowFacts
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.definitions.writes import windowed_identity
+from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitRequest
@@ -84,7 +85,7 @@ from harness.plan.model.requirements import (
     WholeOf,
     with_whole_sums,
 )
-from harness.plan.search.answer import outcome_from_answer
+from harness.plan.search.answer import outcome_from_answer, source_of_answer
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.roles import pooling_remedy
@@ -138,6 +139,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.searches import store_search
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
+from testkit.v2_contract import as_input
 
 from ...support.pipeline import three_recipients
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
@@ -1274,7 +1276,7 @@ _AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
     ),
 }
 _AFRICA_AS_TOTAL_AND_INDIA: dict[str, Any] = {
-    "entities": (_to("country/IND", "India"),),
+    "entities": (_to("DACAfrica", "Africa (DAC)"), _to("country/IND", "India")),
     "groups": (
         ResolvedGroup(role="destination", label="Africa (DAC)", ref="africa", total="DACAfrica"),
     ),
@@ -1288,7 +1290,14 @@ _AFRICA_AS_TOTAL_WITH_ITS_MEMBERS = ResolvedGroup(
     members=("country/KEN", "country/NGA"),
 )
 _DONOR_TOTALS_AND_SAUDI_ARABIA: dict[str, Any] = {
-    "entities": (ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+    "entities": tuple(
+        ResolvedEntity(role="origin", ref=ref, label=label)
+        for label, ref in (
+            ("official donors (DAC)", "DACOfficialDonors"),
+            ("private donors (DAC)", "DACPrivateDonors"),
+            ("Saudi Arabia", "country/SAU"),
+        )
+    ),
     "groups": tuple(
         ResolvedGroup(role="origin", label=label, ref=ref, total=ref)
         for label, ref in (
@@ -1380,7 +1389,7 @@ def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
         ),
         pytest.param(
             {
-                "entities": (_to("country/KEN", "Kenya"),),
+                "entities": (_to("DACAfrica", "Africa"), _to("country/KEN", "Kenya")),
                 "groups": (_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS,),
             },
             ("Africa", "Kenya"),
@@ -1486,7 +1495,7 @@ _THREE_DONORS = ("official donors", "private donors", "Saudi Arabia")
             "donor",
             "official donors",
             {"origin": "DACOfficialDonors"},
-            {},
+            {"share": "from official donors, private donors and Saudi Arabia"},
             id="official-donors",
         ),
         pytest.param(
@@ -1511,7 +1520,7 @@ def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
     wholes: dict[str, str],
 ) -> None:
     """One party's share of the sum over every party of one read, the set's published total
-    or the party beside it. The card names the whole by every party, where it names one."""
+    or the party beside it. The card names the whole by every party."""
     share = ShareOfRequirement(
         id="share",
         numerator=RequirementSide(input_id="aid", entity=named),
@@ -1557,6 +1566,54 @@ def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
 
     alone = _compile_total(build, _reads_names(("Africa",), "recipient"), source(**fields))
     assert _codes(alone) == [Code.SOURCE_WIDER_THAN_REQUIREMENT]
+
+
+def test_a_sum_by_entity_groups_two_published_totals_by_their_columns(
+    build: Callable[..., CompileResult], source: SourceFactory
+) -> None:
+    """Aid from the G7 to Africa, each read as the total its table publishes, is one series
+    under a donor column and a recipient column, and a sum by entity groups by both."""
+    names = [
+        {
+            "kind": kind,
+            "about": about,
+            "node": node,
+            "label": label,
+            "origin": "asked",
+            "total_of": node,
+        }
+        for kind, about, node, label in (
+            ("provider", "origin:", "GroupOfSeven", "Group of Seven"),
+            ("recipient", "where:", "DACAfrica", "Africa (DAC)"),
+        )
+    ]
+    answered = source_of_answer({"dataset": {"id": SPEC_KENYA}, "names": names})
+    held = source(entities=answered.entities, groups=answered.groups)
+    read = _reads_names(("Group of Seven",), "donor").model_copy(
+        update={
+            "entities": (
+                Entity(name="Group of Seven", role="donor"),
+                Entity(name="Africa (DAC)", role="recipient"),
+            )
+        }
+    )
+    plan = _total_over(read)
+    aid, total = plan.evidence_requirements
+    plan = plan.model_copy(
+        update={
+            "evidence_requirements": (
+                aid,
+                total.model_copy(update={"group_by": (GroupBy.ENTITY,)}),
+            )
+        }
+    )
+
+    result = build(plan, build_translation(plan, {"aid": SPEC_KENYA}), discovered={"aid": held})
+
+    assert result.workflow is not None, result.issues
+    fetch, summed = result.workflow.steps
+    assert sorted(fetch.expected_role_keys) == ["destination", "origin"]
+    assert sorted(summed.args["group_by"]) == ["destination", "origin"]
 
 
 def test_a_filter_naming_a_group_keeps_its_members(
@@ -4338,15 +4395,16 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
         name: FrameRef(spec_id=spec_id, content_version="cv_" + "0" * 32)
         for name, spec_id in datasets.items()
     }
-    units = [
-        {"facets": {"unit": form["unit_ref"]}} if form is by_ref else {"unit": _CURRENT_BY_REQUEST}
-        for form in forms
-    ]
+    units = ["USDollar" if form is by_ref else UnitRequest(**_CURRENT_BY_REQUEST) for form in forms]
+    stated = as_input(single=["recipient"])
     frames = {
         (ref.spec_id, ref.content_version): SourceFrame(
-            dataset_id=ref.spec_id, version_id="cv_0", lines=base_lines(definition, columns=[])
+            dataset_id=ref.spec_id,
+            version_id="cv_0",
+            lines=read_as_input(stated),
+            rows=RowFacts(unit=unit),
         )
-        for ref, definition in zip(refs.values(), units, strict=True)
+        for ref, unit in zip(refs.values(), units, strict=True)
     }
     bound = {
         name: refs[binding.from_step].model_dump(mode="json")
@@ -4361,7 +4419,7 @@ def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
     assert {name: posted[name] for name in step} == step
     assert [derived.inputs[posted[side]] for side in ("input", "of")] == [SPEC_KENYA, SPEC_OTHER]
     if verb == "sum_of":
-        assert derived.lines.unit == (
+        assert derived.rows.unit == (
             "USDollar" if ref_first else UnitRequest(**_CURRENT_BY_REQUEST)
         )
 

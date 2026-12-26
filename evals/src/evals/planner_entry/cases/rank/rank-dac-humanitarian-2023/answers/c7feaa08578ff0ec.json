@@ -1,0 +1,774 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "sector",
+                "id": "sector:720+730+740",
+                "label": "humanitarian aid (CRS 720 + 730 + 740)",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:720"
+                  ]
+                },
+                "id": "sector:720",
+                "label": "emergency response, CRS 720 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:730"
+                  ]
+                },
+                "id": "sector:730",
+                "label": "reconstruction and rehabilitation, CRS 730 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:740"
+                  ]
+                },
+                "id": "sector:740",
+                "label": "disaster preparedness, CRS 740 alone",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_89ce33879884f638aada3424a655347d",
+                  "id": "spec_89ce33879884f638aada3424a655347d"
+                },
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_637f53a32fac7b85850a1deaaa473b35",
+                  "id": "spec_637f53a32fac7b85850a1deaaa473b35"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "where:",
+                "code": "open_role",
+                "detail": "every recipient"
+              },
+              {
+                "about": "how:crsPurpose",
+                "code": "expanded_to_children",
+                "value": [
+                  {
+                    "id": "CRSPurposeCode72010",
+                    "label": "material relief assistance and service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72040",
+                    "label": "emergency food assistance"
+                  },
+                  {
+                    "id": "CRSPurposeCode72050",
+                    "label": "relief co-ordination and support service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72011",
+                    "label": "basic health care service in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode72012",
+                    "label": "education in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode73010",
+                    "label": "immediate post-emergency reconstruction and rehabilitation"
+                  },
+                  {
+                    "id": "CRSPurposeCode74010",
+                    "label": "disaster prevention and preparedness"
+                  },
+                  {
+                    "id": "CRSPurposeCode74020",
+                    "label": "multi-hazard response preparedness"
+                  }
+                ]
+              }
+            ],
+            "coverage": {
+              "from": 2023,
+              "gaps_known": true,
+              "kind": "breadth",
+              "rows": 3866,
+              "rows_exact": true,
+              "series": 3866,
+              "to": 2023,
+              "years_with_data": {
+                "from": 2006,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47",
+              "id": "spec_5d2e3e38ca49e7a9224d4e38266cee47"
+            },
+            "entity_axes": [
+              {
+                "members": 152,
+                "role": "recipient"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 55,
+              "digest": "2da8a12005a88c2abb12ea2de0c1eca12c75d651a191d2ba31b4909849dff12d",
+              "exact": true,
+              "served": 91
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "129 recipients and 23 unallocated amounts",
+                "origin": "assumed"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Australia",
+                "node": "country/AUS",
+                "origin": "asked"
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "label": "emergency response, reconstruction and rehabilitation, and disaster preparedness",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "in 2023",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "provider",
+                "label": "Austria",
+                "node": "country/AUT",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Belgium",
+                "node": "country/BEL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Canada",
+                "node": "country/CAN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Switzerland",
+                "node": "country/CHE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Czech Republic",
+                "node": "country/CZE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Germany",
+                "node": "country/DEU",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Denmark",
+                "node": "country/DNK",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Spain",
+                "node": "country/ESP",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Estonia",
+                "node": "country/EST",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Finland",
+                "node": "country/FIN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "France",
+                "node": "country/FRA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United Kingdom",
+                "node": "country/GBR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Greece",
+                "node": "country/GRC",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Hungary",
+                "node": "country/HUN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Ireland",
+                "node": "country/IRL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Iceland",
+                "node": "country/ISL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Italy",
+                "node": "country/ITA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Japan",
+                "node": "country/JPN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "South Korea",
+                "node": "country/KOR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Lithuania",
+                "node": "country/LTU",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Luxembourg",
+                "node": "country/LUX",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Latvia",
+                "node": "country/LVA",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Netherlands",
+                "node": "country/NLD",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Norway",
+                "node": "country/NOR",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "New Zealand",
+                "node": "country/NZL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Poland",
+                "node": "country/POL",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Portugal",
+                "node": "country/PRT",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovakia",
+                "node": "country/SVK",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovenia",
+                "node": "country/SVN",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Sweden",
+                "node": "country/SWE",
+                "origin": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United States of America",
+                "node": "country/USA",
+                "origin": "asked"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 12,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 8,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB031"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB033"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityA02"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 2,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 52,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 3,
+                    "value": "CRSTypeOfFinance421"
+                  }
+                ]
+              },
+              {
+                "axis": "crsPurpose",
+                "bound": true,
+                "distinct": 5,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 13,
+                    "value": "CRSPurposeCode72010"
+                  },
+                  {
+                    "count": 11,
+                    "value": "CRSPurposeCode73010"
+                  },
+                  {
+                    "count": 11,
+                    "value": "CRSPurposeCode74020"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode72040"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode72050"
+                  }
+                ]
+              }
+            ],
+            "question": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+            "sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "129 recipients and 23 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/AUS",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "32 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "emergency response, reconstruction and rehabilitation, and disaster preparedness"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "in 2023"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every recipient."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 129 recipients and 23 unallocated amounts with data from any of the 32 providers.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient.",
+      "spec_id": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+      "status": "definite"
+    },
+    "text": "spec_5d2e3e38ca49e7a9224d4e38266cee47: Gross ODA disbursements to 129 recipients and 23 unallocated amounts from 32 providers for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient."
+  },
+  "call": "resolve_definition {\"spec_id\":\"spec_5d2e3e38ca49e7a9224d4e38266cee47\"}"
+}

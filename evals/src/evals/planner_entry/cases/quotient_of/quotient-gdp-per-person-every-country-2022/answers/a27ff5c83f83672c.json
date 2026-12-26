@@ -1,0 +1,256 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_97fddf9c80164f4587914645d415a3d2",
+                  "set": {
+                    "facets": {
+                      "provenance": "dc/base/Subnational_Demographics_Stats"
+                    }
+                  }
+                },
+                "label": "World Bank Subnational Population",
+                "node": "dc/base/Subnational_Demographics_Stats",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_97fddf9c80164f4587914645d415a3d2",
+                  "set": {
+                    "facets": {
+                      "provenance": "provenance/OECDDAC1"
+                    }
+                  }
+                },
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_97fddf9c80164f4587914645d415a3d2",
+                  "set": {
+                    "facets": {
+                      "provenance": "dc/base/OECDRegionalDemography_Population"
+                    }
+                  }
+                },
+                "label": "OECD Regional Demography Statistics Population",
+                "node": "dc/base/OECDRegionalDemography_Population",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_97fddf9c80164f4587914645d415a3d2",
+                  "set": {
+                    "facets": {
+                      "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
+                    }
+                  }
+                },
+                "label": "Regional Statistics by NUTS Classification",
+                "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "edit": {
+                  "base": "spec_97fddf9c80164f4587914645d415a3d2",
+                  "set": {
+                    "facets": {
+                      "provenance": "dc/base/Denmark_Demographics"
+                    }
+                  }
+                },
+                "label": "Denmark Demographics",
+                "node": "dc/base/Denmark_Demographics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": true,
+            "assumptions": [
+              {
+                "about": "where:",
+                "code": "place_scope",
+                "detail": "every country with data"
+              }
+            ],
+            "coverage": {
+              "from": 1960,
+              "gaps_known": false,
+              "kind": "exact",
+              "rows": 14226,
+              "rows_exact": true,
+              "series": 216,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_97fddf9c80164f4587914645d415a3d2",
+              "id": "spec_97fddf9c80164f4587914645d415a3d2"
+            },
+            "entity_axes": [
+              {
+                "members": 216,
+                "role": "place"
+              }
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+            },
+            "members": {
+              "count": 1,
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Total population",
+                "node": "count",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "place",
+                "label": "across 216 countries",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "World Development Indicators",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "served"
+              }
+            ],
+            "question": "spec_97fddf9c80164f4587914645d415a3d2",
+            "sentence": "Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "count",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Total population"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "where:",
+                "kind": "place",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "across 216 countries"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "kind": "source",
+                "node": "dc/base/WorldDevelopmentIndicators",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Development Indicators"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every country with data."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "place_scope_defaulted",
+                "detail": "no place was named; the answer covers the countries with data, because the full list of places was too large or unavailable.",
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_97fddf9c80164f4587914645d415a3d2",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data.",
+      "spec_id": "spec_97fddf9c80164f4587914645d415a3d2",
+      "status": "definite"
+    },
+    "text": "spec_97fddf9c80164f4587914645d415a3d2: Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_06a9ef0f540836cbb69c0dbd057acd95\"}"
+}

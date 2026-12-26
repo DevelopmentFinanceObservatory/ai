@@ -119,7 +119,7 @@ from presentation_mcp.assembler.refusals import (
     resolves_alone,
     retry_shortly,
     sign_in_unusable,
-    stored_unnamed,
+    stored_unfixed,
     stored_unread,
     verdict_refusal,
     version_expired,
@@ -140,6 +140,12 @@ _FRAME_ROUTE = "/api/presentation/frames/{spec_id}/{content_version}"
 _SPEC_FRAME_ROUTE = "/api/presentation/frames/{spec_id}"
 _RELEASE_ROUTE = "/api/presentation/release"
 _NATIVE_COMPONENT_ROUTE = COMPONENT_PATH + "/{component_id}"
+# The route and media type of each write an owner makes to a stored component, by its
+# method: the PATCH that changes it and the POST that fixes it.
+_OWNER_WRITES = {
+    "PATCH": (_NATIVE_COMPONENT_ROUTE, "application/merge-patch+json"),
+    "POST": (_NATIVE_COMPONENT_ROUTE + "/fix", "application/json"),
+}
 _DATASET_ROUTE = "/v2/datasets/{dataset_id}"
 _VERSIONS_ROUTE = _DATASET_ROUTE + "/versions"
 _VERSION_ROUTE = _VERSIONS_ROUTE + "/{version_id}"
@@ -192,17 +198,6 @@ def _redirect_refused(detail: str) -> PlatformError:
     return PlatformError(status=308, code="response_invalid", retryable=False, detail=detail)
 
 
-def _log_unread(write: str, component_id: str | None, exc: PlatformError) -> None:
-    """Log the failure a stored `write` is answered `component_stored_unread` in place of."""
-    logger.warning(
-        "%s of %s is stored and could not be read back: status=%s code=%s",
-        write,
-        component_id or "a component its answer does not name",
-        exc.status,
-        exc.code,
-    )
-
-
 def _draws_chart(component: Mapping[str, Any]) -> bool:
     """Whether the component body `component` draws a catalogue chart: its `select` holds an
     `intent`, the one selection whose drawing serves `payload.chart`."""
@@ -231,6 +226,20 @@ def _validator(response: httpx2.Response, document: Mapping[str, Any]) -> str | 
         if isinstance(tag, str) and STRONG_ETAG.fullmatch(tag):
             return tag
     return None
+
+
+def _strong_tag(response: httpx2.Response) -> str:
+    """The one strong entity tag `response` states for its unencoded body, which the next
+    write of the component sends as `If-Match`.
+
+    Raises:
+        PlatformError: `response` states none, several or a weak one, or is encoded.
+    """
+    tags = response.headers.get_list("etag")
+    encoding = response.headers.get("content-encoding", "identity").lower()
+    if len(tags) != 1 or not STRONG_ETAG.fullmatch(tags[0]) or encoding != "identity":
+        raise invalid_response()
+    return tags[0]
 
 
 def _rebuild_wait_s(read_timeout_s: float, *, reserve_s: float) -> int:
@@ -442,7 +451,7 @@ class PlatformAssembler:
         so its token is derived from the version it draws.
         """
         if self._v2_components_enabled and "kind" in intent and not content_keyed:
-            return await self._native_write(native_create(intent), caller=caller, with_chart=False)
+            return await self._native_write(native_create(intent), caller=caller)
         return await self._create_catalogue(
             intent, caller=caller, rebuild=rebuild_lost_frames, content_keyed=content_keyed
         )
@@ -479,11 +488,10 @@ class PlatformAssembler:
         aged out is built again (`_rebuilt_version`) and drawn, the reply's `frame_note`
         naming both versions when they differ."""
         source = native.get("source")
-        with_chart = "intent" in native.get("select", {})
         try:
             if source is not None and "version" not in source:
                 source["version"] = await self._latest_version(source["dataset"])
-            return await self._create_native(native, caller=caller, with_chart=with_chart)
+            return await self._create_native(native, caller=caller)
         except PlatformError as exc:
             if not (rebuild and source is not None and version_expired(exc)):
                 return self._refusal(exc)
@@ -494,12 +502,8 @@ class PlatformAssembler:
         dataset, version = rebuilt
         # The rebuilt body names the version it draws, so it is keyed on its own: a rebuild
         # that gives the same version repeats the first create under the first create's key.
-        # A create dfo-apis stored for a caller with no sign-in and then could not draw is
-        # refused as one that stored nothing, and stays stored beside this one.
         drawn = await self._native_write(
-            {**native, "source": {"dataset": dataset, "version": version}},
-            caller=caller,
-            with_chart=with_chart,
+            {**native, "source": {"dataset": dataset, "version": version}}, caller=caller
         )
         if isinstance(drawn, Refusal) or version == source["version"]:
             return drawn
@@ -816,16 +820,16 @@ class PlatformAssembler:
         )
 
     async def _native_write(
-        self, body: Mapping[str, Any], *, caller: Caller, with_chart: bool
+        self, body: Mapping[str, Any], *, caller: Caller
     ) -> WriteReply | Refusal:
         """`_create_native`, with a create the platform refused as its refusal."""
         try:
-            return await self._create_native(body, caller=caller, with_chart=with_chart)
+            return await self._create_native(body, caller=caller)
         except PlatformError as exc:
             return self._refusal(exc)
 
     async def _create_native(
-        self, body: Mapping[str, Any], *, caller: Caller, with_chart: bool
+        self, body: Mapping[str, Any], *, caller: Caller
     ) -> WriteReply | Refusal:
         """Create the component `body` states through `POST /v2/components`.
 
@@ -837,54 +841,68 @@ class PlatformAssembler:
         posted in the key order the key is derived over, so one key always goes with the
         same bytes.
 
-        The create answers no `payload.chart`, so a chart's reply is its drawing, read back
-        at the revision the create answered (`_drawn_component`). A drawing that cannot be
-        read leaves the stored component standing, so the reply names it and asks for no
-        second create (`stored_unread`). A create dfo-apis answers with a problem that
-        carries a validator is stored too, and that answer names no component
-        (`stored_unnamed`).
-
         A create whose visitor carries a sign-in that cannot be sent, one run out, out of
         form or of a tier Studio does not take, refuses before any call
         (`refusals.sign_in_unusable`), as a revise does, since sent without it the component
         would have no owner. A visitor who carried no sign-in creates one with no owner.
 
         Raises:
-            PlatformError: The platform refused the create, with no sign that it stored the
-                component, or answered outside the contract.
+            PlatformError: The platform refused the create or answered outside the contract.
         """
         headers = self._native_headers(COMPONENT_PATH, component_create=True)
         if "Authorization" not in headers and current_visitor_token.get() is not None:
             return sign_in_unusable()
         posted: dict[str, Any] = json.loads(json.dumps(dict(body), sort_keys=True))
+        answer = await self.request(
+            "POST",
+            COMPONENT_PATH,
+            route=COMPONENT_PATH,
+            json=posted,
+            headers={**headers, _IDEMPOTENCY_HEADER: self._idempotency_key(posted, caller=caller)},
+        )
+        created = await self._read_back(answer)
+        if isinstance(created, Refusal):
+            return created
+        return self._write_reply({**created, "tokenless": "Authorization" not in headers})
+
+    async def _read_back(
+        self, answer: httpx2.Response, *, revised: str | None = None
+    ) -> dict[str, Any] | Refusal:
+        """The component a write left, from the write's `answer`: the one read after a write.
+
+        A write answers the component as stored, without its chart, rows or warnings. They
+        are read once, at the revision the write stored (`_drawn_component`). A note has
+        none of them, so its stored state is returned and nothing is read.
+
+        The write stands whatever the read meets, so a failed read answers `stored_unread`,
+        which names the component and asks for no second write. `revised` is the id of the
+        component a revise changed, and `None` for a create, whose answer gives the id.
+
+        Raises:
+            PlatformError: A create's answer names no component.
+        """
+        component_id = revised
         try:
-            response = await self.request(
-                "POST",
-                COMPONENT_PATH,
-                route=COMPONENT_PATH,
-                json=posted,
-                headers={
-                    **headers,
-                    _IDEMPOTENCY_HEADER: self._idempotency_key(posted, caller=caller),
-                },
+            stored = response_object(answer)
+            written = presentation_body(stored, requested_id=revised)
+            component_id = written["component_id"]
+            if stored.get("kind") == "note":
+                return written
+            return await self._drawn_component(
+                component_id, revision=written["revision"], required=_draws_chart(stored)
             )
         except PlatformError as exc:
-            if exc.validator is None:
+            if component_id is None:
                 raise
-            _log_unread("create", None, exc)
-            return stored_unnamed(exc)
-        projected = presentation_body(response_object(response))
-        if with_chart:
-            component_id = projected["component_id"]
-            try:
-                projected = await self._drawn_component(
-                    component_id, revision=projected["revision"], required=True
-                )
-            except PlatformError as exc:
-                _log_unread("create", component_id, exc)
-                return stored_unread(component_id, self._component_url(component_id), created=True)
-        projected["tokenless"] = "Authorization" not in headers
-        return self._write_reply(projected)
+            logger.warning(
+                "%s is stored and could not be read back: status=%s code=%s",
+                component_id,
+                exc.status,
+                exc.code,
+            )
+            return stored_unread(
+                component_id, self._component_url(component_id), created=revised is None
+            )
 
     async def _rebuilt_version(
         self, dataset: str, version: str, lost: PlatformError, *, reserve_s: float = 0.0
@@ -945,9 +963,10 @@ class PlatformAssembler:
     async def _revise_native(
         self, component_id: str, patch: Mapping[str, Any]
     ) -> WriteReply | Refusal:
-        """Change the component `component_id` by `patch` through its public PATCH.
+        """Change the component `component_id` by `patch`, and fix it on the version it
+        draws where `patch` sets `fix` (`_change_and_fix`).
 
-        The PATCH goes under the validator of a read made first. The drawing is read before
+        The write goes under the validator of a read made first. The drawing is read before
         it only for a patch that changes an intent field (`changes_intent`), which merges
         into the stored intent the drawing alone serves. An owner's read that fails with a
         validator still lets any other patch go under it, so an owner can take down or
@@ -955,7 +974,8 @@ class PlatformAssembler:
         items and states no layout refuses on a failed read, since the platform would
         remove the stored layout.
         """
-        path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+        patch = dict(patch)
+        fix = bool(patch.pop("fix", None))
         merges = changes_intent(patch)
         component: dict[str, Any] | None = None
         stored: Mapping[str, Any] | None = None
@@ -989,34 +1009,14 @@ class PlatformAssembler:
                 layout = carried_layout(component, body["items"])
                 if layout is not None:
                     body["layout"] = layout
-            headers = self._native_headers(path)
-            if "Authorization" not in headers:
-                raise PlatformError(
-                    status=401,
-                    code=AUTHENTICATION_REQUIRED,
-                    retryable=False,
-                    detail="The owner credential expired before the revision was sent.",
-                )
-            response = await self.request(
-                "PATCH",
-                path,
-                route=_NATIVE_COMPONENT_ROUTE,
-                json=body,
-                headers={
-                    **headers,
-                    "Accept-Encoding": "identity",
-                    "If-Match": tag,
-                    "Content-Type": "application/merge-patch+json",
-                },
-                retry=False,
-            )
+            answer = await self._change_and_fix(component_id, body, tag=tag, fix=fix)
         except PlatformError as exc:
             return self._refusal(exc)
-        try:
-            revised = await self._revised_component(component_id, response)
-        except PlatformError as exc:
-            _log_unread("change", component_id, exc)
-            return stored_unread(component_id, self._component_url(component_id), created=False)
+        if isinstance(answer, Refusal):
+            return answer
+        revised = await self._read_back(answer, revised=component_id)
+        if isinstance(revised, Refusal):
+            return revised
         if component is None:
             return self._write_reply(revised)
         after = revised.get("stored_intent")
@@ -1028,14 +1028,53 @@ class PlatformAssembler:
             )
         return self._write_reply(revised, stored=component["revision"] == revised["revision"])
 
-    async def _owned_component(self, component_id: str) -> tuple[dict[str, Any], str]:
-        """The public body of `component_id`, read as its owner, and its strong validator.
+    async def _change_and_fix(
+        self, component_id: str, body: Mapping[str, Any], *, tag: str, fix: bool
+    ) -> httpx2.Response | Refusal:
+        """The answer to the last write of `component_id`: the PATCH of `body` under `tag`,
+        then, with `fix`, the fix under the validator the PATCH answered. A fix with nothing
+        to change is sent alone. A fix that fails after the PATCH leaves the change stored,
+        and its refusal says so (`stored_unfixed`).
 
         Raises:
-            PlatformError: The caller holds no sign-in, or the platform refused the read or
-                answered outside the contract.
+            PlatformError: The first write failed.
         """
-        path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+        if fix and not body:
+            return await self._owner_write("POST", component_id, {}, tag=tag)
+        changed = await self._owner_write("PATCH", component_id, body, tag=tag)
+        if not fix:
+            return changed
+        try:
+            return await self._owner_write("POST", component_id, {}, tag=_strong_tag(changed))
+        except PlatformError as exc:
+            return stored_unfixed(component_id, self._refusal(exc))
+
+    async def _owner_write(
+        self, method: str, component_id: str, body: Mapping[str, Any], *, tag: str
+    ) -> httpx2.Response:
+        """The answer to an owner's write of `component_id` as `tag` states it, sent once: a
+        `PATCH` of the component, or the `POST` that fixes it.
+
+        Raises:
+            PlatformError: The caller holds no sign-in, or the platform refused the write.
+        """
+        route, media = _OWNER_WRITES[method]
+        path = route.format(component_id=component_id)
+        return await self.request(
+            method,
+            path,
+            route=route,
+            json=body,
+            headers={**self._owner_headers(path), "If-Match": tag, "Content-Type": media},
+            retry=False,
+        )
+
+    def _owner_headers(self, path: str) -> dict[str, str]:
+        """The headers of an owner's call to `path`, whose answer states a validator.
+
+        Raises:
+            PlatformError: The caller holds no sign-in.
+        """
         headers = self._native_headers(path)
         if "Authorization" not in headers:
             raise PlatformError(
@@ -1044,48 +1083,23 @@ class PlatformAssembler:
                 retryable=False,
                 detail="An active owner credential is required to revise this component.",
             )
-        response = await self.request(
-            "GET",
-            path,
-            route=_NATIVE_COMPONENT_ROUTE,
-            headers={**headers, "Accept-Encoding": "identity"},
-        )
-        tags = response.headers.get_list("etag")
-        encoding = response.headers.get("content-encoding", "identity").lower()
-        if len(tags) != 1 or not STRONG_ETAG.fullmatch(tags[0]) or encoding != "identity":
-            raise invalid_response()
-        component = response_object(response)
-        presentation_body(component, requested_id=component_id)
-        return component, tags[0]
+        return {**headers, "Accept-Encoding": "identity"}
 
-    async def _revised_component(
-        self, component_id: str, response: httpx2.Response
-    ) -> dict[str, Any]:
-        """The component a stored PATCH of `component_id` left, from its `response`.
-
-        A 200 carries the component. A 204 stores the change and sends no representation,
-        only the new ETag, so the component is read again. A component that draws a chart as
-        the PATCH left it is then read from its drawing, at that revision.
+    async def _owned_component(self, component_id: str) -> tuple[dict[str, Any], str]:
+        """The public body of `component_id`, read as its owner, and its strong validator.
 
         Raises:
-            PlatformError: The read after the PATCH failed or answered outside the
-                contract. The change stands either way.
+            PlatformError: The caller holds no sign-in, or the platform refused the read or
+                answered outside the contract.
         """
-        if response.status_code == httpx2.codes.NO_CONTENT:
-            tags = response.headers.get_list("etag")
-            if len(tags) != 1 or not STRONG_ETAG.fullmatch(tags[0]):
-                raise invalid_response()
-            path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
-            response = await self.request(
-                "GET", path, route=_NATIVE_COMPONENT_ROUTE, headers=self._native_headers(path)
-            )
+        path = _NATIVE_COMPONENT_ROUTE.format(component_id=component_id)
+        response = await self.request(
+            "GET", path, route=_NATIVE_COMPONENT_ROUTE, headers=self._owner_headers(path)
+        )
+        tag = _strong_tag(response)
         component = response_object(response)
-        revised = presentation_body(component, requested_id=component_id)
-        if _draws_chart(component):
-            revised = await self._drawn_component(
-                component_id, revision=revised["revision"], required=True
-            )
-        return revised
+        presentation_body(component, requested_id=component_id)
+        return component, tag
 
     def _component_url(self, component_id: str) -> str | None:
         """The public `/v2` URL of native component `component_id`, on the website's origin
@@ -1262,7 +1276,11 @@ class PlatformAssembler:
         except PlatformError as exc:
             if rebuild_lost_frames and version is not None and version_expired(exc):
                 return await self._rebuilt_version_view(dataset, version, exc, params=params)
-            if exc.status == 404 and exc.code in {"not_found", "dataset_unknown"}:
+            if exc.status == 404 and exc.code in {
+                "not_found",
+                "dataset_unknown",
+                "version_unknown",
+            }:
                 # An earlier frame may have no `/v2` version, and the earlier route holds
                 # its exact rendering. A version dfo-apis withdrew answers 410 and never
                 # reaches that route.

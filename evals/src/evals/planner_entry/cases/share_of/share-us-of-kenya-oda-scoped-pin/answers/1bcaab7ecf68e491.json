@@ -1,0 +1,445 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+                  "set": {
+                    "unit": {
+                      "currency": "KES",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "KES",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, constant 2024 USD, donor prices",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, constant 2024 USD, donor prices",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
+                "id": "provider:inclusive",
+                "label": "net bilateral plus imputed multilateral as published, by convention",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:contributions",
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "params": {
+                  "why": "destination_bilateral"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_5724b25ced6a0d54281b50f689b1547e",
+                  "id": "spec_5724b25ced6a0d54281b50f689b1547e"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2022,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 1,
+              "rows_exact": false,
+              "series": 1,
+              "to": 2022,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_bda1232d980e8eed3ce5b020c2eb9edf",
+              "id": "spec_bda1232d980e8eed3ce5b020c2eb9edf"
+            },
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "United States of America",
+                "node": "country/USA",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "net disbursements (bilateral flows)",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "origin": "asked"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "in 2022",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported"
+              }
+            ],
+            "preview": {
+              "label": "net disbursements (bilateral flows)",
+              "period": "2022",
+              "unit": "US Dollar",
+              "value": 627833556.5100398
+            },
+            "question": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+            "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/USA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "United States of America"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "net disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/KEN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Kenya"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "in 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "United States of America's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a.",
+      "spec_id": "spec_bda1232d980e8eed3ce5b020c2eb9edf",
+      "status": "definite"
+    },
+    "text": "spec_bda1232d980e8eed3ce5b020c2eb9edf: United States of America's net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Constant 2024 US dollars, donor prices \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_a34906988acc994ea6ef4c29a8c3c36c\"}"
+}

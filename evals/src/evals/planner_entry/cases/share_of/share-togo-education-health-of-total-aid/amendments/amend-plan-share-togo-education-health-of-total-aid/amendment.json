@@ -3,7 +3,7 @@
   "amendment": {
     "base": "share-togo-education-health-of-total-aid",
     "prior_plan": {
-      "question": "What share of Togo's aid went to education versus health in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_f99e62f9bbb77ae687457e4b31fb5d3a) and health aid (spec_5393da374de5af020e4e75a4d5ca2ac1), compared to total aid to Togo from all donors (spec_d3bcfea2c099ea14cc8496e6268b1c88 or aggregated DAC2a).",
+      "question": "What share of Togo's aid went to education versus health in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_e3f8737fbd9211401ac5ecc1cd8debc6) and health aid (spec_5393da374de5af020e4e75a4d5ca2ac1), compared to total aid to Togo from all donors (spec_d3bcfea2c099ea14cc8496e6268b1c88 or aggregated DAC2a).",
       "answer_mode": "computed",
       "decisions": [
         {
@@ -72,7 +72,7 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_f99e62f9bbb77ae687457e4b31fb5d3a:measure_basis",
+            "choice_id": "spec_e3f8737fbd9211401ac5ecc1cd8debc6:measure_basis",
             "axis": "measure_basis",
             "options": [
               {
@@ -490,7 +490,7 @@
     },
     "text": "Only show education, drop the health share.",
     "reference_payload": {
-      "question": "What share of Togo's aid went to education in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_f99e62f9bbb77ae687457e4b31fb5d3a), compared to total aid to Togo from all donors (spec_d3bcfea2c099ea14cc8496e6268b1c88 or aggregated DAC2a).",
+      "question": "What share of Togo's aid went to education in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_e3f8737fbd9211401ac5ecc1cd8debc6), compared to total aid to Togo from all donors (spec_d3bcfea2c099ea14cc8496e6268b1c88 or aggregated DAC2a).",
       "evidence_requirements": [
         {
           "stat_vars": "sum",
@@ -503,7 +503,7 @@
           "frequency": "annual",
           "source": "OECD Creditor Reporting System (CRS)",
           "kind": "dataset",
-          "source_spec_id": "spec_f99e62f9bbb77ae687457e4b31fb5d3a",
+          "source_spec_id": "spec_e3f8737fbd9211401ac5ecc1cd8debc6",
           "id": "req_edu",
           "period": {
             "end": 2024,

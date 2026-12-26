@@ -327,11 +327,12 @@ def test_a_rolling_step_over_a_total_and_another_party_reads_the_newest_year_of_
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    """A source leaves out of its entities a set's total read beside India, and the
-    population a rolling growth follows still holds it."""
+    """The population a rolling growth follows holds a set's published total, a party of its
+    source like India beside it."""
     growth_req, change = _growth_pair()
     india = ResolvedEntity(role="destination", ref="country/IND", label="India")
-    africa = ResolvedGroup(role="destination", label="Africa", ref="africa", total="DACAfrica")
+    total = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa (DAC)")
+    africa = ResolvedGroup(role="destination", label="Africa", ref="africa", total=total.ref)
 
     result = build(
         [
@@ -344,7 +345,7 @@ def test_a_rolling_step_over_a_total_and_another_party_reads_the_newest_year_of_
         [_retrieve(), change],
         terminal=["change"],
         decisions=[decision()],
-        discovered={"annual_debt_service": source(entities=(india,), groups=(africa,))},
+        discovered={"annual_debt_service": source(entities=(total, india), groups=(africa,))},
     )
 
     rolling = _step(result, "change").args["rolling"]

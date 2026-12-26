@@ -28,7 +28,14 @@ from fastmcp.client.client import CallToolResult
 from testkit.identity_v2 import edited
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset, dataset_created, job, problem, problem_response
+from testkit.v2_contract import (
+    base_as_input,
+    dataset,
+    dataset_created,
+    job,
+    problem,
+    problem_response,
+)
 from testkit.v2_contract import version_facts as contract_facts
 
 from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
@@ -81,6 +88,8 @@ def _parquet(*variables: str, roles: tuple[str, ...]) -> bytes:
 
 
 _FLOW = ("financingProvider", "financingRecipient")
+# What dfo-apis says of the calculation.
+_SENTENCE = "Summed two sectors of aid from France to Kenya."
 
 
 # Each code by its parent: health sits under social infrastructure, above basic health.
@@ -125,7 +134,7 @@ class _Apis:
     """dfo-apis holding one base dataset, `definition`. An edit makes `_EDITED`, and a
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
-    `places` alone. Its versions count `count` members on each of `sides`, and a calculation
+    `places` alone, and its latest version states how many `variables` it has. Its versions count `count` members on each of `sides`, and a calculation
     states the group totals `left_out` of it and `warnings`. The graph holds `_HIERARCHY`."""
 
     def __init__(
@@ -140,6 +149,7 @@ class _Apis:
         sides: tuple[str, ...] = _FLOW,
         left_out: list[dict[str, Any]] | None = None,
         warnings: tuple[dict[str, Any], ...] = (),
+        variables: int | None = None,
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -151,7 +161,9 @@ class _Apis:
         }
         self.count = count
         self.places = places
+        self.as_input = base_as_input(self.definition, places=places)
         self.dimensions = dimensions
+        self.stated = {} if variables is None else {"variables": variables}
         self.sides = sides
         self.left_out = left_out
         self.warnings = warnings
@@ -175,12 +187,18 @@ class _Apis:
         data = self.files[dataset_id]
         cv = cv or (_SUMMED if derived else _BUILT)
         frame = frame_from_verified_parquet_bytes(data)
-        made: dict[str, Any] = {"inputs": {"data": _BUILT}, "warnings": list(self.warnings)}
+        cited = [{"source": "OECD CRS", "level": "official", "licence": "CC-BY-4.0"}]
+        made: dict[str, Any] = {
+            "inputs": {"data": _BUILT},
+            "warnings": list(self.warnings),
+            "sentence": _SENTENCE,
+            "citation": cited,
+        }
         if self.left_out is not None:
             made["party_totals_left_out"] = self.left_out
         base: dict[str, Any] = {
             "sentence": "Aid from France to Kenya for two sectors",
-            "citation": [{"source": "OECD CRS", "level": "official", "licence": "CC-BY-4.0"}],
+            "citation": [{**cited[0], "source": "The dataset under the total"}],
         }
         if self.dimensions:
             counted = {} if self.count is None else {"count": self.count}
@@ -210,14 +228,7 @@ class _Apis:
         if (reply := self.replies.get(kind)) is not None:
             return reply
         if kind == "edit":
-            return dataset_created(_EDITED, definition=self.definition)
-        if body["derive"]["steps"][0]["by"][0] == "place" and not self.places:
-            return problem_response(
-                "derive_step_invalid",
-                detail="data has no column place. Its columns: none.",
-                cause="role_ambiguous",
-                pointer="/derive/steps/0/by/0",
-            )
+            return dataset_created(_EDITED, definition=self.definition, as_input=self.as_input)
         return dataset_created(
             _DERIVED, kind="derived", definition=edited("groupby-level", **body["derive"])
         )
@@ -257,7 +268,14 @@ class _Apis:
             "href": f"{path}/versions/{self.latest}",
         }
         return self.replies.get("dataset") or httpx2.Response(
-            200, json=dataset(dataset_id, definition=self.definition, latest_version=latest)
+            200,
+            json=dataset(
+                dataset_id,
+                definition=self.definition,
+                as_input=self.as_input,
+                latest_version=latest,
+                **self.stated,
+            ),
         )
 
 
@@ -547,21 +565,15 @@ async def test_a_sum_or_a_breakdown_reads_a_calculation_over_the_dataset(
     assert derived["steps"] == [step]
     assert derived["unit"] == "CurrencyUSD"
     assert set(derived["columns"]) == set(held[0].columns)
-    assert "Aid from France to Kenya for two sectors" in text_of(result)
+    assert text_of(result).startswith(_SENTENCE)
     assert "OECD CRS" in text_of(result)
+    assert "The dataset under the total" not in text_of(result)
 
 
 @pytest.mark.parametrize("population", ["FinancialFlow", "FinancialObligation", "Person"])
 @pytest.mark.parametrize(
-    ("sides", "places", "posts"),
-    [
-        # A version stating no axis leaves dfo-apis to say whether there are places.
-        ((), False, 2),
-        ((), True, 1),
-        (("observationAbout",), True, 1),
-        # One about the parties of a flow has no places to ask for.
-        (_FLOW, False, 1),
-    ],
+    ("sides", "places"),
+    [((), False), ((), True), (("observationAbout",), True), (_FLOW, False)],
     ids=["one-total", "every-place", "places-stated", "flow-stated"],
 )
 @pytest.mark.parametrize("broken_down", [False, True], ids=["sum", "breakdown"])
@@ -570,7 +582,6 @@ async def test_a_calculation_over_a_dataset_that_names_no_role_keeps_the_places_
     population: str,
     sides: tuple[str, ...],
     places: bool,
-    posts: int,
     broken_down: bool,
 ) -> None:
     shape = {**_AID["shape"], "population_type": population}
@@ -583,7 +594,7 @@ async def test_a_calculation_over_a_dataset_that_names_no_role_keeps_the_places_
     codes = [{"role": "crsPurpose", "level": 0}] if broken_down else []
     asked = [body["derive"]["steps"][0]["by"] for body in apis.posted("derive")]
     kept, whole = ["place", *codes], codes or ["period"]
-    assert asked == ([kept, whole] if posts == 2 else [kept] if places else [whole])
+    assert asked == [kept if places else whole]
 
 
 @pytest.mark.parametrize(
@@ -665,21 +676,8 @@ async def test_a_breakdown_of_one_code_that_is_no_group_is_refused(
     assert apis.posted("derive") == []
 
 
-@pytest.mark.parametrize(
-    ("roles", "position"),
-    [({"recipient": [_KENYA]}, 1), (None, 0)],
-    ids=["a-party", "no-role"],
-)
-async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
-    ask: Any, roles: dict[str, Any] | None, position: int
-) -> None:
-    apis = _Apis(_aid(roles=roles))
-    apis.replies["derive"] = problem_response(
-        "derive_step_invalid",
-        detail="data has no column idsCreditorType. Its columns: recipient.",
-        cause="role_ambiguous",
-        pointer=f"/derive/steps/0/by/{position}",
-    )
+async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(ask: Any) -> None:
+    apis = _Apis(_aid(roles={"recipient": [_KENYA]}))
 
     content = _content(await ask(apis, breakdown={"code_system": "idsCreditorType", "level": 0}))
 
@@ -687,6 +685,27 @@ async def test_a_breakdown_by_codes_that_do_not_add_up_is_refused_by_its_system(
     [stated] = content["fix"]["problems"]
     assert stated.startswith("breakdown.code_system: ")
     assert "crsPurpose" not in stated
+    assert apis.posted("derive") == []
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"stat_vars": "sum"}, {"breakdown": {"code_system": "crsPurpose", "level": 0}}],
+    ids=["sum", "breakdown"],
+)
+async def test_a_dataset_no_calculation_can_read_has_no_total(
+    ask: Any, asked: dict[str, Any]
+) -> None:
+    apis = _Apis()
+    unread = dataset(_BASE, definition=apis.definition)
+    del unread["as_input"]
+    apis.replies["dataset"] = httpx2.Response(200, json=unread)
+
+    content = _content(await ask(apis, **asked))
+
+    assert content["code"] == "request_invalid"
+    assert content["fix"]["problems"][0].startswith("spec_id: ")
+    assert apis.posted("derive") == []
 
 
 async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -> None:
@@ -699,13 +718,15 @@ async def test_a_calculation_with_a_scope_is_over_the_edited_dataset(ask: Any) -
     assert posted["derive"]["inputs"] == {"data": _EDITED}
 
 
+@pytest.mark.parametrize("stated", [True, False], ids=["stated", "not-stated"])
 @pytest.mark.parametrize("variables", [("One",), ("One", "Two")])
 async def test_a_sum_is_a_calculation_only_where_the_dataset_has_several_variables(
-    ask: Any, variables: tuple[str, ...]
+    ask: Any, variables: tuple[str, ...], stated: bool
 ) -> None:
     apis = _Apis(
         _aid(shape=_slots(crsPurpose="CRSPurposeCode110")),
         files={_BASE: _parquet(*variables, roles=_FLOW)},
+        variables=len(variables) if stated else None,
     )
 
     result = await ask(apis, stat_vars="sum")
@@ -713,6 +734,9 @@ async def test_a_sum_is_a_calculation_only_where_the_dataset_has_several_variabl
     several = len(variables) > 1
     assert _content(result)["frame_ref"]["spec_id"] == (_DERIVED if several else _BASE)
     assert len(apis.posted("derive")) == several
+    # The dataset's own rows are read where they are the answer, or to count the variables.
+    built = [call for call in apis.calls if call.url.path == f"/v2/datasets/{_BASE}/versions"]
+    assert len(built) == (not (several and stated))
 
 
 @pytest.mark.parametrize(("latest", "moved"), [(_READ, True), (_BUILT, False), (None, False)])
@@ -841,9 +865,9 @@ async def test_a_problem_dfo_apis_answers_is_told_in_the_tools_arguments(
     assert content["retry_mode"] == "correct_and_retry"
     [stated] = content["fix"]["problems"]
     assert stated.startswith(f"{field}: ")
-    assert "No data holds X" in stated
+    # What dfo-apis says is quoted whole, and its route is no advice of this tool.
+    assert "«No data holds X. GET /v2/datasets/{id}/options lists what does.»" in stated
     assert ("Search again" in stated) is (field == "spec_id")
-    assert "/v2/" not in content["message"]
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["posted", "built"])

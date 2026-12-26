@@ -42,13 +42,13 @@
       ]
     }
   ],
-  "brief": "Total gross disbursements of official development assistance in constant 2024 US dollars from G7 to Africa from 1965 to 2024",
+  "brief": "Total gross disbursements of official development assistance in constant 2024 US dollars from G7 to Africa from 1965 to 2025",
   "asks": [
     {
-      "text": "Total cumulative gross disbursements of ODA from G7 to Africa between 1965 and 2024",
+      "text": "Total cumulative gross disbursements of ODA from G7 to Africa between 1965 and 2025",
       "across_years": true
     },
-    "Annual gross disbursements of ODA from G7 to Africa from 1965 to 2024"
+    "Annual gross disbursements of ODA from G7 to Africa from 1965 to 2025"
   ],
   "required_kinds": [
     "dataset",
@@ -65,7 +65,7 @@
   "unit_asked": true,
   "period_reduction": "across_years",
   "reference_payload": {
-    "question": "Total gross disbursements of official development assistance in constant 2024 US dollars from G7 to Africa from 1965 to 2024",
+    "question": "Total gross disbursements of official development assistance in constant 2024 US dollars from G7 to Africa from 1965 to 2025",
     "answer_mode": "computed",
     "decisions": [],
     "evidence_requirements": [
@@ -85,7 +85,7 @@
         ],
         "period": {
           "start": 1965,
-          "end": 2024
+          "end": 2025
         },
         "period_end_open": true,
         "source_spec_id": "spec_e7f6d149a02ab356dbb9557d11865fa0"

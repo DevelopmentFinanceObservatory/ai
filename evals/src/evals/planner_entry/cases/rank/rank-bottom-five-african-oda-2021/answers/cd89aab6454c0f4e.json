@@ -1,0 +1,904 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "region",
+                "id": "region:members_only",
+                "label": "Africa's countries only",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "region",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "set": {
+                    "roles": {
+                      "recipient": [
+                        "DACAfricaUnallocated",
+                        "DACEasternAfricaUnallocated",
+                        "DACMiddleAfricaUnallocated",
+                        "DACNorthOfSaharaUnallocated",
+                        "DACSouthOfSaharaUnallocated",
+                        "DACSouthernAfricaUnallocated",
+                        "DACWesternAfricaUnallocated",
+                        "country/AGO",
+                        "country/BDI",
+                        "country/BEN",
+                        "country/BFA",
+                        "country/BWA",
+                        "country/CAF",
+                        "country/CIV",
+                        "country/CMR",
+                        "country/COD",
+                        "country/COG",
+                        "country/COM",
+                        "country/CPV",
+                        "country/DJI",
+                        "country/DZA",
+                        "country/EGY",
+                        "country/ERI",
+                        "country/ETH",
+                        "country/GAB",
+                        "country/GHA",
+                        "country/GIN",
+                        "country/GMB",
+                        "country/GNB",
+                        "country/GNQ",
+                        "country/KEN",
+                        "country/LBR",
+                        "country/LBY",
+                        "country/LSO",
+                        "country/MAR",
+                        "country/MDG",
+                        "country/MLI",
+                        "country/MOZ",
+                        "country/MRT",
+                        "country/MUS",
+                        "country/MWI",
+                        "country/NAM",
+                        "country/NER",
+                        "country/NGA",
+                        "country/RWA",
+                        "country/SDN",
+                        "country/SEN",
+                        "country/SLE",
+                        "country/SOM",
+                        "country/SSD",
+                        "country/STP",
+                        "country/SWZ",
+                        "country/SYC",
+                        "country/TCD",
+                        "country/TGO",
+                        "country/TUN",
+                        "country/TZA",
+                        "country/UGA",
+                        "country/ZAF",
+                        "country/ZMB",
+                        "country/ZWE"
+                      ]
+                    }
+                  }
+                },
+                "id": "region:members_and_residuals",
+                "label": "Africa incl. regional and unspecified amounts",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_b113cdcf50528b5c1a8e4ca8fe2bb928",
+                  "id": "spec_b113cdcf50528b5c1a8e4ca8fe2bb928"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1960,
+              "gaps_known": true,
+              "kind": "exact",
+              "rows": 3369,
+              "rows_exact": false,
+              "series": 54,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+              "id": "spec_ecf0c2ba2d23059a4cbbfaa04e276002"
+            },
+            "departures": [
+              {
+                "about": "where:",
+                "code": "group_read_as_members",
+                "detail": "This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC).",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "clear": [
+                    "roles.recipient"
+                  ]
+                }
+              },
+              {
+                "about": "origin:",
+                "code": "whole_total_read",
+                "detail": "This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note.",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "clear": [
+                    "roles.provider"
+                  ],
+                  "set": {
+                    "open_roles": [
+                      "provider"
+                    ]
+                  }
+                }
+              },
+              {
+                "about": "origin:",
+                "code": "official_donors_read",
+                "detail": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+                "edit": {
+                  "base": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+                  "clear": [
+                    "roles.provider"
+                  ]
+                },
+                "served": "OECD DAC2a"
+              }
+            ],
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Net disbursements (bilateral flows)",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "the 54 countries in Africa",
+                "node": "africa",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "official donors (DAC)",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "total_of": "DACOfficialDonors"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported"
+              },
+              {
+                "kind": "recipient",
+                "label": "Angola",
+                "member_of": "africa",
+                "node": "country/AGO",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Burundi",
+                "member_of": "africa",
+                "node": "country/BDI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Benin",
+                "member_of": "africa",
+                "node": "country/BEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Burkina Faso",
+                "member_of": "africa",
+                "node": "country/BFA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Botswana",
+                "member_of": "africa",
+                "node": "country/BWA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Central African Republic",
+                "member_of": "africa",
+                "node": "country/CAF",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ivory Coast",
+                "member_of": "africa",
+                "node": "country/CIV",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Cameroon",
+                "member_of": "africa",
+                "node": "country/CMR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Democratic Republic of the Congo",
+                "member_of": "africa",
+                "node": "country/COD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Republic of the Congo",
+                "member_of": "africa",
+                "node": "country/COG",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Comoros",
+                "member_of": "africa",
+                "node": "country/COM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Cape Verde",
+                "member_of": "africa",
+                "node": "country/CPV",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Djibouti",
+                "member_of": "africa",
+                "node": "country/DJI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Algeria",
+                "member_of": "africa",
+                "node": "country/DZA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Egypt",
+                "member_of": "africa",
+                "node": "country/EGY",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Eritrea",
+                "member_of": "africa",
+                "node": "country/ERI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ethiopia",
+                "member_of": "africa",
+                "node": "country/ETH",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Gabon",
+                "member_of": "africa",
+                "node": "country/GAB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Ghana",
+                "member_of": "africa",
+                "node": "country/GHA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Guinea",
+                "member_of": "africa",
+                "node": "country/GIN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "The Gambia",
+                "member_of": "africa",
+                "node": "country/GMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Guinea-Bissau",
+                "member_of": "africa",
+                "node": "country/GNB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Equatorial Guinea",
+                "member_of": "africa",
+                "node": "country/GNQ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Kenya",
+                "member_of": "africa",
+                "node": "country/KEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Liberia",
+                "member_of": "africa",
+                "node": "country/LBR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Libya",
+                "member_of": "africa",
+                "node": "country/LBY",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Lesotho",
+                "member_of": "africa",
+                "node": "country/LSO",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Morocco",
+                "member_of": "africa",
+                "node": "country/MAR",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Madagascar",
+                "member_of": "africa",
+                "node": "country/MDG",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mali",
+                "member_of": "africa",
+                "node": "country/MLI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mozambique",
+                "member_of": "africa",
+                "node": "country/MOZ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mauritania",
+                "member_of": "africa",
+                "node": "country/MRT",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Mauritius",
+                "member_of": "africa",
+                "node": "country/MUS",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Malawi",
+                "member_of": "africa",
+                "node": "country/MWI",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Namibia",
+                "member_of": "africa",
+                "node": "country/NAM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Niger",
+                "member_of": "africa",
+                "node": "country/NER",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Nigeria",
+                "member_of": "africa",
+                "node": "country/NGA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Rwanda",
+                "member_of": "africa",
+                "node": "country/RWA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Sudan",
+                "member_of": "africa",
+                "node": "country/SDN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Senegal",
+                "member_of": "africa",
+                "node": "country/SEN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Sierra Leone",
+                "member_of": "africa",
+                "node": "country/SLE",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Somalia",
+                "member_of": "africa",
+                "node": "country/SOM",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "South Sudan",
+                "member_of": "africa",
+                "node": "country/SSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "S\u00e3o Tom\u00e9 and Pr\u00edncipe",
+                "member_of": "africa",
+                "node": "country/STP",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Swaziland",
+                "member_of": "africa",
+                "node": "country/SWZ",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Seychelles",
+                "member_of": "africa",
+                "node": "country/SYC",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Chad",
+                "member_of": "africa",
+                "node": "country/TCD",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Togo",
+                "member_of": "africa",
+                "node": "country/TGO",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Tunisia",
+                "member_of": "africa",
+                "node": "country/TUN",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Tanzania",
+                "member_of": "africa",
+                "node": "country/TZA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Uganda",
+                "member_of": "africa",
+                "node": "country/UGA",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "South Africa",
+                "member_of": "africa",
+                "node": "country/ZAF",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Zambia",
+                "member_of": "africa",
+                "node": "country/ZMB",
+                "origin": "asked"
+              },
+              {
+                "kind": "recipient",
+                "label": "Zimbabwe",
+                "member_of": "africa",
+                "node": "country/ZWE",
+                "origin": "asked"
+              }
+            ],
+            "question": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+            "sentence": "Net disbursements (bilateral flows) to the 54 countries in Africa from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Net disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "africa",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "the 54 countries in Africa"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "DACOfficialDonors",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official donors (DAC)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "members_left_out",
+                "params": {
+                  "members": [
+                    {
+                      "id": "DACAfricaUnallocated",
+                      "label": "Africa, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACEasternAfricaUnallocated",
+                      "label": "Eastern Africa, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACMiddleAfricaUnallocated",
+                      "label": "Middle Africa, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACNorthOfSaharaUnallocated",
+                      "label": "North of Sahara, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACSouthOfSaharaUnallocated",
+                      "label": "South of Sahara, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACSouthernAfricaUnallocated",
+                      "label": "Southern Africa, unallocated by country (DAC)"
+                    },
+                    {
+                      "id": "DACWesternAfricaUnallocated",
+                      "label": "Western Africa, unallocated by country (DAC)"
+                    }
+                  ]
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Net disbursements (bilateral flows) to the 54 countries in Africa from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to the 54 countries in Africa from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_ecf0c2ba2d23059a4cbbfaa04e276002",
+      "status": "definite"
+    },
+    "text": "spec_ecf0c2ba2d23059a4cbbfaa04e276002: Net disbursements (bilateral flows) to the 54 countries in Africa from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows the 54 countries in Africa, each on its own, and leaves out what the data allocates to no single country: Africa, unallocated by country (DAC); Eastern Africa, unallocated by country (DAC); Middle Africa, unallocated by country (DAC); North of Sahara, unallocated by country (DAC); South of Sahara, unallocated by country (DAC); Southern Africa, unallocated by country (DAC); Western Africa, unallocated by country (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_2cfe7c8ed067244a84837c9b4829a3cd\"}"
+}

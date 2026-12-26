@@ -1744,7 +1744,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "upstream_response_unusable": ("search", {"detail": "the upstream detail"}),
     "service_unavailable": ("get_data", {"service": "dfo-apis", "retry_after_s": 1.0}),
-    "allowance_exhausted": ("get_data", {"tool": "get_data", "wait_s": 76_523.0}),
+    "allowance_exhausted": ("get_data", {"allowance": "build", "wait_s": 76_523.0}),
     "definition_not_held": ("get_data", {"definition_id": _SPEC}),
     "open_role_unavailable": (
         "get_data",

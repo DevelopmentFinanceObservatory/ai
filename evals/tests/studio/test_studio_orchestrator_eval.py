@@ -1728,11 +1728,13 @@ def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() 
     assert faults("In 2024 Iceland gave $11.9 million.") == {"figure_missing"}
 
 
-def test_a_cards_counts_ground_the_reply_that_cites_them() -> None:
-    """The card draws 24 series and its title says they are the largest of
+@pytest.mark.parametrize("ranking", ["largest", "largest, positive or negative,"])
+def test_a_cards_counts_ground_the_reply_that_cites_them(ranking: str) -> None:
+    """The card draws 24 series and its title says how they were chosen of
     70. No step frame is here to repeat the title."""
     drawn = json.loads((HARNESS_FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
-    title = {"text": drawn["title"], "authorship": "model"}
+    assert "(24 largest of 70 in 2024)" in drawn["title"]
+    title = {"text": drawn["title"].replace("largest", ranking), "authorship": "model"}
     frame = {
         "event": "component.created",
         "payload": {
@@ -1741,7 +1743,6 @@ def test_a_cards_counts_ground_the_reply_that_cites_them() -> None:
         "fact_summary": {"series": drawn["summary_series"]},
     }
 
-    assert "(24 largest of 70 in 2024)" in drawn["title"]
     assert _ungrounded([frame], "The chart shows the 24 largest of 70 donors.") == []
     assert _ungrounded([frame], "The chart shows the 24 largest of 71 donors.") != []
     assert _ungrounded([frame], "The chart shows 25 donors.") != []

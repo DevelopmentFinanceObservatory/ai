@@ -1,0 +1,61 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "place",
+            "state": "key"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": true,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:52:08Z",
+      "definition": {
+        "family": "@Person|count|measuredValue||",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/KEN",
+            "country/TZA",
+            "country/UGA"
+          ]
+        },
+        "shape": {
+          "measure": "count",
+          "population_type": "Person",
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2021,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_0252a43cd1558d56e5dbeca4ca83a896",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:52:09Z",
+        "data_built_at": "2026-12-26T06:52:09Z",
+        "expires_at": "2027-01-25T06:27:09Z",
+        "href": "/v2/datasets/spec_0252a43cd1558d56e5dbeca4ca83a896/versions/cv_99ef4eec6d3ada831ade84e855b7ebbc",
+        "id": "cv_99ef4eec6d3ada831ade84e855b7ebbc",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_0252a43cd1558d56e5dbeca4ca83a896/versions"
+      },
+      "sentence": "Total population",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_0252a43cd1558d56e5dbeca4ca83a896 {\"body\":null}"
+}

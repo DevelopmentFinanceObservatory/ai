@@ -97,6 +97,19 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "provider",
+                "state": "key"
+              }
+            ],
+            "kind": "span",
+            "spans": true,
+            "one_period": true,
+            "values": "figures",
+            "depth": 1
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_31e170703cc01451aff89ec7005a2879/versions"
@@ -121,11 +134,16 @@
             "id": "spec_31e170703cc01451aff89ec7005a2879",
             "href": "/v2/datasets/spec_31e170703cc01451aff89ec7005a2879"
           },
-          "built_at": "2026-12-24T10:42:37Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:02:50Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 687369951.0,
                 "period": "2020/2022"
@@ -145,7 +163,7 @@
               }
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 696599004.0,
                 "period": "2020/2022"
@@ -165,7 +183,7 @@
               }
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 2579058509.0,
                 "period": "2020/2022"
@@ -202,40 +220,62 @@
               "financingProvider": "United States of America"
             }
           ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
           "coverage": {
             "to": 2022,
             "from": 2020,
             "rows": 3,
             "series": 3
           },
-          "rows_sha256": "eccdcdbc6296bd57bc08970efa7d37f65402f8532c64fafd18b650e457237cc1",
-          "facts_format": 1,
-          "series_total": 3,
-          "resolved_periods": {
-            "rule": "half1",
-            "period": "2022",
-            "left_out": [
-              {
-                "input": "aid",
-                "label": "country/GRC, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+          "sentence": "Ranked providers by net disbursements for official development assistance, keeping the top 3.",
+          "warnings": [
+            {
+              "code": "date_coverage_partial",
+              "detail": "The average of \"net disbursements (bilateral flows), official development assistance\" counts a year with no recorded aid as zero. Greece and Slovenia have no recorded aid in some of the years.",
+              "params": {
+                "step": "top",
+                "count": 2,
+                "input": "donors",
+                "years": 3,
+                "members": [
+                  {
+                    "id": "country/GRC",
+                    "label": "Greece"
+                  },
+                  {
+                    "id": "country/SVN",
+                    "label": "Slovenia"
+                  }
+                ],
+                "years_present": 3,
+                "counted_as_zero": true
               },
-              {
-                "input": "aid",
-                "label": "country/ISL, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVK, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVN, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVN, official, party, false, country/KEN, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+              "severity": "warn"
+            }
+          ],
+          "dimensions": [
+            {
+              "axis": "origin",
+              "name": "financingProvider",
+              "noun": {
+                "plural": "providers",
+                "singular": "provider"
               }
-            ]
+            }
+          ],
+          "rows_sha256": "eccdcdbc6296bd57bc08970efa7d37f65402f8532c64fafd18b650e457237cc1",
+          "series_total": 3,
+          "party_totals_left_out": [],
+          "resolved_periods": {
+            "period": "2022",
+            "rule": "half1",
+            "left_out": []
           },
           "inputs": {
             "aid": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
@@ -243,13 +283,12 @@
           "files": {
             "bundle": {
               "href": "/v2/datasets/spec_31e170703cc01451aff89ec7005a2879/versions/cv_786ccc41dcb8224f7bb9a7c7e5ac0a49/data?format=bundle",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             },
             "csv": {
               "href": "/v2/datasets/spec_31e170703cc01451aff89ec7005a2879/versions/cv_786ccc41dcb8224f7bb9a7c7e5ac0a49/data?format=csv",
-              "bytes": 1156,
-              "sha256": "287d99d43dac4b9f9596fdea848d48ca380d2e13bc11273d0491eefdcf7141b5",
+              "bytes": 1180,
+              "sha256": "2aa04bd8fc7b50951bf27958f1fcf6b1400c82ef6eafbf31ca159a4262387a2f",
               "state": "stored"
             },
             "frame": {
@@ -260,8 +299,8 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_31e170703cc01451aff89ec7005a2879/versions/cv_786ccc41dcb8224f7bb9a7c7e5ac0a49/data?format=parquet",
-              "bytes": 6257,
-              "sha256": "a2449a9550ab0f503084127fda34807200b250f5a33cfe1aaf3e6b97006e0fda",
+              "bytes": 6297,
+              "sha256": "67e427bb54dd52a0aa6238596d15c85ebfa7a97f1f863681f13da52d4c81ef19",
               "state": "stored"
             },
             "xlsx": {
@@ -270,7 +309,7 @@
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T10:17:36Z",
+          "expires_at": "2027-01-25T04:37:50Z",
           "cite_as": "https://data.example/v/cv_786ccc41dcb8224f7bb9a7c7e5ac0a49"
         }
       }
@@ -282,7 +321,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_786ccc41dcb8224f7bb9a7c7e5ac0a49.frame"
         },
         "body": null

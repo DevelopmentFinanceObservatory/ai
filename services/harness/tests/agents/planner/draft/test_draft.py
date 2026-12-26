@@ -28,10 +28,11 @@ import httpx2
 import pytest
 import rfc8785
 from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
-from analysis_mcp.derive.lines import base_lines
+from analysis_mcp.derive.lines import dataset_rows
 from analysis_mcp.runner.verbs import op_spec_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from dfo_analysis_engine.definition.as_input import read_as_input
 from evals.planner_entry import entry, recordings, validate
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
@@ -111,6 +112,7 @@ from harness.wire.units import UnitChoice
 from pydantic import TypeAdapter, ValidationError
 from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import SearchStub, recorded_imports, serving_apis
+from testkit.v2_contract import base_as_input
 
 from ....support.agents.planner_entry import LEGACY_PLANS, TASKS
 
@@ -700,6 +702,17 @@ _G7_AID = ("aggregate-cumulative-oda-g7-africa", "spec_7a4235e8")
 _IDA_AID = ("rank-top-ida-recipients-2022", "spec_f6ec7f3d")
 
 
+# The last year of the window each task's recording holds a copy over, where that is
+# before the newest year of its data.
+_COPIED_TO = {_FRANCE_TO_AFRICA[0]: "2024", _MALAWI_AID[0]: "2024"}
+
+
+def _read(id_: str, task_id: str, spec: str) -> dict[str, Any]:
+    """A read of `spec` over the years task `task_id`'s recording holds."""
+    read = {"id": id_, "op": "read", "spec": spec}
+    return read | ({"to": _COPIED_TO[task_id]} if task_id in _COPIED_TO else {})
+
+
 def _totalled_across(task_id: str) -> list[PartyRole]:
     """The side an ask over the task's read totals: IDA's search held every recipient open."""
     return ["recipient"] if task_id == _IDA_AID[0] else []
@@ -755,7 +768,7 @@ async def test_an_answer_read_for_one_country_lists_every_country_it_has(
     drops the donors an ask lists, and the figure of the World, a region or a group of donors
     drops its countries."""
     task_id, spec = aid
-    steps: list[dict[str, Any]] = [{"id": "read", "op": "read", "spec": spec}]
+    steps: list[dict[str, Any]] = [_read("read", task_id, spec)]
     if total:
         steps.append({"id": "total", "op": "aggregate", "of": "read"})
     steps[-1]["ask"] = [0]
@@ -839,15 +852,15 @@ _PAIR_GAP = [
     [
         (
             _FRANCE_TO_AFRICA[0],
-            [{"id": "read", "op": "read", "spec": _FRANCE_TO_AFRICA[1], "ask": [0]}],
+            [_read("read", *_FRANCE_TO_AFRICA) | {"ask": [0]}],
             "recipient",
             None,
         ),
         (
             _FRANCE_TO_AFRICA[0],
             [
-                {"id": "one", "op": "read", "spec": _FRANCE_TO_AFRICA[1]},
-                {"id": "other", "op": "read", "spec": _FRANCE_TO_AFRICA[1]},
+                _read("one", *_FRANCE_TO_AFRICA),
+                _read("other", *_FRANCE_TO_AFRICA),
                 *_PAIR_GAP,
             ],
             "recipient",
@@ -905,7 +918,7 @@ async def test_the_draft_a_result_scope_refusal_advises_is_admitted(fix: int) ->
     """A read of every donor answers an ask that names no donor, and its refusal's advice
     is followed to the word: the ask goes to the step added."""
     task_id, spec = _MALAWI_AID
-    read = {"id": "aid", "op": "read", "spec": spec}
+    read = _read("aid", task_id, spec)
     ask = AskedOutput(text="the aid given to Malawi", over=["donor"])
     refused, arguments_, drafted = await _proposed(task_id, [read | {"ask": [0]}], ask)
     assert refused["code"] == "result_scope_unstated"
@@ -1615,12 +1628,13 @@ def _derive_sent(
         if (source := workflow.source_of(step.id)) is not None:
             assert source.identity is not None
             definitions.append(source.identity)
+            stated = base_as_input(source.identity | {"open_roles": opened})
+            lines = read_as_input(stated)
             frames[ref.spec_id, ref.content_version] = SourceFrame(
                 dataset_id=source.spec_id,
                 version_id=ref.content_version,
-                lines=base_lines(
-                    source.identity | {"open_roles": opened}, columns=tuple(step.expected_role_keys)
-                ),
+                lines=lines,
+                rows=dataset_rows(lines, columns=step.expected_role_keys, unit=source.unit_ref),
             )
             continue
         read = {slot: refs[bound.from_step].model_dump() for slot, bound in step.bindings.items()}
@@ -1855,7 +1869,9 @@ async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> Non
     """Each pinned read of each payload's draft, its years dropped too, keeps the
     payload admissible: the reading's spec block supplies every other read field.
     Dropped years can ask route 5 for a copy over a window the recording lacks, which
-    `_WindowCopies` stores."""
+    `_WindowCopies` stores. A reading over its latest year alone that is newer than the
+    year the payload states is another year than the read beside it names, so the draft is
+    refused naming that read."""
     entry.quiet_logs()
     for payload in validate.task_payloads(task):
         if f"{task.id}/{payload.label}" in INEXPRESSIBLE:
@@ -1869,6 +1885,21 @@ async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> Non
             steps = list(draft.steps)
             steps[index] = Step(id=step.id, op=Op.READ, ask=step.ask, spec=step.spec)
             bare = draft.model_copy(update={"steps": tuple(steps)})
+            reading = readings.readings[step.spec]
+            fixed = {
+                other.id
+                for other in draft.steps
+                if other.op is Op.READ and other.id != step.id and other.spec is not None
+                if not readings.readings[other.spec].latest_year
+            }
+            newer = reading.latest_year and step.to not in (None, str(reading.window[1]))
+            if newer and fixed:
+                with pytest.raises(DraftError) as refused:
+                    lower(bare, readings)
+                assert {(p.step, p.code) for p in refused.value.problems} == {
+                    (other, "last_not_shared") for other in fixed
+                }
+                continue
             await admitted(
                 task,
                 dataclasses.replace(payload, body=arguments(lower(bare, readings))),
@@ -2040,20 +2071,21 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
 
 
 _FRANCE_GIVES = ResolvedEntity(role="origin", ref="country/FRA", label="France")
+_DAC_GIVES = ResolvedEntity(role="origin", ref="DAC", label="DAC countries, total")
 _SAUDI_ARABIA_GIVES = ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia")
 
 
 @pytest.mark.parametrize(
     ("entities", "total", "parties"),
     [
-        ((), "DAC", [Party(name="DAC countries", role="donor")]),
+        ((_DAC_GIVES,), "DAC", [Party(name="DAC countries", role="donor")]),
         (
-            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"), _DAC_GIVES),
             "DAC",
             [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
         ),
         (
-            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            (_DAC_GIVES, _FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
             "DAC",
             [
                 Party(name="DAC countries", role="donor"),
@@ -2082,9 +2114,7 @@ def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
     total: str | None,
     parties: list[Party],
 ) -> None:
-    """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
-    the source binds the set's total and no entity on its column. The reading names
-    the set once, by its total or for its members, and every party that is none of its
+    """The reading names the set once, by its total or for its members, and every party that is none of its
     members, so a read of the whole dataset names all it holds."""
     dac = ResolvedGroup(
         role="origin", label="DAC countries", ref="DAC", total=total, members=("country/FRA",)
@@ -2310,6 +2340,19 @@ def test_a_first_year_counted_back_to_the_newest_is_refused(
         lower(draft, _oda_readings())
 
     assert [(p.field, p.code) for p in raised.value.problems] == [code]
+
+
+def test_a_read_ending_before_its_reading_starts_is_asked_for_its_first_year() -> None:
+    """A read that states its last year alone starts where its reading does."""
+    spec = "spec_00000000000000000000000000000000"
+    draft = Draft.model_validate({"reads": [{"id": "oda", "spec": spec, "to": "2014", "ask": 0}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+
+    assert [(p.step, p.field, p.code) for p in raised.value.problems] == [
+        ("oda", "from", "bad_year")
+    ]
 
 
 @pytest.mark.parametrize(

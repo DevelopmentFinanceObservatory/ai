@@ -678,6 +678,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,
+    "version_unknown": _UNHELD_DEFINITION,
     "dataset_not_carried_over": _UNHELD_DEFINITION,
     "identity_quarantined": _DEFINITION,
     "select_limit_exceeded": (
@@ -726,16 +727,12 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         sends="internal_error",
         retry_mode=RetryMode.DO_NOT_RETRY,
     ),
-    # presentation-mcp's `stored_unread` and `stored_unnamed`: the write stands. The
-    # caller's own component is named where its id is known, so the caller reads it. The
-    # identical call answers the same chart (`Idempotency-Key`) once it can be read, and a
-    # changed one stores a second.
+    # presentation-mcp's `stored_unread`: the write stands, and the caller's own component
+    # is named, so the caller reads it.
     "component_stored_unread": Row(
         template=(
-            "The chart {name} wrote is stored, but it could not be read back just now. If "
-            "this message names the chart, pass it to describe as ref to read it. If not, "
-            "the identical {name} call answers the same chart once it can be read, and a "
-            "changed call stores a second one."
+            "The chart {name} wrote is stored, but it could not be read back just now. "
+            "Pass it to describe as ref to read it. Do not call {name} for it again."
         ),
         data=("stored_component", "url"),
     ),

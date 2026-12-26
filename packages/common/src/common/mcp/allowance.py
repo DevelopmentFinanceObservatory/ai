@@ -10,11 +10,15 @@ same texts, by the `fix.kind` and the `fix.resets_in` stated here.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 from common.reading.waits import wait_words
 from common.service.caller import ADDRESS_CALLER, WEBSITE_CALLER, current_caller, current_end_caller
 
 ALLOWANCE_EXHAUSTED = "allowance_exhausted"
+
+# The allowance of builds by its name in dfo-apis' limits (`params.allowance`).
+_BUILD = "build"
 
 # The `fix.kind` of a spent allowance of builds, by whose it is.
 NETWORK_BUILDS = "network_builds"
@@ -34,7 +38,14 @@ BUILDS_SPENT: Mapping[str, str] = {
 _SIGN_IN = "Signing in gives a larger allowance."
 
 
-def allowance_spent(*, builds: bool, wait_s: float | None) -> tuple[str, dict[str, str]]:
+def allowance_named(params: object) -> str | None:
+    """The spent allowance that the `params` of a `/v2` problem name, `None` where they name
+    none."""
+    named: Any = params.get("allowance") if isinstance(params, Mapping) else None
+    return named if isinstance(named, str) else None
+
+
+def allowance_spent(*, allowance: str | None, wait_s: float | None) -> tuple[str, dict[str, str]]:
     """The message and `fix` of the refusal of a call whose day's allowance is used up.
 
     `fix` holds `resets_in`, the time left in words, `kind`, whose allowance of builds it
@@ -42,13 +53,14 @@ def allowance_spent(*, builds: bool, wait_s: float | None) -> tuple[str, dict[st
     it is not known.
 
     Args:
-        builds: Whether the call asked for a data build or a calculation.
+        allowance: The allowance by dfo-apis' name (`allowance_named`), `None` when it is
+            not stated.
         wait_s: The seconds until the allowance starts again, when dfo-apis states them.
     """
     caller = current_end_caller() or current_caller() or ""
     guest = ADDRESS_CALLER.fullmatch(caller) is not None
     fix: dict[str, str] = {}
-    if builds and WEBSITE_CALLER.fullmatch(caller):
+    if allowance == _BUILD and WEBSITE_CALLER.fullmatch(caller):
         fix["kind"] = NETWORK_BUILDS if guest else ACCOUNT_BUILDS
     if wait_s is not None:
         fix["resets_in"] = wait_words(wait_s)

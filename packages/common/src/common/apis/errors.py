@@ -19,9 +19,10 @@ ROUTE_GROUP_SETTINGS: dict[tuple[str, str], str] = {
     ("POST", "/v2/datasets"): "DFO_V2_MOUNT_DATASETS",
 }
 
-# The one 404 code the contract lists on the routes `ROUTE_GROUP_SETTINGS` names: an id
-# the route holds no dataset under. Any other 404 from them is a routing answer.
-_ROUTE_404_CODES = frozenset({"dataset_unknown"})
+# The 404 codes the contract lists on the routes `ROUTE_GROUP_SETTINGS` names: an id the
+# route holds no dataset under, and a version that does not exist. Any other 404 from them
+# is a routing answer.
+_ROUTE_404_CODES = frozenset({"dataset_unknown", "version_unknown"})
 
 
 def absent_route_group(
@@ -31,7 +32,7 @@ def absent_route_group(
     `status` with problem `code` says dfo-apis does not serve it, else `None`.
 
     Only the routes `ROUTE_GROUP_SETTINGS` names are judged: their contract lists no
-    `not_found`, so a 404 from one whose code is not the one dataset code it lists is
+    `not_found`, so a 404 from one whose code is not one it lists is
     the routing answer of a deployment that does not mount the group, `/v2`'s own
     `not_found` or the bare 404 of a dfo-apis that mounts no `/v2` route at all.
     """

@@ -22,9 +22,9 @@ from harness.agents.planner.submit.alignment.bases import (
     invalid_plan,
 )
 from harness.pipeline.evidence.entities import (
-    compared_parties,
     named_members,
     open_axes_for,
+    own_parties,
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -489,10 +489,8 @@ class _LoneParty(NamedTuple):
 
 
 def _party_refs(entity: Entity, source: SelectedSource) -> tuple[str, ...]:
-    """The refs of the parties `entity` names in `source` (`compared_parties`). A source can state
-    a group read as its published total ("Group of Seven") and list no party for it: the
-    entity then names that total."""
-    return tuple(party.ref for party in compared_parties(entity, source))
+    """The refs of the parties `entity` names in `source` (`own_parties`)."""
+    return tuple(party.ref for party in own_parties(entity, source))
 
 
 def _is_set(lone: _LoneParty, word: BreakdownWord) -> bool:

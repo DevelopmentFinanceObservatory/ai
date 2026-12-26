@@ -88,7 +88,6 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "id": _CV,
         "dataset": _ref(_DATASET),
         "built_at": "2026-12-14T10:00:00Z",
-        "facts_format": 1,
         "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya and Uganda in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
@@ -655,6 +654,13 @@ _FAILED_JOB = {
             id="dataset_unknown",
         ),
         pytest.param(
+            {("POST", _VERSIONS): [_problem("version_unknown")]},
+            "definition_not_held",
+            "correct_and_retry",
+            {"definition_id": _DATASET},
+            id="version_unknown",
+        ),
+        pytest.param(
             {("POST", _VERSIONS): [_problem("too_many_rows")]},
             "over_ceiling",
             "correct_and_retry",
@@ -764,9 +770,9 @@ _SUCCEEDED = httpx2.Response(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("version_unknown")],
             },
-            "not_found",
+            "version_unknown",
             id="version_route",
         ),
         pytest.param(
@@ -1199,6 +1205,24 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
     ]
     at = len("\n\n".join(lines[:4]).splitlines()) + 1
     assert meta[DIGEST_LIST_LINES_META_KEY] == [[at, at + 1], [at + 1, at + 2]]
+
+
+async def test_a_stored_share_states_the_amounts_it_was_divided_from(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    points = [{"period": "2015", "value": 20.0}, {"period": "2023", "value": 25.0}]
+    amounts = [{"part_value": 2e6, "whole_value": 1e7}, {"part_value": 3e6, "whole_value": 1.2e7}]
+    facts = _facts(
+        series=[_series("Kenya", "Percent", 20.0, 25.0)],
+        series_total=1,
+        preview=[point | pair for point, pair in zip(points, amounts, strict=True)],
+    ) | {"amounts_unit": {"currency": "USD", "prices": "current"}}
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
+
+    text = text_of(await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}))
+
+    assert "US$2.00 million of US$10.00 million (2015)" in text
+    assert "US$3.00 million of US$12.00 million (2023)" in text
 
 
 @pytest.mark.parametrize(

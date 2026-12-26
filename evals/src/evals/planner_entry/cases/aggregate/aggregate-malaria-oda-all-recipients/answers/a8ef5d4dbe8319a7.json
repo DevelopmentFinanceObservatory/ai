@@ -1,0 +1,81 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:41:29Z",
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": "CRSPurposeCode12262",
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2000,
+          "kind": "range"
+        }
+      },
+      "id": "spec_f914ef12c3c6b1f63cfc1a582df5d3c0",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:41:31Z",
+        "data_built_at": "2026-12-26T06:41:31Z",
+        "expires_at": "2027-01-25T06:16:30Z",
+        "href": "/v2/datasets/spec_f914ef12c3c6b1f63cfc1a582df5d3c0/versions/cv_086854bfd391e4675ec61ae412af5c54",
+        "id": "cv_086854bfd391e4675ec61ae412af5c54",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_f914ef12c3c6b1f63cfc1a582df5d3c0/versions"
+      },
+      "sentence": "Gross disbursements for malaria control for ODA",
+      "variables": 13
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_f914ef12c3c6b1f63cfc1a582df5d3c0 {\"body\":null}"
+}
