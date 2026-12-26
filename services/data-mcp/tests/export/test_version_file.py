@@ -10,9 +10,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import LEGACY_TRACE_FORMAT, MaterialisationTrace
@@ -26,7 +24,7 @@ from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
-from testkit.stub_transport import StubTransport, off_contract
+from testkit.stub_transport import off_contract
 from testkit.v2_contract import check_body, problem_response, route_codes
 
 from ..support.upstream_client import SyncHandler, _client, _settings, text_of
@@ -256,13 +254,13 @@ async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
     assert structured["exported_frame_ref"] == {"spec_id": DATASET, "content_version": VERSION}
 
 
+@pytest.mark.parametrize(
+    "redirect", [None, VERSION_PATH, f"https://other.invalid{VERSION_PATH}", "/v2/datasets/other"]
+)
 async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, redirect: str | None
 ) -> None:
-    """A frame held under a trace stored before it kept `v2_version` cannot say whether a
-    `/v2` version holds it, so the version dfo-apis' version route serves under its pair
-    (`holder.version_of`) is the one exported, and the pair itself is never read on
-    route 10."""
+    """Only a pinned redirect can change the version of a legacy trace."""
 
     async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
         return MaterialisationTrace(
@@ -275,29 +273,25 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
 
     monkeypatch.setattr(store, "get_trace", get_trace)
 
-    def served(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == f"/v2/datasets/{DATASET}/versions/{RENDERING}"
-        return httpx2.Response(200, json=_facts())
-
-    set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test",
-            transport=StubTransport(served, apis="http://apis.test"),
-            max_attempts=1,
-        )
-    )
+    original = f"/v2/datasets/{DATASET}/versions/{RENDERING}"
     requests: list[httpx2.Request] = []
-    try:
-        result = await _call(
-            _v2_door(requests), {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}}
-        )
-    finally:
-        await reset_record_lookup()
+    door = _v2_door(requests)
 
+    def served(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == original:
+            requests.append(request)
+            if redirect:
+                return httpx2.Response(308, headers={"Location": redirect})
+            return httpx2.Response(200, json=_facts())
+        return door(request)
+
+    result = await _call(served, {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}})
+    if redirect != VERSION_PATH:
+        assert result.is_error
+        assert [r.url.path for r in requests] == [original]
+        return
     assert not result.is_error, text_of(result)
-    assert [(r.method, r.url.path) for r in requests] == [
-        ("GET", VERSION_PATH),
-    ]
+    assert [(r.method, r.url.path) for r in requests] == [("GET", original), ("GET", VERSION_PATH)]
     structured = result.structured_content
     assert structured is not None
     assert structured["exported_frame_ref"] == {"spec_id": DATASET, "content_version": VERSION}

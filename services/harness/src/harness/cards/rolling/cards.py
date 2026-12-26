@@ -697,11 +697,13 @@ async def _moving_periods(
     """The periods the relative years of the stored version and its inputs resolved to."""
     dataset = await client.read_dataset(dataset_id=dataset_id, follow_redirects=not exact)
     definition = dataset["definition"]
-    if not (steps := definition.get("steps")):
+    if not exact and not definition.get("steps"):
         return None
     facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
     if (dataset_ref_id(facts.get("dataset")), facts.get("id")) != (dataset_id, version_id):
         raise _refused_frame()
+    if not (steps := definition.get("steps")):
+        return None
     built = facts.get("inputs") or {}
     inputs = definition["inputs"]
     if not isinstance(built, Mapping) or built.keys() != inputs.keys():
@@ -843,7 +845,9 @@ class RollingCards:
         A frame the store holds as a base dataset's is known from its trace, with no read of
         dfo-apis. One it holds nothing of is asked about only where the process serves a
         durable frame store (`frame_lookup_client`), as its mint record is."""
-        derived = await _held_as_derived(frame)
+        certified = original is not None
+        exact = exact or data_client().v2_graph_enabled
+        derived = None if exact else await _held_as_derived(frame)
         client = frame_lookup_client() if derived is None and not exact else record_lookup_client()
         if client is None:
             if exact:
@@ -858,7 +862,7 @@ class RollingCards:
                 client, frame.spec_id, frame.content_version, exact=exact
             )
         except LiveApisError as exc:
-            if not exact and exc.status == HTTPStatus.PERMANENT_REDIRECT:
+            if not certified and exc.status == HTTPStatus.PERMANENT_REDIRECT:
                 pinned = await _saved_pair(frame)
                 return await self._version_frame(pinned, exact=True, original=frame)
             if not exact and (exc.status, exc.code) in _MISSING_FRAME:
@@ -1029,9 +1033,11 @@ class RollingCards:
         kept."""
         if isinstance(drawn, str):
             return await self._bare_window(drawn)
-        if OPS_ID.fullmatch(drawn.spec_id):
+        if OPS_ID.fullmatch(drawn.spec_id) or data_client().v2_graph_enabled:
             try:
-                drawn = await _saved_pair(drawn)
+                pinned = await _saved_pair(drawn)
+                await self._version_frame(pinned, exact=True, original=drawn)
+                drawn = pinned
             except CardWithheld as exc:
                 transient = exc.refusal.get("code") == HarnessCode.ROLLING_REPLAY_PENDING
                 code = _UNAVAILABLE if transient else _FRAME_UNAVAILABLE

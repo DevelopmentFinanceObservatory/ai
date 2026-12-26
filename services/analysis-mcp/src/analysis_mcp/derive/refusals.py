@@ -8,6 +8,7 @@ name stands for. `common.reading.v2_refusals` words each cause with them.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from string import Template
@@ -34,6 +35,7 @@ from common.mcp.refusal import (
 from common.reading.v2_refusals import calculation_words, cause_words, quoted, search_again
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
 from dfo_analysis_engine.definition.lines import column_word
+from dfo_frame_grammar.grammar import unit_cell_from_json, unit_cell_to_json
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
 from analysis_mcp.derive.sources import Source, columns_of
@@ -41,6 +43,7 @@ from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.types import Verb
+from analysis_mcp.opspec.units import unit_name
 
 _SECOND_FRAMES = ("right_frame_ref", "denominator_frame_ref")
 _ENTITIES = ("left_entity", "right_entity", "numerator_entity", "denominator_entity")
@@ -188,6 +191,9 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     """The refusal of a `/v2` `problem`. With `words` it names the call's argument, and says what
     the names dfo-apis uses are in the call."""
     argument = None if words is None else words.argument(problem.pointer)
+    units = _unit_retry(problem, words)
+    if units is not None:
+        argument = units["parameter"]
     relayed = relayed_problem(problem)
     amounts = _amounts_named(problem)
     fix = {
@@ -195,6 +201,7 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         **({"cause": problem.cause} if problem.cause is not None else {}),
         **({"alternatives": list(relayed.alternatives)} if relayed.alternatives else {}),
         **({"amounts": amounts} if amounts else {}),
+        **(units or {}),
     }
     if problem.code == ALLOWANCE_EXHAUSTED:
         return ToolRefusal.allowance_exhausted(
@@ -216,6 +223,84 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
     return _relayed_refusal(relayed, detail, fix=fix)
 
 
+_PIN_ARGUMENTS: Mapping[Verb, tuple[str, str] | str] = {
+    Verb.AGGREGATE: "unit",
+    Verb.RANK: "unit",
+    Verb.GROWTH: "unit",
+    Verb.COMPARE: ("right_unit", "left_unit"),
+    Verb.SUM_OF: ("left_unit", "right_unit"),
+    Verb.JOIN: ("left_unit", "right_unit"),
+    Verb.SHARE_OF: ("numerator_unit", "denominator_unit"),
+    Verb.QUOTIENT_OF: ("numerator_unit", "denominator_unit"),
+}
+
+
+def _unit_retry(problem: V2Problem, words: CallWords | None) -> dict[str, Any] | None:  # noqa: PLR0911
+    """Only expose a complete candidate set whose failing side belongs to this call."""
+    if (
+        words is None
+        or problem.cause != "unit_heterogeneous"
+        or problem.params.get("bounded") is False
+    ):
+        return None
+    step_name, side, values = (problem.params.get(key) for key in ("step", "side", "units"))
+    if not isinstance(step_name, str) or side not in ("input", "of"):
+        return None
+    if (
+        step_name in words.derive.within
+        or not isinstance(values, list)
+        or not 1 <= len(values) <= 10
+    ):
+        return None
+    steps = {step["as"]: step for step in words.derive.steps}
+    target = steps.get(step_name)
+    if target is None:
+        return None
+    root = words.derive.steps[-1]
+    argument = _PIN_ARGUMENTS.get(words.op_spec.verb)
+    if argument is None:
+        return None
+    if isinstance(argument, tuple):
+        if target is root:
+            index = 0 if side == "input" else 1
+        else:
+            if side != "input":
+                return None
+
+            def reaches(name: str) -> bool:
+                if name == step_name:
+                    return True
+                node = steps.get(name)
+                return node is not None and any(
+                    reaches(node[key]) for key in ("input", "of") if key in node
+                )
+
+            reached = [reaches(root[key]) for key in ("input", "of")]
+            if reached.count(True) != 1:
+                return None
+            index = reached.index(True)
+        parameter = argument[index]
+    else:
+        parameter = argument
+    try:
+        if len(json.dumps(values, ensure_ascii=False).encode()) > 4096:
+            return None
+        parsed = [unit_cell_from_json(value) for value in values]
+        if (
+            any(value is None for value in parsed)
+            or [unit_cell_to_json(value) for value in parsed] != values
+        ):
+            return None
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    candidates = [
+        {"id": raw, "label": f"{unit_name(unit)[:130]} (option {index})", "detail": {}}
+        for index, (raw, unit) in enumerate(zip(values, parsed, strict=True), start=1)
+        if unit is not None
+    ]
+    return {"parameter": parameter, "units": values, "disambiguation": {"candidates": candidates}}
+
+
 def _at(argument: str | None, detail: str) -> str:
     return detail if argument is None else f"{argument}: {detail}"
 
@@ -233,6 +318,13 @@ def _step_refusal(
     told = calculation_words(problem, names=_NAMES, known_as=known_as)
     detail = _at(argument, told.reason or "")
     code = ToolErrorCode(problem.cause)
+    if "units" in fix:
+        return ToolRefusal(
+            code=code,
+            message=f"{detail} Retry with {argument} set to one of the listed units.",
+            fix={"detail": detail, **fix},
+            runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
+        )
     return ToolRefusal(
         code=code,
         message=f"{detail} {_edit(code, told.edit, argument, words=words)}",

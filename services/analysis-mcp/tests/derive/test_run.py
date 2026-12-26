@@ -618,10 +618,12 @@ async def test_a_stored_calculation_answers_a_pin_of_the_unit_its_version_states
     facts = _facts("sources", _TOTALS_PATH) | {"unit": stated}
     apis.answer_next("GET", _VERSION, _facts_reply(facts))
 
+    if stated is None:
+        apis.answer_next(*_POST, _step_refused("unit_heterogeneous", pointer="/derive/steps/0"))
     result = await verbs.growth(**_GROWTH, unit=pin or "USDollar")
 
     if stated is None:
-        assert _refused(result)["fix"]["reason"] == "unit_pin"
+        assert _refused(result)["code"] == "unit_heterogeneous"
     else:
         assert _answered(result)["spec_id"] == recording("call_growth").dataset_id
 
@@ -1136,10 +1138,11 @@ async def test_the_unit_a_version_states_answers_a_pin_of_it(
     apis.answer_next("GET", _VERSION, _facts_reply(facts | {"unit": {"ref": "CurrencyUSD"}}))
 
     pinned = await verbs.aggregate(**_AGGREGATE, unit="CurrencyUSD")
+    apis.answer_next(*_POST, _step_refused("unit_heterogeneous", pointer="/derive/steps/0"))
     other = await verbs.aggregate(**_AGGREGATE, unit="CurrencyEUR")
 
     assert _answered(pinned)["rows"] == 10
-    assert _refused(other)["fix"]["reason"] == "unit_pin"
+    assert _refused(other)["code"] == "unit_heterogeneous"
 
 
 @pytest.mark.parametrize("code", ["version_expired", "version_replaced", "version_withdrawn"])
@@ -1568,3 +1571,39 @@ async def test_a_busy_dfo_apis_is_refused_with_its_wait(
 
     assert refusal["retry_mode"] == "retry_after_delay"
     assert refusal["retry_after_s"] > 0
+
+
+async def test_a_v2_unit_candidate_can_be_retried(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore
+) -> None:
+    facts = _facts("sources", f"/v2/datasets/{_AID}/versions/{_READ[_AID]}")
+    apis.answer_next("GET", _VERSION, _facts_reply(facts | {"unit": None}))
+    candidate = "CurrencyUSD"
+    apis.answer_next(
+        "POST",
+        _VERSIONS,
+        problem_response(
+            "derive_step_invalid",
+            cause="unit_heterogeneous",
+            detail="Choose a unit.",
+            params={"step": "step0", "side": "input", "units": [candidate, "CurrencyEUR"]},
+        ),
+    )
+    first = _refused(await verbs.aggregate(**_AGGREGATE))
+    assert first["code"] == "unit_heterogeneous"
+    assert first["fix"]["parameter"] == "unit"
+    assert first["fix"]["disambiguation"]["candidates"][0]["id"] == candidate
+    recorded = recording("call_aggregate").exchanges[0]["reply"]
+    apis.answer_next(
+        *_POST,
+        httpx2.Response(recorded["status"], headers=recorded["headers"], json=recorded["body"]),
+    )
+    result = _answered(await verbs.aggregate(**_AGGREGATE, unit=candidate))
+    assert result["rows"] == 10
+    posted = [
+        json.loads(call.content)
+        for call in apis.calls
+        if call.method == "POST" and call.url.path == _POST[1]
+    ]
+    assert "unit" not in posted[0]["derive"]["steps"][0]
+    assert posted[1]["derive"]["steps"][0]["unit"] == candidate

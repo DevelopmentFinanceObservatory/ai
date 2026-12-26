@@ -68,6 +68,7 @@ from dfo_frame_grammar.grammar import (
     ComposedUnit,
     UnitCell,
     UnitRequest,
+    unit_cell_to_json,
 )
 from dfo_spec_kit.identity import canonicalize
 
@@ -107,8 +108,8 @@ MAX_KEYS = 8
 
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 
+# Frame key in (spec_id, content_version) order.
 type Pair = tuple[str, str]
-"""A frame reference as a key: its `spec_id` and `content_version`."""
 
 
 class Reason(StrEnum):
@@ -145,6 +146,7 @@ class Reason(StrEnum):
     TOO_MANY_STEPS = "too_many_steps"
 
 
+# Forms without a v2 step and the edit to try for each.
 API_GAPS: Mapping[Reason, tuple[str, str]] = {
     Reason.PARTITION_EVERY_KEY: (
         "ranks within groups of every key column, which leaves no line to rank",
@@ -169,8 +171,6 @@ API_GAPS: Mapping[Reason, tuple[str, str]] = {
         "get_data for one measure at a time and pass its frame_ref.",
     ),
 }
-"""Each form a verb has and `/v2` has no step for, and the edit that stands in for it. A form
-dfo-apis gains leaves this table when the compiler writes it."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -517,16 +517,18 @@ class _Compiler:
             )
         return self.aggregated(node, words, operation=operation, **options)
 
-    def keyed_by(self, node: _Node, words: Collection[str]) -> _Node:
+    def keyed_by(
+        self, node: _Node, words: Collection[str], *, unit: UnitCell | None = None
+    ) -> _Node:
         """`node`, which has one row for each group of `words` and period, with no key outside
         `words`."""
         self.known(words, node)
         self.one_series_each(node.lines, words)
         if node.lines.keys <= set(words):
             return node
-        operation = _of_one_row(node, op="aggregate")
+        operation = _of_one_row(node, unit=unit, op="aggregate")
         # Each group has one row, and dfo-apis holds only a step that adds rows to a coverage floor.
-        return self.aggregated(node, words, operation=operation)
+        return self.aggregated(node, words, operation=operation, **_unit(unit))
 
     def windowed(self, node: _Node, start: object, end: object) -> _Node:
         """`node` filtered to the periods from `start` to `end`."""
@@ -647,15 +649,15 @@ class _Compiler:
                 f"{_columns(others)}. Aggregate them or name one first.",
             )
 
-    def in_unit(self, node: _Node, pin: UnitCell | None) -> None:
-        """Refuse a unit pin that may cut rows. The unit is the input dataset's own, bound in
-        its definition, and a derive reads each input in every unit it holds."""
-        if pin is not None and not _same_unit(pin, node.rows.unit):
+    def in_unit(self, node: _Node, pin: UnitCell | None) -> UnitCell | None:
+        """The pin a step must write, omitting a unit the old compiler already accepted."""
+        if pin is None or _same_unit(pin, node.rows.unit):
+            return None
+        if self.at is not None and self.at.place_level is not None:
             self.refuse(
-                Reason.UNIT_PIN,
-                "The calculation picks one unit of a frame that is not known to hold that unit "
-                "alone. Set the unit on the dataset, and read the dataset that gives.",
+                Reason.UNIT_PIN, "A unit selection cannot yet precede a place-level filter."
             )
+        return pin
 
     def usable(self, step: Mapping[str, Any]) -> None:
         """Refuse a `step` that does with the values it reads what they may not be used for, by
@@ -693,7 +695,7 @@ class _Compiler:
     def aggregate(self, op_spec: AggregateOpSpec, index: int) -> _Node:
         options: dict[str, Any] = {"allow_sparse": True} if op_spec.allow_sparse_breakdowns else {}
         node = self.source(op_spec.frame_ref, index)
-        self.in_unit(node, op_spec.unit)
+        options.update(_unit(self.in_unit(node, op_spec.unit)))
         node = self.at_level(node, op_spec.group_by)
         words = set(self.words(op_spec.group_by)) - {PERIOD}
         if TIME_PERIOD_COLUMN not in op_spec.group_by:
@@ -705,15 +707,27 @@ class _Compiler:
         ranked = (*op_spec.rank_by, *op_spec.partition_by)
         words = self.words(ranked)
         node = self.source(op_spec.frame_ref, index)
-        self.in_unit(node, op_spec.unit)
+        pin = self.in_unit(node, op_spec.unit)
+        options.update(_unit(pin))
         # Said before what else the rank lacks, since no edit of the call ranks positions.
         self.usable({"op": "rank", "input": node.name})
         node = self.at_level(node, ranked)
         window = self.window(op_spec.window_start, op_spec.window_end, op_spec.rolling)
+        if (
+            pin is not None
+            and window[0] is not None
+            and (
+                self.reduces(node, op_spec, words)
+                or (op_spec.per_period and window[0] == window[1])
+            )
+        ):
+            self.refuse(
+                Reason.UNIT_PIN, "A unit selection cannot yet precede this rank's period filter."
+            )
         if op_spec.per_period:
-            node, step = self.per_period(node, op_spec, words, window)
+            node, step = self.per_period(node, op_spec, words, window, pin)
         else:
-            node, step = self.over_periods(node, op_spec, words, window)
+            node, step = self.over_periods(node, op_spec, words, window, pin)
         if op_spec.partition_by:
             within = sorted(words[len(op_spec.rank_by) :])
             if node.lines.keys <= set(within):
@@ -735,6 +749,7 @@ class _Compiler:
         op_spec: RankOpSpec,
         words: Collection[str],
         window: tuple[object, object],
+        pin: UnitCell | None,
     ) -> tuple[_Node, dict[str, Any]]:
         """What a rank of each period on its own reads, and its members for the periods."""
         if node.lines.spans:
@@ -745,7 +760,7 @@ class _Compiler:
         one = start is not None and start == end
         if start is not None and (one or self.reduces(node, op_spec, words)):
             node = self.windowed(node, start, end)
-        node = self.ranked_lines(node, op_spec, words)
+        node = self.ranked_lines(node, op_spec, words, pin)
         if one:
             period = "all"
         step: dict[str, Any] = {"period": period, "per_period": True}
@@ -759,6 +774,7 @@ class _Compiler:
         op_spec: RankOpSpec,
         words: Collection[str],
         window: tuple[object, object],
+        pin: UnitCell | None,
     ) -> tuple[_Node, dict[str, Any]]:
         """What one rank over a window reads, and its members for the periods: the year, the
         span and how each line's years become one value."""
@@ -766,14 +782,14 @@ class _Compiler:
         if node.lines.spans:
             if start is not None:
                 self.refuse_span("rank")
-            node = self.ranked_lines(node, op_spec, words)
+            node = self.ranked_lines(node, op_spec, words, pin)
             # A ratio of two spans is one figure for each line too, which `/v2` reads as years.
             return node, {"period": "latest"} if node.lines.kind == "span" else _all_years(node)
         reduces = self.reduces(node, op_spec, words)
         if reduces and start is not None:
             node = self.windowed(node, start, end)
         if start is not None and start == end:
-            return self.ranked_lines(node, op_spec, words), {"period": start}
+            return self.ranked_lines(node, op_spec, words, pin), {"period": start}
         if op_spec.aggregation is None:
             if not node.lines.one_period:
                 self.refuse(
@@ -781,11 +797,13 @@ class _Compiler:
                     "The frame may hold several years for each line, and the rank names neither "
                     "a year nor how to reduce them. Name one of the two.",
                 )
-            return self.ranked_lines(node, op_spec, words), _all_years(node)
+            return self.ranked_lines(node, op_spec, words, pin), _all_years(node)
         if op_spec.aggregation == "mean" and reduces:
-            node = self.reduced(node, words, operation="mean", period="all", allow_sparse=True)
+            node = self.reduced(
+                node, words, operation="mean", period="all", allow_sparse=True, **_unit(pin)
+            )
             return node, {"period": "latest"}
-        node = self.ranked_lines(node, op_spec, words)
+        node = self.ranked_lines(node, op_spec, words, pin)
         step = {"period": "all" if start is None else _span(start, end)}
         # A sum is the default, which a definition leaves out.
         return node, step if op_spec.aggregation == "sum" else {
@@ -804,12 +822,15 @@ class _Compiler:
         node: _Node,
         op_spec: RankOpSpec,
         words: Collection[str],
+        pin: UnitCell | None,
     ) -> _Node:
         """`node` with one line for each group of `words`."""
         if op_spec.aggregation is not None and (
             op_spec.aggregation not in AGGREGATIONS or self.reduces(node, op_spec, words)
         ):
-            return self.reduced(node, words, operation=op_spec.aggregation, allow_sparse=True)
+            return self.reduced(
+                node, words, operation=op_spec.aggregation, allow_sparse=True, **_unit(pin)
+            )
         self.known(words, node)
         self.one_series_each(node.lines, words)
         return node
@@ -823,7 +844,7 @@ class _Compiler:
 
     def growth(self, op_spec: GrowthOpSpec, index: int) -> _Node:
         node = self.source(op_spec.frame_ref, index)
-        self.in_unit(node, op_spec.unit)
+        pin = self.in_unit(node, op_spec.unit)
         words = self.words(op_spec.entity_by)
         self.known(words, node)
         self.one_series_each(node.lines, words)
@@ -833,7 +854,7 @@ class _Compiler:
         step = {"op": "growth", "input": node.name, "operation": operation}
         self.usable(step)
         start, end = self.window(op_spec.window_start, op_spec.window_end, op_spec.rolling)
-        return self.write(**step, period={"from": start, "to": end})
+        return self.write(**step, period={"from": start, "to": end}, **_unit(pin))
 
     def share(self, op_spec: ShareOfOpSpec | QuotientOfOpSpec, index: int) -> _Node:
         columns, partners = op_spec.numerator_by, op_spec.denominator_by
@@ -858,6 +879,8 @@ class _Compiler:
             index,
             keys=[partners[column] for column in columns] if partners else (),
         )
+        input_pin = self.in_unit(node, op_spec.numerator_unit)
+        of_pin = self.in_unit(of, op_spec.denominator_unit)
         self.known(pairs, node)
         if partners:
             self.known(pairs.values(), of)
@@ -868,6 +891,7 @@ class _Compiler:
             input=node.name,
             of=of.name,
             operation="quotient" if isinstance(op_spec, QuotientOfOpSpec) else "share",
+            **_side_units(input_pin, of_pin),
             **step,
         )
 
@@ -882,8 +906,12 @@ class _Compiler:
         total = isinstance(op_spec, SumOfOpSpec)
         data, other = (left, right) if total else (right, left)
         pairs = self.pairs(op_spec.on)
-        node = self.keyed_by(self.side(*data, index), pairs.keys())
-        of = self.keyed_by(self.side(*other, index), pairs.values())
+        node = self.side(*data, index)
+        input_pin = self.in_unit(node, data[2])
+        node = self.keyed_by(node, pairs.keys(), unit=input_pin)
+        of = self.side(*other, index)
+        of_pin = self.in_unit(of, other[2])
+        of = self.keyed_by(of, pairs.values(), unit=of_pin)
         # Left out, `by` is every key of two sides that name the same ones.
         default = node.lines.keys == of.lines.keys == pairs.keys() == set(pairs.values())
         step = {} if default and _same_names(pairs) else {"by": _by(pairs)}
@@ -892,12 +920,15 @@ class _Compiler:
             input=node.name,
             of=of.name,
             operation="sum" if total else "difference",
+            **_side_units(input_pin, of_pin),
             **step,
         )
 
     def join(self, op_spec: JoinOpSpec, index: int) -> _Node:
         node = self.side(op_spec.frame_ref, {}, op_spec.left_unit, index)
         of = self.side(op_spec.right_frame_ref, {}, op_spec.right_unit, index)
+        input_pin = self.in_unit(node, op_spec.left_unit)
+        of_pin = self.in_unit(of, op_spec.right_unit)
         if node.name == of.name:
             self.refuse(
                 Reason.JOIN_WITH_ITSELF,
@@ -914,7 +945,9 @@ class _Compiler:
             self.refuse(Reason.COLUMN_UNKNOWN, cause="join_no_common_key_columns")
         self.known(pairs, node)
         self.known(pairs.values(), of)
-        return self.write(op="join", input=node.name, of=of.name, by=_by(pairs))
+        return self.write(
+            op="join", input=node.name, of=of.name, by=_by(pairs), **_side_units(input_pin, of_pin)
+        )
 
     def side(
         self,
@@ -928,7 +961,6 @@ class _Compiler:
         """One side of a two-sided verb keyed by `keys`, cut to the member `entity` names in
         each column."""
         node = self.source(ref, index)
-        self.in_unit(node, pin)
         node = self.at_level(node, keys)
         for word, code in sorted(zip(self.words(entity), entity.values(), strict=True)):
             node = self.cut(node, word, [code])
@@ -1042,12 +1074,12 @@ def _all_years(node: _Node) -> dict[str, Any]:
     return {"period": "all", **({} if operation == "sum" else {"operation": operation})}
 
 
-def _of_one_row(node: _Node, **step: Any) -> str:
+def _of_one_row(node: _Node, *, unit: UnitCell | None = None, **step: Any) -> str:
     """The operation by which `step` gives the value of each single row of `node`: a sum, or a
     mean over values that have no sum. Where the definition does not say what the values are, the
     unit does: the build adds up none of one measure per another, a single one included."""
     no_sum = node.lines.barred({**step, "operation": "sum"})
-    return "mean" if no_sum or isinstance(node.rows.unit, ComposedUnit) else "sum"
+    return "mean" if no_sum or isinstance(unit or node.rows.unit, ComposedUnit) else "sum"
 
 
 def _by(pairs: Mapping[str, str]) -> str | list[str] | dict[str, str]:
@@ -1061,6 +1093,18 @@ def _by(pairs: Mapping[str, str]) -> str | list[str] | dict[str, str]:
 
 def _same_names(pairs: Mapping[str, str]) -> bool:
     return all(one == other for one, other in pairs.items())
+
+
+def _unit(pin: UnitCell | None) -> dict[str, Any]:
+    return {"unit": unit_cell_to_json(pin)} if pin is not None else {}
+
+
+def _side_units(left: UnitCell | None, right: UnitCell | None) -> dict[str, Any]:
+    return {
+        name: unit_cell_to_json(pin)
+        for name, pin in (("input_unit", left), ("of_unit", right))
+        if pin is not None
+    }
 
 
 def _same_unit(pin: UnitCell, unit: UnitCell | None) -> bool:

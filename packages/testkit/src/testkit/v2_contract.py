@@ -52,6 +52,16 @@ def contract() -> dict[str, Any]:
     if document["paths"].keys() & reference["paths"].keys():
         raise ValueError("The pinned contract already contains the separate saved frame reference")
     document["paths"].update(reference["paths"])
+    unit_selection = json.loads(Path(__file__).with_name("unit-selection.strict.json").read_text())
+    schemas = document["components"]["schemas"]
+    if schemas.keys() & unit_selection["schemas"].keys():
+        raise ValueError("The pinned contract already contains unit selection")
+    schemas.update(unit_selection["schemas"])
+    for name, fields in unit_selection["fields"].items():
+        properties = schemas[name]["properties"]
+        if properties.keys() & fields.keys():
+            raise ValueError("The pinned contract already contains unit selection fields")
+        properties.update(fields)
     return document
 
 

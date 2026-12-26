@@ -16,12 +16,9 @@ and it makes only reads: no file is pinned and no version is built. The version'
 while a component or a hold draws on it, a `permanent` one always. The result states it, a
 value the tool does not know as `temporary`.
 
-The frame is a `spec_` pair. It is a `/v2` version's frame when `holder.version_of`
-names its version: the mark on the trace the store keeps with a frame `get_data` read
-from one (`data_mcp.get_data.version_path`), or dfo-apis' version route (route 10) for a
-legacy trace or a pair the store does not hold. A pair `version_of` names no version of
-is read as a version pair. The facts, retention included, are the version read
-(route 10).
+A trace marked as a v2 rendering supplies the version to export. For any other
+`spec_` pair, route 10 reads the facts directly, following a pinned redirect once.
+This keeps the identity check and the file links in the same read.
 
 `version_export` answers `None` for an id that is no `spec_` id and for a pair dfo-apis
 holds no `/v2` version under, which the tool refuses. A pair the store holds under a
@@ -37,8 +34,7 @@ from typing import Any, Literal
 from common.apis import versions
 from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.record_lookup import NameUnread
-from common.materialisation.stores.holder import StoreUnread, version_of
+from common.materialisation.stores.holder import StoreUnread, stored_version
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import EXPORT_META_KEY
 from common.service.call_limit import CallDeadline
@@ -384,18 +380,12 @@ async def _held_facts(
     except ValidationError as exc:
         # No version's pair.
         raise _NotAVersion from exc
-    version = await version_of(pair, logger=logger)
+    version = await stored_version(pair.spec_id, pair.content_version, logger=logger)
     if isinstance(version, StoreUnread):
         return ToolRefusal.service_unavailable(
             service="the frame store",
             retry_after_s=DEADLINE_RETRY_AFTER_S,
             detail=f"the frame {spec_id}, {content_version} could not be read",
-        )
-    if isinstance(version, NameUnread):
-        return ToolRefusal.service_unavailable(
-            service="dfo-apis",
-            retry_after_s=DEADLINE_RETRY_AFTER_S,
-            detail=f"whether {spec_id}, {content_version} is a /v2 version could not be read",
         )
     stored = version is not None
     if version is None:
