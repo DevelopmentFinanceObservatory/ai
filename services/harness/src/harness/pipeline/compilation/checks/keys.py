@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases, keyed_axes
+from harness.pipeline.compilation.readings import SINGLE_INPUT, axis_phrases
 from harness.pipeline.compilation.shapes import (
     ResolvedRole,
     ResolvedShape,
@@ -14,6 +14,7 @@ from harness.pipeline.compilation.shapes import (
 )
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import left_out_node, own_parties, parties_on
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (

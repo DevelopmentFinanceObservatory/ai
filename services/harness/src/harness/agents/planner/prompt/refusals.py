@@ -314,8 +314,8 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "parties. Read another reading, or drop that step."
     ),
     ProblemCode.SIDE_NOT_OPENED: (
-        "A step names members to leave out or keep on a side the reading's source gives "
-        "only as a total. Read another reading that holds that side member by member, or "
+        "A step names members of a side, or ranks, groups or compares by it, and the "
+        "reading's source gives that side only as a total. Read another reading that holds that side member by member, or "
         "decline the ask."
     ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (

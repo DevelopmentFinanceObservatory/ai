@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from common.apis.definition_roles import axis_of
+
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import (
     SINGLE_INPUT,
@@ -15,11 +17,16 @@ from harness.pipeline.compilation.readings import (
     axis_phrases,
     denoted_unit,
     frame_unit,
-    keyed_axes,
 )
-from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
+from harness.pipeline.compilation.shapes import (
+    ResolvedShape,
+    operation_inputs,
+    retrieved_with_a_fixed_end,
+    rolls,
+)
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
+from harness.plan.model.keys import keyed_axes, roles_apart
 from harness.plan.model.plan import stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import (
@@ -111,7 +118,33 @@ class OperationChecks(BuildBase):
                 self._check_join_keys_unique(operation)
             else:
                 self._check_filter(operation)
+            self._check_sides_read(operation)
             self._check_rolling_reads_open_periods(operation)
+
+    def _check_sides_read(self, operation: Operation) -> None:
+        """Report `MEMBERS_NOT_READ` for each side of a flow `operation` reads a row per
+        member of (`roles_apart`) that the sum read for it drops (`_drops`): analysis-mcp
+        would find no such column on the frame."""
+        output = self.shapes.get(operation.id)
+        inputs = [self.shapes.get(input_id) for input_id in operation_inputs(operation)]
+        if output is None or None in inputs:
+            return
+        roles = roles_apart(
+            operation,
+            output=output.columns,
+            inputs=[shape.columns for shape in inputs if shape is not None],
+        )
+        for role in dict.fromkeys(roles):
+            if axis_of(role.column) in ("origin", "destination") and self._drops(role):
+                self._issue(
+                    CompileIssueCode.MEMBERS_NOT_READ,
+                    f"operation {operation.id!r} needs a row per {role.role}, and the sum read "
+                    f"for {role.requirement_id!r} adds every {role.role} together, since its "
+                    "source's definition does not open that side; read that side member by "
+                    "member",
+                    operation_id=operation.id,
+                    requirement_id=role.requirement_id,
+                )
 
     def _check_rolling_reads_open_periods(self, operation: Operation) -> None:
         """Report `ROLLING_NEEDS_OPEN_PERIOD` for a rolling operation over a dataset with a fixed end.

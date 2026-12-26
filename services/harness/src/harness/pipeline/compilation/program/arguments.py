@@ -10,7 +10,7 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
 from pydantic import JsonValue
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
-from harness.pipeline.compilation.readings import Arguments, axis_column, keyed_axes
+from harness.pipeline.compilation.readings import Arguments, axis_column
 from harness.pipeline.compilation.rolling import rolling_ref, window_overlay
 from harness.pipeline.compilation.shapes import (
     ResolvedRole,
@@ -20,6 +20,7 @@ from harness.pipeline.compilation.shapes import (
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import left_out_codes, own_parties
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.breakdowns import breakdown_read

@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, NamedTuple
 from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
+from harness.pipeline.compilation.readings import Parties, Upstream
 from harness.pipeline.compilation.shapes import ResolvedRole, operation_inputs
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import own_parties, parties_on
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.breakdowns import breakdown_system
 from harness.plan.search.families import UnreadSlotBindingError, bound_codes, countries_apart

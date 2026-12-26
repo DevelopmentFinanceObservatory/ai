@@ -3682,6 +3682,38 @@ def test_a_refused_copy_without_party_totals_refuses_the_plan_where_a_step_colla
 _USA = LeftOut(name="United States", role="donor")
 
 
+def _reads_each_donor(reader: str, read: DatasetRequirement) -> EvidenceRequirement:
+    """A step over `read` that needs a row per donor: it ranks them, takes each one's share
+    of the total `all`, computes each one's change, or matches them to another read's."""
+    cited: dict[str, Any] = {"id": "each", "decision_ids": ["measure"]}
+    start, end = read.period.start, read.period.end
+    match reader:
+        case "ranks":
+            return RankRequirement(
+                **cited,
+                input_id=read.id,
+                direction=RankDirection.HIGHEST_FIRST,
+                among=RankAmong.POPULATION,
+                axis="donor",
+                reduction=Reduction.MEAN,
+                window_start=end,
+                window_end=end,
+            )
+        case "shares":
+            return ShareOfRequirement(
+                id="each",
+                decision_ids=["measure", "scope"],
+                numerator=RequirementSide(input_id=read.id),
+                denominator=RequirementSide(input_id="all"),
+                axis="donor",
+                denominator_scope=DenominatorScope.POOLED,
+            )
+        case "changes":
+            return GrowthRequirement(**cited, input_id=read.id, window_start=start, window_end=end)
+        case _:
+            return JoinRequirement(**cited, left_id=read.id, right_id="everyone")
+
+
 @pytest.mark.parametrize(
     ("reader", "stated", "answer"),
     [
@@ -3691,10 +3723,31 @@ _USA = LeftOut(name="United States", role="donor")
         ("leaves out", {}, "refused"),
         ("leaves out", {"open_roles": ["provider"]}, None),
         ("totals", {}, None),
+        ("ranks", {}, "opened"),
+        ("ranks", {}, "refused"),
+        ("groups", {}, "opened"),
+        ("shares", {}, "asked"),
+        ("changes", {}, "asked"),
+        ("joins", {}, "asked"),
+        ("leaves out unsummed", {}, None),
     ],
-    ids=["left-out", "kept", "copy-not-open", "copy-refused", "open-already", "nobody-left-out"],
+    ids=[
+        "left-out",
+        "kept",
+        "copy-not-open",
+        "copy-refused",
+        "open-already",
+        "nobody-left-out",
+        "ranked",
+        "ranked-copy-refused",
+        "grouped",
+        "shared",
+        "changed",
+        "joined",
+        "rows-as-listed",
+    ],
 )
-def test_a_pin_opens_the_side_a_step_names_members_of(
+def test_a_pin_opens_the_side_a_step_reads_member_by_member(
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     derived_requirement: DerivedRequirementFactory,
@@ -3703,9 +3756,10 @@ def test_a_pin_opens_the_side_a_step_names_members_of(
     answer: str | None,
 ) -> None:
     """A dataset whose definition states no provider sums its providers away, so a read of
-    every donor that a step leaves one out of, or keeps one of, is pinned to route 5's copy
-    opening that side, and a read of the same dataset with everyone in it is pinned to the
-    same copy. With no such copy the plan is refused."""
+    every donor that a step leaves one out of, keeps one of, or needs a row per donor of is
+    pinned to route 5's copy opening that side, and a read of the same dataset with everyone
+    in it is pinned to the same copy. With no such copy the plan is refused. A read whose
+    variables are not summed lists every donor already, so it keeps its pin."""
     identity: dict[str, Any] = identity_v2.made(
         roles={"recipient": ["country/KEN"]}, window=_FLOWS_V2_WINDOW, **stated
     )
@@ -3714,12 +3768,25 @@ def test_a_pin_opens_the_side_a_step_names_members_of(
     try:
         tools = planner_tools(mints_windows=False)
         ctx = _FakeToolContext()
-        decision = pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+        decisions = [pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)]
+        if reader == "shares":
+            decisions.append(
+                pinning_decision(
+                    _FLOWS_V2_SPEC,
+                    slot="scope",
+                    options=["pooled", "per_axis"],
+                    chosen="pooled",
+                    fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED),
+                )
+            )
         read = requirement(
             source_spec_id=_FLOWS_V2_SPEC,
             measure="ODA",
             entities=[Entity(name="Kenya", role="recipient")],
             across=("donor",),
+            stat_vars=(
+                StatVarReading.SEPARATE if reader.endswith("unsummed") else StatVarReading.SUM
+            ),
         )
         everyone = read.model_copy(update={"id": "everyone"})
         steps: list[EvidenceRequirement] = [read, everyone]
@@ -3733,12 +3800,24 @@ def test_a_pin_opens_the_side_a_step_names_members_of(
                     predicates=(MemberIn(members=(_USA,)),),
                 )
             )
+        elif reader in ("ranks", "shares", "changes", "joins"):
+            steps.append(_reads_each_donor(reader, read))
+        elif reader == "groups":
+            by_donor = (GroupBy.ENTITY, GroupBy.PERIOD)
+            steps.append(derived_requirement(group_by=by_donor, by="donor"))
         else:
-            without = (_USA,) if reader == "leaves out" else ()
+            without = (_USA,) if reader.startswith("leaves out") else ()
             steps.append(derived_requirement(without=without))
 
         def propose() -> dict[str, object]:
-            return _propose_one(tools, ctx, decision, steps)
+            return call_planner_tool(
+                tools["propose_plan"],
+                question="q",
+                answer_mode=AnswerMode.COMPUTED,
+                decisions=drafts(decisions),
+                evidence_requirements=list(steps),
+                tool_context=ctx,
+            )
 
         def pins() -> set[str | None]:
             plan = load_plan(ctx.state)
@@ -3756,6 +3835,8 @@ def test_a_pin_opens_the_side_a_step_names_members_of(
             return
         (wanted,) = _windows_wanted(first)
         assert (wanted.window, wanted.open_roles) == (_FLOWS_V2_WINDOW, ("provider",))
+        if answer == "asked":
+            return
         opened = {"open_roles": ["provider"]} if answer == "opened" else {}
         copy = WindowedPin(
             spec_id=_FLOWS_V2_COPY,

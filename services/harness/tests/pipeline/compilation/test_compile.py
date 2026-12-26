@@ -10565,7 +10565,7 @@ def test_a_filter_keeps_members_of_an_open_side(
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
-@pytest.mark.parametrize("verb", ["keep", "leave-out"])
+@pytest.mark.parametrize("verb", ["keep", "leave-out", "rank", "change"])
 @pytest.mark.parametrize(
     ("reading", "open_roles", "code"),
     [
@@ -10575,7 +10575,7 @@ def test_a_filter_keeps_members_of_an_open_side(
     ],
     ids=["summed-away", "open", "rows-as-listed"],
 )
-def test_a_step_names_no_member_of_a_side_the_sum_it_reads_drops(
+def test_a_step_reads_no_side_the_sum_beneath_it_drops(
     build: Any,
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -10586,13 +10586,21 @@ def test_a_step_names_no_member_of_a_side_the_sum_it_reads_drops(
     verb: str,
 ) -> None:
     """A dataset can list a row per donor while its definition states no provider. Read
-    summed, its frame holds no donor to name."""
+    summed, its frame holds no donor to name, rank or compute a change of."""
     usa = LeftOut(name="United States", role="donor")
     keep = {"predicates": (MemberIn(members=(usa,)),)}
     rest = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": (usa,)}
     stated = {"open_roles": open_roles} if open_roles else {}
     ran = {"id": "last", "requirement_id": "last", "input": "fetch"}
     step = {"id": "last", "decision_ids": ["measure"], "input_id": "aid"}
+    years = {"window_start": 2016, "window_end": 2020}
+    steps = {
+        "keep": (FilterRequirement(**step, **keep), FilterOperation(**ran, **keep)),
+        "leave-out": (AggregateRequirement(**step, **rest), _aggregate(**ran, **rest)),
+        "rank": _rank_over("aid", axis="donor", op_id="last", decision_ids=("measure",)),
+        "change": (GrowthRequirement(**step, **years), GrowthOperation(**ran, **years)),
+    }
+    asked, operation = steps[verb]
     result = build(
         _draft(
             [decision()],
@@ -10604,14 +10612,12 @@ def test_a_step_names_no_member_of_a_side_the_sum_it_reads_drops(
                     across=("donor",),
                     stat_vars=reading,
                 ),
-                FilterRequirement(**step, **keep)
-                if verb == "keep"
-                else AggregateRequirement(**step, **rest),
+                asked,
             ],
         ),
         _translation(
             RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
-            FilterOperation(**ran, **keep) if verb == "keep" else _aggregate(**ran, **rest),
+            operation,
             terminal=["last"],
         ),
         discovered={
@@ -10623,13 +10629,18 @@ def test_a_step_names_no_member_of_a_side_the_sum_it_reads_drops(
                 shape_member_count=40,
                 shape_member_digest="c" * 64,
                 served_count=None,
+                sums_components=True,
                 open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),),
                 left_out_nodes=(_US_NODE,),
             )
         },
     )
 
-    assert (Code.MEMBERS_NOT_READ in _codes(result)) is (code is not None), _codes(result)
+    # A family read one variable at a time cannot be ranked, and its change is one per variable.
+    if reading is StatVarReading.SEPARATE:
+        assert Code.MEMBERS_NOT_READ not in _codes(result)
+    else:
+        assert _codes(result) == ([] if code is None else [code])
 
 
 @pytest.mark.parametrize("node", [_US_NODE, _G7_NODE], ids=["by-name", "in-a-group"])

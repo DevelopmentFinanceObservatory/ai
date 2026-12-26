@@ -434,8 +434,8 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "so nothing was recorded."
     ),
     ProblemCode.SIDE_NOT_OPENED: (
-        "The data the plan reads{at} does not list each member of the side the question "
-        "singles members out of, so nothing was recorded."
+        "The data the plan reads{at} does not list each member of a side the question "
+        "asks about one by one, so nothing was recorded."
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
@@ -523,7 +523,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}a rank, total, share or ratio would count the data's group totals as parties"
     ),
     ProblemCode.SIDE_NOT_OPENED: (
-        "{lead}the data does not list each member of the side the question singles members out of"
+        "{lead}the data does not list each member of a side the question asks about one by one"
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"

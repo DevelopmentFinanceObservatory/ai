@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.compilation.readings import axis_column, keyed_axes
+from harness.pipeline.compilation.readings import axis_column
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import named_by_column, named_members
 from harness.pipeline.surface.arguments import unusable_schema_reason
 from harness.pipeline.surface.capabilities import SchemaDrift, capabilities_for, schema_drift
 from harness.pipeline.surface.tool_surface import schema_hash_error
+from harness.plan.model.keys import keyed_axes
 from harness.plan.model.plan import stated_under
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.shapes.rules import PLACE_PHRASE, role_named

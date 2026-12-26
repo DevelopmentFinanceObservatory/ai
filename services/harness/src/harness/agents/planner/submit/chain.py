@@ -55,7 +55,7 @@ from itertools import chain
 from types import MappingProxyType
 from typing import Annotated, Any, Final, NamedTuple, cast
 
-from common.apis.definition_roles import kept_apart
+from common.apis.definition_roles import kept_apart, word_of
 from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
@@ -127,6 +127,7 @@ from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.records.search import refusals_in_force, settled_by_readings
 from harness.cards.records.text import SearchReading
+from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.prices import (
     Parts,
     absorbed,
@@ -178,12 +179,14 @@ from harness.plan.model.decisions import (
     search_pin_slot,
     settle_decisions,
 )
+from harness.plan.model.keys import roles_apart
 from harness.plan.model.plan import (
     DecisionPick,
     Plan,
     check_asks_keep_their_parties,
     check_shares_state_their_whole,
     check_wholes_span_their_totals,
+    frame_shapes,
     licensed_include,
     period_licences_held,
     plan_origins,
@@ -210,6 +213,7 @@ from harness.plan.model.requirements import (
     answer_mode_of,
     check_acyclic,
     check_references,
+    inputs_of,
     members_beneath,
     named_party_reads,
     open_window,
@@ -236,7 +240,11 @@ from harness.plan.search.alternatives import (
     measure_named_by_words,
 )
 from harness.plan.search.answer import role_column
-from harness.plan.search.families import PARTY_TOTALS_LEFT_OUT, keeps_party_totals
+from harness.plan.search.families import (
+    PARTY_TOTALS_LEFT_OUT,
+    keeps_party_totals,
+    stat_var_reading_of,
+)
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
 )
@@ -300,6 +308,7 @@ from harness.plan.terms.records import (
     RollingIssue,
     RollingPlanError,
     SideReadWholeError,
+    StatVarReading,
     Year,
 )
 from harness.plan.terms.workflow import SelectedSource
@@ -323,7 +332,7 @@ class PartyTotalsKept(Exception):  # noqa: N818 -- a refusal of the plan, not a 
 
 
 class SideNotOpened(Exception):  # noqa: N818 -- a refusal of the plan, not a fault
-    """Raised by `_window_pins` where a step names members of a side its pin's definition
+    """Raised by `_window_pins` where a step reads member by member a side its pin's definition
     does not open, and dfo-apis holds no copy that opens it: `closed` gives each such
     answer by the requirement pinning the dataset."""
 
@@ -936,6 +945,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             minted=minted_windows,
             definition_lookup=definition_lookup,
             narrowed={verdict.requirement_id for verdict in verdicts if verdict.narrowed},
+            sources=sources,
         )
         verdicts = _verdicts_on_final_pins(verdicts, plan)
     except WindowsUnminted as exc:
@@ -1384,8 +1394,8 @@ def _side_not_opened(exc: SideNotOpened, proposer: Proposer) -> dict[str, object
     )
     return problem(
         ProblemCode.SIDE_NOT_OPENED,
-        "A step leaves out or keeps members of a side these datasets do not list member "
-        f"by member, and no copy listing them could be made: {named}. Pin each to a dataset "
+        "A step names members of a side, or needs a row per member of it, that these "
+        f"datasets do not list member by member, and no copy listing them could be made: {named}. Pin each to a dataset "
         "a search answered with that side open, or decline the ask.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
@@ -2305,13 +2315,28 @@ def _party_totals_split(
 _SIDE_ROLES: Mapping[Party, str] = {"giving": "provider", "receiving": "recipient"}
 
 
-def _roles_named_apart(plan: Plan, *, narrowed: Collection[str]) -> dict[str, set[str]]:
+def _roles_read_apart(
+    plan: Plan, *, sources: SourceReadings, narrowed: Collection[str]
+) -> dict[str, set[str]]:
     """The `/v2` roles each pin of `plan` has to hold member by member, by pin: those of the
-    sides its requirement reads whole (`across`) that a step over it leaves members out of
-    or keeps members of (`members_beneath`). Requirements sharing a pin share its roles, so
-    a read of everyone and one that leaves members out stay one dataset. A requirement in
-    `narrowed` keeps its pin."""
+    sides its requirement reads whole (`across`), over variables fetched summed
+    (`_fetched_summed`), that a step over it names members of (`members_beneath`) or needs a
+    row per member of (`roles_apart`). A read that is not summed lists every member its
+    dataset holds, so it asks for none. Requirements sharing a pin share its roles, so a read
+    of everyone and one that leaves members out stay one dataset. A requirement in `narrowed`
+    keeps its pin."""
+    split = split_of(plan)
+    shapes = frame_shapes(plan)
     named = members_beneath(plan.evidence_requirements)
+    apart: dict[str, set[str]] = {}
+    for step in split.requirements:
+        for role in roles_apart(
+            step,
+            output=shapes[step.id].roles,
+            inputs=[shapes[input_id].roles for input_id in inputs_of(step)],
+        ):
+            if role.role is not None:
+                apart.setdefault(role.requirement_id, set()).add(role.role)
     roles: dict[str, set[str]] = {}
     for requirement in plan.evidence_requirements:
         if (
@@ -2320,11 +2345,49 @@ def _roles_named_apart(plan: Plan, *, narrowed: Collection[str]) -> dict[str, se
             or requirement.id in narrowed
         ):
             continue
-        whole = {across_party(word) for word in requirement.across}
-        sides = {flow_side(one.role) for one in named.get(requirement.id, ())} & whole
-        if found := {_SIDE_ROLES[side] for side in sides if side is not None}:
-            roles.setdefault(requirement.source_spec_id, set()).update(found)
+        members = {flow_side(one.role) for one in named.get(requirement.id, ())} - {None}
+        words = {
+            word
+            for word in requirement.across
+            if word in apart.get(requirement.id, ()) or across_party(word) in members
+        }
+        if not words:
+            continue
+        source = sources.get(requirement.source_spec_id)
+        if _fetched_summed(requirement, source):
+            roles.setdefault(requirement.source_spec_id, set()).update(
+                _side_roles(requirement, words, source)
+            )
     return roles
+
+
+def _fetched_summed(requirement: DatasetRequirement, source: SelectedSource | None) -> bool:
+    """Whether `get_data` adds up the variables of the dataset `requirement` pins: a breakdown
+    adds them within each code, and a family is read as `stat_var_reading_of` settles. With no
+    readable `source`, only a reading the requirement states says so."""
+    if requirement.breakdown is not None:
+        return True
+    reading = (
+        requirement.stat_vars
+        if source is None
+        else stat_var_reading_of(source, requirement.stat_vars)
+    )
+    return reading is StatVarReading.SUM
+
+
+def _side_roles(
+    requirement: DatasetRequirement, words: Collection[str], source: SelectedSource | None
+) -> set[str]:
+    """The `/v2` role of the side each of `words`, some of `requirement`'s `across`, covers:
+    the open axis of `source` it is matched to (`open_axes_for`), as a place word may cover a
+    side of a flow, else the side the word names. A place is no side a definition opens."""
+    axes = open_axes_for(requirement.across, source.open_entity_axes) if source else ""
+    if isinstance(axes, str):
+        found = {_SIDE_ROLES.get(party) for word in words if (party := across_party(word))}
+    else:
+        covered = zip(requirement.across, axes, strict=True)
+        found = {word_of(axis.column) for word, axis in covered if word in words}
+    return {role for role in _SIDE_ROLES.values() if role in found}
 
 
 def _open_roles(identity: Mapping[str, Any], named: Collection[str]) -> tuple[str, ...]:
@@ -2344,6 +2407,7 @@ def _window_pins(
     minted: Mapping[str, MintedWindow],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None,
     narrowed: Collection[str],
+    sources: SourceReadings | None = None,
 ) -> tuple[Plan, list[WindowedPin]]:
     """`plan` with each pin whose identity is on record moved to dfo-apis' copy of its dataset over the requirement's own period.
 
@@ -2386,8 +2450,8 @@ def _window_pins(
     copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
     the pin's own versions would put each group total among the parties.
 
-    A pin whose definition does not state a side a step names members of
-    (`_roles_named_apart`) is copied with that side in `open_roles` in the same edit, even
+    A pin fetched summed whose definition does not state a side a step names members of or
+    needs a row per member of (`_roles_read_apart`) is copied with that side in `open_roles` in the same edit, even
     over the requirement's own period. Where dfo-apis stored no copy that opens it, the
     plan is refused (`SideNotOpened`).
 
@@ -2445,7 +2509,8 @@ def _window_pins(
         PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a step
             reads across the parties of without the group totals its definition keeps,
             naming every such pin. A copy still to mint is asked for first.
-        SideNotOpened: If `minted` holds no copy that opens a side a step names members of.
+        SideNotOpened: If `minted` holds no copy that opens a side a step reads member by
+            member.
     """
     plan = _party_totals_split(
         plan, shown=shown, definition_lookup=definition_lookup, narrowed=narrowed
@@ -2460,7 +2525,9 @@ def _window_pins(
     minted_copies: dict[str, WindowedPin] = {}
     kept: dict[str, MintedWindow] = {}
     closed: dict[str, MintedWindow] = {}
-    named_apart = _roles_named_apart(plan, narrowed=narrowed)
+    read_apart = _roles_read_apart(
+        plan, sources=sources or SourceReadings.of_shown(shown), narrowed=narrowed
+    )
     for requirement in plan.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
             continue
@@ -2497,7 +2564,7 @@ def _window_pins(
             else None
         )
         open_roles = (
-            _open_roles(identity, named_apart.get(pin, ())) if is_version_2(identity) else ()
+            _open_roles(identity, read_apart.get(pin, ())) if is_version_2(identity) else ()
         )
         if (
             is_version_2(identity)
@@ -2520,7 +2587,7 @@ def _window_pins(
             wanted.setdefault(copy_wanted.key, copy_wanted)
             continue
         if open_roles and (
-            held.windowed is None or _open_roles(held.windowed.identity, named_apart[pin])
+            held.windowed is None or _open_roles(held.windowed.identity, read_apart[pin])
         ):
             closed[copy_wanted.requirement_id] = held
             continue
