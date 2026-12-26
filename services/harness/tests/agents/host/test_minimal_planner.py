@@ -60,7 +60,12 @@ from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.display import card_questions, decision_option_id, switchable_decision
-from harness.cards.plan_card.sentence_tables import StopCode, refusal_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import (
+    StopCode,
+    referral_reason,
+    refusal_reason,
+    refusal_sentence,
+)
 from harness.cards.records.text import SearchReading
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import ModelCall, current_model_usage
@@ -2013,6 +2018,15 @@ async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None
         "text": refusal_sentence(closing),
         "final": True,
         "code": StopCode.TRANSLATION_REPEATED,
+        "asks_planned": [
+            {
+                "number": 0,
+                "could_be_planned": False,
+                "code": "requirement_needs_repair",
+                "reason": referral_reason("requirement_needs_repair", "period_unreadable"),
+                "for_next_brief": "top_donors cannot be computed: the period cannot be read.",
+            }
+        ],
     }
     assert len(referrals) == 2
 

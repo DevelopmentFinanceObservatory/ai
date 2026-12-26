@@ -4573,7 +4573,10 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": TOTAL,
@@ -5500,7 +5503,10 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     )
 
     assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value, refused
+    reason = refused["detail"].pop("reason")
+    assert "'total'" in reason and "'share' would mix figures" in reason
     assert refused["detail"] == {
+        "requirement_ids": ["share"],
         "operation": UnsupportedOperation.UNSUPPORTED_ASK.value,
         "basis": {
             "spec_id": None,
