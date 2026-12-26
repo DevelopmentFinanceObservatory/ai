@@ -1971,7 +1971,7 @@ def _lookup_problem(status: int, code: str) -> Callable[[httpx2.Request], httpx2
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/"):
-            return problem_response("not_found")
+            return problem_response("version_unknown")
         return httpx2.Response(status, json=body)
 
     return answer
@@ -2060,7 +2060,7 @@ _RENDERINGS_PATH = f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_R
             id="v2 version goes as itself",
         ),
         pytest.param(
-            problem_response("not_found"),
+            problem_response("version_unknown"),
             _DERIVED_REF,
             [_V2_VERSION_PATH, _RENDERINGS_PATH],
             id="no v2 version asks the version 1 name",
@@ -2799,7 +2799,7 @@ def _serving_as_v2(ref: FrameRef) -> Callable[[httpx2.Request], httpx2.Response]
         if request.url.path == path:
             return httpx2.Response(200, json=version_facts(ref.spec_id, ref.content_version))
         if request.url.path.startswith("/v2/"):
-            return problem_response("not_found")
+            return problem_response("version_unknown")
         return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
 
     return answer

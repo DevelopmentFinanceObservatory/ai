@@ -1272,7 +1272,7 @@ async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/"):
-            return problem_response("not_found")
+            return problem_response("version_unknown")
         return httpx2.Response(status, json=body)
 
     set_record_lookup(
@@ -1865,7 +1865,7 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
         if request.url.path.startswith("/v2/datasets/"):
             # The `/v2` version route, asked first of a pair the store lacks, serves no
             # version under the pair.
-            return problem_response("not_found")
+            return problem_response("version_unknown")
         asked.append(request.url.path)
         return httpx2.Response(200, json=name)
 

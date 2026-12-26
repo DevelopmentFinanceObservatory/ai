@@ -296,8 +296,9 @@ async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
 
 async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef | NameUnread | None:
     """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
-    the version route (`LiveApisClient.read_dataset_version`). A `version_unknown` or `not_found` miss or a
-    redirect of a pinned v1 pair leaves the legacy name lookup eligible. A refusal
+    the version route (`LiveApisClient.read_dataset_version`). A missing version, an explicit
+    `dataset_not_carried_over`, or a pinned v1 redirect allows a legacy name lookup.
+    A generic `not_found` cannot establish that the version route is available. A refusal
     that identifies a v2 version still returns its reference, so the selected
     operation can report withdrawal or handle expiry. Any other failed or invalid
     version read returns `NameUnread`."""
@@ -350,7 +351,10 @@ def _version_refused(
     ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
 ) -> FrameRef | NameUnread | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
-    if exc.status == 308 or (exc.status == 404 and exc.code in {"not_found", "version_unknown"}):
+    if exc.status == 308 or (exc.status, exc.code) in {
+        (404, "version_unknown"),
+        (410, "dataset_not_carried_over"),
+    }:
         return None
     if exc.status == 410 and exc.code in {
         "version_expired",

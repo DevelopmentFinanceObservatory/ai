@@ -882,12 +882,12 @@ def _naming_apis(
     """Install a lookup client whose rendering name route answers `name`, and return the
     version 1 paths it is asked. Its `/v2` version read, asked first of a pair the store
     does not hold (`record_lookup.served_version`), answers `version`, else 404
-    `not_found`, a pair that is no `/v2` version."""
+    `version_unknown`, a pair that is no `/v2` version."""
     paths: list[str] = []
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
-            return version or problem_response("not_found")
+            return version or problem_response("version_unknown")
         paths.append(request.url.path)
         if isinstance(name, Exception):
             raise name
