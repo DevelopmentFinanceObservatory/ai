@@ -46,6 +46,12 @@ def contract() -> dict[str, Any]:
         if held.keys() & added.keys():
             raise ValueError("The pinned contract already contains the separate Search reads")
         held.update(added)
+    reference = json.loads(
+        _CONTRACT_PATH.with_name("saved-frame-reference.strict.json").read_text()
+    )
+    if document["paths"].keys() & reference["paths"].keys():
+        raise ValueError("The pinned contract already contains the separate saved frame reference")
+    document["paths"].update(reference["paths"])
     return document
 
 

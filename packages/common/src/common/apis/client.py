@@ -73,6 +73,7 @@ from common.apis.errors import (
     LiveApisUnreadableAnswerError,
     absent_route_group,
 )
+from common.apis.frame_reference import read_saved_frame, redirected_dataset
 from common.apis.identity_view import is_version_2
 from common.apis.models import (
     PlaceListing,
@@ -90,6 +91,7 @@ from common.apis.parsers import (
     text,
 )
 from common.http import default_sleep, retry_pause_s
+from common.materialisation.frame_ref import FrameRef
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import vouched_caller_headers
 
@@ -228,7 +230,15 @@ class LiveApisClient:
         except TimeoutError as exc:
             raise LiveApisTransportError(detail=f"{method} {route} outlasted its call") from exc
 
-    async def read_dataset(self, *, dataset_id: str) -> dict[str, Any]:
+    # Refresh and render routes, called with the live-refresh principal.
+
+    async def read_saved_frame(self, frame: FrameRef) -> FrameRef:
+        """Resolve a saved frame through the refresh-granted exact-reference route."""
+        return await read_saved_frame(self, frame, headers=self._live_headers())
+
+    async def read_dataset(
+        self, *, dataset_id: str, follow_redirects: bool = True
+    ) -> dict[str, Any]:
         """The dataset `dataset_id`, read from its `/v2` route (`GET /v2/datasets/{id}`,
         route 6), with its `definition`: a base definition or a derived one, each stating
         `"identity_version": 2`. An identity version 1 id the id map holds answers 308
@@ -241,7 +251,22 @@ class LiveApisClient:
                 or answered a body outside the contract (`response_invalid`).
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
-        return stored_dataset(await self._send("GET", path, follow_redirects=True))
+        response = await self._send("GET", path, redirects=follow_redirects)
+        if response.status_code == httpx2.codes.PERMANENT_REDIRECT:
+            canonical = redirected_dataset(
+                self._client.base_url, response.headers.get("location"), dataset_id
+            )
+            if canonical is None:
+                raise invalid(response, "dataset redirect")
+            dataset_id = canonical
+            path = _DATASET_PATH.format(dataset_id=canonical)
+            response = await self._send("GET", path)
+        if response.status_code != httpx2.codes.OK:
+            raise invalid(response, "dataset")
+        dataset = stored_dataset(response)
+        if dataset["id"] != dataset_id:
+            raise invalid(response, "dataset")
+        return dataset
 
     async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
         """The stored definition of the dataset `dataset_id`. Raises as `read_dataset` does."""

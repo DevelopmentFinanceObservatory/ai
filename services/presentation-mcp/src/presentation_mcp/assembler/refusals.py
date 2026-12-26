@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
+from common.apis.frame_reference import OPS_ID
 from common.apis.models import Current, FramePair, Moved
 from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
@@ -362,6 +363,7 @@ class Sent:
 
     pair: tuple[str, str]
     read: RecordVerdict
+    mapped: bool = False
 
 
 def rebuild_waits(spec_id: str, asked: str, *, wait: float, busy: str | None = None) -> Refusal:
@@ -472,13 +474,15 @@ async def record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
         await record_bare_read(spec_id, version, logger=logger)
 
 
-def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None] | Refusal:
+def frame_ref_or_refusal(
+    frame_ref: Mapping[str, Any], *, allow_ops_alone: bool = False
+) -> tuple[str, str | None] | Refusal:
     """Return valid frame path segments, or a local refusal before routing.
 
     `spec_id` and `content_version` are interpolated into `_FRAME_ROUTE`, so
     accepting route syntax in either field could select a different platform
     resource after URL normalization. `content_version` is `None` for a
-    `spec_` id passed alone, which `_SPEC_FRAME_ROUTE` resolves.
+    bare Spec or, when the v2 route can resolve it, a bare calculation id.
     """
     spec_id = frame_ref.get("spec_id")
     content_version = frame_ref.get("content_version")
@@ -490,7 +494,9 @@ def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None]
             pointer="/frame_ref/spec_id",
         )
     if content_version is None:
-        return (spec_id, None) if resolves_alone(spec_id) else frame_ref_incomplete(spec_id)
+        if resolves_alone(spec_id) or (allow_ops_alone and OPS_ID.fullmatch(spec_id)):
+            return spec_id, None
+        return frame_ref_incomplete(spec_id)
     if (
         not isinstance(content_version, str)
         or not _CONTENT_VERSION_PATTERN.fullmatch(content_version)

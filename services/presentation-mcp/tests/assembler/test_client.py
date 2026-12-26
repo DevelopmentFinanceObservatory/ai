@@ -306,19 +306,19 @@ async def test_get_frame_view_forwards_only_supplied_narrowing_params(narrow: bo
     assert dict(request.url.params) == ({"dimension": "recipient", "q": "ken"} if narrow else {})
 
 
+def _reference_path(ref: FrameRef) -> str:
+    return f"/internal/presentation/datasets/{ref.spec_id}/versions/{ref.content_version}/reference"
+
+
 async def test_get_frame_view_refuses_an_unmapped_analysis_minted_ref() -> None:
-    calls, handler = _counting_handler(problem_response("not_found"))
+    calls, handler = _counting_handler(problem_response("version_unknown"))
 
     async with _assembler(handler) as assembler:
         view = await assembler.get_frame_view(frame_ref=_LOST_OPS.model_dump())
 
     assert isinstance(view, Refusal)
-    assert (view.error, view.retry, view.pointer) == (
-        "frame_unavailable",
-        RetryMode.DO_NOT_RETRY,
-        "/frame_ref",
-    )
-    assert calls == []
+    assert (view.error, view.retry) == ("version_unknown", RetryMode.CORRECT_AND_RETRY)
+    assert [request.url.path for request in calls] == [_reference_path(_LOST_OPS)]
 
 
 _ROOT_REF = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "c" * 32)
@@ -363,7 +363,7 @@ async def test_a_version_1_mint_record_does_not_authorise_a_v2_read(
         assert await _frame_ref_on_the_wire(call, _DERIVED_REF) == _DERIVED_REF.model_dump()
         return
     await materialisation_store.put_mint_record(record)
-    requests, handler = _counting_handler(problem_response("not_found"))
+    requests, handler = _counting_handler(problem_response("version_unknown"))
     async with _assembler(handler) as assembler:
         if call == "get_frame_view":
             reply = await assembler.get_frame_view(frame_ref=record.frame.model_dump())
@@ -373,8 +373,8 @@ async def test_a_version_1_mint_record_does_not_authorise_a_v2_read(
             )
 
     assert isinstance(reply, Refusal)
-    assert (reply.error, reply.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
-    assert requests == []
+    assert (reply.error, reply.retry) == ("version_unknown", RetryMode.CORRECT_AND_RETRY)
+    assert [request.url.path for request in requests] == [_reference_path(record.frame)]
 
 
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
@@ -1120,6 +1120,16 @@ async def test_a_bare_ops_id_refuses_frame_ref_incomplete_without_a_call() -> No
     assert calls == []
 
 
+async def test_a_malformed_saved_pair_refuses_before_contacting_the_reference_route() -> None:
+    malformed = {"spec_id": _LOST_OPS.spec_id, "content_version": "ocv_short"}
+
+    async with _assembler(_no_request) as assembler:
+        view = await assembler.get_frame_view(frame_ref=malformed)
+
+    assert isinstance(view, Refusal)
+    assert (view.error, view.pointer) == ("request_invalid", "/frame_ref")
+
+
 def test_a_bare_ops_id_is_echoed_capped() -> None:
     detail = refusals.frame_ref_incomplete("ops_" + "x" * 5000).detail
 
@@ -1178,23 +1188,26 @@ async def _lost_spec_reply(call: str) -> tuple[Mapping[str, Any] | WriteReply | 
 
 
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_spec_pair_with_an_option_no_read_carries_refuses_before_the_platform(
+async def test_a_saved_spec_option_requires_exact_certification(
     materialisation_store: InMemoryMaterialisationStore, call: str
 ) -> None:
-    """The platform holds the record's dataset pair in its own rendering, which is not
-    the frame's, so the frame refuses before the platform is sent anything."""
     await materialisation_store.put_mint_record(
         MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={"currency": "EUR"})
     )
+    requests, handler = _counting_handler(problem_response("version_unknown"))
 
-    reply, requests = await _lost_spec_reply(call)
+    async with _assembler(handler) as assembler:
+        if call == "get_frame_view":
+            reply = await assembler.get_frame_view(frame_ref=_DERIVED_REF.model_dump())
+        else:
+            reply = await assembler.create_component(
+                intent={**INTENT, "frame_ref": _DERIVED_REF.model_dump()}, caller=Caller.EXTERNAL
+            )
 
     assert isinstance(reply, Refusal)
-    assert (reply.error, reply.retry) == ("rendering_not_recorded", RetryMode.CORRECT_AND_RETRY)
+    assert (reply.error, reply.retry) == ("version_unknown", RetryMode.CORRECT_AND_RETRY)
     assert "get_data" in str(reply.fix)
-    # The detail names the option the record holds.
-    assert "currency" in reply.detail
-    assert requests == 0
+    assert [request.url.path for request in requests] == [_reference_path(_DERIVED_REF)]
 
 
 def _lookup_answering(answer: Callable[[httpx2.Request], httpx2.Response]) -> list[str]:
@@ -1286,14 +1299,14 @@ _V2_VERSION_PATH = f"/v2/datasets/{_DERIVED_REF.spec_id}/versions/{_DERIVED_REF.
         pytest.param(
             httpx2.Response(
                 200,
-                json=version_facts(_ROOT_REF.spec_id, _ROOT_REF.content_version),
+                json=version_facts(_DERIVED_REF.spec_id, _DERIVED_REF.content_version),
             ),
-            _ROOT_REF,
+            _DERIVED_REF,
             [_V2_VERSION_PATH],
             id="v2 version goes as itself",
         ),
         pytest.param(
-            problem_response("not_found"),
+            problem_response("version_unknown"),
             _DERIVED_REF,
             [_V2_VERSION_PATH],
             id="no v2 version does not ask a legacy route",
@@ -1425,7 +1438,17 @@ async def test_a_v2_frame_the_platform_refuses_to_serve_stays_its_refusal(
 async def test_get_frame_view_relays_a_refusal_it_does_not_rebuild(
     ref: FrameRef, code: str, rebuild: bool
 ) -> None:
-    requests, handler = _counting_handler(problem_response(code))
+    if ref == _LOST_OPS and code == "version_expired":
+        requests, handler = _sequence_handler(
+            httpx2.Response(
+                200, json={"dataset": _DERIVED_REF.spec_id, "version": _DERIVED_REF.content_version}
+            ),
+            problem_response(code),
+        )
+        expected = [_reference_path(ref), _drawing_path(_DERIVED_REF)]
+    else:
+        requests, handler = _counting_handler(problem_response(code))
+        expected = [_reference_path(ref)] if ref == _LOST_OPS else [_drawing_path(ref)]
 
     async with _assembler(handler, settings=_settings(upstream_max_attempts=1)) as assembler:
         reply = await assembler.get_frame_view(
@@ -1433,12 +1456,8 @@ async def test_get_frame_view_relays_a_refusal_it_does_not_rebuild(
         )
 
     assert isinstance(reply, Refusal)
-    if ref == _LOST_OPS:
-        assert (reply.error, reply.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
-        assert requests == []
-    else:
-        assert reply.error == code
-        assert [request.url.path for request in requests] == [_drawing_path(ref)]
+    assert reply.error == code
+    assert [request.url.path for request in requests] == expected
 
 
 @pytest.mark.parametrize("component_id", _INVALID_COMPONENT_IDS)

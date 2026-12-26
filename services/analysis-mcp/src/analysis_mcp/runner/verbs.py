@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Annotated, Any
 
+from common.apis.frame_reference import OPS_ID
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
@@ -99,13 +100,15 @@ def _bare(ref: Any) -> str | None:
 
 
 def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
-    """The refusal for the first frame argument in `arguments` that names an id other
-    than a `spec_` id without its `content_version`, or `None` when none does. Any
-    other malformed argument is left to the op-spec to refuse."""
+    """Refuse a bare id that cannot resolve on the enabled dataset route.
+    The op-spec validates the remaining frame arguments."""
     for name in _FRAME_ARGUMENTS:
         spec_id = _bare(arguments.get(name))
-        if spec_id is not None and not spec_id.startswith("spec_"):
-            return ToolRefusal.frame_ref_incomplete(argument=name, spec_id=spec_id)
+        if spec_id is None or spec_id.startswith("spec_"):
+            continue
+        if OPS_ID.fullmatch(spec_id):
+            continue
+        return ToolRefusal.frame_ref_incomplete(argument=name, spec_id=spec_id)
     return None
 
 

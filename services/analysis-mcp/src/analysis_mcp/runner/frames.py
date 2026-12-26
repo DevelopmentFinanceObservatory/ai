@@ -1,4 +1,4 @@
-"""Select calculation inputs for the legacy runner or v2 derived datasets."""
+"""Select stored v2 versions for analysis calculations."""
 
 from __future__ import annotations
 
@@ -9,18 +9,18 @@ from http import HTTPStatus
 from typing import Any
 
 import httpx2
-from common.apis.components import DATASET_ID
-from common.apis.errors import ApisCallError
+from common.apis.errors import ApisCallError, LiveApisNotConfigured
+from common.apis.frame_reference import DATASET_ROUTE, OPS_ID, redirected_dataset
 from common.apis.parsers import invalid, problem_json, retry_after_s, segment, stored_dataset, text
 from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.record_verdict import Verdict, frame_verdict
+from common.materialisation.records.record_verdict import frame_verdict
 from common.mcp.allowance import ALLOWANCE_EXHAUSTED, allowance_named
 from common.mcp.refusal import relayed_problem
 
 from analysis_mcp.derive.refusals import refusal_of_failure
-from analysis_mcp.derive.run import Read
-from analysis_mcp.derive.sources import together
+from analysis_mcp.derive.run import Read, SavedRead
+from analysis_mcp.derive.sources import derived_apis_holder, together
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.runner.derived import runner_holder
@@ -41,15 +41,7 @@ def newest_ref(spec_id: str) -> FrameRef:
 # identity version 1 id dfo-apis maps answers 308, and one it does not hold 404
 # `dataset_unknown` (`not_found` for an id no dataset id can be) or 410
 # `dataset_not_carried_over`.
-_V2_DATASET_PATH = "/v2/datasets/{spec_id}"
-# The answers of route 6 that say the id is no `/v2` dataset, by status and problem code.
-_NOT_A_V2_DATASET = frozenset(
-    {
-        (HTTPStatus.NOT_FOUND, "dataset_unknown"),
-        (HTTPStatus.NOT_FOUND, "not_found"),
-        (HTTPStatus.GONE, "dataset_not_carried_over"),
-    }
-)
+_V2_DATASET_PATH = DATASET_ROUTE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -114,69 +106,84 @@ async def _placed(
         dataset = await _v2_dataset(ref.spec_id)
         return (None, dataset) if isinstance(dataset, ToolRefusal) else (dataset, None)
     if ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
-        read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
-        if (
-            read.verdict is Verdict.SEND_AS_GIVEN
-            and read.version is None
-            and not read.legacy
-            and runner_holder.get().v2_graph_enabled
-        ):
-            return None, ToolRefusal.frame_not_held(
-                spec_id=ref.spec_id, content_version=ref.content_version
-            )
-        return read.version, record_refusal(ref, read, rebuilding=False)
+        return await _placed_spec_version(ref)
     if ref.spec_id.startswith("ops_") and ref.content_version.startswith("ocv_"):
-        return None, None
+        return await _saved_version(ref)
     return None, ToolRefusal.frame_not_held(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
 
 
-def _redirected_dataset(answer: httpx2.Response, spec_id: str) -> str:
-    """The canonical dataset in a same-origin route 6 redirect."""
-    location = answer.headers.get("location")
-    origin = answer.request.url
+async def _placed_spec_version(ref: FrameRef) -> tuple[Read | None, ToolRefusal | None]:
+    read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+    if read.version is not None:
+        return read.version, None
+    if read.needs_saved_reference:
+        return await _saved_version(ref)
+    return None, record_refusal(ref, read, rebuilding=False) or ToolRefusal.frame_not_held(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+
+
+async def _saved_version(ref: FrameRef) -> tuple[Read | None, ToolRefusal | None]:
     try:
-        target = origin.join(location) if location else origin
-    except (httpx2.InvalidURL, ValueError):
-        raise invalid(answer, "dataset redirect") from None
-    dataset_id = target.path.rsplit("/", 1)[-1]
-    if (
-        (target.scheme, target.host, target.port) != (origin.scheme, origin.host, origin.port)
-        or target.userinfo
-        or target.query
-        or target.fragment
-        or not DATASET_ID.fullmatch(dataset_id)
-        or dataset_id == spec_id
-        or target.path != _V2_DATASET_PATH.format(spec_id=dataset_id)
-    ):
-        raise invalid(answer, "dataset redirect")
-    return dataset_id
+        version = await derived_apis_holder.get().client.read_saved_frame(ref)
+    except LiveApisNotConfigured as exc:
+        return None, ToolRefusal.upstream_error(
+            upstream_code=None, detail=str(exc), retry_after_s=None, service_failure=True
+        )
+    except ApisCallError as exc:
+        if (exc.status, exc.code) == (404, "version_unknown"):
+            return None, ToolRefusal.frame_not_held(
+                spec_id=ref.spec_id, content_version=ref.content_version
+            )
+        return None, refusal_of_failure(exc)
+    return SavedRead(version), None
 
 
 async def _v2_dataset(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
-    """Read a bare dataset id, following its move to a canonical v2 dataset once."""
-    runner = runner_holder.get()
-    answer = await runner.get(_V2_DATASET_PATH.format(spec_id=segment(spec_id)))
+    """Read the route 6 dataset for a bare id, following its canonical move once."""
+    client = runner_holder.get()
+    answer = await client.get(_V2_DATASET_PATH.format(dataset_id=segment(spec_id)))
     if isinstance(answer, ToolRefusal):
         return answer
-    try:
-        moved = answer.status_code == HTTPStatus.PERMANENT_REDIRECT
-        if moved:
-            spec_id = _redirected_dataset(answer, spec_id)
-            answer = await runner.get(_V2_DATASET_PATH.format(spec_id=spec_id))
-            if isinstance(answer, ToolRefusal):
-                return answer
-        status = answer.status_code
-        if status == HTTPStatus.PERMANENT_REDIRECT:
-            raise invalid(answer, "second dataset redirect")
-        if status == HTTPStatus.OK:
+    if answer.status_code != HTTPStatus.PERMANENT_REDIRECT:
+        return _dataset_answer(spec_id, answer)
+    target = redirected_dataset(answer.request.url, answer.headers.get("location"), spec_id)
+    if target is None:
+        return refusal_of_failure(invalid(answer, "dataset redirect"))
+    answer = await client.get(_V2_DATASET_PATH.format(dataset_id=target))
+    if not isinstance(answer, ToolRefusal) and answer.is_redirect:
+        answer = refusal_of_failure(invalid(answer, "dataset redirect"))
+    return (
+        answer if isinstance(answer, ToolRefusal) else _dataset_answer(target, answer, moved=True)
+    )
+
+
+def _dataset_answer(
+    spec_id: str, answer: httpx2.Response, *, moved: bool = False
+) -> Mapping[str, Any] | ToolRefusal | None:
+    """Parse a route 6 result or give its refusal."""
+    status = answer.status_code
+    if status == HTTPStatus.OK:
+        try:
             dataset = stored_dataset(answer)
-            if dataset["id"] != spec_id:
-                raise invalid(answer, "dataset id")
+            if dataset["id"] != spec_id or OPS_ID.fullmatch(spec_id):
+                raise invalid(answer, "dataset")
             return dataset
-    except ApisCallError as unusable:
-        return refusal_of_failure(unusable)
+        except ApisCallError as unusable:
+            document = problem_json(answer) or {}
+            if (
+                document.get("id") == spec_id
+                and spec_id.startswith("spec_")
+                and document.get("kind") == "base"
+                and "latest_version" in document
+                and document["latest_version"] is None
+                and "definition" not in document
+                and document.get("links") == {"versions": f"/v2/datasets/{spec_id}/versions"}
+            ):
+                return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,), expired=False)
+            return refusal_of_failure(unusable)
     problem = read_v2_problem(
         answer.content, status=status, retry_after=answer.headers.get("Retry-After")
     )
@@ -187,12 +194,15 @@ async def _v2_dataset(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
         # A dfo-apis that mounts no `/v2` route may answer an earlier apis problem.
         stated = problem_json(answer) or {}
         code, detail = text(stated.get("code")), text(stated.get("detail"))
-    if (
-        not moved
-        and (status, code) in _NOT_A_V2_DATASET
-        and (code == "dataset_not_carried_over" or not runner_holder.get().v2_graph_enabled)
+    if not moved and (
+        (status, code) == (HTTPStatus.GONE, "dataset_not_carried_over")
+        or (
+            status == HTTPStatus.NOT_FOUND
+            and code in {"not_found", "dataset_unknown"}
+            and not runner_holder.get().v2_graph_enabled
+        )
     ):
-        return None
+        return ToolRefusal.bare_frames_lost(spec_ids=(spec_id,), expired=False)
     transient = (
         problem.retryable
         if problem is not None

@@ -46,6 +46,11 @@ from harness.public_mcp.tools.steps.run import FrameNotHeld, StatedFacts, Versio
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
+from presentation_mcp.assembler.holder import set_assembler
+from presentation_mcp.settings import Settings as PresentationSettings
+from presentation_mcp.tools import describe_frame
 from testkit.apis_clients import only_v2_apis_requests
 from testkit.derives import recording
 from testkit.stub_transport import StubTransport
@@ -1148,127 +1153,38 @@ def snapshot() -> Any:
     client_holder.set_client(None)
 
 
-OTHER_DIGEST = "sha256:" + "e" * 64
-_CUT = stated_move_facts(roles=((PROVIDER, 4),))
-
-
-def _derived(move_facts: MoveFacts | None) -> dict[str, Any]:
-    return {
-        "spec_id": WHOLE["spec_id"],
-        "content_version": WHOLE["content_version"],
-        "recipe": None,
-        "roots": [],
-        "anchor": None,
-        "left_out": None,
-        "left_out_complete": None,
-        "move_facts": None if move_facts is None else move_facts.model_dump(mode="json"),
-    }
-
-
-@pytest.mark.parametrize("stated", [stated_move_facts(), None], ids=["stated", "null"])
-async def test_stated_facts_of_a_derived_frame_read_its_derived_manifest(
-    apis: Any, stated: MoveFacts | None
+@pytest.mark.usefixtures("records")
+@pytest.mark.parametrize("digest", ["no record", None, DIGEST])
+async def test_saved_spec_facts_require_recognisable_provenance(
+    apis: Any, records: InMemoryMaterialisationStore, digest: str | None
 ) -> None:
-    requested = apis({apis_path(WHOLE, derived=True): _derived(stated)})
-
-    assert await stated_facts(WHOLE) == stated
-    assert requested == [apis_path(WHOLE, derived=True)]
-
-
-_NO_RECORD = "no record"
-
-
-@pytest.mark.parametrize(
-    ("digest", "body", "expected"),
-    [
-        pytest.param(
-            _NO_RECORD,
-            snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts()),
-            FrameNotHeld(),
-            id="no-record",
-        ),
-        pytest.param(
-            None,
-            snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts()),
-            None,
-            id="record-names-no-file",
-        ),
-        pytest.param(
-            DIGEST,
-            snapshot_body([snapshot_entry(OTHER_DIGEST, stated_move_facts())], stated_move_facts()),
-            None,
-            id="file-unlisted-though-the-version-states-facts",
-        ),
-        pytest.param(
-            DIGEST,
-            snapshot_body(
-                [snapshot_entry(OTHER_DIGEST, stated_move_facts()), snapshot_entry(DIGEST, None)],
-                stated_move_facts(),
-            ),
-            None,
-            id="file-listed-with-no-facts",
-        ),
-        pytest.param(
-            DIGEST,
-            snapshot_body(
-                [snapshot_entry(OTHER_DIGEST, stated_move_facts()), snapshot_entry(DIGEST, _CUT)],
-                stated_move_facts(),
-            ),
-            _CUT,
-            id="the-records-file-though-another-differs",
-        ),
-    ],
-)
-async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_names(
-    apis: Any,
-    records: InMemoryMaterialisationStore,
-    digest: str | None,
-    body: dict[str, Any],
-    expected: MoveFacts | FrameNotHeld | None,
-) -> None:
-    """A frame `get_data` fetched with columns is held under a pair apis never stored;
-    its mint record names the dataset version and the file whose facts apply. With a
-    record naming no file no snapshot is read, and the version's own `move_facts` are
-    read in no case. With no record the pair is read as given, as a verb sends it, and
-    apis, which never stored it, does not hold it."""
-    if digest != _NO_RECORD:
+    requested = apis({})
+    if digest != "no record":
         await records.put_mint_record(rendering_record(RENDERING, digest))
-    requested = apis({apis_path(ETH): body})
 
+    expected = FrameNotHeld() if digest == "no record" else VersionFrame()
     assert await stated_facts(RENDERING) == expected
-    assert requested == (
-        [apis_path(ETH)]
-        if digest == DIGEST
-        else [apis_path(RENDERING)]
-        if digest == _NO_RECORD
-        else []
-    )
+    assert requested == []
 
 
 @pytest.mark.usefixtures("records")
 @pytest.mark.parametrize(
-    ("status", "code", "expected"),
+    ("code", "expected"),
     [
-        (410, "artifact_expired", RecordVerdict(verdict=Verdict.GONE)),
-        (410, "snapshot_revoked", RecordVerdict(verdict=Verdict.REVOKED)),
-        (503, "service_unavailable", RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")),
-        (404, "snapshot_not_found", FrameNotHeld()),
+        ("version_expired", VersionFrame()),
+        ("version_withdrawn", VersionFrame()),
+        ("service_unavailable", RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")),
+        ("version_unknown", FrameNotHeld()),
     ],
-    ids=["gone", "revoked", "unread", "not-named"],
 )
-async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
-    apis: Any, status: int, code: str, expected: RecordVerdict | FrameNotHeld
+async def test_a_version_lookup_preserves_the_facts_reader_verdict(
+    code: str, expected: RecordVerdict | FrameNotHeld | VersionFrame
 ) -> None:
-    """The store holds no record and dfo-apis' name of the frame answers `code`: a
-    refusing verdict is the facts' answer and reads no snapshot. A frame nothing names
-    is read as given, as a verb sends it, and apis here holds no pair."""
-    requested = apis({})
-    body = {"code": code, "retryable": status == 503, "detail": code}
+    version_path = f"/v2/datasets/{RENDERING['spec_id']}/versions/{RENDERING['content_version']}"
 
     def lookup(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path.startswith("/v2/"):
-            return problem_response("not_found")
-        return httpx2.Response(status, json=body)
+        assert request.url.path == version_path
+        return problem_response(code)
 
     set_record_lookup(
         LiveApisClient(
@@ -1277,26 +1193,9 @@ async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
             max_attempts=1,
         )
     )
-
-    assert await stated_facts(RENDERING) == expected
-    assert requested == ([apis_path(RENDERING)] if code == "snapshot_not_found" else [])
-
-
-@pytest.mark.usefixtures("records")
-@pytest.mark.parametrize("held", [True, False], ids=["held-unnamed", "neither-held-nor-named"])
-async def test_a_spec_frame_nothing_names_is_not_held_only_where_dfo_apis_lacks_its_pair(
-    apis: Any, held: bool
-) -> None:
-    """With no mint record and no record dfo-apis names, every verb sends the pair as
-    given (`analysis_mcp.runner.legacy.tree.root_node`), and dfo-apis reads it or refuses it as
-    not held. The facts read asks dfo-apis the same question at the same pair: a pair it
-    holds has no facts to offer, so a macro names the verb to call directly, and a pair
-    it lacks is not held."""
-    body = snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts())
-    requested = apis({apis_path(RENDERING): body} if held else {})
-
-    assert await stated_facts(RENDERING) == (None if held else FrameNotHeld())
-    assert requested == [apis_path(RENDERING)]
+    with only_v2_apis_requests() as requested:
+        assert await stated_facts(RENDERING) == expected
+    assert requested == [version_path]
 
 
 @pytest.mark.parametrize("held", [False, True], ids=["fetched", "of-an-earlier-step"])
@@ -1412,6 +1311,26 @@ async def test_a_macro_over_a_v2_frame_sends_one_call_written_from_its_dimension
         ("describe_frame", {"frame_ref": ETH}),
         (verb, {"frame_ref": ETH, **sent}),
     ]
+
+
+@pytest.mark.parametrize("frame", [ETH, WHOLE], ids=["stored-spec", "stored-calculation"])
+async def test_a_saved_frame_macro_uses_v2_children_with_the_original_pair(
+    frame: dict[str, str],
+    records: InMemoryMaterialisationStore,
+) -> None:
+    if frame == ETH:
+        await records.put_mint_record(rendering_record(frame, DIGEST))
+    executor = RecordingExecutor({"describe_frame": _VERSION_VIEW})
+
+    with only_v2_apis_requests() as paths:
+        result = await macro_handlers(facts_of=stated_facts)["total_by"](
+            {"frame_ref": frame, "by": ["donor"]}, executor
+        )
+
+    assert result.ok
+    assert executor.sent("describe_frame") == [{"frame_ref": frame}]
+    assert executor.sent("aggregate")[0]["frame_ref"] == frame
+    assert paths == []
 
 
 async def test_top_n_over_a_v2_frame_refuses_a_window_with_no_start() -> None:
@@ -1677,38 +1596,44 @@ async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot
     assert fake.paths == []
 
 
-async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_facts_unavailable(
-    apis: Any,
-) -> None:
-    """A derived frame no stored analysis answer states facts for has none, and the
-    refusal names the verb to call directly."""
-    requested = apis({apis_path(WHOLE, derived=True): _derived(None)})
-    executor = RecordingExecutor()
-    handler = macro_handlers(facts_of=stated_facts)["total_by"]
+async def test_total_by_over_an_uncertified_saved_frame_refuses_before_calculation() -> None:
+    reference = (
+        f"/internal/presentation/datasets/{WHOLE['spec_id']}"
+        f"/versions/{WHOLE['content_version']}/reference"
+    )
 
-    result = await handler({"frame_ref": WHOLE}, executor)
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == reference
+        assert request.headers["x-dfo-principal"] == "test-refresh"
+        return problem_response("version_unknown")
 
-    assert result.code == "facts_unavailable"
-    assert (result.refusal or {})["fix"]["verb"] == "aggregate"
-    assert executor.calls == []
-    assert requested == [apis_path(WHOLE, derived=True)]
+    class Describing:
+        async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+            assert tool == "describe_frame"
+            assert arguments == {"frame_ref": WHOLE}
+            return op_result(tool, await describe_frame(frame_ref=arguments["frame_ref"]))
 
+    settings = PresentationSettings(
+        v2_components_enabled=True, live_refresh_principal="test-refresh"
+    )
+    with only_v2_apis_requests() as requested:
+        async with PlatformAssembler(
+            settings=settings, transport=StubTransport(reply, apis=settings.dfo_apis_url)
+        ) as assembler:
+            limits = ChartLimits(
+                line_chart_series=8, series_per_component=24, table_rows=2000, points_per_series=500
+            )
+            set_assembler(assembler, AdmittedRelease(catalog_version="test", limits=limits))
+            try:
+                result = await macro_handlers(facts_of=stated_facts)["total_by"](
+                    {"frame_ref": WHOLE}, Describing()
+                )
+            finally:
+                set_assembler(None)
 
-async def test_total_by_over_a_derived_frame_dfo_apis_does_not_hold_refuses_frame_not_held(
-    apis: Any,
-) -> None:
-    """dfo-apis answers 404 for the frame's manifest: no frame has that pair, so the
-    refusal sends the caller to get_data for a pair it holds."""
-    requested = apis({})
-    executor = RecordingExecutor()
-    handler = macro_handlers(facts_of=stated_facts)["total_by"]
-
-    result = await handler({"frame_ref": WHOLE}, executor)
-
-    assert result.code == "frame_not_held"
-    assert (result.refusal or {})["fix"] == {**WHOLE, "next_step": "get_data"}
-    assert executor.calls == []
-    assert requested == [apis_path(WHOLE, derived=True)]
+    assert result.code == "definition_not_held"
+    assert result.expansion == ("describe_frame",)
+    assert requested == [reference]
 
 
 async def test_total_by_runs_through_mcp_on_the_recorded_runner(

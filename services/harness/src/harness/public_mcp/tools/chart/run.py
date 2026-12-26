@@ -1172,9 +1172,10 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
         return None
     pair = (frame["spec_id"], frame["content_version"])
     if pair not in run.verdicts:
-        run.verdicts[pair] = await in_time(frame_verdict(*pair, logger=logger))
+        pending = frame_verdict(*pair, logger=logger)
+        run.verdicts[pair] = await in_time(pending)
     read = run.verdicts[pair]
-    if read.verdict not in REFUSING_VERDICTS:
+    if read.verdict not in REFUSING_VERDICTS or read.verdict is Verdict.UNKNOWN_RENDERING:
         return None
     return dataclasses.replace(record_refusal(CHART, frame, read), expansion=tuple(run.expansion))
 

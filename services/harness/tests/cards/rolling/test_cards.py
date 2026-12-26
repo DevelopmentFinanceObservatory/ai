@@ -1165,7 +1165,7 @@ def _names_no_frame(asked: list[str]) -> LiveApisClient:
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.startswith("/v2/datasets/"):
-            return problem_response("not_found")
+            return problem_response("version_unknown")
         asked.append(request.url.path)
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
         return httpx2.Response(404, json=problem)

@@ -31,7 +31,7 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.derive.compile import VerbStep
-from analysis_mcp.derive.run import Read, run_derived
+from analysis_mcp.derive.run import Read, SavedRead, run_derived
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, together
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
@@ -246,7 +246,7 @@ async def _run_on_versions(
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
     sentences = []
     for (spec_id, _), source in frames.versions.items():
-        if isinstance(source, FrameRef):
+        if isinstance(source, FrameRef | SavedRead):
             continue
         canonical = str(source["id"])
         if (read := answer.read_version(canonical)) is None:

@@ -27,6 +27,7 @@ from analysis_mcp.derive.sources import (
     DerivedApis,
     Source,
     derived_apis_holder,
+    opened,
     read_latest,
     read_source,
     together,
@@ -172,7 +173,12 @@ def apis() -> Iterator[RecordedDerives]:
     )
     derived_apis_holder.set(
         DerivedApis(
-            client=LiveApisClient(base_url=APIS, transport=recorded.transport, max_attempts=1),
+            client=LiveApisClient(
+                base_url=APIS,
+                transport=recorded.transport,
+                max_attempts=1,
+                live_refresh_principal="test-refresh",
+            ),
             max_rows=10_000,
             timeout_s=30.0,
             storage=recorded.storage,
@@ -667,6 +673,19 @@ async def test_a_role_the_dataset_leaves_unstated_is_opened_for_the_step_that_na
     assert built == [f"/v2/datasets/{answer['spec_id']}/versions"]
 
 
+async def test_a_certified_source_does_not_open_a_role_on_a_new_dataset(
+    apis: RecordedDerives,
+) -> None:
+    await _leaving_recipient_out(apis)
+    derived = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    source = await read_source(derived, *_CLOSED.values(), deadline=deadline, exact=True)
+
+    assert await opened(derived, source, ["recipient"], deadline=deadline) is None
+    assert [call.method for call in apis.calls] == ["GET", "GET"]
+    assert derived.held(*_CLOSED.values()) is None
+
+
 async def test_a_role_no_edit_opens_is_refused_by_name(apis: RecordedDerives) -> None:
     closed = await _leaving_recipient_out(apis)
     apis.answer_next("GET", _DATASET, httpx2.Response(200, json=closed))
@@ -1153,19 +1172,25 @@ async def test_the_first_failed_read_ends_the_others_and_is_raised_as_itself() -
     assert ended.is_set()
 
 
-async def test_a_frame_of_each_kind_is_refused(
+async def test_a_v2_frame_beside_an_uncertified_saved_frame_refuses_before_deriving(
     apis: RecordedDerives, store: InMemoryMaterialisationStore
 ) -> None:
     older = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
+    reference = (
+        f"/internal/presentation/datasets/{older['spec_id']}"
+        f"/versions/{older['content_version']}/reference"
+    )
+    apis.answer_next(
+        "GET",
+        "/internal/presentation/datasets/{id}/versions/{cv}/reference",
+        problem_response("version_unknown"),
+    )
 
     refusal = _refused(await verbs.share_of(**{**_SHARE, "denominator_frame_ref": older}))
 
-    assert (refusal["code"], refusal["retry_mode"]) == (
-        "derived_dataset_unavailable",
-        "correct_and_retry",
-    )
-    assert refusal["fix"] == {"spec_id": older["spec_id"]}
-    assert apis.calls == []
+    assert (refusal["code"], refusal["retry_mode"]) == ("frame_not_held", "correct_and_retry")
+    assert refusal["fix"] == older
+    assert [(call.method, call.url.path) for call in apis.calls] == [("GET", reference)]
 
 
 async def test_an_unread_frame_beside_a_v2_frame_is_retried(

@@ -149,14 +149,35 @@ _RECORD = MintRecord(
             id="served",
         ),
         pytest.param(
-            problem_response("not_found"),
+            problem_response("version_unknown"),
             FrameNotNamed(),
             [_V2_VERSION],
             id="no-v2-version",
         ),
         pytest.param(
+            problem_response("dataset_not_carried_over"),
+            FrameNotNamed(legacy=True),
+            [_V2_VERSION],
+            id="uncarried-legacy-pair",
+        ),
+        pytest.param(
+            problem_response("not_found"),
+            NameUnread(),
+            [_V2_VERSION],
+            id="route-unavailable",
+        ),
+        *(
+            pytest.param(
+                problem_response(code),
+                FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
+                [_V2_VERSION],
+                id=code,
+            )
+            for code in ("version_withdrawn", "version_replaced", "version_expired")
+        ),
+        pytest.param(
             httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
-            FrameNotNamed(),
+            FrameNotNamed(legacy=True),
             [_V2_VERSION],
             id="pinned-v1-pair",
         ),
@@ -334,7 +355,8 @@ _CALLER_RECORDS = {
     ("version", "written"),
     [
         pytest.param(httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV)), False, id="v2"),
-        pytest.param(problem_response("not_found"), True, id="v1"),
+        pytest.param(problem_response("version_unknown"), True, id="v1"),
+        pytest.param(problem_response("not_found"), False, id="route-unavailable"),
         pytest.param(problem_response("service_unavailable"), False, id="unread"),
     ],
 )

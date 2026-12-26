@@ -1,0 +1,100 @@
+{
+  "paths": {
+    "/internal/presentation/datasets/{id}/versions/{cv}/reference": {
+      "get": {
+        "operationId": "getSavedFrameReference",
+        "tags": [
+          "internal"
+        ],
+        "summary": "Resolve the exact stored frame of a saved calculation",
+        "description": "Requires the refresh grant. Returns a canonical pair only when stored evidence identifies one available version with the same rows. A missing, ambiguous or unavailable frame answers version_unknown. This read never builds a version or follows a dataset head.",
+        "x-internal": true,
+        "x-cache-class": "no-store",
+        "x-caller": "first-party principal proof with the refresh grant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DatasetPathId"
+          },
+          {
+            "$ref": "#/components/parameters/VersionIdPath"
+          }
+        ],
+        "x-problem-codes": [
+          "capacity_exhausted",
+          "request_invalid",
+          "unauthenticated",
+          "forbidden",
+          "not_found",
+          "version_unknown",
+          "internal_error",
+          "service_unavailable"
+        ],
+        "responses": {
+          "200": {
+            "description": "The dataset and version of the saved frame.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheNoStore"
+              },
+              "x-dfo-commit": {
+                "$ref": "#/components/headers/DfoCommit"
+              },
+              "x-dfo-trace-id": {
+                "$ref": "#/components/headers/DfoTraceId"
+              },
+              "Server-Timing": {
+                "$ref": "#/components/headers/ServerTiming"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "dataset",
+                    "version"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset": {
+                      "type": "string",
+                      "pattern": "^spec_[0-9a-f]{32}$"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^cv_[0-9a-f]{32}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/ProblemUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "429": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "503": {
+            "$ref": "#/components/responses/ProblemRetry"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    }
+  }
+}

@@ -69,7 +69,7 @@ async def _verdict(ref: FrameRef = _FRAME) -> RecordVerdict:
 class _Apis:
     """A version reader that refuses unexpected routes."""
 
-    def __init__(self, *, code: str = "not_found") -> None:
+    def __init__(self, *, code: str = "version_unknown") -> None:
         self.code = code
         self.paths: list[str] = []
 
@@ -296,6 +296,35 @@ async def test_a_lookup_after_the_process_closed_it_reads_as_unread(
 
     assert await served_version(_FRAME, logger=_LOGGER) == NameUnread()
     assert await _verdict() == _APIS_UNREAD
+
+
+async def test_v2_frame_selection_does_not_consult_the_legacy_name(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    version_path = f"/v2/datasets/{_FRAME.spec_id}/versions/{_FRAME.content_version}"
+    kept_path = f"/v2/datasets/{_DATASET.spec_id}/versions/{_DATASET.content_version}"
+    requested: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        if request.url.path == version_path:
+            return httpx2.Response(308, headers={"Location": kept_path})
+        pytest.fail(f"unexpected request: {request.url}")
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(reply, apis="https://apis.test"),
+            max_attempts=1,
+        )
+    )
+    with lookups_for_call():
+        read = await frame_verdict(_FRAME.spec_id, _FRAME.content_version, logger=_LOGGER)
+        assert read.needs_saved_reference
+        assert requested == [version_path]
+        assert await _verdict() == read
+
+    assert requested == [version_path]
 
 
 async def test_a_client_that_names_no_frames_reads_definitions_and_looks_no_frame_up(

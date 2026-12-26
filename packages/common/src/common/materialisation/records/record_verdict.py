@@ -106,6 +106,15 @@ class RecordVerdict:
     legacy: bool = False
 
     @property
+    def needs_saved_reference(self) -> bool:
+        """Whether the record identifies a legacy pair eligible for exact v2 resolution."""
+        return (
+            self.version is None
+            and (self.record is not None or self.legacy)
+            and self.verdict in {Verdict.READ, Verdict.UNKNOWN_RENDERING, Verdict.SEND_AS_GIVEN}
+        )
+
+    @property
     def stated(self) -> FrameRendering | None:
         """How a root of the frame is read, for `READ`; `None` otherwise."""
         if self.verdict is Verdict.READ and self.record is not None:
@@ -183,17 +192,18 @@ async def frame_verdict(
 ) -> RecordVerdict:
     """The verdict of reading the record of the frame `{spec_id, content_version}`
     (`holder.frame_mint_record`), or the one read earlier in the call
-    (`lookups_for_call`). A failed read is logged on `logger`, the first reader's own."""
+    (`lookups_for_call`). A failed
+    read is logged on `logger`, the first reader's own."""
+
+    async def first() -> RecordVerdict:
+        return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
+
     held = call_verdicts.get()
     if held is None:
-        return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
+        return await first()
     pair = (spec_id, content_version)
     read = held.get(pair)
     if read is None:
-
-        async def first() -> RecordVerdict:
-            return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
-
         read = held[pair] = asyncio.ensure_future(first())
     # A reader that stops waiting leaves the read to the others.
     return await asyncio.shield(read)

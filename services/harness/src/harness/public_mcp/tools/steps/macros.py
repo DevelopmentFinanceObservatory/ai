@@ -111,7 +111,7 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("spec_") and content_version.startswith("cv_"):
         return await _read_spec_frame_facts(spec_id, content_version, earlier_step=held is not None)
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-        return None if held is not None else FrameNotHeld()
+        return None if held is not None else VersionFrame()
     return FrameNotHeld()
 
 
@@ -123,9 +123,10 @@ async def _read_spec_frame_facts(
         return VersionFrame()
     if earlier_step:
         return None
-    if read.verdict in REFUSING_VERDICTS:
+    if read.verdict in REFUSING_VERDICTS and read.verdict is not Verdict.UNKNOWN_RENDERING:
         return read
-    return FrameNotHeld()
+    # The describing or calculating child verifies the saved pair before reading its rows.
+    return VersionFrame() if read.needs_saved_reference else FrameNotHeld()
 
 
 def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
