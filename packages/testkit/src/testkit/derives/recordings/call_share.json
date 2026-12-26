@@ -138,6 +138,19 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "provider",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "shares",
+            "depth": 2
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions"
@@ -162,8 +175,13 @@
             "id": "spec_4fc8f2d20910a561488afedcf488928a",
             "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a"
           },
-          "built_at": "2026-12-24T11:29:48Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:03:40Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "Percent",
+            "label": "Percent"
+          },
           "series": [
             {
               "unit": "Percent",
@@ -869,252 +887,359 @@
             {
               "value": 0.27733364449065645,
               "period": "2018",
+              "part_value": 1731731.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Australia"
             },
             {
               "value": 0.27613364869298596,
               "period": "2019",
+              "part_value": 1416361.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Australia"
             },
             {
               "value": 0.23421213532183607,
               "period": "2020",
+              "part_value": 1271606.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Australia"
             },
             {
               "value": 0.21849866970465576,
               "period": "2021",
+              "part_value": 1679637.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Australia"
             },
             {
               "value": 0.14259639808152397,
               "period": "2022",
+              "part_value": 693957.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Australia"
             },
             {
               "value": 0.46411051470221953,
               "period": "2018",
+              "part_value": 2898006.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Austria"
             },
             {
               "value": 0.6037390597818106,
               "period": "2019",
+              "part_value": 3096734.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Austria"
             },
             {
               "value": 0.7033099744913502,
               "period": "2020",
+              "part_value": 3818475.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Austria"
             },
             {
               "value": 0.3885773264262806,
               "period": "2021",
+              "part_value": 2987061.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Austria"
             },
             {
               "value": 1.0034928932815272,
               "period": "2022",
+              "part_value": 4883580.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Austria"
             },
             {
               "value": 0.86512871469111,
               "period": "2018",
+              "part_value": 5402050.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Belgium"
             },
             {
               "value": 0.4617791779705006,
               "period": "2019",
+              "part_value": 2368585.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Belgium"
             },
             {
               "value": 0.08713236035398937,
               "period": "2020",
+              "part_value": 473067.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Belgium"
             },
             {
               "value": 0.1321779859696816,
               "period": "2021",
+              "part_value": 1016075.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Belgium"
             },
             {
               "value": 0.9377479762976539,
               "period": "2022",
+              "part_value": 4563627.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Belgium"
             },
             {
               "value": 11.164659303430334,
               "period": "2018",
+              "part_value": 69714537.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Canada"
             },
             {
               "value": 8.455169661846224,
               "period": "2019",
+              "part_value": 43368755.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Canada"
             },
             {
               "value": 9.065857170772123,
               "period": "2020",
+              "part_value": 49221183.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Canada"
             },
             {
               "value": 6.856276986498701,
               "period": "2021",
+              "part_value": 52705385.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Canada"
             },
             {
               "value": 14.151917376171369,
               "period": "2022",
+              "part_value": 68871460.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Canada"
             },
             {
               "value": 2.8391637709932604,
               "period": "2018",
+              "part_value": 17728350.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Switzerland"
             },
             {
               "value": 3.4986106248458317,
               "period": "2019",
+              "part_value": 17945280.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Switzerland"
             },
             {
               "value": 3.7498451294297657,
               "period": "2020",
+              "part_value": 20359003.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Switzerland"
             },
             {
               "value": 2.6835765127721225,
               "period": "2021",
+              "part_value": 20629116.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Switzerland"
             },
             {
               "value": 2.5051570336882567,
               "period": "2022",
+              "part_value": 12191551.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Switzerland"
             },
             {
               "value": 0.02060467052918026,
               "period": "2018",
+              "part_value": 128660.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Czech Republic"
             },
             {
               "value": 0.034867804559816154,
               "period": "2019",
+              "part_value": 178846.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Czech Republic"
             },
             {
               "value": 0.01673017498162822,
               "period": "2020",
+              "part_value": 90833.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Czech Republic"
             },
             {
               "value": 0.09829374640324522,
               "period": "2021",
+              "part_value": 755601.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Czech Republic"
             },
             {
               "value": 0.12557931963556634,
               "period": "2022",
+              "part_value": 611142.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Czech Republic"
             },
             {
               "value": 11.3465553362121,
               "period": "2018",
+              "part_value": 70850335.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Germany"
             },
             {
               "value": 15.603531066775009,
               "period": "2019",
+              "part_value": 80034552.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Germany"
             },
             {
               "value": 15.91258472244655,
               "period": "2020",
+              "part_value": 86394064.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Germany"
             },
             {
               "value": 34.13550828192273,
               "period": "2021",
+              "part_value": 262405546.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Germany"
             },
             {
               "value": 20.825932527525403,
               "period": "2022",
+              "part_value": 101351099.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Germany"
             },
             {
               "value": 6.5331692956425655,
               "period": "2018",
+              "part_value": 40794516.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Denmark"
             },
             {
               "value": 1.4005615653266126,
               "period": "2019",
+              "part_value": 7183843.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Denmark"
             },
             {
               "value": 1.3637906052529662,
               "period": "2020",
+              "part_value": 7404417.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Denmark"
             },
             {
               "value": 0.9929700213081984,
               "period": "2021",
+              "part_value": 7633132.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Denmark"
             },
             {
               "value": 0.6877075757622925,
               "period": "2022",
+              "part_value": 3346785.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Denmark"
             },
             {
               "value": -0.6202721691845557,
               "period": "2018",
+              "part_value": -3873113.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Spain"
             },
             {
               "value": -0.7074312307244208,
               "period": "2019",
+              "part_value": -3628598.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Spain"
             },
             {
               "value": -0.816054515575309,
               "period": "2020",
+              "part_value": -4430598.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Spain"
             },
             {
               "value": -0.14221652724006853,
               "period": "2021",
+              "part_value": -1093243.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Spain"
             },
             {
               "value": -0.9603634403290746,
               "period": "2022",
+              "part_value": -4673687.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Spain"
             },
             {
               "value": 0.001701094437750293,
               "period": "2018",
+              "part_value": 10622.0,
+              "whole_value": 624421535.0,
               "financingProvider": "Estonia"
             },
             {
               "value": 0.0032737672308490707,
               "period": "2019",
+              "part_value": 16792.0,
+              "whole_value": 512925899.0,
               "financingProvider": "Estonia"
             },
             {
               "value": 0.02057008655580264,
               "period": "2020",
+              "part_value": 111681.0,
+              "whole_value": 542929169.0,
               "financingProvider": "Estonia"
             },
             {
               "value": 0.10622631182060635,
               "period": "2021",
+              "part_value": 816580.0,
+              "whole_value": 768717266.0,
               "financingProvider": "Estonia"
             },
             {
               "value": 0.001728728865131213,
               "period": "2022",
+              "part_value": 8413.0,
+              "whole_value": 486658155.0,
               "financingProvider": "Estonia"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
             }
           ],
           "coverage": {
@@ -1123,9 +1248,24 @@
             "rows": 140,
             "series": 32
           },
+          "sentence": "Took each provider's share of the total of net disbursements for official development assistance for each period.",
+          "dimensions": [
+            {
+              "axis": "origin",
+              "name": "financingProvider",
+              "noun": {
+                "plural": "providers",
+                "singular": "provider"
+              }
+            }
+          ],
           "rows_sha256": "43f2293085383c806743e2fb35b133feb62bef4139be4fcd8f824535a8d2534f",
-          "facts_format": 1,
+          "amounts_unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series_total": 32,
+          "party_totals_left_out": [],
           "inputs": {
             "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
             "in1": "cv_36bc24c5622755ff6154087cdd6e6a4a"
@@ -1133,13 +1273,12 @@
           "files": {
             "bundle": {
               "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=bundle",
-              "state": "pending",
-              "ready_in": 8
+              "state": "stored"
             },
             "csv": {
               "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=csv",
-              "bytes": 22228,
-              "sha256": "7f52bb001bff3e5c967c262764c7f4932ec79afc67e2dee43a7c87286661e699",
+              "bytes": 33978,
+              "sha256": "229e5c68203d4778582648e32c34c05def9dac62e25ee4185d9ca8c7a904a596",
               "state": "stored"
             },
             "frame": {
@@ -1150,18 +1289,17 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=parquet",
-              "bytes": 7948,
-              "sha256": "ce40b3024149cad1f314c3a5c6ce6803f896df7fa97ef3a78b334d34d7058fde",
+              "bytes": 9991,
+              "sha256": "1140dc315615e250b0398fe61e164980c75233c1c482c81200694e0825a314d4",
               "state": "stored"
             },
             "xlsx": {
               "href": "/v2/datasets/spec_4fc8f2d20910a561488afedcf488928a/versions/cv_cc32e0e8bf3ecf0fe66062b419b30aa9/data?format=xlsx",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T11:04:47Z",
+          "expires_at": "2027-01-25T04:38:40Z",
           "cite_as": "https://data.example/v/cv_cc32e0e8bf3ecf0fe66062b419b30aa9"
         }
       }
@@ -1173,7 +1311,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_cc32e0e8bf3ecf0fe66062b419b30aa9.frame"
         },
         "body": null

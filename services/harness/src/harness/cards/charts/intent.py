@@ -355,8 +355,7 @@ def _card_order(
     request: ChartRequest, cut: TopMembers | None, view: Mapping[str, Any]
 ) -> dict[str, str] | None:
     """The `order` a card's intent names: None on a stat card, which draws one value.
-    A chart cut to its largest members is ranked largest first, whatever the request
-    asks; a cut line chart or table ranks at the period the cut ranked at, the one its
+    A cut chart is drawn in the order of its cut (`Ranking.direction`); a cut line chart or table ranks at the period the cut ranked at, the one its
     title names, since the platform's own choice among the drawn members can fall on
     another. Any other chart is ranked as `request.order` asks, at its period on a line
     chart or table; None names no order. A bar chart takes no period: a cut or pinned
@@ -368,7 +367,7 @@ def _card_order(
         return None
     at_period = request.type in {"line_chart", "table"}
     if cut is not None:
-        order = {"by": "value", "direction": "descending"}
+        order: dict[str, str] = {"by": "value", "direction": cut.ranking.direction}
         if at_period:
             order["period"] = cut.period
         return order
@@ -522,6 +521,9 @@ def _query(
         window=request.fixed_window,
         values=reads_values(basis),
         compare=request.compare,
+        direction=(
+            request.order.direction if request.order is not None and request.order.chosen else None
+        ),
         limits=limits,
         table_periods=table_periods,
         kept_window=_kept_window(request, view),

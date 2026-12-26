@@ -45,6 +45,7 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
+from harness.cards.charts.cuts import Cut, Direction, Ranking
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.
@@ -813,17 +814,43 @@ def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int])
 
 @dataclass(frozen=True)
 class TopMembers:
-    """The `members` of one dimension with the largest values at `period`,
-    highest first, out of the `holding` compared members that hold a value
+    """The `members` of one dimension that rank first by `ranking` at `period`, in
+    rank order, out of the `holding` compared members that hold a value
     there. `unvalued` are the compared members with no value at `period`, and
     `other_kinds` counts the members left uncompared as group totals, unallocated
-    amounts or members of another level."""
+    amounts or members of another level. `ranking` decides the members listed, the
+    order the card draws them in and the words that state the cut."""
 
     members: list[str]
     period: str
     holding: int
     unvalued: list[str]
     other_kinds: int
+    ranking: Ranking = Ranking.LARGEST
+
+    @property
+    def cut(self) -> Cut:
+        """The cut as the card's title states it."""
+        return Cut(
+            drawn=len(self.members),
+            ranking=self.ranking,
+            holding=self.holding,
+            period=self.period,
+        )
+
+    def stated(self) -> dict[str, Any]:
+        """What the cut draws and leaves out, as counts. `ranking` is given for any but
+        the largest."""
+        counts = {
+            "drawn": len(self.members),
+            "with_a_value": self.holding,
+            "period": self.period,
+            "other_kinds": self.other_kinds,
+            "unvalued": len(self.unvalued),
+        }
+        if self.ranking is Ranking.LARGEST:
+            return counts
+        return counts | {"ranking": self.ranking.words}
 
 
 # The frame columns that are not coordinates of a series.
@@ -845,9 +872,11 @@ def top_members(
     dimension: str,
     limit: int,
     cells: Mapping[str, str] | None = None,
+    direction: Direction | None = None,
 ) -> TopMembers | None:
-    """The members of `dimension` among `rows` matching `select` with the
-    largest values at one period, at most `limit` of them.
+    """The members of `dimension` among `rows` matching `select` that rank
+    first by value at one period, at most `limit` of them, by the `Ranking` that the
+    signs of the values compared and `direction`, the order the request names, give.
 
     The period is the one period the members compared hold a value at, a
     year, a span or any other label, when they hold only one between them.
@@ -899,13 +928,29 @@ def top_members(
     held = set().union(*observed.values())
     period = held.pop() if len(held) == 1 else latest_anchor([observed]).period
     values = {member: periods[period] for member, periods in observed.items() if period in periods}
-    ranked = sorted(values, key=lambda member: (-values[member], member))
+    if all(value >= 0 for value in values.values()):
+        ranking = Ranking.SMALLEST if direction == "ascending" else Ranking.LARGEST
+    elif direction is None:
+        by_size = sorted(values, key=lambda member: (-abs(values[member]), member))
+        falls = any(values[member] < 0 for member in by_size[:limit])
+        ranking = Ranking.LARGEST_OF_EITHER_SIGN if falls else Ranking.LARGEST
+    else:
+        ranking = Ranking.LOWEST if direction == "ascending" else Ranking.HIGHEST
+
+    def rank(member: str) -> tuple[float, str]:
+        value = values[member]
+        if ranking is Ranking.LARGEST_OF_EITHER_SIGN:
+            return -abs(value), member
+        return (value if ranking.direction == "ascending" else -value), member
+
+    ranked = sorted(values, key=rank)
     return TopMembers(
         members=ranked[:limit],
         period=period,
         holding=len(values),
         unvalued=[member for member in observed if member not in values],
         other_kinds=len(by_member) - len(compared),
+        ranking=ranking,
     )
 
 

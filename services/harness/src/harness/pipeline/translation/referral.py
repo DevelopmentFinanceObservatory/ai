@@ -250,8 +250,9 @@ def dropped_scope(
 
     A column `held` closes, by binding entities on it or naming a group on
     it, is dropped when `found` leaves it open, when `found` binds on it
-    fewer than every entity `held` binds there, or when `held` names its
-    members only as a group and `found` names no group of that label there.
+    fewer than every entity `held` binds there, or when `held` holds it to a
+    group read as its published total alone and `found` names no group of that
+    label there. `found` keeps such a group read either way.
     A column `held` leaves open is never dropped: a source that closes it
     narrows the population to what the requirement names. Empty when `found`
     keeps the scope on every column. `columns`, when given, are the only
@@ -265,6 +266,8 @@ def dropped_scope(
     for column in sorted(judged):
         refs = {entity.ref for entity in held.entities if entity.role == column}
         group = next((group for group in held.groups if group.role == column), None)
+        if group is not None and group.total is not None:
+            refs -= {group.total}
         if group is not None:
             scope = group.label
         elif len(refs) == 1:

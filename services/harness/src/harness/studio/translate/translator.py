@@ -74,6 +74,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.units.card import (
@@ -349,9 +350,9 @@ class Translator:
         # Whether a card offers a change of the places its roles bind, which
         # the places read (route 7) serves (`harness.cards.units.place_options`).
         self._places = places
-        # The cards `make_charts` cut to their largest members, by id, as
-        # the latest answered tools' state names them (`cut_cards`).
-        self._cut: frozenset[str] = frozenset()
+        # The record of each card `make_charts` cut to its largest members, by id,
+        # as the latest answered tools' state holds them (`cut_cards`).
+        self._cut: Mapping[str, CardRecord] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -1241,6 +1242,7 @@ class Translator:
                 lineage=card_lineage,
                 plan=plan,
                 part=part,
+                record=self._cut.get(str(component["component_id"])),
             )
 
         return await self._recorder.store.change_canvas(

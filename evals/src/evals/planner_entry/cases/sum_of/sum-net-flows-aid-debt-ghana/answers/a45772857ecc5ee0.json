@@ -1,0 +1,77 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "parts": [
+          {
+            "departures": [
+              {
+                "about": "unit:",
+                "code": "year_unavailable",
+                "detail": "Constant prices leave out Ghana before 1980, which the price deflators do not cover."
+              }
+            ],
+            "index": 0,
+            "names": [],
+            "question": "spec_a1b17803328f41eb341e7e9ee05206fe",
+            "refusal": {
+              "action": "stop",
+              "code": "rate_coverage_gap",
+              "detail": "DFO elected 1 reading. There is no exchange rate for US dollars in 1970 to 1979. No base year converts these figures in this currency. The years 1980 to 2024 convert.",
+              "params": {
+                "base_years": [],
+                "cause": "rate_missing",
+                "elected_count": 1
+              }
+            },
+            "sentence": "There is no exchange rate for US dollars in 1970 to 1979. No base year converts these figures in this currency. The years 1980 to 2024 convert.",
+            "status": "no_data",
+            "tokens": [
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "There is no exchange rate for US dollars in 1970 to 1979. No base year converts these figures in this currency. The years 1980 to 2024 convert."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "deflator_missing_omitted",
+                "detail": "A constant-price conversion left out each entity's rows in the years the deflator table holds no value for it, and every row of an entity it holds no value for in the base year. It left out rows of 1 entity.",
+                "params": {
+                  "count": 1,
+                  "entities": [
+                    "country/GHA"
+                  ],
+                  "entity_labels": [
+                    "Ghana"
+                  ],
+                  "entity_years": [
+                    "1970-1979"
+                  ]
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_a1b17803328f41eb341e7e9ee05206fe",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "No data is available for this query. Constant prices leave out Ghana before 1980, which the price deflators do not cover.",
+        "status": "no_data"
+      }
+    },
+    "structured_content": {
+      "sentence": "There is no exchange rate for US dollars in 1970 to 1979. No base year converts these figures in this currency. The years 1980 to 2024 convert.",
+      "spec_id": "spec_a1b17803328f41eb341e7e9ee05206fe",
+      "status": "no_data"
+    },
+    "text": "spec_a1b17803328f41eb341e7e9ee05206fe: There is no exchange rate for US dollars in 1970 to 1979. No base year converts these figures in this currency. The years 1980 to 2024 convert."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_9f49434c27a6d5fa5a910aedc7bad7d1\"}"
+}

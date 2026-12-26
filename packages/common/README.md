@@ -15,6 +15,8 @@ The package exports shared utilities across seven areas.
 | Materialisation | `common.materialisation`   | Content-addressed storage protocol and in-memory store for data frames      |
 | Caller identity | `common.service.caller`    | The caller of the current MCP request, from the `x-dfo-caller` header       |
 | Refusal text    | `common.mcp.refusal`       | The text of an MCP tool refusal, ending in its JSON envelope                |
+| Refused causes  | `common.reading.v2_refusals` | What each cause of a refused `/v2` calculation means, and the edit for it |
+| Version notes   | `common.reading.version_notes` | The notes and series lines that every reader of a `/v2` version gives   |
 
 ## Logging
 

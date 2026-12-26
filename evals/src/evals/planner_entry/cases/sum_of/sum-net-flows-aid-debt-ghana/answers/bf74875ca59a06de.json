@@ -1,0 +1,314 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+                  "set": {
+                    "unit": {
+                      "currency": "GHS",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "GHS",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every creditor"
+              }
+            ],
+            "coverage": {
+              "from": 1980,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 46,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1980,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_b58a0ef32d9d5ee6546ee24265ad6496",
+              "id": "spec_b58a0ef32d9d5ee6546ee24265ad6496"
+            },
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c6d8b5f430059bd83e32f83ccde0f96a6a9deb3c759521452f4f143bb6b43131",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "net flows on external debt",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "all creditors",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1980 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, recipient prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.NFL.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "disbursement, principal repayment, and net",
+              "period": "2025",
+              "unit": "US Dollar",
+              "value": 1073681571.4462388
+            },
+            "question": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+            "sentence": "Ghana's net flows on external debt from all creditors, 1980 to 2025. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/GHA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "net flows on external debt"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "all creditors"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1980 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, recipient prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every creditor."
+              }
+            ]
+          }
+        ],
+        "question": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Ghana's net flows on external debt from all creditors, 1980 to 2025. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Ghana's net flows on external debt from all creditors, 1980 to 2025. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+      "spec_id": "spec_b58a0ef32d9d5ee6546ee24265ad6496",
+      "status": "definite"
+    },
+    "text": "spec_b58a0ef32d9d5ee6546ee24265ad6496: Ghana's net flows on external debt from all creditors, 1980 to 2025. Constant 2024 US dollars, recipient prices \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"},\"window\":{\"from\":1980,\"kind\":\"range\",\"to\":2025}},\"spec_id\":\"spec_42e38c81911de78eafe35a240fd17dd2\"}"
+}

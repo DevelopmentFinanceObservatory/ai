@@ -245,8 +245,7 @@ class StepBuilder(BuildBase):
         if isinstance(requirement, DatasetRequirement):
             for entity in requirement.entities:
                 for member in own_parties(entity, source):
-                    # A total alone on its column is the one party there.
-                    if member.role in columns and member.ref not in named.get(member.role, ()):
+                    if member.ref not in named.get(member.role, ()):
                         named[member.role] = (*named.get(member.role, ()), member.ref)
         return Root(spec_id=source.spec_id, columns=frozenset(columns), named=named)
 

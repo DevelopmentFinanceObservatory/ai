@@ -267,6 +267,8 @@ _FRANCE = ResolvedEntity(role="origin", ref="country/FRA", label="France")
 _GHANA = ResolvedEntity(role="destination", ref="country/GHA", label="Ghana")
 _KENYA = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
 _AFRICA = ResolvedGroup(role="destination", label="Africa", ref="africa")
+_AFRICA_AS_TOTAL = _AFRICA.model_copy(update={"total": "DACAfrica"})
+_AFRICA_TOTAL = ResolvedEntity(role="destination", ref="DACAfrica", label="Africa (DAC)")
 _DEVELOPING_COUNTRIES = ResolvedGroup(
     role="destination", label="developing countries (DAC)", ref="DACDevelopingCountries"
 )
@@ -303,8 +305,20 @@ _EVERY_RECIPIENT = (OpenEntityAxis(column="destination", member_count=266),)
             {"entities": (_FRANCE, _GHANA)},
             None,
         ),
+        (
+            {"entities": (_FRANCE, _AFRICA_TOTAL), "groups": (_AFRICA_AS_TOTAL,)},
+            {"entities": (_FRANCE, _GHANA, _KENYA), "groups": (_AFRICA,)},
+            None,
+        ),
     ],
-    ids=["opens-a-group", "drops-named-members", "drops-a-group", "keeps-members", "narrows"],
+    ids=[
+        "opens-a-group",
+        "drops-named-members",
+        "drops-a-group",
+        "keeps-members",
+        "narrows",
+        "reads-a-total-by-its-members",
+    ],
 )
 def test_dropped_scope_names_each_column_the_found_source_widens_or_drops(
     source: SourceFactory,

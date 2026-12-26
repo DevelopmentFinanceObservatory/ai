@@ -1,0 +1,541 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "set": {
+                    "unit": {
+                      "currency": "ETB",
+                      "prices": "current"
+                    },
+                    "window": {
+                      "from": 1980,
+                      "kind": "range",
+                      "to": 2025
+                    }
+                  }
+                },
+                "label": "Current Ethiopian birr",
+                "params": {
+                  "unit": {
+                    "currency": "ETB",
+                    "noun": "Ethiopian birr",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "years": [
+                  [
+                    1980,
+                    2025
+                  ]
+                ],
+                "years_without_rate": [
+                  [
+                    1960,
+                    1979
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "ETB",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ethiopian birr",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "ETB",
+                    "noun": "Ethiopian birr",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "set": {
+                    "unit": {
+                      "currency": "EUR",
+                      "prices": "current"
+                    },
+                    "window": {
+                      "from": 1973,
+                      "kind": "range",
+                      "to": 2025
+                    }
+                  }
+                },
+                "label": "Current euros",
+                "params": {
+                  "unit": {
+                    "currency": "EUR",
+                    "noun": "euros",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "years": [
+                  [
+                    1973,
+                    2025
+                  ]
+                ],
+                "years_without_rate": [
+                  [
+                    1960,
+                    1972
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "EUR",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 euros",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "EUR",
+                    "noun": "euros",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
+                "id": "provider:inclusive",
+                "label": "net bilateral plus imputed multilateral as published, by convention, 1989 to 2025",
+                "reason": "imputed_coverage",
+                "relation": "scope",
+                "years": [
+                  [
+                    1975,
+                    1987
+                  ],
+                  [
+                    1989,
+                    2025
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:contributions",
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "params": {
+                  "why": "destination_bilateral"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_19d4ac3cf3d7b2619aad7d68f3d0864c",
+                  "id": "spec_19d4ac3cf3d7b2619aad7d68f3d0864c"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1960,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 65,
+              "rows_exact": false,
+              "series": 1,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [
+                  1971
+                ],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_ece7911ed2d8404f495dd6ef293b4daf",
+              "id": "spec_ece7911ed2d8404f495dd6ef293b4daf"
+            },
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Germany",
+                "node": "country/DEU",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "net disbursements (bilateral flows)",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Ethiopia",
+                "node": "country/ETH",
+                "origin": "asked"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1960 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported"
+              }
+            ],
+            "preview": {
+              "label": "net disbursements (bilateral flows)",
+              "period": "2025",
+              "unit": "US Dollar",
+              "value": 185492472.0
+            },
+            "question": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+            "sentence": "Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/DEU",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Germany"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "net disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/ETH",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ethiopia"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1960 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+      "status": "definite"
+    },
+    "text": "spec_ece7911ed2d8404f495dd6ef293b4daf: Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_a9a2c9a024af585a93a693fa88a0e3f0\"}"
+}

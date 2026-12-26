@@ -31,6 +31,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    price_edit,
     serving_apis,
 )
 
@@ -50,18 +51,17 @@ def _zorkmids(dataset: str) -> dict[str, Any]:
     return {
         "id": "ZMK",
         "label": _NOUN,
-        "current": {
-            "coverage": {"from": 2010, "to": 2022},
-            "edit": edit(prices="current"),
-            "active": False,
-        },
+        "current": {"coverage": {"from": 2010, "to": 2022}, "active": False},
         "constant": {
             "coverage": {"from": 2010, "to": 2022},
             "base_years": [{"from": 2015, "to": 2022}],
             "base_year": 2022,
-            "edit": edit(prices="constant", base_year=2022),
             "active": False,
         },
+        "edits": [
+            price_edit("current", edit(prices="current")),
+            price_edit("constant", edit(prices="constant", base_year=2022)),
+        ],
     }
 
 

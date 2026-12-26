@@ -39,6 +39,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    price_edit,
     recorded_import,
 )
 from testkit.harness.scripted_genai import text_part
@@ -367,9 +368,9 @@ def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> 
             "coverage": {"from": 2010, "to": 2024},
             "base_years": [{"from": base_years[0], "to": base_years[1]}],
             "base_year": base_years[1],
-            "edit": {"base": dataset_id, "set": {"unit": constant}},
             "active": False,
         },
+        "edits": [price_edit("constant", {"base": dataset_id, "set": {"unit": constant}})],
     }
 
 

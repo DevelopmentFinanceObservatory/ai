@@ -1,0 +1,387 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_be42612d2366a585cc88942c6aa32d0e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_be42612d2366a585cc88942c6aa32d0e",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_903e2f16dc92ba625365dac90ee14ef0",
+                  "id": "spec_903e2f16dc92ba625365dac90ee14ef0"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_a97064f475d556dbce0ca5c71e1106f8",
+                  "id": "spec_a97064f475d556dbce0ca5c71e1106f8"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 1961,
+              "gaps_known": true,
+              "kind": "exact",
+              "rows": 4146,
+              "rows_exact": false,
+              "series": 131,
+              "to": 2025,
+              "years_with_data": {
+                "from": 1961,
+                "gap_years": [
+                  2010
+                ],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_be42612d2366a585cc88942c6aa32d0e",
+              "id": "spec_be42612d2366a585cc88942c6aa32d0e"
+            },
+            "entity_axes": [
+              {
+                "members": 131,
+                "role": "recipient"
+              }
+            ],
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "International Development Association",
+                "node": "InternationalDevelopmentAssociation",
+                "origin": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "gross disbursements (bilateral flows)",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "117 recipients and 14 unallocated amounts",
+                "origin": "asked"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1961 to 2025",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "assumed"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported"
+              }
+            ],
+            "question": "spec_be42612d2366a585cc88942c6aa32d0e",
+            "sentence": "International Development Association's gross disbursements (bilateral flows) to 117 recipients and 14 unallocated amounts for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "InternationalDevelopmentAssociation",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "International Development Association"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "gross disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "117 recipients and 14 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1961 to 2025"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "assumed",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 117 recipients and 14 unallocated amounts with data from International Development Association.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "whole_total_available",
+                "dataset": {
+                  "href": "/v2/datasets/spec_be42612d2366a585cc88942c6aa32d0e",
+                  "id": "spec_be42612d2366a585cc88942c6aa32d0e"
+                },
+                "detail": "The source also publishes a total for developing countries, \"developing countries (DAC)\".",
+                "params": {
+                  "total": "DACDevelopingCountries",
+                  "total_label": "developing countries (DAC)",
+                  "whole_of": ""
+                },
+                "severity": "info"
+              },
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "spec_be42612d2366a585cc88942c6aa32d0e",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "International Development Association's gross disbursements (bilateral flows) to 117 recipients and 14 unallocated amounts for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "International Development Association's gross disbursements (bilateral flows) to 117 recipients and 14 unallocated amounts for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_be42612d2366a585cc88942c6aa32d0e",
+      "status": "definite"
+    },
+    "text": "spec_be42612d2366a585cc88942c6aa32d0e: International Development Association's gross disbursements (bilateral flows) to 117 recipients and 14 unallocated amounts for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_f6ec7f3d61bffcc7a7fcdde63c36f79f\"}"
+}

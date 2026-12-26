@@ -377,20 +377,22 @@ async def test_a_404_from_an_unmounted_v2_route_raises_its_route_group_absent(
     assert len(calls.requests) == 1
 
 
-async def test_an_unknown_base_dataset_is_no_absent_route_group() -> None:
-    answer = problem_response("dataset_unknown")
+@pytest.mark.parametrize("code", ["dataset_unknown", "version_unknown"])
+async def test_an_unknown_base_dataset_is_no_absent_route_group(code: str) -> None:
+    answer = problem_response(code)
 
     async with make_client(Calls(answer)) as client:
         with pytest.raises(LiveApisError) as raised:
             await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
 
     assert not isinstance(raised.value, ApisRouteGroupAbsent)
-    assert raised.value.code == "dataset_unknown"
+    assert raised.value.code == code
 
 
 def _option_page(kind: str, *items: dict[str, Any], **members: Any) -> dict[str, Any]:
     """A route 7 page of `items`, each of `kind`, held to the contract's `OptionPage`."""
-    page = {"items": [{"kind": kind, **item} for item in items], "partial": False, **members}
+    held = [{"kind": kind, "edits": [], **item} for item in items]
+    page = {"items": held, "partial": False, **members}
     v2_contract.check_body("OptionPage", page)
     return page
 
@@ -403,11 +405,17 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
     }
     first = _option_page(
         "base_year",
-        {"id": "2015", "label": "2015", "active": False, "edit": edit},
+        {
+            "id": "2015",
+            "label": "2015",
+            "active": False,
+            "edits": [{"label": "2015", "change": "set", "prices": "constant", "edit": edit}],
+        },
         next_page_token="t",
     )
     calls = Calls(
-        ok(first), ok(_option_page("base_year", {"id": "2016", "label": "2016", "active": True}))
+        ok(first),
+        ok(_option_page("base_year", {"id": "2016", "label": "2016", "active": True, "edits": []})),
     )
 
     async with make_client(calls) as client:
@@ -449,7 +457,7 @@ async def test_amount_options_whose_withdrawals_were_not_checked_are_not_read(
 @pytest.mark.parametrize("partial", [True, False])
 async def test_places_are_listed_where_the_withdrawals_were_not_checked(partial: bool) -> None:
     """A role's page under `withdrawal_check_failed` names every place."""
-    kenya = {"id": "country/KEN", "label": "Kenya"}
+    kenya = {"id": "country/KEN", "label": "Kenya", "edits": []}
     warning = {"code": WITHDRAWAL_CHECK_FAILED, "severity": "warn"}
     calls = Calls(ok(_option_page("entity", kenya, partial=partial, warnings=[warning])))
 

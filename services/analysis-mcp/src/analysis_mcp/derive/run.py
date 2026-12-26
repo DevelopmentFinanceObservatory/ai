@@ -25,7 +25,7 @@ from common.apis.derive import (
     DerivedVersion,
     build_derived,
     derivation_of,
-    derived_rows,
+    share_amounts,
 )
 from common.apis.errors import ApisCallError
 from common.apis.versions import VersionUnread
@@ -37,7 +37,12 @@ from common.service.caller import current_writer
 from common.service.row_budget import RowBudgetExhausted
 from dfo_frame_grammar import mint_content_version
 
-from analysis_mcp.derive.answer import DerivedAnswer, answer_of, moves_places
+from analysis_mcp.derive.answer import (
+    DerivedAnswer,
+    answer_of,
+    lists_past_preview,
+    moves_places,
+)
 from analysis_mcp.derive.compile import (
     Derive,
     DeriveRefusal,
@@ -47,7 +52,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.overlaps import with_covering_figure
+from analysis_mcp.derive.lines import NotAnInputError
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
     CallWords,
@@ -60,12 +65,11 @@ from analysis_mcp.derive.sources import (
     NotOpenedError,
     Source,
     columns_by_word,
-    columns_of,
     definition_at,
-    named_of,
     opened,
     read_latest,
     read_source,
+    stated_by,
     together,
 )
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -79,11 +83,13 @@ STORE_WRITE_TIMEOUT_S = 5.0
 # The bound on reading a stored frame for words the answer can do without, such as the ranking a
 # change of position was computed from.
 POSITIONS_TIMEOUT_S = 5.0
+# The bound on reading the amounts of a share past the rows that its facts preview.
+AMOUNTS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
 # What a frame of a call was read from: its dataset version, or, for a bare dataset id, which
-# is read at its latest version, the dataset's definition.
+# is read at its latest version, the dataset as `GET /v2/datasets/{id}` serves it.
 type Read = FrameRef | Mapping[str, Any]
 
 # The pair the call's own result is compiled under. No frame and no verb under it has it.
@@ -112,13 +118,21 @@ async def run_derived(
             sources = _by_argument(op_spec, by_pair)
             if isinstance(compiled, DeriveRefusal):
                 refused = next((each for each in under if each.ref == compiled.step), step)
-                return refusal_of_compile(compiled, op_spec=refused.op_spec, sources=sources)
+                behind = await stated_by(apis, compiled.dataset_id) if compiled.dataset_id else {}
+                return refusal_of_compile(
+                    compiled, op_spec=refused.op_spec, sources=sources, behind=behind
+                )
             call = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
             # The words are those of one verb, and a failure can be of any of several.
             words = None if under else call
             return await _computed(call, apis=apis, deadline=deadline)
     except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
         return refusal_of_failure(failure, words=words)
+    except NotAnInputError as unread:
+        return ToolRefusal.op_spec_invalid(
+            detail=f"no calculation can read the dataset {unread.dataset_id}. Search again for "
+            "the data and pass the frame that get_data then gives"
+        )
     except TimeoutError:
         return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
 
@@ -168,7 +182,7 @@ async def _compiled(
                 refused.reason,
             )
             return replace(compiled, not_opened=refused.reason), by_pair
-        if edited is None or edited.frame.lines.unbound.intersection(compiled.columns):
+        if edited is None or edited.frame.rows.unbound.intersection(compiled.columns):
             return compiled, by_pair
         by_pair = {
             pair: replace(edited, frame=replace(edited.frame, version_id=source.frame.version_id))
@@ -210,8 +224,8 @@ async def _sources(
     sources = await together(
         read_source(apis, read.spec_id, read.content_version, deadline=deadline)
         if isinstance(read, FrameRef)
-        else read_latest(apis, spec_id, read, deadline=deadline)
-        for (spec_id, _), read in versions.items()
+        else read_latest(apis, read, deadline=deadline)
+        for read in versions.values()
     )
     return dict(zip(versions, sources, strict=True))
 
@@ -220,9 +234,8 @@ async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
     version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
-    async with derived_rows(
-        apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
-    ) as rows:
+    async with apis.rows_of(version, deadline=deadline) as rows:
+        apis.keep_rows(version, rows)
         _keep_source(version, rows, words=words, apis=apis)
         stored = asyncio.create_task(
             _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
@@ -236,17 +249,19 @@ async def _computed(
                     max_rows=apis.max_rows,
                     timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
                 )
-            version = await with_covering_figure(
+            amounts = await share_amounts(
+                apis.client,
                 version,
                 rows,
-                words=words,
-                max_rows=apis.max_rows,
-                timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
+                past_preview=lists_past_preview(version, words),
+                timeout_s=_time_for(AMOUNTS_TIMEOUT_S, deadline),
+                deadline=deadline,
+                storage=apis.storage,
             )
             await stored
         finally:
             stored.cancel()
-        return answer_of(version, rows, words=words, moves=moves)
+        return answer_of(version, rows, words=words, moves=moves, amounts=amounts)
 
 
 def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:
@@ -288,11 +303,11 @@ def _keep_source(
                 dataset_id=version.dataset_id,
                 version_id=version.version_id,
                 lines=derive.lines,
+                rows=derive.rows,
                 depth=derive.depth,
                 definition=definition_at(derive.depth, inputs=inputs, steps=derive.steps),
             ),
-            columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
-            named=named_of(words.sources.values()),
+            columns=columns_by_word(rows.keys),
         )
     )
 

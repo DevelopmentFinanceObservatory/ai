@@ -141,6 +141,20 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "recipient",
+                "state": "key",
+                "one_member": true
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "figures",
+            "depth": 1
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions"
@@ -165,11 +179,16 @@
             "id": "spec_7d235afbb3e820c102816ba4228e87e9",
             "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9"
           },
-          "built_at": "2026-12-24T10:42:03Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:02:04Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 5037571689.9,
                 "period": "2018"
@@ -218,15 +237,63 @@
               "financingRecipient": "Ghana"
             }
           ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            },
+            {
+              "url": "https://datacatalog.worldbank.org/search/dataset/0038015/international-debt-statistics",
+              "source": "World Bank International Debt Statistics (IDS)",
+              "licence": "Creative Commons Attribution License"
+            }
+          ],
           "coverage": {
             "to": 2022,
             "from": 2018,
             "rows": 5,
             "series": 1
           },
+          "sentence": "Added net disbursements for official development assistance (Ghana) and external debt service of Ghana for each period both report.",
+          "warnings": [
+            {
+              "code": "amounts_overlap",
+              "detail": "A figure here adds up or averages \"net disbursements (bilateral flows), official development assistance\" and \"Debt service on external debt\" for 2018. It could not be checked whether they include the same amounts, so the figure may count some amounts twice.",
+              "params": {
+                "check": "series",
+                "inputs": [
+                  "aid",
+                  "debt"
+                ],
+                "period": "2018",
+                "amounts": [
+                  "\"net disbursements (bilateral flows), official development assistance\"",
+                  "\"Debt service on external debt\""
+                ],
+                "members": [
+                  {
+                    "id": "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                    "label": "Official development assistance (net disbursements)"
+                  },
+                  {
+                    "id": "Amount_FinancialFlow_ServicingPayment_Nominal",
+                    "label": "Debt service on external debt"
+                  }
+                ]
+              },
+              "severity": "warn"
+            }
+          ],
+          "dimensions": [
+            {
+              "axis": "destination",
+              "name": "financingRecipient"
+            }
+          ],
           "rows_sha256": "53167f5efb2fb2f1c1857727ad8583fba96ec13d34f22670d876cfc028dbd173",
-          "facts_format": 1,
           "series_total": 1,
+          "party_totals_left_out": [],
           "inputs": {
             "aid": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
             "debt": "cv_4f0d0c08940ba6561b628a0f21da097f"
@@ -239,8 +306,8 @@
             },
             "csv": {
               "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=csv",
-              "bytes": 1116,
-              "sha256": "d5f08eaa513892652eed246548d8c0d8fa40d0a76e5819b189acebe3cc08e539",
+              "bytes": 1641,
+              "sha256": "8aac6df2138b2ae97bb1551c4333e741d708b35445dbf0427da8f86083f254ba",
               "state": "stored"
             },
             "frame": {
@@ -251,18 +318,17 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=parquet",
-              "bytes": 5578,
-              "sha256": "db0ad9f68f1d88e6658f54f72f69079aeb9440e36f16da4153be7e4c6abfcc88",
+              "bytes": 6129,
+              "sha256": "e8ac784422c332753e4913f3c1d13dd37622279dfd4d3f7e411bd45f96467d56",
               "state": "stored"
             },
             "xlsx": {
               "href": "/v2/datasets/spec_7d235afbb3e820c102816ba4228e87e9/versions/cv_742b24fb5988b2a7a243bad732165152/data?format=xlsx",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T10:17:02Z",
+          "expires_at": "2027-01-25T04:37:03Z",
           "cite_as": "https://data.example/v/cv_742b24fb5988b2a7a243bad732165152"
         }
       }
@@ -274,7 +340,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_742b24fb5988b2a7a243bad732165152.frame"
         },
         "body": null

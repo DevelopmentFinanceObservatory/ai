@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from harness.cards.charts.binding import (
     top_members,
     window_periods,
 )
+from harness.cards.charts.cuts import CutTitle, Ranking, cut_title
 from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_binding import (
@@ -111,6 +113,69 @@ def test_top_members_anchors_on_the_compared_members_alone(
     # D holds no 2024 value, so it is left out of the ranking and of the count of three.
     assert (top.holding, top.unvalued) == (3, ["D"])
     assert top.other_kinds == (0 if cells is None else 6)
+
+
+_AMOUNTS = {"A": 0.0, "B": 9.0, "C": 4.0, "D": 6.0}
+_CHANGES = {"A": 4.5, "B": -9.0, "C": 5.0, "D": -4.0}
+
+
+@pytest.mark.parametrize(
+    ("values", "asked", "members", "drawn", "words"),
+    [
+        pytest.param(_AMOUNTS, None, ["B", "D"], "descending", "2 largest of 4", id="amounts"),
+        pytest.param(
+            _AMOUNTS, "descending", ["B", "D"], "descending", "2 largest of 4", id="amounts-down"
+        ),
+        pytest.param(
+            _AMOUNTS, "ascending", ["A", "C"], "ascending", "2 smallest of 4", id="amounts-up"
+        ),
+        pytest.param(
+            _CHANGES,
+            None,
+            ["B", "C"],
+            "descending",
+            "2 largest, positive or negative, of 4",
+            id="changes",
+        ),
+        pytest.param(
+            {**_CHANGES, "B": -1.0},
+            None,
+            ["C", "A"],
+            "descending",
+            "2 largest of 4",
+            id="small-falls-left-out",
+        ),
+        pytest.param(
+            _CHANGES, "descending", ["C", "A"], "descending", "2 highest of 4", id="changes-down"
+        ),
+        pytest.param(
+            _CHANGES, "ascending", ["B", "D"], "ascending", "2 lowest of 4", id="changes-up"
+        ),
+    ],
+)
+def test_a_cut_lists_draws_and_words_its_members_by_one_ranking(
+    values: dict[str, float],
+    asked: Any,
+    members: list[str],
+    drawn: str,
+    words: str,
+) -> None:
+    """Changes of either sign rank by size unless the request names an order, and a
+    title already stating this cut, or the one its card keeps, states this one in its
+    place."""
+    rows = _provider_rows({member: {"2025": value} for member, value in values.items()})
+
+    top = top_members(
+        rows=rows, select=KENYA, dimension="financingProvider", limit=2, direction=asked
+    )
+
+    assert top is not None
+    assert (top.members, top.ranking.direction) == (members, drawn)
+    stated = f"Aid ({words} in 2025)"
+    assert cut_title("Aid", top.cut).text == cut_title(stated, top.cut).text == stated
+    for ranking in (Ranking.LARGEST, Ranking.LARGEST_OF_EITHER_SIGN):
+        held = CutTitle(subject="Aid", cut=replace(top.cut, ranking=ranking, period="2024"))
+        assert cut_title(held.text, top.cut, held=held).text == stated
 
 
 def test_top_members_counts_a_row_with_no_value_as_not_held() -> None:

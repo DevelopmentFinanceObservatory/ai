@@ -1,0 +1,547 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_ea104fa976f805a5fb8f464a054dccdf"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "aggregate",
+        "input": "in0",
+        "by": [
+          "crsPurpose"
+        ],
+        "operation": "sum",
+        "allow_sparse": true
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_2cafcd7d8c0b39f557005647b0573f85"
+  },
+  "dataset_id": "spec_e20a5b1d040aa7ce80283c1d249b6dd2",
+  "version_id": "cv_b0da6c6ec52b12253d6eddd161174705",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_ea104fa976f805a5fb8f464a054dccdf"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "aggregate",
+              "input": "in0",
+              "by": [
+                "crsPurpose"
+              ],
+              "operation": "sum",
+              "allow_sparse": true
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2"
+        },
+        "body": {
+          "id": "spec_e20a5b1d040aa7ce80283c1d249b6dd2",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_ea104fa976f805a5fb8f464a054dccdf"
+            },
+            "steps": [
+              {
+                "allow_sparse": true,
+                "as": "step0",
+                "by": [
+                  "crsPurpose"
+                ],
+                "input": "in0",
+                "op": "aggregate",
+                "operation": "sum"
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [
+              {
+                "name": "crsPurpose",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": true,
+            "values": "figures",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_b0da6c6ec52b12253d6eddd161174705",
+          "dataset": {
+            "id": "spec_e20a5b1d040aa7ce80283c1d249b6dd2",
+            "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2"
+          },
+          "built_at": "2026-12-26T05:05:42Z",
+          "data_built_at": "2026-12-26T05:03:05Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series": [
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "label": "education policy and administrative management (CRS Purpose)",
+              "latest": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 12366.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 12366.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 167120.0,
+                "period": "2022"
+              },
+              "label": "primary education (CRS Purpose)",
+              "latest": {
+                "value": 167120.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 167120.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 167120.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 190000.0,
+                "period": "2022"
+              },
+              "label": "basic life skills for youth (CRS Purpose)",
+              "latest": {
+                "value": 190000.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 190000.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 190000.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 74916.0,
+                "period": "2022"
+              },
+              "label": "upper secondary schooling (CRS Purpose)",
+              "latest": {
+                "value": 74916.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 74916.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 74916.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 569859.0,
+                "period": "2022"
+              },
+              "label": "vocational training (CRS Purpose)",
+              "latest": {
+                "value": 569859.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 569859.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 569859.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "label": "higher education (CRS Purpose)",
+              "latest": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 1404161.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 1404161.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "label": "medical research (CRS Purpose)",
+              "latest": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 19822.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 19822.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 9210870.0,
+                "period": "2022"
+              },
+              "label": "basic health care (CRS Purpose)",
+              "latest": {
+                "value": 9210870.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 9210870.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 9210870.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 11698408.0,
+                "period": "2022"
+              },
+              "label": "basic health infrastructure (CRS Purpose)",
+              "latest": {
+                "value": 11698408.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 11698408.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 11698408.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1795337.0,
+                "period": "2022"
+              },
+              "label": "basic nutrition (CRS Purpose)",
+              "latest": {
+                "value": 1795337.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 1795337.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 1795337.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 377023.0,
+                "period": "2022"
+              },
+              "label": "infectious disease control (CRS Purpose)",
+              "latest": {
+                "value": 377023.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 377023.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 377023.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "label": "mental health and well-being promotion (CRS Purpose)",
+              "latest": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 786266.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 786266.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 7361.0,
+                "period": "2022"
+              },
+              "label": "agricultural development (CRS Purpose)",
+              "latest": {
+                "value": 7361.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 7361.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 7361.0,
+                "period": "2022"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 935178.0,
+                "period": "2022"
+              },
+              "label": "agricultural research (CRS Purpose)",
+              "latest": {
+                "value": 935178.0,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 935178.0,
+                "period": "2022"
+              },
+              "highest": {
+                "value": 935178.0,
+                "period": "2022"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": 12366.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "education policy and administrative management (CRS Purpose)"
+            },
+            {
+              "value": 167120.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "primary education (CRS Purpose)"
+            },
+            {
+              "value": 190000.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "basic life skills for youth (CRS Purpose)"
+            },
+            {
+              "value": 74916.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "upper secondary schooling (CRS Purpose)"
+            },
+            {
+              "value": 569859.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "vocational training (CRS Purpose)"
+            },
+            {
+              "value": 1404161.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "higher education (CRS Purpose)"
+            },
+            {
+              "value": 19822.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "medical research (CRS Purpose)"
+            },
+            {
+              "value": 9210870.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "basic health care (CRS Purpose)"
+            },
+            {
+              "value": 11698408.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "basic health infrastructure (CRS Purpose)"
+            },
+            {
+              "value": 1795337.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "basic nutrition (CRS Purpose)"
+            },
+            {
+              "value": 377023.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "infectious disease control (CRS Purpose)"
+            },
+            {
+              "value": 786266.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "mental health and well-being promotion (CRS Purpose)"
+            },
+            {
+              "value": 7361.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "agricultural development (CRS Purpose)"
+            },
+            {
+              "value": 935178.0,
+              "period": "2022",
+              "stat_var_crsPurpose": "agricultural research (CRS Purpose)"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=crs&pg=0&snb=30&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_CRS%40DF_CRS&df[ag]=OECD.DCD.FSD&df[vs]=1.6&isAvailabilityDisabled=false&page=0",
+              "source": "OECD Creditor Reporting System (CRS)",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2022,
+            "rows": 14,
+            "series": 14
+          },
+          "sentence": "Took the total of gross disbursements from France to Kenya for ODA for education, health, population policy, programme, and reproductive health and agriculture for each period, skipping absent values.",
+          "dimensions": [
+            {
+              "name": "stat_var_crsPurpose"
+            }
+          ],
+          "rows_sha256": "ba7f3d061d2b53edbc1492e19f1a03b1b247d7e6a315a7920a7bd8a34c60b4bc",
+          "series_total": 14,
+          "party_totals_left_out": [],
+          "inputs": {
+            "in0": "cv_2cafcd7d8c0b39f557005647b0573f85"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=csv",
+              "bytes": 5501,
+              "sha256": "9513b7adc89556c97ea707e1b6b89d73fd107e5df7cb7af5205947cb383c9b79",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=frame",
+              "bytes": 3952,
+              "sha256": "eb2421e82d57e88c96aa3ade5a18943e2e3381f0fbdacb497293e9ed2f1ba0d0",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=parquet",
+              "bytes": 6210,
+              "sha256": "bda039d940a548dffc9616da5068e53bbc9b0625a48c0f9aae639f839328b0ad",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:40:41Z",
+          "cite_as": "https://data.example/v/cv_b0da6c6ec52b12253d6eddd161174705"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_e20a5b1d040aa7ce80283c1d249b6dd2/versions/cv_b0da6c6ec52b12253d6eddd161174705/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_b0da6c6ec52b12253d6eddd161174705.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_b0da6c6ec52b12253d6eddd161174705.frame": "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bmFuY2UvT0VDRENyZWRpdG9yUmVwb3J0aW5nU3lzdGVtEREAGSwVBBUAFQIAFQAVEBUCADwWqAgZBhkmABwAAAAmABwVAhk1AAYQGRgGc3RhdHVzFQwWHBZQFnQmuBQmihQpLBUEFQAVAgAVABUQFQIAPCkGGSYcAAAAABbCFRYcJggW9hQAGRwYDEFSUk9XOnNjaGVtYRj4By8vLy8vL0FDQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFnQUFBQ1FBZ0FBU0FJQUFCZ0NBQURrQVFBQW1BQUFBR0FBQUFBd0FBQUFCQUFBQUtEOS8vOEFBQUVCRUFBQUFCZ0FBQUFFQUFBQUFBQUFBQVlBQUFCemRHRjBkWE1BQUl6OS8vL0kvZi8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBS0FBQUFjSEp2ZG1WdVlXNWpaUUFBdVAzLy8vVDkvLzhBQUFFRkVBQUFBQ1FBQUFBRUFBQUFBQUFBQUJFQUFBQnRaV0Z6ZFhKbGJXVnVkRTFsZEdodlpBQUFBT3o5Ly84by92Ly9BQUFCRFJ3QUFBQWtBQUFBQkFBQUFBTUFBQUFNQVFBQVJBQUFBQlFBQUFBRUFBQUFkVzVwZEFBQUFBQWcvdi8vWFA3Ly93QUFBUVVRQUFBQUhBQUFBQVFBQUFBQUFBQUFDQUFBQUdOdmJYQnZjMlZrQUFBQUFFeisvLytJL3YvL0FBQUJEUndBQUFBa0FBQUFCQUFBQUFNQUFBQ0FBQUFBVkFBQUFCUUFBQUFIQUFBQWNtVnhkV1Z6ZEFDQS92Ly92UDcvL3dBQUFRSVFBQUFBSkFBQUFBUUFBQUFBQUFBQUNRQUFBR0poYzJWZmVXVmhjZ0FBQUFnQURBQUlBQWNBQ0FBQUFBQUFBQUZBQUFBQStQNy8vd0FBQVFVUUFBQUFHQUFBQUFRQUFBQUFBQUFBQmdBQUFIQnlhV05sY3dBQTVQNy8veUQvLy84QUFBRUZFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBZ0FBQUJqZFhKeVpXNWplUUFBQUFBUS8vLy9UUC8vL3dBQUFRVVFBQUFBRkFBQUFBUUFBQUFBQUFBQUF3QUFBSEpsWmdBMC8vLy9jUC8vL3dBQUFRTVFBQUFBSEFBQUFBUUFBQUFBQUFBQUJRQUFBSFpoYkhWbEFBWUFDQUFHQUFZQUFBQUFBQUlBb1AvLy93QUFBUVVRQUFBQUhBQUFBQVFBQUFBQUFBQUFDd0FBQUhScGJXVmZjR1Z5YVc5a0FKRC8vLy9NLy8vL0FBQUJCUkFBQUFBa0FBQUFCQUFBQUFBQUFBQVRBQUFBYzNSaGRGOTJZWEpmWTNKelVIVnljRzl6WlFERS8vLy9FQUFVQUFnQUJnQUhBQXdBQUFBUUFCQUFBQUFBQUFFRkVBQUFBQ0FBQUFBRUFBQUFBQUFBQUFnQUFBQnpkR0YwWDNaaGNnQUFBQUFFQUFRQUJBQUFBQT09ABggcGFycXVldC1jcHAtYXJyb3cgdmVyc2lvbiAyNi4wLjEZzBwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAABwAAAApCgAAUEFSMQ=="
+  }
+}

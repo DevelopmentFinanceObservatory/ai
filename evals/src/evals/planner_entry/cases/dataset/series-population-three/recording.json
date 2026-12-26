@@ -1,17 +1,17 @@
 {
   "answers": [
+    "10b7af2d9a53ac1b",
     "1b41b09bf1c33bf0",
-    "91aa1a3e7b3bbe66",
-    "cf4a8fd53d97e52c",
+    "760330b7ae3588fd",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T09:52:52+00:00",
+  "dfo_apis_url": "http://127.0.0.1:58090",
+  "recorded_at": "2026-12-26T06:59:12+00:00",
   "schema": 2,
   "searches": [
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "parts": [
           {
             "alternatives": [
@@ -98,7 +98,12 @@
               "rows": 72,
               "rows_exact": true,
               "series": 3,
-              "to": 2023
+              "to": 2023,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [],
+                "to": 2025
+              }
             },
             "dataset": {
               "href": "/v2/datasets/spec_d972e443e7706eff4be95da9b3a7644f",
@@ -158,11 +163,6 @@
                 "origin": "asked"
               }
             ],
-            "preview": {
-              "label": "Total population",
-              "period": "2023",
-              "value": 227882945.0
-            },
             "question": "population",
             "sentence": "Total population in Egypt, Ethiopia, and Nigeria, 2000 to 2023. World Development Indicators.",
             "status": "definite",
@@ -224,13 +224,26 @@
           }
         ],
         "question": "population",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Total population in Egypt, Ethiopia, and Nigeria, 2000 to 2023. World Development Indicators.",
         "status": "definite"
       },
       "apis": {
         "dfo-apis GET /v2/datasets/spec_d972e443e7706eff4be95da9b3a7644f {\"body\":null}": {
           "body": {
+            "as_input": {
+              "columns": [
+                {
+                  "name": "place",
+                  "state": "key"
+                }
+              ],
+              "depth": 0,
+              "kind": "points",
+              "one_period": false,
+              "spans": false,
+              "values": "figures"
+            },
             "definition": {
               "family": "@Person|count|measuredValue||",
               "identity_version": 2,
@@ -293,7 +306,7 @@
   "task": "series-population-three",
   "translation": {
     "answers": [
-      "e0d3e6258878884b"
+      "0ad6fb12247c57dd"
     ],
     "resolved": {}
   }

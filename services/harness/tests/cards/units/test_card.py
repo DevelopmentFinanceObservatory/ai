@@ -512,6 +512,11 @@ def _pick(ref: str, role: str = "recipient", base: str = _DATASET) -> dict[str, 
     return {"base": base, "set": {"roles": {role: [ref]}}}
 
 
+def _set(ref: str) -> list[dict[str, Any]]:
+    """An entity's `edits` holding its `set` edit alone."""
+    return [{"label": ref, "change": "set", "edit": _pick(ref)}]
+
+
 class _Door:
     """Route 7's places: lists `listed` places, fails with `fail`, and with `stall`
     waits past the deadline."""
@@ -568,7 +573,7 @@ class _Client:
 
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = [
-            {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
+            {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edits": _set("country/UGA")}
         ]
         self.fails: BaseException | None = None
         self.partial = False
@@ -713,7 +718,14 @@ class _Route7:
         def item(ref: str, label: str) -> dict[str, Any]:
             edit = {"base": _DATASET, "set": {"roles": {role: [ref]}}}
             coverage = {"from": 2000, "to": 2023}
-            return {"kind": "entity", "id": ref, "label": label, "coverage": coverage, "edit": edit}
+            edits = [{"label": label, "change": "set", "edit": edit}]
+            return {
+                "kind": "entity",
+                "id": ref,
+                "label": label,
+                "coverage": coverage,
+                "edits": edits,
+            }
 
         if "page_token" not in request.url.params:
             page = {"items": [item("country/UGA", "Uganda")], "partial": False}
@@ -753,16 +765,17 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
 
 
 async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
-    """A card's role key is asked under the noun the dataset's definition names it by,
-    and an item outside the contract, one with no edit among them, is left out while
-    the rest stay readable."""
+    """A card's role key is asked under the noun the dataset's definition names it by.
+    An item outside the contract, one with no `edits` among them, and one whose `edits`
+    is empty are left out while the rest stay readable."""
     client = _Client()
     client.items = [
-        {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")},
-        {"kind": "entity", "id": "", "label": "No node", "edit": _pick("country/X")},
-        {"kind": "entity", "id": "country/TZA", "label": 7, "edit": _pick("country/TZA")},
+        {"kind": "entity", "id": "country/UGA", "label": "Uganda", "edits": _set("country/UGA")},
+        {"kind": "entity", "id": "", "label": "No node", "edits": _set("country/X")},
+        {"kind": "entity", "id": "country/TZA", "label": 7, "edits": _set("country/TZA")},
         {"kind": "entity", "id": "country/BDI", "label": "Burundi"},
-        {"kind": "entity", "id": "country/RWA", "edit": _pick("country/RWA")},
+        {"kind": "entity", "id": "country/KEN", "label": "Kenya", "edits": []},
+        {"kind": "entity", "id": "country/RWA", "edits": _set("country/RWA")},
     ]
     client.off_contract = "a label that is no string and one that is missing"
     reader = _reader(client, [0.0])

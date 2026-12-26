@@ -1039,17 +1039,29 @@ _STARTS_AGAIN = "starts again at 00:00 UTC, in about 22 hours."
 
 @pytest.mark.parametrize("tool", ["get_data", "aggregate"])
 @pytest.mark.parametrize(
-    ("caller", "told", "signs_in"),
+    ("caller", "allowance", "told", "signs_in"),
     [
-        ("ip:" + "1" * 32, f"Your network {_BUILDS_SPENT}, which {_STARTS_AGAIN}", True),
-        ("user:" + "1" * 32, f"Your account {_BUILDS_SPENT}, which {_STARTS_AGAIN}", False),
+        ("ip:" + "1" * 32, "build", f"Your network {_BUILDS_SPENT}, which {_STARTS_AGAIN}", True),
+        (
+            "user:" + "1" * 32,
+            "build",
+            f"Your account {_BUILDS_SPENT}, which {_STARTS_AGAIN}",
+            False,
+        ),
         (
             None,
+            "build",
             f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
             False,
         ),
+        (
+            "ip:" + "1" * 32,
+            "read-heavy",
+            f"Today's allowance for such requests is used up, and {_STARTS_AGAIN}",
+            True,
+        ),
     ],
-    ids=["guest", "signed-in", "unnamed"],
+    ids=["guest", "signed-in", "unnamed", "reads"],
 )
 async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_it_returns(
     approved_plan: PlanFactory,
@@ -1057,6 +1069,7 @@ async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_i
     real_schemas: list[ToolSchema],
     tool: str,
     caller: str | None,
+    allowance: str,
     told: str,
     signs_in: bool,
 ) -> None:
@@ -1069,6 +1082,7 @@ async def test_a_spent_daily_allowance_stops_the_run_and_tells_the_reader_when_i
             "action": "retry",
             "retry_after": 76523,
             "detail": "this caller has used today's build allowance of 200",
+            "params": {"allowance": allowance},
         },
     )
     # What the agent reads when it makes the call itself.

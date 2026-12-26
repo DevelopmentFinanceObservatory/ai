@@ -1,0 +1,71 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "key"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": true,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:53:30Z",
+      "definition": {
+        "family": "provenance/OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "shape": {
+          "measure": "grantEquivalent",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "window": {
+          "from": 2021,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_01554bab475def916b7ce176a2f9870c",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:53:31Z",
+        "data_built_at": "2026-12-26T06:53:31Z",
+        "expires_at": "2027-01-25T06:28:31Z",
+        "href": "/v2/datasets/spec_01554bab475def916b7ce176a2f9870c/versions/cv_5441091c120bd9e7212ae076a96e1c36",
+        "id": "cv_5441091c120bd9e7212ae076a96e1c36",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_01554bab475def916b7ce176a2f9870c/versions"
+      },
+      "sentence": "Grant equivalents for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_01554bab475def916b7ce176a2f9870c {\"body\":null}"
+}

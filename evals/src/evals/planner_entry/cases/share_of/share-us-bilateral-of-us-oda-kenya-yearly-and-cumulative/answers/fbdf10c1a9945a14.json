@@ -1,0 +1,69 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "provider",
+            "state": "single"
+          },
+          {
+            "name": "recipient",
+            "state": "unstated"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:50:50Z",
+      "definition": {
+        "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/USA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2023
+        }
+      },
+      "id": "spec_93f4544defad1473220154ce9a609a14",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:50:50Z",
+        "data_built_at": "2026-12-26T06:50:50Z",
+        "expires_at": "2027-01-25T06:25:50Z",
+        "href": "/v2/datasets/spec_93f4544defad1473220154ce9a609a14/versions/cv_57e014f42330e0d32184b95445f9d03d",
+        "id": "cv_57e014f42330e0d32184b95445f9d03d",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_93f4544defad1473220154ce9a609a14/versions"
+      },
+      "sentence": "Net disbursements from United States of America for official development assistance",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_93f4544defad1473220154ce9a609a14 {\"body\":null}"
+}

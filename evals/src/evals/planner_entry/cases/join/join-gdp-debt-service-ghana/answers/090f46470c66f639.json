@@ -1,0 +1,63 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "place",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "checked_at": "2026-12-26T06:39:55Z",
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/GHA"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_cb14765ddbb5ea1b4bed2aaa77194132",
+      "kind": "base",
+      "latest_version": {
+        "built_at": "2026-12-26T06:39:56Z",
+        "data_built_at": "2026-12-26T06:39:56Z",
+        "expires_at": "2027-01-25T06:14:56Z",
+        "href": "/v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132/versions/cv_98d9431fc246c500e910b89056d1a66e",
+        "id": "cv_98d9431fc246c500e910b89056d1a66e",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "retention": "temporary",
+        "stale": false
+      },
+      "links": {
+        "versions": "/v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132/versions"
+      },
+      "sentence": "GDP in Ghana",
+      "variables": 1
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_cb14765ddbb5ea1b4bed2aaa77194132 {\"body\":null}"
+}

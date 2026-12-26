@@ -132,6 +132,10 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         end = state.year(step.to, step, "to", latest=latest)
     if start is None or end is None:
         return
+    if start > end:
+        say = f"the read ends in {end}, before it starts in {start}; state from and to as years"
+        state.problems.append(Problem(step.id, "from", "bad_year", say))
+        return
     last = counted_last(step, reading)
     if open_end:
         latest = state.newest.get(step.id, latest)
@@ -165,7 +169,8 @@ def _lower_pinned_read(state: Lowering, step: Step) -> None:
         span=(start, end),
         last=last,
     )
-    state.latest[step.id] = latest
+    # A step over a read that names its last year counts from that year.
+    state.latest[step.id] = latest if open_end else end
     if open_end:
         state.open_reads.add(step.id)
 

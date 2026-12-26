@@ -123,6 +123,10 @@ class RecordingResolver:
         answer = (result.meta or {}).get(SEARCH_ANSWER_META_KEY)
         if not isinstance(answer, dict):
             raise RuntimeError(f"search answered no answer for parts {parts!r}")
+        for part in answer.get("parts") or ():
+            refusal = part.get("refusal") or {}
+            if refusal.get("action") == "retry":
+                raise RuntimeError(f"search {parts!r}: refused for now: {refusal}")
         sent = (result.meta or {}).get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
         descriptions = dict(sent) if isinstance(sent, dict) else {}
         call: dict[str, Any] = {
@@ -157,7 +161,8 @@ def _result(result: Any) -> dict[str, Any]:
 
 def _call_result(result: Any) -> dict[str, Any]:
     """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
-    `_meta` included, where `search` puts the answer `discover_source` reads."""
+    `_meta` included, where `search` puts the answer `discover_source` reads, and
+    `resolve_definition` the part a dataset's first year is read from."""
     return {**_result(result), "meta": dict(result.meta) if result.meta else None}
 
 
@@ -222,7 +227,7 @@ class _RecordingSurface:
         key = surface_key(op, arguments)
         if key not in self._held:
             answer = await self._client.call_tool(op, dict(arguments), raise_on_error=False)
-            self.results[key] = _result(answer)
+            self.results[key] = _call_result(answer)
         return ToolCallResult.model_validate(self._held.get(key) or self.results[key])
 
 

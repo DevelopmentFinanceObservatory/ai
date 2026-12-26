@@ -817,7 +817,7 @@ def cut_sentence(cut: Mapping[str, Any]) -> str:
         if count
     ]
     drawn = (
-        f"The chart shows the {cut['drawn']:,} largest of {cut['with_a_value']:,} "
+        f"The chart shows the {cut['drawn']:,} {cut.get('ranking', 'largest')} of {cut['with_a_value']:,} "
         f"with a value in {cut['period']}"
     )
     return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn}."

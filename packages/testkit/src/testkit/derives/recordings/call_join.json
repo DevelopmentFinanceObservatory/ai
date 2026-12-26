@@ -63,6 +63,19 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "recipient",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "figures",
+            "depth": 2
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_36f05c67d73473f34e7a5cd43493d275/versions"

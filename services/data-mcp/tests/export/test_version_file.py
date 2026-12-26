@@ -62,7 +62,6 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "id": VERSION,
         "dataset": {"id": DATASET, "href": f"/v2/datasets/{DATASET}"},
         "built_at": "2026-12-16T11:00:41Z",
-        "facts_format": 1,
         "cite_as": f"https://data.example/v/{VERSION}",
         "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
         "citation": [
@@ -304,7 +303,7 @@ async def test_a_legacy_trace_exports_the_version_dfo_apis_serves_under_its_pair
     assert structured["exported_frame_ref"] == {"spec_id": DATASET, "content_version": VERSION}
 
 
-@pytest.mark.parametrize("code", ["version_expired", "not_found"])
+@pytest.mark.parametrize("code", ["version_expired", "version_unknown", "not_found"])
 async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_unavailable(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, code: str
 ) -> None:

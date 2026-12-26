@@ -1,0 +1,329 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_0b64f10a976ac8da64ef99607f42221d"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "provider",
+          "in": [
+            "country/USA"
+          ]
+        }
+      },
+      {
+        "as": "step1",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "provider",
+          "in": [
+            "DACCountriesTotal"
+          ]
+        }
+      },
+      {
+        "as": "step2",
+        "op": "share",
+        "input": "step0",
+        "of": "step1",
+        "operation": "share"
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "dataset_id": "spec_bdc09fb61b80793a3bcba98576c4d46f",
+  "version_id": "cv_3800b635f0c50e674eb982dadc1410d1",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_0b64f10a976ac8da64ef99607f42221d"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "provider",
+                "in": [
+                  "country/USA"
+                ]
+              }
+            },
+            {
+              "as": "step1",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "provider",
+                "in": [
+                  "DACCountriesTotal"
+                ]
+              }
+            },
+            {
+              "as": "step2",
+              "op": "share",
+              "input": "step0",
+              "of": "step1",
+              "operation": "share"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f"
+        },
+        "body": {
+          "id": "spec_bdc09fb61b80793a3bcba98576c4d46f",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_0b64f10a976ac8da64ef99607f42221d"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "provider",
+                  "in": [
+                    "country/USA"
+                  ]
+                }
+              },
+              {
+                "as": "step1",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "provider",
+                  "in": [
+                    "DACCountriesTotal"
+                  ]
+                }
+              },
+              {
+                "as": "step2",
+                "input": "step0",
+                "of": "step1",
+                "op": "share",
+                "operation": "share"
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [],
+            "kind": "points",
+            "spans": false,
+            "one_period": false,
+            "values": "shares",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_3800b635f0c50e674eb982dadc1410d1",
+          "dataset": {
+            "id": "spec_bdc09fb61b80793a3bcba98576c4d46f",
+            "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f"
+          },
+          "built_at": "2026-12-26T05:04:31Z",
+          "data_built_at": "2026-12-26T05:04:30Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "Percent",
+            "label": "Percent"
+          },
+          "series": [
+            {
+              "unit": "Percent",
+              "first": {
+                "value": 47.573427869586304,
+                "period": "2015"
+              },
+              "label": "Net disbursements to Kenya for official development assistance (United States of America) as a share of net disbursements to Kenya for official development assistance (DAC countries)",
+              "change": 0.009,
+              "latest": {
+                "value": 48.00010982804596,
+                "period": "2022"
+              },
+              "lowest": {
+                "value": 47.45236869842333,
+                "period": "2019"
+              },
+              "highest": {
+                "value": 58.05153592831959,
+                "period": "2016"
+              },
+              "change_value": 0.426681958459656
+            }
+          ],
+          "preview": [
+            {
+              "value": 47.573427869586304,
+              "period": "2015",
+              "part_value": 711729642.0,
+              "whole_value": 1496065501.0
+            },
+            {
+              "value": 58.05153592831959,
+              "period": "2016",
+              "part_value": 805718276.0,
+              "whole_value": 1387936190.0
+            },
+            {
+              "value": 56.91454955011722,
+              "period": "2017",
+              "part_value": 855409660.0,
+              "whole_value": 1502971853.0
+            },
+            {
+              "value": 53.946348094645444,
+              "period": "2018",
+              "part_value": 829231420.0,
+              "whole_value": 1537140973.0
+            },
+            {
+              "value": 47.45236869842333,
+              "period": "2019",
+              "part_value": 685357860.0,
+              "whole_value": 1444306952.0
+            },
+            {
+              "value": 47.97093830638317,
+              "period": "2020",
+              "part_value": 679416944.0,
+              "whole_value": 1416309474.0
+            },
+            {
+              "value": 47.54803497058,
+              "period": "2021",
+              "part_value": 701439440.0,
+              "whole_value": 1475222773.0
+            },
+            {
+              "value": 48.00010982804596,
+              "period": "2022",
+              "part_value": 590766301.0,
+              "whole_value": 1230760311.0
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2022,
+            "from": 2015,
+            "rows": 8,
+            "series": 1
+          },
+          "sentence": "Took net disbursements to Kenya for official development assistance (United States of America) as a share of net disbursements to Kenya for official development assistance (DAC countries) for each period both report.",
+          "warnings": [
+            {
+              "code": "official_donors_read",
+              "detail": "In the figures of \"net disbursements (bilateral flows), official development assistance\": The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+              "inputs": [
+                "in0"
+              ],
+              "severity": "info"
+            }
+          ],
+          "dimensions": [],
+          "rows_sha256": "33352035ce23afd850a2cc5667053c681187f7bf7089052bd78d9512ed10a65a",
+          "amounts_unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series_total": 1,
+          "party_totals_left_out": [],
+          "inputs": {
+            "in0": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=csv",
+              "bytes": 2478,
+              "sha256": "216586d7bfdf677200353735421777a4d71c71b48fca5c30970708a47693c8e6",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=frame",
+              "bytes": 3275,
+              "sha256": "3a53b760d3db7620011364a7cb7750ab497dba161a12983b52e77d15e92f48df",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=parquet",
+              "bytes": 4640,
+              "sha256": "4c80a02a87e3dbea3e9078fbe7169a6352a332c64c193433cad1c17a6db5e5b1",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:39:31Z",
+          "cite_as": "https://data.example/v/cv_3800b635f0c50e674eb982dadc1410d1"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_bdc09fb61b80793a3bcba98576c4d46f/versions/cv_3800b635f0c50e674eb982dadc1410d1/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_3800b635f0c50e674eb982dadc1410d1.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_3800b635f0c50e674eb982dadc1410d1.frame": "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BHVuaXQHcmVxdWVzdAZwcmljZXMVDBYQFlQWeCawCiaCChw2EAAZLBUEFQAVAgAVABUQFQIAPBYAGQYZRgAQAAAAAAAmABwVBBk1AAYQGTgEdW5pdAdyZXF1ZXN0CWJhc2VfeWVhchUMFhAWVBZ4JqgLJvoKHDYQABksFQQVABUCABUAFRAVAgA8KQYZRgAQAAAAAAAmABwVDBk1AAYQGSgEdW5pdAhjb21wb3NlZBUMFhAWVBZ4JqAMJvILHDYQABksFQQVABUCABUAFRAVAgA8FgAZBhk2ABAAAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQwWEBZUFngmmA0m6gwcNhAAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYQAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQwWEBZUFngmkA4m4g0cNhAAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYQAAAAACYAHBUCGTUABhAZGAZzdGF0dXMVDBYQFlAWdCaIDybaDiksFQQVABUCABUAFRAVAgA8KQYZJhAAAAAAFu4MFhAmCBbGDwAZHBgMQVJST1c6c2NoZW1hGKwHLy8vLy83Z0NBQUFRQUFBQUFBQUtBQXdBQmdBRkFBZ0FDZ0FBQUFBQkJBQU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWNBQUFCWUFnQUFHQUlBQU9RQkFBQ1lBQUFBWUFBQUFEQUFBQUFFQUFBQTFQMy8vd0FBQVFFUUFBQUFHQUFBQUFRQUFBQUFBQUFBQmdBQUFITjBZWFIxY3dBQXdQMy8vL3o5Ly84QUFBRUZFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBb0FBQUJ3Y205MlpXNWhibU5sQUFEcy9mLy9LUDcvL3dBQUFRVVFBQUFBSkFBQUFBUUFBQUFBQUFBQUVRQUFBRzFsWVhOMWNtVnRaVzUwVFdWMGFHOWtBQUFBSVA3Ly8xeisvLzhBQUFFTkhBQUFBQ1FBQUFBRUFBQUFBd0FBQUF3QkFBQkVBQUFBRkFBQUFBUUFBQUIxYm1sMEFBQUFBRlQrLy8rUS92Ly9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFJQUFBQVkyOXRjRzl6WldRQUFBQUFnUDcvLzd6Ky8vOEFBQUVOSEFBQUFDUUFBQUFFQUFBQUF3QUFBSUFBQUFCVUFBQUFGQUFBQUFjQUFBQnlaWEYxWlhOMEFMVCsvLy93L3YvL0FBQUJBaEFBQUFBa0FBQUFCQUFBQUFBQUFBQUpBQUFBWW1GelpWOTVaV0Z5QUFBQUNBQU1BQWdBQndBSUFBQUFBQUFBQVVBQUFBQXMvLy8vQUFBQkJSQUFBQUFZQUFBQUJBQUFBQUFBQUFBR0FBQUFjSEpwWTJWekFBQVkvLy8vVlAvLy93QUFBUVVRQUFBQUhBQUFBQVFBQUFBQUFBQUFDQUFBQUdOMWNuSmxibU41QUFBQUFFVC8vLytBLy8vL0FBQUJCUkFBQUFBVUFBQUFCQUFBQUFBQUFBQURBQUFBY21WbUFHai8vLytrLy8vL0FBQUJBeEFBQUFBY0FBQUFCQUFBQUFBQUFBQUZBQUFBZG1Gc2RXVUFCZ0FJQUFZQUJnQUFBQUFBQWdEVS8vLy9BQUFCQlJBQUFBQWNBQUFBQkFBQUFBQUFBQUFMQUFBQWRHbHRaVjl3WlhKcGIyUUF4UC8vL3hBQUZBQUlBQVlBQndBTUFBQUFFQUFRQUFBQUFBQUJCUkFBQUFBZ0FBQUFCQUFBQUFBQUFBQUlBQUFBYzNSaGRGOTJZWElBQUFBQUJBQUVBQVFBQUFBPQAYIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNpb24gMjYuMC4xGbwcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAA3AgAAFBBUjE="
+  }
+}

@@ -27,7 +27,6 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.derive import run as derive_run
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Pair, SourceFrame, VerbStep
-from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
 from analysis_mcp.opspec.types import Verb
 from common.apis import versions
@@ -40,21 +39,20 @@ from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames import parse
 from data_mcp.get_data import version_path
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import lift_relative_years
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.rolling import anchor_populations
 from dfo_frame_grammar import (
-    UNIT_COLUMN,
     Frame,
     frame_sha256,
     mint_content_version,
-    unit_cells,
-    unit_codes,
 )
 from testkit import identity_v2
+from testkit.frames import stated_rows
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset, problem_response, version_facts
+from testkit.v2_contract import as_input, dataset, problem_response, version_facts
 
 from .stored_versions import StoredVersions, stored_versions
 
@@ -85,8 +83,11 @@ class ComputedDerives:
     # The window a dataset's definition states, where the years its version holds do not
     # say it.
     windows: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    # What each computed version says it holds, left out where a test sets none.
+    sentence: str | None = None
     _read_as: dict[Pair, Frame] = field(default_factory=dict)
     _compiled: dict[str, _Compiled] = field(default_factory=dict)
+    _derives: dict[str, Derive] = field(default_factory=dict)
     _bodies: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     _facts: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -102,7 +103,8 @@ class ComputedDerives:
     def keep(
         self, derive: Derive, steps: Sequence[VerbStep], frames: Mapping[Pair, SourceFrame]
     ) -> None:
-        self._compiled[_key(derive.body["derive"])] = (steps, frames)
+        key = _key(derive.body["derive"])
+        self._compiled[key], self._derives[key] = (steps, frames), derive
 
     async def answer(self, request: httpx2.Request) -> httpx2.Response:
         path, method = request.url.path, request.method
@@ -110,7 +112,7 @@ class ComputedDerives:
             return self._derived(json.loads(request.content)["derive"])
         for spec_id, body in self._bodies.items():
             if method == "GET" and path == f"{_DATASETS}/{spec_id}":
-                return _dataset(httpx2.codes.OK, spec_id, body)
+                return _dataset(httpx2.codes.OK, spec_id, self._derives[_key(body)])
             if method == "POST" and path == versions.VERSIONS_ROUTE.format(id=spec_id):
                 return await self._version(spec_id, body)
         for spec_id, facts in (self._facts | self.stored.facts).items():
@@ -126,7 +128,9 @@ class ComputedDerives:
         """The answer to a read of the dataset `spec_id` or of its version `facts` states."""
         path, at = request.url.path, f"{_DATASETS}/{spec_id}"
         if path == f"{at}/versions/{facts['id']}":
-            return _facts_reply({**facts, **_of_rows(self._frame(spec_id, facts["id"]))})
+            frame = self._frame(spec_id, facts["id"])
+            roles, _ = parse.observed_shape(frame)
+            return _facts_reply({**facts, **stated_rows(frame, roles=roles)})
         if path == versions.ROWS_ROUTE.format(id=spec_id, cv=facts["id"]):
             file = f"{_STORAGE}/{spec_id}/{facts['id']}.{request.url.params['format']}"
             return httpx2.Response(302, headers={"Location": file})
@@ -204,7 +208,7 @@ class ComputedDerives:
             raise AssertionError(f"no verb of analysis-mcp's compiled to {json.dumps(body)}")
         spec_id = f"spec_{_key(body)}"
         self._bodies[spec_id] = body
-        return _dataset(httpx2.codes.CREATED, spec_id, body)
+        return _dataset(httpx2.codes.CREATED, spec_id, self._derives[_key(body)])
 
     async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
         steps, frames = self._compiled[_key(body)]
@@ -287,7 +291,7 @@ class ComputedDerives:
         read = op_spec.frame_ref
         source = frames[read.spec_id, read.content_version]
         held, frame = self._frame(source.dataset_id, source.version_id), evaluation.frame
-        one_member = source.lines.columns | source.lines.single
+        one_member = source.lines.held_to_one
         table = frame.table
         for column in held.columns:
             if column not in frame.columns and column_word(column) in one_member:
@@ -356,6 +360,7 @@ class ComputedDerives:
             version_id,
             evaluation.frame,
             inputs={name: read[bound] for name, bound in body["inputs"].items()},
+            **({} if self.sentence is None else {"sentence": self.sentence}),
             **rolled,
         )
         return {**facts, "warnings": _unmatched(body["steps"][-1], evaluation)}
@@ -409,37 +414,25 @@ def _key(body: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:32]
 
 
-def _dataset(status: int, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
-    """The derived dataset of `body`, as routes 5 and 6 serve it."""
+def _dataset(status: int, spec_id: str, derive: Derive) -> httpx2.Response:
+    """The derived dataset `derive` makes, as routes 5 and 6 serve it."""
+    lines = derive.lines
+    stated = as_input(
+        *lines.keys,
+        single=lines.columns,
+        kind=lines.kind,
+        spans=lines.spans,
+        one_member=lines.one_member,
+        one_period=lines.one_period,
+        values=lines.values,
+        depth=derive.depth,
+    )
     served = {
-        **dataset(spec_id, kind="derived"),
-        "definition": {**identity_v2.vector("groupby-level"), **body},
+        **dataset(spec_id, kind="derived", as_input=stated),
+        "definition": {**identity_v2.vector("groupby-level"), **derive.body["derive"]},
     }
     created = {"location": f"{_DATASETS}/{spec_id}"} if status == httpx2.codes.CREATED else {}
     return httpx2.Response(status, json=served, headers=created)
-
-
-def _of_rows(frame: Frame) -> dict[str, Any]:
-    """What a version's facts state of its rows: the first ones, each role under its column,
-    and the unit where the values have one."""
-    roles, _ = parse.observed_shape(frame)
-    column = frame.table.column(UNIT_COLUMN)
-    units = [cell for cell in unit_cells(column, unit_codes(column)) if isinstance(cell, str)]
-    return {
-        "preview": [
-            {
-                "value": row["value"],
-                "period": row["time_period"],
-                **{role: row[role] for role in roles},
-            }
-            for row in frame.table.slice(0, 5).to_pylist()
-        ],
-        "trace": {
-            "release": "e" * 64,
-            "sources": [],
-            "facets": [{"axis": "unit", "ref": unit} for unit in units if len(units) == 1],
-        },
-    }
 
 
 def _window(frame: Frame) -> dict[str, Any]:

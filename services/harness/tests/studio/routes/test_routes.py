@@ -7700,29 +7700,167 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
     )
 
 
-async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or_places(
+@pytest.mark.parametrize(
+    ("ordered", "stored_order", "falls", "ranking", "members"),
+    [
+        pytest.param(None, None, 0, "largest", _DONORS[4:], id="largest"),
+        pytest.param("ascending", None, 0, "smallest", _DONORS[:8], id="smallest"),
+        pytest.param("descending", None, 2, "highest", _DONORS[4:], id="rises-asked"),
+        pytest.param(
+            None,
+            "descending",
+            2,
+            "largest, positive or negative,",
+            [*_DONORS[:2], *_DONORS[6:]],
+            id="stored-order-chooses-nothing",
+        ),
+    ],
+)
+async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places(
     held_rows: Any,
+    ordered: str | None,
+    stored_order: str | None,
+    falls: int,
+    ranking: str,
+    members: list[str],
 ) -> None:
-    """A patch leaving the donors unbound on a line chart of 12 is cut to the 8
-    largest, as a create is. The reply states the cut after the model's own sentence,
-    and the revised card offers no other years or places."""
-    patch = {"select": {"stat_var": "dcid:Aid"}}
+    """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
+    the order the patch names, as a create is. The title and the reply state the cut, the
+    reply after the model's own sentence, and the revised card offers no other years or
+    places."""
+    patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
+    if ordered is not None:
+        patch["order"] = {"by": "value", "direction": ordered}
+    stored = dict(_STORED_LINE_OF_THREE)
+    if stored_order is not None:
+        stored["order"] = {"by": "value", "direction": stored_order}
+    values = _donor_values()
+    for donor in _DONORS[:falls]:
+        values[donor] = dict.fromkeys(values[donor], -50.0)
 
     frames, executor = await _edited(
-        _STORED_LINE_OF_THREE,
+        stored,
         {"text": "Done.", "patch": patch, "recreate": None},
         view=_donor_view(),
         writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         hold=held_rows,
-        values=_donor_values(),
+        values=values,
     )
 
     (write,) = _edit_writes(executor)
-    assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
+    assert sorted(write["intent"]["select"]["financingProvider"]) == members
+    assert write["intent"]["title"] == f"Aid by donor (8 {ranking} of 12 in 2023)"
     assert frame_of(frames, "message.complete")["text"] == (
-        "Done. The chart shows the 8 largest of 12 with a value in 2023."
+        f"Done. The chart shows the 8 {ranking} of 12 with a value in 2023."
     )
     assert frame_of(frames, "component.revised").get("card_changes") is None
+
+
+class _EditsInTurn:
+    """An Edit Card model that answers each edit with the next of `patches`."""
+
+    def __init__(self, *patches: dict[str, Any]) -> None:
+        self._patches = list(patches)
+
+    async def __call__(self, **_: Any) -> dict[str, Any]:
+        return {"text": "Done.", "patch": self._patches.pop(0), "recreate": None}
+
+
+async def _edited_in_turn(
+    held_rows: Any,
+    patches: Sequence[dict[str, Any]],
+    *,
+    falls: int,
+    stored: dict[str, Any] = _STORED_LINE_OF_THREE,
+) -> list[dict[str, Any]]:
+    """Each revision of the `stored` card that `patches` make, edits of one conversation
+    over 12 donors, the first `falls` of them negative: the platform merges each write
+    into the stored intent, making no revision of a write that changes nothing, and
+    answers the next edit's read with it."""
+    revisions: list[dict[str, Any]] = [stored]
+
+    async def platform(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+        if tool == "describe_component":
+            return described_view(len(revisions), stored_intent=revisions[-1])
+        if tool == "describe_frame":
+            return _donor_view()
+        assert tool == "write_component", tool
+        if (merged := decide.merge_patch(revisions[-1], args["intent"])) != revisions[-1]:
+            revisions.append(merged)
+        revision = len(revisions)
+        summary = {**COMPONENT["fact_summary"], "revision": revision}
+        component = {**COMPONENT, "revision": revision, "fact_summary": summary}
+        return {"outcome": "ok", "frame_refs": [], "component": component}
+
+    values = _donor_values()
+    for donor in _DONORS[:falls]:
+        values[donor] = dict.fromkeys(values[donor], -50.0)
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=ScriptedExecutor(card_results(write_token=WRITE_TOKEN), strict=True),
+        edit_model=_EditsInTurn(*patches),
+    )
+    async with app_client(app) as client:
+        await _conversation_with_component(client)
+        await held_rows(values, kinds=True)
+        app.state.studio.recorder._executor = platform
+        for _ in patches:
+            await stream_frames(client, "/api/studio/turn", edit_body("edit it"))
+    return revisions[1:]
+
+
+_EVERY_DONOR = {"select": {"stat_var": "dcid:Aid"}}
+_FALLING = {"by": "value", "direction": "descending"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "first"),
+    [
+        pytest.param({}, {}, id="on-the-listed-members"),
+        pytest.param({}, _EVERY_DONOR, id="on-a-cut"),
+        pytest.param({"order": _FALLING}, {}, id="on-a-card-dfo-ordered-so"),
+    ],
+)
+async def test_a_descending_order_the_user_chose_decides_the_members_of_a_later_cut(
+    held_rows: Any, stored: dict[str, Any], first: dict[str, Any]
+) -> None:
+    """The user orders the card from the highest down, picks three donors, then asks for
+    every donor. The cut lists the highest, as the user ordered, and leaves the deep
+    falls out, though the card was already drawn in that order and the first edit changed
+    nothing."""
+    picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
+    ordered = {**first, "order": _FALLING}
+
+    *_, last = await _edited_in_turn(
+        held_rows,
+        [ordered, picked, _EVERY_DONOR],
+        falls=2,
+        stored={**_STORED_LINE_OF_THREE, **stored},
+    )
+
+    assert sorted(last["select"]["financingProvider"]) == _DONORS[4:]
+    assert last["title"] == "Aid by donor (8 highest of 12 in 2023)"
+
+
+async def test_a_cut_card_given_hand_picked_members_loses_the_words_of_its_cut(
+    held_rows: Any,
+) -> None:
+    """The title states a cut while the card draws one: the words go when the user picks
+    the members, and a later cut states its own once, though the user renamed the card
+    around the words of the first."""
+    picked = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[2:5]}}
+    renamed = {"title": "Donors (8 largest of 12 in 2023)"}
+    rising = {**_EVERY_DONOR, "order": {"by": "value", "direction": "ascending"}}
+
+    cards = await _edited_in_turn(held_rows, [_EVERY_DONOR, renamed, rising, picked], falls=0)
+
+    assert [card["title"] for card in cards] == [
+        "Aid by donor (8 largest of 12 in 2023)",
+        "Donors (8 largest of 12 in 2023)",
+        "Donors (8 smallest of 12 in 2023)",
+        "Donors",
+    ]
 
 
 async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_changed(

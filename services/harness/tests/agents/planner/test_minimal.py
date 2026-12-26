@@ -232,8 +232,8 @@ async def test_a_draft_s_years_are_logged_as_stated_and_as_read(
     assert logged == [
         "plan draft 1 states years: 2 change_over(from=5 years before latest, to=?)",
         "plan draft 2 states years: 1 read(last=5)",
-        "plan draft 2 reads years: 1 dataset(2020..2024, open); "
-        "2 filter(gte 2020@-4, lte 2024@0); 3 rank(2024@0..2024@0)",
+        "plan draft 2 reads years: 1 dataset(2021..2025, open); "
+        "2 filter(gte 2021@-4, lte 2025@0); 3 rank(2025@0..2025@0)",
     ]
 
 
@@ -258,7 +258,7 @@ async def test_no_log_line_of_a_run_holds_the_users_words(
     top = {"id": "top", "op": "top_n", "of": words, "by": "donor", "ask": [0]}
     drafts = [
         {"steps": [read | {words: 1, "last": "x", "source": words}, top]},
-        {"steps": [read | {"id": "oda"}, top | {"of": "oda"}]},
+        {"steps": [read | {"id": "oda", "to": "2024"}, top | {"of": "oda"}]},
         {"steps": [], "declined": [{"ask": 0, "why": words}]},
     ]
 
@@ -1281,7 +1281,12 @@ async def test_a_split_of_a_sector_with_no_parts_is_declined_for_that_reason(
     monkeypatch.setattr(entry.TranslationCalls, "describe_nodes", describe_nodes)
     if divided:
         monkeypatch.setattr(coverage, "unsplit_code", lambda *_: "CRSPurposeCode110")
-    read = {"id": "aid", "op": "read", "spec": "spec_9b726782749ae6c578a60f94b37e0305"}
+    read = {
+        "id": "aid",
+        "op": "read",
+        "spec": "spec_9b726782749ae6c578a60f94b37e0305",
+        "to": "2024",
+    }
     split = {"id": "split", "op": "aggregate", "of": "aid", "by": "sector", "ask": [0]}
     declined = {"steps": [], "declined": [{"ask": 0, "why": "in words"}]}
     runs = _noting_runs(monkeypatch)
@@ -1528,9 +1533,9 @@ async def test_the_years_of_several_reads_are_searched_at_once() -> None:
 @pytest.mark.parametrize(
     ("window", "years", "period"),
     [
-        (True, {}, {"start": 1960, "end": 2024}),
-        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2024}),
-        (True, {"last": 5}, {"start": 2020, "end": 2024}),
+        (True, {}, {"start": 1960, "end": 2025}),
+        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2025}),
+        (True, {"last": 5}, {"start": 2021, "end": 2025}),
         (False, {}, None),
     ],
     ids=["found", "to-latest", "latest-years", "not_found"],

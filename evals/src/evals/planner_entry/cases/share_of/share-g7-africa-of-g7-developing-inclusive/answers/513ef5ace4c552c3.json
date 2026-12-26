@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Group of Seven's net disbursements including imputed multilateral ODA to developing countries (DAC) for official development assistance, 1975 to 2025. Current US dollars \u00b7 OECD DAC2a. Some of these values are modelled estimates.",
+      "spec_id": "spec_b89d27b309b11e1fe064cd30bf6f258a",
+      "status": "definite"
+    },
+    "text": "spec_b89d27b309b11e1fe064cd30bf6f258a: Group of Seven's net disbursements including imputed multilateral ODA to developing countries (DAC) for official development assistance, 1975 to 2025. Current US dollars \u00b7 OECD DAC2a. Some of these values are modelled estimates."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_2601de1ae04336c3fac55b74b66d6160\"}"
+}

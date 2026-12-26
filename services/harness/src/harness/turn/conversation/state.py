@@ -33,6 +33,7 @@ from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from harness.cards.charts.cuts import CardRecord, CutTitle
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.search import newest_per_spec_id
@@ -75,12 +76,14 @@ from harness.turn.conversation.digest import (
     TITLE_BYTE_CAP,
     block_title,
     card_reads,
+    card_record,
     card_runs,
     copied_sources,
     cut_text,
     digest_block,
     digest_entry,
     history_turn,
+    keep_card_record,
     model_entry,
     turn_component_entry,
     turn_identities,
@@ -781,6 +784,12 @@ class ConversationState:
             if isinstance(drawn, dict) and drawn.get("revision") == block.revision:
                 cards.append({"component_id": block.component_id, **drawn})
         return cards
+
+    def cut_titles(self) -> list[CutTitle]:
+        """The title of each card of the conversation that states a cut, on the canvas or
+        off it, as its record keeps it (`CARD_RECORD_KEY`)."""
+        titles = (card_record(entry).title for entry in self.components.values())
+        return [title for title in titles if title is not None]
 
     def recall_part(
         self,
@@ -1645,6 +1654,7 @@ def land_component(
     lineage: CardLineage | None = None,
     plan: PlanLink | None = None,
     part: str | None = None,
+    record: CardRecord | None = None,
 ) -> Literal["created", "held"]:
     """Land `component` on `conversation`'s canvas. `harness.studio.translate`
     calls this at drain time for a write `make_charts` stamped through
@@ -1658,7 +1668,8 @@ def land_component(
     `make_charts` wrote from `intent`, that intent with the revision it
     was drawn as (`canvas_cards`), and for a card whose unit can change, its
     `unit_card` (`harness.cards.units.card.UnitCard.as_json`), and for a card drawn
-    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`). `auto_add=False` means
+    on a plan step's frame, its `plan` (`PLAN_LINK_KEY`), and for a card cut to some of
+    its members, its `record` (`CARD_RECORD_KEY`). `auto_add=False` means
     there is no block to append: the component still streams to the
     client, but nothing here composes for it, and the return is `"held"`.
     Otherwise a new block is appended and the return is `"created"`.
@@ -1684,6 +1695,8 @@ def land_component(
         entry[CARD_UNIT_KEY] = unit_card
     if plan is not None:
         entry[PLAN_LINK_KEY] = dict(plan)
+    if record is not None:
+        keep_card_record(entry, record)
     conversation.components[component["component_id"]] = entry
     conversation.turn.components.append(
         turn_component_entry(

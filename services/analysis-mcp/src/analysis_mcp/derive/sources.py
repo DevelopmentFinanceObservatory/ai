@@ -1,10 +1,9 @@
 """The facts of the `/v2` frames a call reads, as `compile_derive` takes them (`SourceFrame`).
 
-`read_source` reads them from dfo-apis: the dataset's definition and the version's facts,
-which name the role columns and the unit its definition may leave out. No row is read, so a
-call can start from a dataset of any size. A derived dataset is read through its inputs, down
-to the base datasets. Neither a version nor a definition changes, so each source is read once
-in a process (`DerivedApis`), and the one a call derives is kept when it is built.
+`read_source` reads them from dfo-apis: what the dataset states of itself as an input, and the
+version's facts, which name its role columns (`dimensions`) and its unit. No row is read, so a call can start
+from a dataset of any size. Neither a version nor a definition changes, so each source is read
+once in a process (`DerivedApis`), and the one a call derives is kept when it is built.
 
 `derived_apis_holder` holds the process's client, which the service's lifespan closes.
 """
@@ -14,13 +13,14 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Collection, Coroutine, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
-from common.apis.derive import DATASETS_ROUTE
+from common.apis.derive import DATASETS_ROUTE, DerivedRows, DerivedVersion, derived_rows
 from common.apis.edit import DatasetEdit, EditSet
 from common.apis.errors import ApisCallError
 from common.apis.versions import (
@@ -33,27 +33,37 @@ from common.apis.versions import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.holder import Holder
+from dfo_analysis_engine.definition.as_input import read_as_input
+from dfo_analysis_engine.definition.lines import FLOW_PARTIES, column_word
+from dfo_frame_grammar.grammar import (
+    ComposedUnit,
+    StatVarPart,
+    UnitCell,
+    UnitPart,
+    UnitRequest,
+)
 
 from analysis_mcp.derive.compile import MAX_DEPTH, Definition, SourceFrame
-from analysis_mcp.derive.lines import PARTIES, base_lines, column_word, derived_lines
+from analysis_mcp.derive.lines import dataset_rows, input_facts
 from analysis_mcp.settings import Settings
 
 # The most sources a process keeps, the ones read last.
 _MAX_SOURCES = 512
+# The most rows of a result whose rows a process keeps too: a Studio turn runs a calculation while
+# its plan waits for approval, and again once approved.
+_MAX_KEPT_ROWS = 50
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Source:
-    """A version a call reads. `columns` names the frame column of each word its lines use,
-    and of each one the data behind a derived version has, and `open_roles` the roles its
-    definition opens, as the definition names them. `named` is, for each side of the flow that a
-    base dataset behind it states, bound or open, that dataset's id. `edited` says that the dataset is an edit of the
-    one the call names (`opened`), and its frame's version is that one's."""
+    """A version a call reads. `columns` names the frame column of each word its lines use, and
+    `open_roles` the roles its definition opens, as the definition names them. `edited` says that
+    the dataset is an edit of the one the call names (`opened`), and its frame's version is that
+    one's."""
 
     frame: SourceFrame
     columns: Mapping[str, str]
     open_roles: tuple[str, ...] = ()
-    named: Mapping[str, str] = field(default_factory=dict)
     edited: bool = False
 
 
@@ -67,6 +77,7 @@ class DerivedApis:
     timeout_s: float
     storage: httpx2.AsyncBaseTransport | None = None
     _sources: OrderedDict[tuple[str, str], Source] = field(default_factory=OrderedDict)
+    _rows: OrderedDict[tuple[str, str], DerivedRows] = field(default_factory=OrderedDict)
 
     def held(self, dataset_id: str, version_id: str) -> Source | None:
         source = self._sources.get((dataset_id, version_id))
@@ -80,6 +91,27 @@ class DerivedApis:
         self._sources.move_to_end(pair)
         while len(self._sources) > _MAX_SOURCES:
             self._sources.popitem(last=False)
+
+    def rows_of(
+        self, version: DerivedVersion, *, deadline: CallDeadline
+    ) -> AbstractAsyncContextManager[DerivedRows]:
+        """The rows of `version`, the ones a call of this process read where they are kept."""
+        if (kept := self._rows.get((version.dataset_id, version.version_id))) is not None:
+            return nullcontext(kept)
+        return derived_rows(
+            self.client,
+            version,
+            max_rows=self.max_rows,
+            deadline=deadline,
+            storage=self.storage,
+        )
+
+    def keep_rows(self, version: DerivedVersion, rows: DerivedRows) -> None:
+        if rows.frame.num_rows > _MAX_KEPT_ROWS:
+            return
+        self._rows[version.dataset_id, version.version_id] = rows
+        while len(self._rows) > _MAX_SOURCES:
+            self._rows.popitem(last=False)
 
     async def aclose(self) -> None:
         await self.client.aclose()
@@ -104,15 +136,18 @@ derived_apis_holder: Holder[DerivedApis] = Holder(default_factory=_default_apis)
 
 
 async def read_latest(
-    apis: DerivedApis, dataset_id: str, definition: Mapping[str, Any], *, deadline: CallDeadline
+    apis: DerivedApis, dataset: Mapping[str, Any], *, deadline: CallDeadline
 ) -> Source:
-    """The latest version of `dataset_id`, whose `definition` the caller read, built first
-    when dfo-apis holds none.
+    """The latest version of `dataset`, as `GET /v2/datasets/{id}` serves it, built first when
+    dfo-apis holds none.
 
     Raises:
+        NotAnInputError: No calculation can read the dataset.
         VersionUnread: The version could not be read.
         ApisCallError: dfo-apis refused a call.
     """
+    input_facts(dataset)
+    dataset_id = dataset["id"]
     response = await post_version_request(
         apis.client, dataset_id, wait=wait_s(deadline), deadline=deadline
     )
@@ -120,62 +155,54 @@ async def read_latest(
     version_id = str(facts["id"])
     if (held := apis.held(dataset_id, version_id)) is not None:
         return held
-    return await _source(apis, dataset_id, version_id, definition, facts=facts, deadline=deadline)
+    return await _source(apis, dataset, version_id, facts=facts, deadline=deadline)
 
 
 async def read_source(
     apis: DerivedApis, dataset_id: str, version_id: str, *, deadline: CallDeadline
 ) -> Source:
-    """The version `version_id` of `dataset_id`, its definition and its facts read at once.
+    """The version `version_id` of `dataset_id`, the dataset and the version's facts read at once.
     Raises as `read_latest` does."""
     if (held := apis.held(dataset_id, version_id)) is not None:
         return held
-    definition, facts = await together(
+    dataset, facts = await together(
         [
-            apis.client.read_dataset_definition(dataset_id=dataset_id),
+            apis.client.read_dataset(dataset_id=dataset_id),
             read_version(apis.client, dataset_id, version_id, deadline=deadline),
         ]
     )
-    return await _source(apis, dataset_id, version_id, definition, facts=facts, deadline=deadline)
+    # The id may be an earlier one that the dataset's own id replaces.
+    dataset = {**dataset, "id": dataset_id}
+    return await _source(apis, dataset, version_id, facts=facts, deadline=deadline)
 
 
 async def _source(
     apis: DerivedApis,
-    dataset_id: str,
+    dataset: Mapping[str, Any],
     version_id: str,
-    definition: Mapping[str, Any],
     *,
     facts: Mapping[str, Any],
     deadline: CallDeadline,
 ) -> Source:
     """The version of `facts`, kept for the process."""
-    if "steps" in definition:
-        source = await _derived(
-            apis, dataset_id, version_id, definition, facts=facts, deadline=deadline
-        )
-    else:
-        source = _base(dataset_id, version_id, definition, facts=facts)
-    apis.keep(source)
-    return source
-
-
-def _base(
-    dataset_id: str, version_id: str, definition: Mapping[str, Any], *, facts: Mapping[str, Any]
-) -> Source:
-    columns = _role_columns(facts)
-    # A conversion the definition states is the unit, whatever the source's own one is.
-    unit = None if definition.get("unit") else _served_unit(facts)
-    lines = base_lines(definition, columns=columns, unit=unit)
-    return Source(
+    stated, columns = input_facts(dataset), _role_columns(facts)
+    depth, lines = stated["depth"], read_as_input(stated)
+    source = Source(
         frame=SourceFrame(
-            dataset_id=dataset_id,
+            dataset_id=dataset["id"],
             version_id=version_id,
             lines=lines,
+            rows=dataset_rows(lines, columns=columns, unit=_unit(facts.get("unit"))),
+            depth=depth,
+            definition=await _written_out(apis, dataset["definition"], facts, deadline=deadline)
+            if depth >= MAX_DEPTH
+            else None,
         ),
         columns=columns_by_word(columns),
-        named=dict.fromkeys(PARTIES & lines.names, dataset_id),
-        open_roles=tuple(definition.get("open_roles") or ()),
+        open_roles=tuple(dataset["definition"].get("open_roles") or ()),
     )
+    apis.keep(source)
+    return source
 
 
 class NotOpenedError(Exception):
@@ -195,10 +222,11 @@ async def opened(
 
     Raises:
         NotOpenedError: dfo-apis refused the edit.
+        NotAnInputError: No calculation can read the edited dataset.
         ApisCallError: dfo-apis answered neither the edit nor a refusal of it.
         AnswerUnusable: The answer is no dataset.
     """
-    if not source.frame.lines.base or not PARTIES.issuperset(words):
+    if source.frame.depth or not FLOW_PARTIES.issuperset(words):
         return None
     roles = [*source.open_roles, *sorted(words)]
     edit = DatasetEdit(base=source.frame.dataset_id, set=EditSet(open_roles=roles))
@@ -215,12 +243,12 @@ async def opened(
     dataset_id, definition = dataset.get("id"), dataset.get("definition")
     if not isinstance(dataset_id, str) or not isinstance(definition, dict):
         raise AnswerUnusable("the edited dataset states no id or no definition")
-    lines = base_lines(definition, columns=source.columns.values(), unit=source.frame.lines.unit)
+    lines = read_as_input(input_facts(dataset))
+    rows = dataset_rows(lines, columns=source.columns.values(), unit=source.frame.rows.unit)
     return replace(
         source,
-        frame=replace(source.frame, dataset_id=dataset_id, lines=lines),
+        frame=replace(source.frame, dataset_id=dataset_id, lines=lines, rows=rows),
         open_roles=tuple(definition.get("open_roles") or ()),
-        named=dict.fromkeys(PARTIES & lines.names, dataset_id),
         edited=True,
     )
 
@@ -228,74 +256,75 @@ async def opened(
 # The statuses of a refusal of the edit itself.
 _EDIT_REFUSED = frozenset({400, 409, 422})
 
-# The members of a preview row that are no role column.
-_PREVIEW_VALUES = frozenset({"period", "value", "variable"})
-
 
 def _role_columns(facts: Mapping[str, Any]) -> tuple[str, ...]:
-    """The role columns of a version's frame: every preview row states each of them, and
-    `dimensions` those of a version with no preview."""
-    preview, dimensions = facts.get("preview"), facts.get("dimensions")
-    if preview:
-        return tuple(name for name in preview[0] if name not in _PREVIEW_VALUES)
-    if preview is None and dimensions is None:
-        raise AnswerUnusable("the version states neither a preview nor its dimensions")
-    return tuple(entry["name"] for entry in dimensions or () if entry["name"] != "years")
+    """The role columns of a version's frame, which its `dimensions` name. A derived version with
+    no row states none. A row of its `preview` has members that are no column, such as the two
+    amounts of a share."""
+    stated = facts.get("dimensions") or ()
+    return tuple(entry["name"] for entry in stated if entry["name"] != "years")
 
 
-def _served_unit(facts: Mapping[str, Any]) -> str | None:
-    """The one unit of a version's values by its id, `None` where its series differ in unit or
-    it states none."""
-    if len({entry.get("unit") for entry in facts.get("series") or ()}) > 1:
+def _unit(stated: Mapping[str, Any] | None) -> UnitCell | None:
+    """The unit a version's facts state, as a frame's cell. `None` where they state none."""
+    if stated is None:
         return None
-    chosen = (facts.get("trace") or {}).get("facets") or ()
-    return next((facet.get("ref") for facet in chosen if facet.get("axis") == "unit"), None)
+    if "numerator" in stated:
+        return ComposedUnit(
+            numerator=_side(stated["numerator"]), denominator=_side(stated["denominator"])
+        )
+    if "ref" in stated:
+        return stated["ref"]
+    if "currency" in stated and "prices" in stated:
+        return UnitRequest(stated["currency"], stated["prices"], stated.get("base_year"))
+    return None
 
 
-async def _derived(
+def _side(stated: Mapping[str, Any]) -> UnitPart:
+    """One side of a ratio's unit: a unit, or the variable it counts, which the facts name by its
+    bare id."""
+    side = StatVarPart(f"dcid:{stated['stat_var']}") if "stat_var" in stated else _unit(stated)
+    if side is None or isinstance(side, ComposedUnit):
+        raise AnswerUnusable("a side of the version's unit names neither a unit nor a variable")
+    return side
+
+
+async def _written_out(
     apis: DerivedApis,
-    dataset_id: str,
-    version_id: str,
     definition: Mapping[str, Any],
-    *,
     facts: Mapping[str, Any],
+    *,
     deadline: CallDeadline,
-) -> Source:
-    built = facts.get("inputs")
-    inputs = definition.get("inputs")
-    if (
-        not isinstance(built, Mapping)
-        or not isinstance(inputs, Mapping)
-        or built.keys() != (inputs.keys())
-    ):
+) -> Definition | None:
+    """The steps of the derived `definition` over the frame of each input, at the version that
+    `facts` was built from. `None` where it fixes an input's version."""
+    inputs, built = definition["inputs"], facts.get("inputs")
+    if not isinstance(built, Mapping) or built.keys() != inputs.keys():
         raise AnswerUnusable("the derived dataset does not name the version of each input")
-    names = list(inputs)
+    if any(isinstance(bound, Mapping) for bound in inputs.values()):
+        return None
     read = await together(
-        read_source(apis, _dataset_of(inputs[name]), str(built[name]), deadline=deadline)
-        for name in names
+        read_source(apis, dataset_id, str(built[name]), deadline=deadline)
+        for name, dataset_id in inputs.items()
     )
-    sources = dict(zip(names, read, strict=True))
-    depth = 1 + max(source.frame.depth for source in read)
-    fixed = any(isinstance(bound, Mapping) for bound in inputs.values())
-    return Source(
-        frame=SourceFrame(
-            dataset_id=dataset_id,
-            version_id=version_id,
-            lines=derived_lines(
-                definition, {name: source.frame.lines for name, source in sources.items()}
-            ),
-            depth=depth,
-            definition=None
-            if fixed
-            else definition_at(
-                depth,
-                inputs={name: source.frame for name, source in sources.items()},
-                steps=definition["steps"],
-            ),
-        ),
-        columns=columns_of(read),
-        named=named_of(read),
-    )
+    frames = {name: source.frame for name, source in zip(inputs, read, strict=True)}
+    return Definition(inputs=frames, steps=definition["steps"])
+
+
+async def stated_by(apis: DerivedApis, dataset_id: str) -> dict[str, str | None]:
+    """Each column of the data behind `dataset_id`, with the base dataset whose definition states
+    it, the first of several, or `None` where none does."""
+    dataset = await apis.client.read_dataset(dataset_id=dataset_id)
+    inputs = dataset["definition"].get("inputs")
+    if inputs is None:
+        return {
+            column["name"]: dataset_id if column["state"] in ("key", "single") else None
+            for column in input_facts(dataset)["columns"]
+        }
+    behind: dict[str, str | None] = {}
+    for each in await together(stated_by(apis, _dataset_of(bound)) for bound in inputs.values()):
+        behind = each | {word: base for word, base in behind.items() if base is not None}
+    return behind
 
 
 def definition_at(
@@ -309,14 +338,6 @@ def definition_at(
 def columns_of(sources: Iterable[Source]) -> dict[str, str]:
     """The frame column of each word of `sources`."""
     return {word: name for source in sources for word, name in source.columns.items()}
-
-
-def named_of(sources: Iterable[Source]) -> dict[str, str]:
-    """The base dataset that states each side of the flow `sources` name, the first of several."""
-    named: dict[str, str] = {}
-    for source in sources:
-        named = {**source.named, **named}
-    return named
 
 
 async def together[T](reads: Iterable[Coroutine[Any, Any, T]]) -> list[T]:

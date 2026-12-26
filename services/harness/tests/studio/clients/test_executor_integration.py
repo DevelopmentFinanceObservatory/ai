@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import io
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -970,6 +971,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     holds the three highest donors at their measured amounts, and the three
     cut donors reach the digest and the trace as a `beyond_limit` exclusion."""
 
+    derives.sentence = "Ranked donors by ODA, keeping the top 3."
     versions = derives.stored
     versions.add(spec_id=TOP_DONOR_SPEC, frame_file=_top_donor_parquet_bytes())
 
@@ -998,7 +1000,11 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     }
     rank_step = outcome.steps[-1]
     assert rank_step.row_count == 3
-    assert rank_step.digest.startswith("First 3 by donor value, highest first: 3 rows, 2023.")
+    assert {row["time_period"] for row in stored} == {"2023"}
+    # The digest names the three highest first, under the sentence the version states.
+    assert rank_step.digest.startswith(derives.sentence)
+    listed = re.findall(r"country/[A-Z]{3}", rank_step.digest)
+    assert listed == ["country/USA", "country/DEU", "country/JPN"]
 
 
 APART_SPEC = "spec_" + "8" * 32

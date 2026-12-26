@@ -16,7 +16,6 @@ from typing import Any
 import httpx2
 import pytest
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, VerbStep, compile_derive
-from analysis_mcp.derive.lines import column_word
 from analysis_mcp.derive.sources import DerivedApis, read_source
 from analysis_mcp.runner.verbs import op_spec_of
 from common.apis.client import LiveApisClient
@@ -26,11 +25,21 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline
 from data_mcp.get_data import version_path
+from dfo_analysis_engine.definition.lines import column_word
 from dfo_frame_grammar import Frame, frame_sha256
+from testkit.frames import stated_rows
 from testkit.identity_v2 import edited
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 from testkit.stub_transport import StubTransport
-from testkit.v2_contract import dataset, dataset_created, problem_response, version_facts
+from testkit.v2_contract import (
+    ADDITIVE,
+    as_input,
+    base_as_input,
+    dataset,
+    dataset_created,
+    problem_response,
+    version_facts,
+)
 
 from ..support.get_data_tool import _as_the_harness, _call_get_data, _StubStore
 
@@ -42,8 +51,6 @@ _PLANS: list[dict[str, Any]] = json.loads(
     (_ANALYSIS_TESTS / "fixtures" / "reference_plan_calculations.json").read_text()
 )
 _ROLES = {"origin", "destination", "observationAbout"}
-# The code systems whose codes add up, which a step may name where the definition does not.
-_ADDITIVE = {"crsPurpose", "financeType", "flowType"}
 _SEVERAL = 40
 
 
@@ -51,19 +58,6 @@ def _words(definition: Mapping[str, Any]) -> set[str]:
     """The columns a definition states."""
     slots = (definition.get("shape") or {}).get("slots") or {}
     return {*(definition.get("roles") or {}), *(definition.get("open_roles") or ()), *slots}
-
-
-def _unit_facet(unit: str | None) -> dict[str, Any]:
-    """A version's trace of the one `unit` of its values."""
-    return {
-        "axis": "unit",
-        "ref": unit,
-        "basis": "deployment_fallback",
-        "selection_reason": "sole_candidate",
-        "default_policy": "dfo/facet-policy/most-observations",
-        "default_policy_version": "1",
-        "dispatch_facet_id": "1",
-    }
 
 
 def _digest(value: object) -> str:
@@ -75,12 +69,13 @@ class _Apis:
 
     A dataset the plan reads as a sum has two variables. A total may keep apart a column its
     dataset's definition states, a place where the definition names no role, or the codes of a
-    system in `_ADDITIVE`. Any other is refused."""
+    system in `ADDITIVE`. Any other is refused."""
 
     def __init__(self, plan: Mapping[str, Any]) -> None:
         self.definitions: dict[str, dict[str, Any]] = {}
         self.columns: dict[str, tuple[str, ...]] = {}
         self.units: dict[str, Any] = {}
+        self.as_inputs: dict[str, dict[str, Any]] = {}
         self.summed: set[str] = set()
         for frame in plan["frames"].values():
             name, stored = frame["dataset"], plan["datasets"][frame["dataset"]]
@@ -88,6 +83,8 @@ class _Apis:
             columns = tuple(column for column in frame["columns"] if column in _ROLES)
             self.definitions[name], self.columns[name] = definition, columns
             self.units[name] = stored["unit"]
+            places = "observationAbout" in columns
+            self.as_inputs[name] = base_as_input(definition, places=places)
             if frame["stat_vars"] is not None:
                 self.summed.add(name)
 
@@ -123,11 +120,6 @@ class _Apis:
             bound = definition.get("roles") or {}
             made = {
                 "sentence": "The figures of the dataset",
-                "trace": {
-                    "release": "0" * 64,
-                    "sources": [],
-                    "facets": [_unit_facet(self.units[dataset_id])],
-                },
                 "citation": [{"source": "OECD", "level": "official", "licence": "CC-BY-4.0"}],
                 "dimensions": [
                     {
@@ -151,7 +143,7 @@ class _Apis:
                     "state": "stored",
                 }
             },
-            **made,
+            **stated_rows(frame, roles=self.columns[dataset_id]) | made,
         )
 
     def _total(self, derive: Mapping[str, Any]) -> httpx2.Response:
@@ -159,7 +151,7 @@ class _Apis:
         [source], [posted] = derive["inputs"].values(), derive["steps"]
         # A stored definition writes the operation out.
         step = {"operation": "sum", **posted}
-        stated = _words(self.definitions[source]) | _ADDITIVE
+        stated = _words(self.definitions[source]) | {*ADDITIVE}
         if not self.definitions[source].get("roles") and "observationAbout" in self.columns[source]:
             stated.add("place")
         by = [item["role"] if isinstance(item, dict) else item for item in step["by"]]
@@ -178,6 +170,7 @@ class _Apis:
             parties.get(word, f"stat_var_{word}") for word in by if word != "period"
         )
         self.units[made] = self.units[source]
+        self.as_inputs[made] = as_input(*(word for word in by if word != "period"), depth=1)
         return dataset_created(made, kind="derived", definition=self.definitions[made])
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
@@ -194,7 +187,9 @@ class _Apis:
             return httpx2.Response(200, json=self._facts(dataset_id))
         definition = self.definitions[dataset_id]
         kind = "derived" if "steps" in definition else "base"
-        return httpx2.Response(200, json=dataset(dataset_id, kind=kind, definition=definition))
+        stated = self.as_inputs[dataset_id]
+        body = dataset(dataset_id, kind=kind, definition=definition, as_input=stated)
+        return httpx2.Response(200, json=body)
 
 
 async def _read(apis: _Apis, plan: Mapping[str, Any]) -> dict[str, dict[str, str]]:

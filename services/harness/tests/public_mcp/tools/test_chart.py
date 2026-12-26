@@ -491,6 +491,42 @@ async def test_a_trend_over_its_cap_draws_the_largest_at_the_period_most_hold(
     assert result.expansion == ("write_component",)
 
 
+@pytest.mark.parametrize(
+    ("title", "written"),
+    [
+        ("Change in aid", "Change in aid ({cut})"),
+        ("Change in aid" * 9, "Change in aid" * 5 + "Chang ({cut})"),
+        (None, "Providers ({cut})"),
+    ],
+    ids=["titled", "long", "untitled"],
+)
+async def test_a_ranked_bar_of_rises_and_falls_keeps_the_largest_falls_and_titles_its_cut(
+    held: Hold, title: str | None, written: str
+) -> None:
+    """The recipe's own order chooses no members, so the two deepest falls are drawn
+    beside the largest rises, and the title that a shared card carries states the cut."""
+    cap = CAPS["ranked_bar"]
+    donors = _MEMBERS[: cap + 2]
+    values = _growing(donors, ["2022"])
+    values[donors[0]]["2022"], values[donors[1]]["2022"] = -500.0, -400.0
+    await held(DEU, values)
+    executor = _Answers(
+        describe_frame=[_view(donors, coverage=["2022", "2022"])], write_component=[_WROTE]
+    )
+    arguments = {"frame_ref": DEU, "recipe": "ranked_bar"} | ({"title": title} if title else {})
+
+    result = await run_chart(arguments, executor)
+
+    assert result.ok, result.text
+    intent = _write_of(executor)["intent"]
+    cut = f"{cap} largest, positive or negative, of {cap + 2} in 2022"
+    assert set(donors) - set(intent["select"]["financingProvider"]) == set(donors[2:4])
+    assert intent["order"]["direction"] == "descending"
+    assert len(intent["title"]) <= 120
+    assert intent["title"] == written.format(cut=cut)
+    assert "title" in chart._sent(intent, arguments) or title is None
+
+
 async def test_a_ranked_bar_draws_the_period_its_members_were_ranked_at(held: Hold) -> None:
     """With more donors than a ranked bar draws, the cut that picks them and the bars
     drawn name one period: 2022, the latest every donor holds, though three donors

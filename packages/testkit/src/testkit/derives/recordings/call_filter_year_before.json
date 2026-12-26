@@ -1,0 +1,1745 @@
+{
+  "derive": {
+    "inputs": {
+      "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "op": "filter",
+        "input": "in0",
+        "where": {
+          "column": "period",
+          "comparison": "=",
+          "value": {
+            "latest": -1
+          }
+        }
+      }
+    ]
+  },
+  "read": {
+    "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+  },
+  "dataset_id": "spec_5ce80d78a526f988f25dfd6c2b3caa59",
+  "version_id": "cv_a32b4b0e7a831b5048e8d3fdb88222e7",
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v2/datasets",
+      "body": {
+        "derive": {
+          "inputs": {
+            "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+          },
+          "steps": [
+            {
+              "as": "step0",
+              "op": "filter",
+              "input": "in0",
+              "where": {
+                "column": "period",
+                "comparison": "=",
+                "value": {
+                  "latest": -1
+                }
+              }
+            }
+          ]
+        }
+      },
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59"
+        },
+        "body": {
+          "id": "spec_5ce80d78a526f988f25dfd6c2b3caa59",
+          "kind": "derived",
+          "definition": {
+            "identity_version": 2,
+            "inputs": {
+              "in0": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
+            },
+            "steps": [
+              {
+                "as": "step0",
+                "input": "in0",
+                "op": "filter",
+                "where": {
+                  "column": "period",
+                  "comparison": "=",
+                  "value": {
+                    "latest": -1
+                  }
+                }
+              }
+            ]
+          },
+          "as_input": {
+            "columns": [
+              {
+                "name": "provider",
+                "state": "key"
+              },
+              {
+                "name": "recipient",
+                "state": "key"
+              }
+            ],
+            "kind": "points",
+            "spans": false,
+            "one_period": true,
+            "values": "figures",
+            "depth": 1
+          },
+          "latest_version": null,
+          "links": {
+            "versions": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions"
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions",
+      "body": {},
+      "reply": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7",
+          "preference-applied": "wait=60"
+        },
+        "body": {
+          "id": "cv_a32b4b0e7a831b5048e8d3fdb88222e7",
+          "dataset": {
+            "id": "spec_5ce80d78a526f988f25dfd6c2b3caa59",
+            "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59"
+          },
+          "built_at": "2026-12-26T05:04:49Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
+          "series": [
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1679637.0,
+                "period": "2021"
+              },
+              "label": "Australia, Ghana",
+              "latest": {
+                "value": 1679637.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 1679637.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1679637.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 5752734.0,
+                "period": "2021"
+              },
+              "label": "Australia, Kenya",
+              "latest": {
+                "value": 5752734.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 5752734.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 5752734.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 2987061.0,
+                "period": "2021"
+              },
+              "label": "Austria, Ghana",
+              "latest": {
+                "value": 2987061.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 2987061.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 2987061.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 2533607.0,
+                "period": "2021"
+              },
+              "label": "Austria, Kenya",
+              "latest": {
+                "value": 2533607.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 2533607.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 2533607.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1016075.0,
+                "period": "2021"
+              },
+              "label": "Belgium, Ghana",
+              "latest": {
+                "value": 1016075.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 1016075.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1016075.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 13024786.0,
+                "period": "2021"
+              },
+              "label": "Belgium, Kenya",
+              "latest": {
+                "value": 13024786.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 13024786.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 13024786.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 52705385.0,
+                "period": "2021"
+              },
+              "label": "Canada, Ghana",
+              "latest": {
+                "value": 52705385.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 52705385.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 52705385.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 32051208.0,
+                "period": "2021"
+              },
+              "label": "Canada, Kenya",
+              "latest": {
+                "value": 32051208.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 32051208.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 32051208.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 20629116.0,
+                "period": "2021"
+              },
+              "label": "Switzerland, Ghana",
+              "latest": {
+                "value": 20629116.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 20629116.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 20629116.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 13502152.0,
+                "period": "2021"
+              },
+              "label": "Switzerland, Kenya",
+              "latest": {
+                "value": 13502152.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 13502152.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 13502152.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 755601.0,
+                "period": "2021"
+              },
+              "label": "Czech Republic, Ghana",
+              "latest": {
+                "value": 755601.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 755601.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 755601.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 267747.0,
+                "period": "2021"
+              },
+              "label": "Czech Republic, Kenya",
+              "latest": {
+                "value": 267747.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 267747.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 267747.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 262405546.0,
+                "period": "2021"
+              },
+              "label": "Germany, Ghana",
+              "latest": {
+                "value": 262405546.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 262405546.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 262405546.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 88965818.0,
+                "period": "2021"
+              },
+              "label": "Germany, Kenya",
+              "latest": {
+                "value": 88965818.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 88965818.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 88965818.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 7633132.0,
+                "period": "2021"
+              },
+              "label": "Denmark, Ghana",
+              "latest": {
+                "value": 7633132.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 7633132.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 7633132.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 52693888.0,
+                "period": "2021"
+              },
+              "label": "Denmark, Kenya",
+              "latest": {
+                "value": 52693888.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 52693888.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 52693888.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": -1093243.0,
+                "period": "2021"
+              },
+              "label": "Spain, Ghana",
+              "latest": {
+                "value": -1093243.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": -1093243.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": -1093243.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 149417.0,
+                "period": "2021"
+              },
+              "label": "Spain, Kenya",
+              "latest": {
+                "value": 149417.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 149417.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 149417.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 816580.0,
+                "period": "2021"
+              },
+              "label": "Estonia, Ghana",
+              "latest": {
+                "value": 816580.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 816580.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 816580.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1262713.0,
+                "period": "2021"
+              },
+              "label": "Estonia, Kenya",
+              "latest": {
+                "value": 1262713.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 1262713.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1262713.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 984206.0,
+                "period": "2021"
+              },
+              "label": "Finland, Ghana",
+              "latest": {
+                "value": 984206.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 984206.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 984206.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 10670805.0,
+                "period": "2021"
+              },
+              "label": "Finland, Kenya",
+              "latest": {
+                "value": 10670805.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 10670805.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 10670805.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 44598395.0,
+                "period": "2021"
+              },
+              "label": "France, Ghana",
+              "latest": {
+                "value": 44598395.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 44598395.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 44598395.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 73161192.0,
+                "period": "2021"
+              },
+              "label": "France, Kenya",
+              "latest": {
+                "value": 73161192.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 73161192.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 73161192.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 34390510.0,
+                "period": "2021"
+              },
+              "label": "United Kingdom, Ghana",
+              "latest": {
+                "value": 34390510.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 34390510.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 34390510.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 99027953.0,
+                "period": "2021"
+              },
+              "label": "United Kingdom, Kenya",
+              "latest": {
+                "value": 99027953.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 99027953.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 99027953.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1040873.0,
+                "period": "2021"
+              },
+              "label": "Greece, Ghana",
+              "latest": {
+                "value": 1040873.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 1040873.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1040873.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 3772944.0,
+                "period": "2021"
+              },
+              "label": "Greece, Kenya",
+              "latest": {
+                "value": 3772944.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 3772944.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 3772944.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 3613955.0,
+                "period": "2021"
+              },
+              "label": "Hungary, Ghana",
+              "latest": {
+                "value": 3613955.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 3613955.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 3613955.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 3020541.0,
+                "period": "2021"
+              },
+              "label": "Hungary, Kenya",
+              "latest": {
+                "value": 3020541.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 3020541.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 3020541.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 511175.0,
+                "period": "2021"
+              },
+              "label": "Ireland, Ghana",
+              "latest": {
+                "value": 511175.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 511175.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 511175.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 10365518.0,
+                "period": "2021"
+              },
+              "label": "Ireland, Kenya",
+              "latest": {
+                "value": 10365518.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 10365518.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 10365518.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 277870.0,
+                "period": "2021"
+              },
+              "label": "Iceland, Kenya",
+              "latest": {
+                "value": 277870.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 277870.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 277870.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 1167883.0,
+                "period": "2021"
+              },
+              "label": "Italy, Ghana",
+              "latest": {
+                "value": 1167883.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 1167883.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 1167883.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 12180641.0,
+                "period": "2021"
+              },
+              "label": "Italy, Kenya",
+              "latest": {
+                "value": 12180641.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 12180641.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 12180641.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 31750408.0,
+                "period": "2021"
+              },
+              "label": "Japan, Ghana",
+              "latest": {
+                "value": 31750408.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 31750408.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 31750408.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 228518000.0,
+                "period": "2021"
+              },
+              "label": "Japan, Kenya",
+              "latest": {
+                "value": 228518000.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 228518000.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 228518000.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 39736886.0,
+                "period": "2021"
+              },
+              "label": "South Korea, Ghana",
+              "latest": {
+                "value": 39736886.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 39736886.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 39736886.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 35678349.0,
+                "period": "2021"
+              },
+              "label": "South Korea, Kenya",
+              "latest": {
+                "value": 35678349.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 35678349.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 35678349.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 4375.0,
+                "period": "2021"
+              },
+              "label": "Lithuania, Ghana",
+              "latest": {
+                "value": 4375.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 4375.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 4375.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 75399.0,
+                "period": "2021"
+              },
+              "label": "Luxembourg, Ghana",
+              "latest": {
+                "value": 75399.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 75399.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 75399.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 258865.0,
+                "period": "2021"
+              },
+              "label": "Luxembourg, Kenya",
+              "latest": {
+                "value": 258865.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 258865.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 258865.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 370944.0,
+                "period": "2021"
+              },
+              "label": "Latvia, Kenya",
+              "latest": {
+                "value": 370944.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 370944.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 370944.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 9262992.0,
+                "period": "2021"
+              },
+              "label": "Netherlands, Ghana",
+              "latest": {
+                "value": 9262992.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 9262992.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 9262992.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 10619327.0,
+                "period": "2021"
+              },
+              "label": "Netherlands, Kenya",
+              "latest": {
+                "value": 10619327.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 10619327.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 10619327.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 5996464.0,
+                "period": "2021"
+              },
+              "label": "Norway, Ghana",
+              "latest": {
+                "value": 5996464.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 5996464.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 5996464.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 10714229.0,
+                "period": "2021"
+              },
+              "label": "Norway, Kenya",
+              "latest": {
+                "value": 10714229.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 10714229.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 10714229.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 304187.0,
+                "period": "2021"
+              },
+              "label": "New Zealand, Ghana",
+              "latest": {
+                "value": 304187.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 304187.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 304187.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 714235.0,
+                "period": "2021"
+              },
+              "label": "New Zealand, Kenya",
+              "latest": {
+                "value": 714235.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 714235.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 714235.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 540651.0,
+                "period": "2021"
+              },
+              "label": "Poland, Ghana",
+              "latest": {
+                "value": 540651.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 540651.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 540651.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 3962883.0,
+                "period": "2021"
+              },
+              "label": "Poland, Kenya",
+              "latest": {
+                "value": 3962883.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 3962883.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 3962883.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 122482.0,
+                "period": "2021"
+              },
+              "label": "Portugal, Ghana",
+              "latest": {
+                "value": 122482.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 122482.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 122482.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 68666.0,
+                "period": "2021"
+              },
+              "label": "Portugal, Kenya",
+              "latest": {
+                "value": 68666.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 68666.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 68666.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 5440.0,
+                "period": "2021"
+              },
+              "label": "Slovakia, Ghana",
+              "latest": {
+                "value": 5440.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 5440.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 5440.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 2321910.0,
+                "period": "2021"
+              },
+              "label": "Slovakia, Kenya",
+              "latest": {
+                "value": 2321910.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 2321910.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 2321910.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 88541.0,
+                "period": "2021"
+              },
+              "label": "Slovenia, Ghana",
+              "latest": {
+                "value": 88541.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 88541.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 88541.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 628997.0,
+                "period": "2021"
+              },
+              "label": "Slovenia, Kenya",
+              "latest": {
+                "value": 628997.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 628997.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 628997.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 4345934.0,
+                "period": "2021"
+              },
+              "label": "Sweden, Ghana",
+              "latest": {
+                "value": 4345934.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 4345934.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 4345934.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 57206289.0,
+                "period": "2021"
+              },
+              "label": "Sweden, Kenya",
+              "latest": {
+                "value": 57206289.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 57206289.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 57206289.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 240641620.0,
+                "period": "2021"
+              },
+              "label": "United States of America, Ghana",
+              "latest": {
+                "value": 240641620.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 240641620.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 240641620.0,
+                "period": "2021"
+              }
+            },
+            {
+              "unit": "Current US dollars",
+              "first": {
+                "value": 701439440.0,
+                "period": "2021"
+              },
+              "label": "United States of America, Kenya",
+              "latest": {
+                "value": 701439440.0,
+                "period": "2021"
+              },
+              "lowest": {
+                "value": 701439440.0,
+                "period": "2021"
+              },
+              "highest": {
+                "value": 701439440.0,
+                "period": "2021"
+              }
+            }
+          ],
+          "preview": [
+            {
+              "value": 1679637.0,
+              "period": "2021",
+              "financingProvider": "Australia",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 5752734.0,
+              "period": "2021",
+              "financingProvider": "Australia",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 2987061.0,
+              "period": "2021",
+              "financingProvider": "Austria",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 2533607.0,
+              "period": "2021",
+              "financingProvider": "Austria",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 1016075.0,
+              "period": "2021",
+              "financingProvider": "Belgium",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 13024786.0,
+              "period": "2021",
+              "financingProvider": "Belgium",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 52705385.0,
+              "period": "2021",
+              "financingProvider": "Canada",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 32051208.0,
+              "period": "2021",
+              "financingProvider": "Canada",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 20629116.0,
+              "period": "2021",
+              "financingProvider": "Switzerland",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 13502152.0,
+              "period": "2021",
+              "financingProvider": "Switzerland",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 755601.0,
+              "period": "2021",
+              "financingProvider": "Czech Republic",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 267747.0,
+              "period": "2021",
+              "financingProvider": "Czech Republic",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 262405546.0,
+              "period": "2021",
+              "financingProvider": "Germany",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 88965818.0,
+              "period": "2021",
+              "financingProvider": "Germany",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 7633132.0,
+              "period": "2021",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 52693888.0,
+              "period": "2021",
+              "financingProvider": "Denmark",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": -1093243.0,
+              "period": "2021",
+              "financingProvider": "Spain",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 149417.0,
+              "period": "2021",
+              "financingProvider": "Spain",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 816580.0,
+              "period": "2021",
+              "financingProvider": "Estonia",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 1262713.0,
+              "period": "2021",
+              "financingProvider": "Estonia",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 984206.0,
+              "period": "2021",
+              "financingProvider": "Finland",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 10670805.0,
+              "period": "2021",
+              "financingProvider": "Finland",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 44598395.0,
+              "period": "2021",
+              "financingProvider": "France",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 73161192.0,
+              "period": "2021",
+              "financingProvider": "France",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 34390510.0,
+              "period": "2021",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 99027953.0,
+              "period": "2021",
+              "financingProvider": "United Kingdom",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 1040873.0,
+              "period": "2021",
+              "financingProvider": "Greece",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 3772944.0,
+              "period": "2021",
+              "financingProvider": "Greece",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 3613955.0,
+              "period": "2021",
+              "financingProvider": "Hungary",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 3020541.0,
+              "period": "2021",
+              "financingProvider": "Hungary",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 511175.0,
+              "period": "2021",
+              "financingProvider": "Ireland",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 10365518.0,
+              "period": "2021",
+              "financingProvider": "Ireland",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 277870.0,
+              "period": "2021",
+              "financingProvider": "Iceland",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 1167883.0,
+              "period": "2021",
+              "financingProvider": "Italy",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 12180641.0,
+              "period": "2021",
+              "financingProvider": "Italy",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 31750408.0,
+              "period": "2021",
+              "financingProvider": "Japan",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 228518000.0,
+              "period": "2021",
+              "financingProvider": "Japan",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 39736886.0,
+              "period": "2021",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 35678349.0,
+              "period": "2021",
+              "financingProvider": "South Korea",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 4375.0,
+              "period": "2021",
+              "financingProvider": "Lithuania",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 75399.0,
+              "period": "2021",
+              "financingProvider": "Luxembourg",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 258865.0,
+              "period": "2021",
+              "financingProvider": "Luxembourg",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 370944.0,
+              "period": "2021",
+              "financingProvider": "Latvia",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 9262992.0,
+              "period": "2021",
+              "financingProvider": "Netherlands",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 10619327.0,
+              "period": "2021",
+              "financingProvider": "Netherlands",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 5996464.0,
+              "period": "2021",
+              "financingProvider": "Norway",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 10714229.0,
+              "period": "2021",
+              "financingProvider": "Norway",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 304187.0,
+              "period": "2021",
+              "financingProvider": "New Zealand",
+              "financingRecipient": "Ghana"
+            },
+            {
+              "value": 714235.0,
+              "period": "2021",
+              "financingProvider": "New Zealand",
+              "financingRecipient": "Kenya"
+            },
+            {
+              "value": 540651.0,
+              "period": "2021",
+              "financingProvider": "Poland",
+              "financingRecipient": "Ghana"
+            }
+          ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
+          "coverage": {
+            "to": 2021,
+            "from": 2021,
+            "rows": 61,
+            "series": 61
+          },
+          "sentence": "Kept the values of net disbursements for official development assistance that meet 1 condition.",
+          "dimensions": [
+            {
+              "axis": "origin",
+              "name": "financingProvider",
+              "noun": {
+                "plural": "providers",
+                "singular": "provider"
+              }
+            },
+            {
+              "axis": "destination",
+              "name": "financingRecipient",
+              "noun": {
+                "plural": "recipients",
+                "singular": "recipient"
+              }
+            }
+          ],
+          "rows_sha256": "14906a26c47b0e9cda229137e339b21f9a1060986ee65698dd2b6ed8680dda00",
+          "series_total": 61,
+          "party_totals_left_out": [],
+          "resolved_periods": {
+            "period": "2022",
+            "rule": "half1",
+            "left_out": []
+          },
+          "inputs": {
+            "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
+          },
+          "files": {
+            "bundle": {
+              "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=bundle",
+              "state": "stored"
+            },
+            "csv": {
+              "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=csv",
+              "bytes": 20916,
+              "sha256": "6dbb4014118536cc8badeacf043807c68bb646b5e7f9cc10a736f6391a1b3af1",
+              "state": "stored"
+            },
+            "frame": {
+              "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=frame",
+              "bytes": 4731,
+              "sha256": "0035a30f4421f93c5396c7c13d9b090679f5b0ec75dabc3c8b113d9c75e4adba",
+              "state": "stored"
+            },
+            "parquet": {
+              "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=parquet",
+              "bytes": 10033,
+              "sha256": "2afb00da4d14f3b1937baebdab5dd32233967364599b042dbeb666ab599cf178",
+              "state": "stored"
+            },
+            "xlsx": {
+              "href": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=xlsx",
+              "state": "stored"
+            }
+          },
+          "retention": "temporary",
+          "expires_at": "2027-01-25T04:39:48Z",
+          "cite_as": "https://data.example/v/cv_a32b4b0e7a831b5048e8d3fdb88222e7"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v2/datasets/spec_5ce80d78a526f988f25dfd6c2b3caa59/versions/cv_a32b4b0e7a831b5048e8d3fdb88222e7/data?format=frame",
+      "body": null,
+      "reply": {
+        "status": 302,
+        "headers": {
+          "location": "https://files.example/cv_a32b4b0e7a831b5048e8d3fdb88222e7.frame"
+        },
+        "body": null
+      }
+    }
+  ],
+  "files": {
+    "https://files.example/cv_a32b4b0e7a831b5048e8d3fdb88222e7.frame": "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QU1BQUFBQ0FBSUFBQUFCQUFJQUFBQUJBQUFBQWtBQUFESUFnQUFnQUlBQUVnQ0FBQVlBZ0FBNUFFQUFKZ0FBQUJnQUFBQU1BQUFBQVFBQUFCcy9mLy9BQUFCQVJBQUFBQVlBQUFBQkFBQUFBQUFBQUFHQUFBQWMzUmhkSFZ6QUFCWS9mLy9sUDMvL3dBQUFRVVFBQUFBSEFBQUFBUUFBQUFBQUFBQUNnQUFBSEJ5YjNabGJtRnVZMlVBQUlUOS8vL0EvZi8vQUFBQkJSQUFBQUFrQUFBQUJBQUFBQUFBQUFBUkFBQUFiV1ZoYzNWeVpXMWxiblJOWlhSb2IyUUFBQUM0L2YvLzlQMy8vd0FBQVEwY0FBQUFKQUFBQUFRQUFBQURBQUFBREFFQUFFUUFBQUFVQUFBQUJBQUFBSFZ1YVhRQUFBQUE3UDMvL3lqKy8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQWdBQUFCamIyMXdiM05sWkFBQUFBQVkvdi8vVlA3Ly93QUFBUTBjQUFBQUpBQUFBQVFBQUFBREFBQUFnQUFBQUZRQUFBQVVBQUFBQndBQUFISmxjWFZsYzNRQVRQNy8vNGorLy84QUFBRUNFQUFBQUNRQUFBQUVBQUFBQUFBQUFBa0FBQUJpWVhObFgzbGxZWElBQUFBSUFBd0FDQUFIQUFnQUFBQUFBQUFCUUFBQUFNVCsvLzhBQUFFRkVBQUFBQmdBQUFBRUFBQUFBQUFBQUFZQUFBQndjbWxqWlhNQUFMRCsvLy9zL3YvL0FBQUJCUkFBQUFBY0FBQUFCQUFBQUFBQUFBQUlBQUFBWTNWeWNtVnVZM2tBQUFBQTNQNy8veGovLy84QUFBRUZFQUFBQUJRQUFBQUVBQUFBQUFBQUFBTUFBQUJ5WldZQUFQLy8venovLy84QUFBRURFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBVUFBQUIyWVd4MVpRQUdBQWdBQmdBR0FBQUFBQUFDQUd6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQXNBQUFCMGFXMWxYM0JsY21sdlpBQmMvLy8vbVAvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFZ0FBQUdacGJtRnVZMmx1WjFKbFkybHdhV1Z1ZEFBQWtQLy8vOHovLy84QUFBRUZFQUFBQUNRQUFBQUVBQUFBQUFBQUFCRUFBQUJtYVc1aGJtTnBibWRRY205MmFXUmxjZ0FBQU1ULy8vOFFBQlFBQ0FBR0FBY0FEQUFBQUJBQUVBQUFBQUFBQVFVUUFBQUFJQUFBQUFRQUFBQUFBQUFBQ0FBQUFITjBZWFJmZG1GeUFBQUFBQVFBQkFBRUFBQUEAGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI2LjAuMRncHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAHAAAAAgLAABQQVIx"
+  }
+}

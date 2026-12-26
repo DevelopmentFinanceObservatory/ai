@@ -10,6 +10,7 @@ from typing import Any, get_args
 
 from common.apis.edit import EditSet, EditWindow
 
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.facts import ChartType
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.records.text import TURN_CARD_RUNS, SearchReading, held_back_line
@@ -55,6 +56,7 @@ from harness.turn.conversation.digest import (
     block_title,
     card_runs,
     digest_entry,
+    keep_card_record,
     turn_component_entry,
 )
 from harness.turn.conversation.state import ConversationState, block_index, replace_block
@@ -544,6 +546,7 @@ def swapped(
     fetched: Mapping[str, Any] | None = None,
     unit_served: Mapping[str, Any] | None = None,
     cut: bool | None = None,
+    record: CardRecord,
 ) -> CardSwap:
     """The swap of `component`, a card written to take card
     `old_component_id`'s slot, ending the edit on `closed`: the step
@@ -579,7 +582,8 @@ def swapped(
     place of the dataset it draws, and `unit_served` the unit it is served
     in where it names the part a default's series stood for
     (`UNIT_SERVED_KEY`). `cut` says whether an edit cut the new card to its
-    largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
+    largest members, None to keep the card's own (`harness.cards.units.card.encoded`), and
+    `record` is what the new card keeps of how it was drawn (`CARD_RECORD_KEY`)."""
     plan = (conversation.components.get(old_component_id) or {}).get(PLAN_LINK_KEY)
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
@@ -664,6 +668,7 @@ def swapped(
             entry[SUMMED_KEY] = {"tool": "aggregate", "arguments": dict(card.total.parameters)}
         if plan is not None:
             entry[PLAN_LINK_KEY] = plan
+        keep_card_record(entry, record)
         work.components[created.component_id] = entry
         work.turn.components.append(
             turn_component_entry(

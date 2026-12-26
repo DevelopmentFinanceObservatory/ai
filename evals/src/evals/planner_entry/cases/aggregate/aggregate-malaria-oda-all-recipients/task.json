@@ -13,9 +13,9 @@
       ]
     }
   ],
-  "brief": "Total gross ODA disbursements for malaria control from all providers to all recipients from 2000 to 2024 in current US dollars.",
+  "brief": "Total gross ODA disbursements for malaria control from all providers to all recipients from 2000 to 2025 in current US dollars.",
   "asks": [
-    "Total malaria control ODA gross disbursements over time (2000 to 2024)"
+    "Total malaria control ODA gross disbursements over time (2000 to 2025)"
   ],
   "required_kinds": [
     "dataset",
@@ -28,7 +28,7 @@
   "unit_asked": true,
   "period_reduction": "none",
   "reference_payload": {
-    "question": "Total gross ODA disbursements for malaria control from all providers to all recipients from 2000 to 2024 in current US dollars.",
+    "question": "Total gross ODA disbursements for malaria control from all providers to all recipients from 2000 to 2025 in current US dollars.",
     "answer_mode": "computed",
     "decisions": [],
     "evidence_requirements": [
@@ -39,7 +39,7 @@
         "entities": [],
         "period": {
           "start": 2000,
-          "end": 2024
+          "end": 2025
         },
         "across": [
           "donor",

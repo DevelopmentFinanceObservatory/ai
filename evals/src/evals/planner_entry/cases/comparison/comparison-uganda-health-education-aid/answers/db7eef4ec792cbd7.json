@@ -1,0 +1,675 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "set": {
+                    "unit": {
+                      "currency": "UGX",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Ugandan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "UGX",
+                    "noun": "Ugandan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "UGX",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ugandan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "UGX",
+                    "noun": "Ugandan shillings",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "sector",
+                "id": "sector:110",
+                "label": "education (CRS 110)",
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_d96716df10cb16154a31c932f4bfbe7b",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "params": {
+                  "why": "all_providers"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_e1150c9af48c3f94cf3f2153398d1df6",
+                  "id": "spec_e1150c9af48c3f94cf3f2153398d1df6"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "how:crsPurpose",
+                "code": "expanded_to_children",
+                "value": [
+                  {
+                    "id": "CRSPurposeCode111",
+                    "label": "unspecified-level education"
+                  },
+                  {
+                    "id": "CRSPurposeCode112",
+                    "label": "basic education"
+                  },
+                  {
+                    "id": "CRSPurposeCode113",
+                    "label": "upper secondary education"
+                  },
+                  {
+                    "id": "CRSPurposeCode114",
+                    "label": "post-secondary education"
+                  },
+                  {
+                    "id": "CRSPurposeCode11110",
+                    "label": "education policy and administrative management"
+                  },
+                  {
+                    "id": "CRSPurposeCode11120",
+                    "label": "education facility and training"
+                  },
+                  {
+                    "id": "CRSPurposeCode11130",
+                    "label": "teacher training"
+                  },
+                  {
+                    "id": "CRSPurposeCode11182",
+                    "label": "educational research"
+                  },
+                  {
+                    "id": "CRSPurposeCode11220",
+                    "label": "primary education"
+                  },
+                  {
+                    "id": "CRSPurposeCode11230",
+                    "label": "basic life skills for adults"
+                  },
+                  {
+                    "id": "CRSPurposeCode11231",
+                    "label": "basic life skills for youth"
+                  },
+                  {
+                    "id": "CRSPurposeCode11232",
+                    "label": "primary education equivalent for adults"
+                  },
+                  {
+                    "id": "CRSPurposeCode11240",
+                    "label": "early childhood education"
+                  },
+                  {
+                    "id": "CRSPurposeCode11250",
+                    "label": "school feeding"
+                  },
+                  {
+                    "id": "CRSPurposeCode11260",
+                    "label": "lower secondary education"
+                  },
+                  {
+                    "id": "CRSPurposeCode11320",
+                    "label": "upper secondary schooling"
+                  },
+                  {
+                    "id": "CRSPurposeCode11330",
+                    "label": "vocational training"
+                  },
+                  {
+                    "id": "CRSPurposeCode11420",
+                    "label": "higher education"
+                  },
+                  {
+                    "id": "CRSPurposeCode11430",
+                    "label": "advanced technical and managerial training"
+                  }
+                ]
+              }
+            ],
+            "coverage": {
+              "from": 2020,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 1031,
+              "rows_exact": true,
+              "series": 370,
+              "to": 2024,
+              "years_with_data": {
+                "from": 2000,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_d96716df10cb16154a31c932f4bfbe7b",
+              "id": "spec_d96716df10cb16154a31c932f4bfbe7b"
+            },
+            "entity_axes": [
+              {
+                "members": 45,
+                "role": "provider"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 86,
+              "digest": "5ca4e166bffa8c8cf0720c8d1792f3b5dac5a9655247378ded9a00abf4933f11",
+              "exact": true,
+              "served": 263
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Uganda",
+                "node": "country/UGA",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "45 providers",
+                "origin": "asked"
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "label": "education",
+                "node": "CRSPurposeCode110",
+                "origin": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2020 to 2024",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 10,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 23,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 13,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 11,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSCooperationModalityE01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 4,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityE02"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB033"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 3,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 72,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 13,
+                    "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSTypeOfFinance422"
+                  }
+                ]
+              },
+              {
+                "axis": "crsPurpose",
+                "bound": true,
+                "distinct": 14,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode11320"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode11120"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode11110"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode11420"
+                  },
+                  {
+                    "count": 8,
+                    "value": "CRSPurposeCode11220"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSPurposeCode11130"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSPurposeCode11330"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSPurposeCode11430"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode11230"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSPurposeCode11231"
+                  }
+                ]
+              }
+            ],
+            "question": "Gross ODA disbursements to Uganda for education",
+            "sentence": "Gross ODA disbursements to Uganda from 45 providers for education, 2020 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/UGA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Uganda"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "45 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "node": "CRSPurposeCode110",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "education"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2020 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers every provider with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "Gross ODA disbursements to Uganda for education",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Gross ODA disbursements to Uganda from 45 providers for education, 2020 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "label": "Gross ODA disbursements to Uganda for education",
+          "specs": [
+            {
+              "label": "Gross ODA disbursements to Uganda from 45 providers for education, 2020 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+              "spec_id": "spec_d96716df10cb16154a31c932f4bfbe7b"
+            }
+          ],
+          "status": "definite",
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "message": "No provider was named, so the answer covers every provider with data."
+            }
+          ]
+        }
+      ],
+      "skills": [
+        "oda-crs"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Gross ODA disbursements to Uganda from 45 providers for education, 2020 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"  [spec_d96716df10cb16154a31c932f4bfbe7b]\nConfidence high\nMeasure: Gross ODA disbursements.\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Ugandan shillings; Constant 2024 Ugandan shillings.\nAlso published, in place of gross disbursements, current USD: net disbursements, current USD; grant equivalents, current USD; commitments, current USD.\nSearch again naming an option above in `variable` to read it.\n\nNo provider was named, so the answer covers every provider with data.\n\nMethodology guides: oda-crs"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Uganda\"}],\"open_roles\":[\"donor\"],\"time\":\"2020 to 2024\",\"unit\":\"current USD\",\"variable\":\"Gross ODA disbursements to Uganda for education\"}]}"
+}
