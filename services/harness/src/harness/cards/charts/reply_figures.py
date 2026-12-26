@@ -475,7 +475,8 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
     - `cut`, on a card cut to the largest members of a dimension: how many it
       draws, of how many members with a value at which period, and how many
       it leaves out as group totals, unallocated amounts or members of another
-      level (`other_kinds`) and for having no value at that period (`unvalued`).
+      level (`other_kinds`) and for having no value at that period (`unvalued`), with
+      which members it lists when they are not the largest (`ranking`).
     - `direction`, on a card of several series: how many of those holding
       more than one period end higher than, lower than or level with their
       own first value by period (`series_ends`), and among how many.
@@ -492,13 +493,7 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
         holds["unit"] = unit
     holds["series"] = [one.label for one in series]
     if cut is not None:
-        holds["cut"] = {
-            "drawn": len(cut.members),
-            "with_a_value": cut.holding,
-            "period": cut.period,
-            "other_kinds": cut.other_kinds,
-            "unvalued": len(cut.unvalued),
-        }
+        holds["cut"] = cut.stated()
     spans = [
         ends
         for one in series

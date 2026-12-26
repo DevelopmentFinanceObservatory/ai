@@ -220,6 +220,7 @@ def plan_cut(
     periods: int | None = None,
     within: Any = None,
     kept: Mapping[str, Any] | None = None,
+    direction: Any = None,
 ) -> Any:
     if held.rank_positions:
         return Unranked("not_ranked")
@@ -258,6 +259,7 @@ def plan_cut(
             dimension=dimension,
             limit=chart_draws(type_=type_, periods=periods, limits=limits),
             cells=cells,
+            direction=direction,
         )
     except RollingError:
         return Unranked("not_ranked")

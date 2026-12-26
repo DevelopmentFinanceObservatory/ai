@@ -17,7 +17,7 @@ from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import frame_span, period_inside
+from harness.cards.charts.binding import cut_title, frame_span, period_inside
 from harness.cards.charts.facts import (
     ChangeDropped,
     ChartFacts,
@@ -263,6 +263,9 @@ def drafted_edit(
         _drafted_order(recreate["order"], type_=type_) if recreate.get("order") else None
     )
     restated = recreate.get("order") and recreate["order"] == stored.get("order")
+    if drafted_order is not None and restated:
+        # An order restated from the stored card is no new choice.
+        drafted_order = stored_order(stored)
     if drafted_order is None and restated and type_ in _ORDERED_TYPES:
         # A recreate restating a stored order `Order` cannot state, such as one by
         # label, names none, so the order stays as stored.
@@ -557,8 +560,11 @@ def _written_edit(
     sets or clears every other key that differs from the stored one. The written
     intent is the stored one with the patch merged in, on `frame_ref`, so a revise in
     place, a rebuild for want of a write token, a rebuild on another frame and a
-    recreate all write the same card."""
+    recreate all write the same card. The title of an edit that cuts the card states
+    that cut (`cut_title`)."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
+    if card.cut is not None and carried.get("title"):
+        carried["title"] = cut_title(carried["title"], card.cut)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,
@@ -870,18 +876,7 @@ async def _decided_on(
     )
     sentences = []
     if card.cut is not None:
-        cut = card.cut
-        sentences.append(
-            cut_sentence(
-                {
-                    "drawn": len(cut.members),
-                    "with_a_value": cut.holding,
-                    "period": cut.period,
-                    "other_kinds": cut.other_kinds,
-                    "unvalued": len(cut.unvalued),
-                }
-            )
-        )
+        sentences.append(cut_sentence(card.cut.stated()))
     dropped = card.change_dropped
     dropped_now = dropped is not None and request.change is not None and "change" not in written
     if dropped_now:

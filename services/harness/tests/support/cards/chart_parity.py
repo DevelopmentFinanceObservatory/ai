@@ -148,16 +148,18 @@ def canonical(
 
 # How both surfaces state that a card draws some of a frame's members. Each names the
 # members in its own noun.
-_CUT = re.compile(r"the ([\d,]+) largest of the ([\d,]+) [\w ]+ with a value in ([\d/-]+)")
+_CUT = re.compile(r"the ([\d,]+) ([a-z ]+) of the ([\d,]+) [\w ]+ with a value in ([\d/-]+)")
 
 
 def stated_cut(text: str) -> dict[str, str] | None:
-    """The members drawn, the members with a value and the period of the one cut `text`
+    """The members drawn, how they rank, the members with a value and the period of the one cut `text`
     states, or None when it states none."""
     stated = _CUT.findall(text)
     assert len(stated) <= 1, text
     return (
-        dict(zip(("drawn", "with_a_value", "period"), stated[0], strict=True)) if stated else None
+        dict(zip(("drawn", "ranking", "with_a_value", "period"), stated[0], strict=True))
+        if stated
+        else None
     )
 
 

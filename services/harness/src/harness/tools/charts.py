@@ -22,6 +22,7 @@ from pydantic_core import PydanticKnownError
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import (
+    CUT_SUFFIX,
     MAX_CHARTS_PER_CALL,
     TopMembers,
     enriched_member,
@@ -353,7 +354,7 @@ async def _member_cells(
 
 # The suffix a cut card's title ends with, as `_card_title` writes it, the
 # periods a cut line chart or table draws included.
-_CUT_SUFFIX = re.compile(r"(?:, [\d/-]+ to [\d/-]+)? \(\d+ largest of \d+ in [^()]+\)$")
+_CUT_SUFFIX = re.compile(rf"(?:, [\d/-]+ to [\d/-]+)?{CUT_SUFFIX.pattern}")
 
 
 def _card_title(
@@ -372,7 +373,7 @@ def _card_title(
     if period is not None:
         suffix = f", {period}"
     if cut is not None:
-        suffix += f" ({len(cut.members)} largest of {cut.holding} in {cut.period})"
+        suffix += cut.suffix
     if whole is not None and len(subject + _whole_clause(whole) + suffix) <= 120:
         return f"{subject}{_whole_clause(whole)}{suffix}", None
     return f"{subject[: max(0, 120 - len(suffix))]}{suffix}", whole
@@ -501,7 +502,8 @@ def _chart_request(
         type=chart.type,
         select=select,
         window=window,
-        order=Order("descending") if chart.order_by_value else None,
+        # The flag orders what is drawn and does not choose what a cut lists.
+        order=Order("descending", chosen=False) if chart.order_by_value else None,
         change=new_headline_change(None) if headline else None,
     )
 
@@ -658,10 +660,10 @@ def _cut_note(cut: TopMembers) -> str:
     """What a cut card leaves out, for the model, with the members of another
     kind and the members with no value at the cut's period counted apart."""
     return (
-        f"This card draws the {len(cut.members)} largest of the {cut.holding} members with a "
+        f"This card draws the {len(cut.members)} {cut.ranking} of the {cut.holding} members with a "
         f"value in {cut.period}. Left out as group totals, unallocated amounts "
         f"or members of another level: {cut.other_kinds}. Left out with no value in {cut.period}: "
-        f"{len(cut.unvalued)}. Say in the reply that it shows the largest of them in "
+        f"{len(cut.unvalued)}. Say in the reply that it shows the {cut.ranking} of them in "
         f"{cut.period}."
     )
 
