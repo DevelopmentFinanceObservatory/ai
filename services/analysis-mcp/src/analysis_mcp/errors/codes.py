@@ -60,6 +60,7 @@ class ToolErrorCode(StrEnum):
     ROLLING_POPULATIONS_DIFFER = "rolling_populations_differ"
     ROLLING_REANCHOR_UNAVAILABLE = "rolling_reanchor_unavailable"
     SERVICE_UNAVAILABLE = "service_unavailable"
+    ALLOWANCE_EXHAUSTED = "allowance_exhausted"
     RENDERING_NOT_RECORDED = "rendering_not_recorded"
     DERIVED_DATASET_UNAVAILABLE = "derived_dataset_unavailable"
     # dfo-apis no longer serves the version a frame was read from: its file aged out, a
@@ -85,6 +86,8 @@ class ToolErrorCode(StrEnum):
 # frame_ref the per-period rank read, and `share_of` and `quotient_of` retry
 # with a frame_ref that is not a per-period rank's own output. A different
 # input fixes it, as for `derived_input_unusable`.
+# `allowance_exhausted`: the day's allowance starts again at the next UTC midnight, which no
+# caller waits for.
 # `service_unavailable` is `retry_after_delay`: the identical call succeeds
 # once the wait it names has passed.
 # Every other code names something a caller can change (a different
@@ -142,6 +145,7 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.ROLLING_POPULATIONS_DIFFER: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.ROLLING_REANCHOR_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.SERVICE_UNAVAILABLE: RetryMode.RETRY_AFTER_DELAY,
+    ToolErrorCode.ALLOWANCE_EXHAUSTED: RetryMode.DO_NOT_RETRY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.DERIVED_DATASET_UNAVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.VERSION_EXPIRED: RetryMode.CORRECT_AND_RETRY,

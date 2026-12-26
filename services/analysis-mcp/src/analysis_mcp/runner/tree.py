@@ -110,6 +110,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED
 from common.mcp.refusal import relayed_problem
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
@@ -339,12 +340,16 @@ async def _v2_definition(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None
         logger.error("%s", detail)
     elif detail is None:
         detail = code or f"dfo-apis answered {status}"
-    return ToolRefusal.upstream_error(
-        upstream_code=code,
-        detail=detail,
-        retry_after_s=wait if transient else None,
-        service_failure=transient or misconfigured,
-        action=None if problem is None else problem.action,
+    return (
+        ToolRefusal.allowance_exhausted(builds=False, wait_s=wait)
+        if code == ALLOWANCE_EXHAUSTED
+        else ToolRefusal.upstream_error(
+            upstream_code=code,
+            detail=detail,
+            retry_after_s=wait if transient else None,
+            service_failure=transient or misconfigured,
+            action=None if problem is None else problem.action,
+        )
     )
 
 

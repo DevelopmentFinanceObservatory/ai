@@ -903,6 +903,8 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     # ceiling a narrower request avoids is a method choice.
     "over_ceiling": Remedy.USER,
     "capability_unavailable": Remedy.USER,
+    # Every plan needs the same allowance, which a guest widens by signing in.
+    "allowance_exhausted": Remedy.USER,
     # A frame of an earlier kind beside a stored dataset version, or a recorded
     # retrieval its dataset no longer answers. A plan's retrievals read the data anew.
     "derived_dataset_unavailable": Remedy.REPLAN,
