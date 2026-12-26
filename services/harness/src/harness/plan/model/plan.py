@@ -2876,8 +2876,8 @@ def licensed_include(
     those the plan's licence (`Plan.named_years`, `Plan.projection_asked`) grants its
     `period` over the runs `block` states (`harness.plan.terms.licence.include_for`). `block`
     is the one `include_block` resolves, `None` where none is on record. A
-    requirement stating `period_end_open` opts into none."""
-    if requirement.period_end_open:
+    requirement whose years follow the newest data opts into none."""
+    if requirement.follows_newest:
         return ()
     period = requirement.period
     licence = Licence(named=plan.named_years, projection=plan.projection_asked)

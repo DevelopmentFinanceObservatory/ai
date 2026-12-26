@@ -982,7 +982,7 @@ async def test_a_public_frame_view_of_an_expired_version_reads_the_one_built_aga
         pytest.param(
             problem_response("allowance_exhausted", retry_after=7),
             "allowance_exhausted",
-            RetryMode.RETRY_AFTER_DELAY,
+            RetryMode.DO_NOT_RETRY,
             id="allowance",
         ),
         pytest.param(
@@ -1000,7 +1000,8 @@ async def test_a_rebuild_that_gives_no_version_draws_nothing(
 
     assert isinstance(refused, Refusal)
     assert (refused.error, refused.retry) == (code, retry)
-    assert refused.retry_after_s == (7.0 if retry is RetryMode.RETRY_AFTER_DELAY else None)
+    stated = rebuild.headers.get("Retry-After")
+    assert refused.retry_after_s == (None if stated is None else float(stated))
     assert [request.url.path for request in requests] == ["/v2/components", _VERSIONS]
 
 
@@ -1125,9 +1126,10 @@ async def test_every_problem_of_a_create_reaches_the_caller_with_its_action(code
 
     action = answered.json()["action"]
     assert isinstance(refused, Refusal)
-    # The refused credential is this server's, which no corrected call mends.
-    credential = code in ("unauthenticated", "invalid_api_key")
-    mode = RetryMode.DO_NOT_RETRY if credential else _RETRY_MODES[action]
+    # The refused credential is this server's, which no corrected call mends, and a spent
+    # allowance starts again after the turn that met it.
+    hopeless = code in ("unauthenticated", "invalid_api_key", "allowance_exhausted")
+    mode = RetryMode.DO_NOT_RETRY if hopeless else _RETRY_MODES[action]
     assert (refused.error, refused.retry) == (code, mode)
     assert (refused.detail, refused.pointer) == ("«The detail.»", "/select")
     assert refused.retry_after_s == (9.0 if action == "retry" and waits else None)

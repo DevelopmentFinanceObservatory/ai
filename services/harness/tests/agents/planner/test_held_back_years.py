@@ -673,6 +673,21 @@ def test_an_open_window_never_opts_in(decision: Callable[..., Decision]) -> None
     assert window == {"kind": "range", "start_year": 2020}
 
 
+@pytest.mark.parametrize("named_years", [(), (2025,)], ids=["not-named", "named"])
+def test_a_read_of_the_latest_year_reads_no_held_back_year(
+    decision: Callable[..., Decision], named_years: tuple[int, ...]
+) -> None:
+    """The newest year is partly reported. A read that follows it is admitted whether or not the
+    words name that year, and opts into nothing."""
+    latest = _aid(Period(start=2025, end=2025)).model_copy(update={"period_latest": True})
+
+    window, _ = _retrieved_window(
+        latest, decision(), held_back=[_CRS_PARTIAL], named_years=named_years
+    )
+
+    assert window == {"kind": "latest"}
+
+
 def test_retrieves_period_compares_include(decision: Callable[..., Decision]) -> None:
     requirement = _aid(Period(start=2025, end=2025))
 

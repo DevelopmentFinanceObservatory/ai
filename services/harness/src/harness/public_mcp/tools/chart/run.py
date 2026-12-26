@@ -172,7 +172,7 @@ from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import frame_span
+from harness.cards.charts.binding import CUT_SUFFIX, cut_title, frame_span
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -299,7 +299,7 @@ _SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
     "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
     "select": ("show", lambda sent, given: True),
     "window": ("window", lambda sent, given: True),
-    "title": ("title", lambda sent, given: sent == given),
+    "title": ("title", lambda sent, given: given.startswith(CUT_SUFFIX.sub("", sent))),
 }
 
 
@@ -851,7 +851,11 @@ async def _drawn(
         compare=bound,
         show=None if listed is None else tuple(listed),
         window=None if window is None else dict(window),
-        order=Order("descending") if recipe == "ranked_bar" and bound is not None else None,
+        order=(
+            Order("descending", chosen=False)
+            if recipe == "ranked_bar" and bound is not None
+            else None
+        ),
     )
     return await _drawn_of(request, view, recipe=recipe, title=title, run=run)
 
@@ -885,6 +889,10 @@ async def _drawn_of(
         {"type": request.type, "select": decided.select}, view.raw
     )
     unchanged = dataclasses.replace(decided, change=None, window=decided.unchanged_window)
+    if decided.cut is not None:
+        # A cut chart given no title is named by what it compares, so that its title
+        # states the cut.
+        title = cut_title(title or role_nouns(named)[1].capitalize(), decided.cut)
     return Drawn(
         intent=intent_of(request, view, decided, title=title),
         unchanged_intent=(

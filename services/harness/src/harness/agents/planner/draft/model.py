@@ -328,13 +328,15 @@ class Ask:
 @dataclass(frozen=True)
 class Reading:
     """What lowering reads of one search reading: its spec id, the words it was
-    searched by, the years it holds and whether its window runs to the newest data,
-    and, from its spec block, the parties it names and the sides it holds open."""
+    searched by, the years it holds, whether its window runs to the newest data or is the one
+    latest year, and, from its spec block, the parties it names and the sides it holds
+    open."""
 
     spec_id: str
     text: str | None = None
     window: tuple[int, int] | None = None
     open_end: bool = False
+    latest_year: bool = False
     parties: tuple[Party, ...] = ()
     across: tuple[str, ...] = ()
     providers: ProviderChoice | None = None
@@ -654,6 +656,8 @@ def _reading(
         text=reading.text,
         window=window,
         open_end=asked.get("kind") == "range" and asked.get("end_year") is None,
+        # Data that moves leaves out the held-back years a window includes.
+        latest_year=asked.get("kind") == "latest" and not asked.get("include"),
         parties=_source_parties(source, words),
         across=_open_sides(reading, words),
         providers=_provider_choice(str(reading.spec_id), block),

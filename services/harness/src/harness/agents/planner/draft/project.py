@@ -885,6 +885,8 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
             raise InexpressibleError(f"{step_id}: states {unstated}")
     if requirement.get("coverage", {}).get("on_missing", "report_gaps") != "report_gaps":
         raise InexpressibleError(f"{step_id}: coverage fails on a gap")
+    if requirement.get("period_latest"):
+        return Step(id=step_id, op=Op.READ, spec=requirement["source_spec_id"])
     period = requirement["period"]
     open_end = bool(requirement.get("period_end_open"))
     from_ = str(period["start"])

@@ -115,7 +115,8 @@ def stored_compare(stored: Mapping[str, Any], view: Mapping[str, Any]) -> str | 
 def stored_order(stored: Mapping[str, Any]) -> Order | None:
     """The order a stored intent names, None for none and for one an `Order` cannot
     state: one by anything but value, or with no direction. A surface keeps such an
-    order as stored when its edit names none."""
+    order as stored when its edit names none. A stored descending order is not taken as
+    chosen, since every bar chart and most cuts store one unasked."""
     order = stored.get("order")
     if not isinstance(order, Mapping) or order.get("by", "value") != "value":
         return None
@@ -123,7 +124,11 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     if direction not in ("ascending", "descending"):
         return None
     period = order.get("period")
-    return Order(direction, None if period is None else str(period))
+    return Order(
+        direction,
+        None if period is None else str(period),
+        chosen=direction == "ascending",
+    )
 
 
 # The change a headline built new states unless its request names one: the percent
@@ -264,7 +269,7 @@ def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order
     order = stored.get("order")
     if isinstance(order, Mapping) and order.get("period") is None:
         return None
-    return Order("descending") if type_ == "bar_chart" else CLEARED
+    return Order("descending", chosen=False) if type_ == "bar_chart" else CLEARED
 
 
 # The fields of a stored intent a revise patches by value; a select is patched when it

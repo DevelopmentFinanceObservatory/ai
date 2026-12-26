@@ -26,6 +26,10 @@ from typing import Any, cast
 import httpx2
 import pytest
 import rfc8785
+from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
+from analysis_mcp.derive.lines import base_lines
+from analysis_mcp.runner.verbs import op_spec_of
+from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import entry, recordings, validate
 from harness.agents.planner import run as minimal_agent
@@ -52,6 +56,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
+from harness.agents.planner.prompt.brief import render_brief
 from harness.agents.planner.prompt.refusals import (
     SAY_CHARS,
     admission_problems,
@@ -66,6 +71,7 @@ from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
 from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
 from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.compilation.rolling import relative_arguments
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -407,12 +413,13 @@ async def _lowered_plan(
     surface: Callable[[dict[str, Any]], entry.RecordedSurface] | None = None,
     ends: Mapping[str, int] | None = None,
     opened: Collection[str] = (),
+    latest: Collection[str] = (),
     declined: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[Proposal, Plan]:
     """The proposal a draft of `steps` for `asks` lowers to over task `task_id`'s
     recording, and its compiled plan. A read's `spec` is the start of its reading's
-    spec_id, `ends` gives a reading, by the same, another last year, and `opened` names those
-    that run to the newest data. The draft is lowered as a `plan` call lowers it. The planner's
+    spec_id, `ends` gives a reading, by the same, another last year, `opened` names those
+    that run to the newest data, and `latest` those over their latest year alone. The draft is lowered as a `plan` call lowers it. The planner's
     calls are answered by `surface` of the recording where given. Fails where admission or
     the compiler refuses."""
     entry.quiet_logs()
@@ -434,6 +441,14 @@ async def _lowered_plan(
         )
     for start in opened:
         reading = dataclasses.replace(readings.readings[pin(start)], open_end=True)
+        readings = dataclasses.replace(
+            readings, readings={**readings.readings, reading.spec_id: reading}
+        )
+    for start in latest:
+        reading = readings.readings[pin(start)]
+        assert reading.window is not None
+        newest = (reading.window[1], reading.window[1])
+        reading = dataclasses.replace(reading, window=newest, latest_year=True)
         readings = dataclasses.replace(
             readings, readings={**readings.readings, reading.spec_id: reading}
         )
@@ -1573,6 +1588,115 @@ def test_a_choice_on_a_copied_step_is_made_on_the_step_it_stands_for() -> None:
     assert program is not None
     ranks = [r for r in lower(program, readings).evidence_requirements if r["kind"] == "rank"]
     assert [(r["id"], r["limit"]) for r in ranks] == [("top", 3), ("top_latest", 3)]
+
+
+def _derive_sent(
+    workflow: Workflow, result: str, *, opened: Sequence[str] = ()
+) -> tuple[Derive, list[Mapping[str, Any]]]:
+    """The one derived definition a run of `workflow` sends for its step `result`, and the
+    definitions of the datasets it reads, each with the roles `opened`."""
+    refs = {
+        step.id: FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
+        for index, step in enumerate(workflow.steps)
+    }
+    frames: dict[tuple[str, str], SourceFrame] = {}
+    definitions: list[Mapping[str, Any]] = []
+    verbs: list[VerbStep] = []
+    for step in workflow.steps:
+        ref = refs[step.id]
+        if (source := workflow.source_of(step.id)) is not None:
+            assert source.identity is not None
+            definitions.append(source.identity)
+            frames[ref.spec_id, ref.content_version] = SourceFrame(
+                dataset_id=source.spec_id,
+                version_id=ref.content_version,
+                lines=base_lines(
+                    source.identity | {"open_roles": opened}, columns=tuple(step.expected_role_keys)
+                ),
+            )
+            continue
+        read = {slot: refs[bound.from_step].model_dump() for slot, bound in step.bindings.items()}
+        verb = op_spec_of(step.tool.name, relative_arguments(step.args) | read)
+        verbs.append(VerbStep(ref=ref, op_spec=verb))
+    derive = compile_derive(verbs, frames=frames, result=refs[result])
+    assert isinstance(derive, Derive), derive
+    return derive, definitions
+
+
+_KENYA_HEALTH = "spec_17281b51ed6e48cf7a393689c4f0b24e"
+
+
+async def test_a_ratio_in_the_latest_year_is_sent_with_no_year_by_name() -> None:
+    """Aid per person in the latest year, over two readings each of its own latest year and a
+    draft that names none. The definition sent counts one latest year for both sides, and the
+    datasets it reads have no last year."""
+    task_id, spec = _FRANCE_AID
+    ratio = {"op": "share_of", "of": "oda", "per": "people", "how": "ratio", "over": "none"}
+
+    proposal, plan = await _lowered_plan(
+        task_id,
+        [
+            {"id": "oda", "op": "read", "spec": spec},
+            {"id": "people", "op": "read", "spec": "spec_53ff69d7e"},
+            ratio | {"id": "answer", "ask": [0]},
+        ],
+        AskedOutput(text="aid per person in the latest year"),
+        surface=lambda recording: _WindowCopies(recording["tools"]),
+        ends={"spec_53ff69d7e": 2023},
+        latest=[spec, "spec_53ff69d7e"],
+    )
+
+    assert plan.workflow is not None
+    derive, definitions = _derive_sent(plan.workflow, "answer")
+    bounds = [step["where"] for step in derive.steps if step["op"] == "filter"]
+    assert [(bound["comparison"], bound["value"]) for bound in bounds] == [
+        (">=", "latest"),
+        ("<=", "latest"),
+    ] * 2
+    assert re.search(r"\b(19|20)\d\d\b", json.dumps(derive.steps)) is None
+    assert [definition["window"].get("to") for definition in definitions] == [None, None]
+    # Today both sides count from the last year of the one that ends earlier.
+    counted = [r for r in proposal.evidence_requirements if r["kind"] == "filter"]
+    assert {p["year"] for r in counted for p in r["predicates"]} == {2023}
+
+
+_TOTAL = {"op": "aggregate", "of": "aid"}
+_TOP_DONORS = {"op": "top_n", "of": "aid", "by": "donor", "n": 10}
+
+
+@pytest.mark.parametrize(
+    ("steps", "sides"),
+    [
+        ([], "by"),
+        ([_TOP_DONORS | {"id": "answer"}], "by"),
+        ([_TOTAL | {"id": "answer"}], "over"),
+    ],
+    ids=["read", "ranking", "sum"],
+)
+async def test_one_latest_read_is_searchs_own_dataset(
+    steps: list[dict[str, Any]], sides: str
+) -> None:
+    """Health aid to Kenya in the latest year. The plan reads the dataset Search
+    found, whose definition says latest, with no copy over other years, and no step names a
+    year."""
+    read = {"id": "aid", "op": "read", "spec": _KENYA_HEALTH}
+    drafted = [read, *steps]
+    drafted[-1] = drafted[-1] | {"ask": [0]}
+
+    proposal, plan = await _lowered_plan(
+        "share-kenya-health-of-oda-2024",
+        drafted,
+        AskedOutput(text="Kenya's health aid in the latest year", **{sides: ("donor",)}),
+    )
+
+    assert plan.workflow is not None
+    assert [r["kind"] for r in proposal.evidence_requirements].count("dataset") == 1
+    [source] = plan.workflow.sources
+    assert source.identity is not None
+    assert (source.spec_id, source.identity["window"]) == (_KENYA_HEALTH, {"kind": "latest"})
+    if steps:
+        derive, _ = _derive_sent(plan.workflow, "answer", opened=["provider"])
+        assert re.search(r"latest|\b(19|20)\d\d\b", json.dumps(derive.steps)) is None
 
 
 @pytest.mark.parametrize("opened", [False, True], ids=["fixed", "open"])
@@ -5064,14 +5188,19 @@ def _guatemala_latest() -> Searched:
 
 
 def _searched(searched: Searched, question: str) -> Readings:
-    """The readings a turn holds once the orchestrator stored `searched`, a `/v2` answer
+    """The readings of `_searched_state`."""
+    return Readings.from_state(_searched_state(searched, question))
+
+
+def _searched_state(searched: Searched, question: str) -> dict[str, Any]:
+    """The state a turn holds once the orchestrator stored `searched`, a `/v2` answer
     with the definitions dfo-apis stores for its datasets."""
     answer, definitions = searched
     digest = answer_digest(answer, skill_descriptions={}, definitions=definitions)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
     unasked = [[] for _ in digest["part_digests"]]
     store_search(state, digest, asked=unasked, held_open=unasked)
-    return Readings.from_state(state)
+    return state
 
 
 def _admitted(
@@ -5081,9 +5210,11 @@ def _admitted(
     by: tuple[BreakdownWord, ...] = (),
     over: tuple[BreakdownWord, ...] = (),
     asks: tuple[str, ...] = (),
+    first_years: Mapping[str, int] | None = None,
 ) -> Plan:
     """The plan `proposal` states for `asks`, or the one ask `question` makes, broken down by `by`,
-    its decisions settled off the requirements citing them, as `propose_plan` settles them."""
+    its decisions settled off the requirements citing them, as `propose_plan` settles them.
+    `first_years` gives reads the first year their dataset holds."""
     requirements = [
         TypeAdapter(EvidenceRequirement).validate_python(r) for r in proposal.evidence_requirements
     ]
@@ -5101,6 +5232,9 @@ def _admitted(
             ],
             "answered": list(proposal.answered),
             "declined": list(proposal.declined),
+            "first_years": [
+                {"requirement_id": read, "year": year} for read, year in (first_years or {}).items()
+            ],
         }
     )
 
@@ -5256,30 +5390,102 @@ def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> No
     assert "does not count the members of its open axis 'observationAbout'" in refused
 
 
-def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
+def test_the_brief_names_a_latest_reading_by_its_latest_year() -> None:
+    """The model states the years it reads in the brief as years by name."""
+    state = _searched_state(_guatemala_latest(), "What is Guatemala's latest GDP per person?")
+
+    brief = render_brief(state, skill_descriptions={}).text
+
+    assert brief.count("latest year, now 2025") == 2
+    assert "years 2025" not in brief
+
+
+@pytest.mark.parametrize(
+    ("years", "moves"),
+    [
+        ({}, True),
+        ({"from_": "latest"}, True),
+        ({"to": "latest"}, True),
+        ({"from_": "2025", "to": "2025"}, False),
+        ({"from_": "2025"}, False),
+    ],
+    ids=["no-years", "from-latest", "to-latest", "the-year-by-name", "from-the-year-by-name"],
+)
+def test_a_latest_reading_is_read_in_its_latest_year_unless_the_draft_names_one(
+    years: dict[str, str], moves: bool
+) -> None:
     """Search's Guatemala GDP and population, each the "latest year with data", state
-    no headline: the year each mint writes is their window, so GDP per person
-    lowers on it."""
+    no headline: the year each mint writes is their window, so GDP per person lowers on it. It
+    follows the newest year where the draft names no year."""
     question = "What is Guatemala's latest GDP per person?"
     readings = _searched(_guatemala_latest(), question)
     gdp, population = readings.readings
     draft = Draft(
         steps=(
-            Step(id="gdp", op="read", spec=gdp),
-            Step(id="population", op="read", spec=population),
+            Step(id="gdp", op="read", spec=gdp, **years),
+            Step(id="population", op="read", spec=population, **years),
             Step(id="per_person", op="share_of", of="gdp", per="population", how="ratio", ask=0),
         )
     )
 
     proposal = lower(draft, readings)
-    _admitted(proposal, question)
+    first_years = {"gdp": 1960, "population": 1960} if moves else None
+    _admitted(proposal, question, first_years=first_years)
 
     assert [r.window for r in readings.readings.values()] == [(2025, 2025), (2025, 2025)]
-    assert [r["kind"] for r in proposal.evidence_requirements] == [
-        "dataset",
-        "dataset",
-        "quotient_of",
-    ]
+    read = ["dataset", "filter"] if moves else ["dataset"]
+    assert [r["kind"] for r in proposal.evidence_requirements] == [*read, *read, "quotient_of"]
+    datasets = [r for r in proposal.evidence_requirements if r["kind"] == "dataset"]
+    assert [r["period"] for r in datasets] == [{"start": 2025, "end": 2025}] * 2
+    assert [bool(r.get("period_end_open")) for r in datasets] == [moves] * 2
+
+
+def test_a_share_of_one_latest_read_counts_no_years() -> None:
+    """Both sides are of one dataset, so of one year, whichever is its newest."""
+    readings = _searched(_guatemala_latest(), "What share of Guatemala's GDP is its GDP?")
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=_GUATEMALA_GDP),
+            Step(id="total", op="aggregate", of="gdp"),
+            Step(id="share", op="share_of", of="gdp", per="total", how="share", ask=0),
+        )
+    )
+
+    read, *steps = lower(draft, readings).evidence_requirements
+
+    assert (read["period_latest"], "period_end_open" in read) == (True, False)
+    assert [step["kind"] for step in steps] == ["aggregate", "share_of"]
+
+
+@pytest.mark.parametrize("named_on", ["a-paired-read", "a-step-over-it", "held-back-years"])
+def test_a_latest_reading_stays_in_the_year_the_question_fixes(named_on: str) -> None:
+    """GDP in the latest year, 2025, keeps that year by name beside population asked for in
+    2025, under a step that names 2025, and where it was asked for with held-back years, which
+    data that moves leaves out."""
+    answer, definitions = _guatemala_latest()
+    if named_on == "a-paired-read":
+        year = {"kind": "range", "from": 2025, "to": 2025}
+        definitions[_GUATEMALA_POPULATION] = identity_v2.made(window=year)
+    elif named_on == "held-back-years":
+        partial = {"kind": "latest", "include": ["partial"]}
+        definitions = dict.fromkeys(definitions, identity_v2.made(window=partial))
+    readings = _searched((answer, definitions), "What was Guatemala's GDP per person in 2025?")
+    keep = ("year>=2025",) if named_on == "a-step-over-it" else (">0",)
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=_GUATEMALA_GDP),
+            Step(id="population", op="read", spec=_GUATEMALA_POPULATION),
+            Step(id="per_person", op="share_of", of="gdp", per="population", how="ratio"),
+            Step(id="kept", op="filter", of="per_person", keep=keep, ask=0),
+        )
+    )
+
+    lowered = lower(draft, readings).evidence_requirements
+
+    datasets = [r for r in lowered if r["kind"] == "dataset"]
+    assert [r["period"] for r in datasets] == [{"start": 2025, "end": 2025}] * 2
+    assert "period_end_open" not in datasets[0] | datasets[1]
+    assert "rolling" not in json.dumps(lowered)
 
 
 @pytest.mark.parametrize(

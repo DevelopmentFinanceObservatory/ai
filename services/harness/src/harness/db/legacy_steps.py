@@ -153,7 +153,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             scope="DecisionScope",
         ),
         "DatasetRequirement": _fields(
-            "kind id decision_ids measure across period_end_open frequency source source_ref source_exclude source_code source_spec_id stat_vars scope_options",
+            "kind id decision_ids measure across period_end_open period_latest frequency source source_ref source_exclude source_code source_spec_id stat_vars scope_options",
             entities="[Entity]",
             period="Period",
             unit="Unit",
@@ -408,6 +408,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("Decision", "caveat"): None,
         ("DatasetRequirement", "across"): [],
         ("DatasetRequirement", "period_end_open"): False,
+        ("DatasetRequirement", "period_latest"): False,
         ("DatasetRequirement", "search_unit"): None,
         ("DatasetRequirement", "source_ref"): None,
         ("DatasetRequirement", "source_exclude"): False,
