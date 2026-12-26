@@ -10565,7 +10565,7 @@ def test_a_filter_keeps_members_of_an_open_side(
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
-@pytest.mark.parametrize("verb", ["keep", "leave-out", "rank", "change"])
+@pytest.mark.parametrize("verb", ["keep", "leave-out", "rank", "change", "list", "list-years"])
 @pytest.mark.parametrize(
     ("reading", "open_roles", "code"),
     [
@@ -10586,7 +10586,8 @@ def test_a_step_reads_no_side_the_sum_beneath_it_drops(
     verb: str,
 ) -> None:
     """A dataset can list a row per donor while its definition states no provider. Read
-    summed, its frame holds no donor to name, rank or compute a change of."""
+    summed, its frame holds no donor to name, rank, compute a change of or list as the
+    answer, whether the answer is the read or some of its years."""
     usa = LeftOut(name="United States", role="donor")
     keep = {"predicates": (MemberIn(members=(usa,)),)}
     rest = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": (usa,)}
@@ -10594,13 +10595,16 @@ def test_a_step_reads_no_side_the_sum_beneath_it_drops(
     ran = {"id": "last", "requirement_id": "last", "input": "fetch"}
     step = {"id": "last", "decision_ids": ["measure"], "input_id": "aid"}
     years = {"window_start": 2016, "window_end": 2020}
-    steps = {
+    later = (PeriodThreshold(op="gte", year=2020),)
+    steps: dict[str, tuple[Any, ...]] = {
+        "list": (),
+        "list-years": _filter_over("aid", id="last", predicates=later),
         "keep": (FilterRequirement(**step, **keep), FilterOperation(**ran, **keep)),
         "leave-out": (AggregateRequirement(**step, **rest), _aggregate(**ran, **rest)),
         "rank": _rank_over("aid", axis="donor", op_id="last", decision_ids=("measure",)),
         "change": (GrowthRequirement(**step, **years), GrowthOperation(**ran, **years)),
     }
-    asked, operation = steps[verb]
+    asked, operations = steps[verb][:1], steps[verb][1:]
     result = build(
         _draft(
             [decision()],
@@ -10612,13 +10616,14 @@ def test_a_step_reads_no_side_the_sum_beneath_it_drops(
                     across=("donor",),
                     stat_vars=reading,
                 ),
-                asked,
+                *asked,
             ],
+            answer_mode=AnswerMode.COMPUTED if asked else AnswerMode.SERIES,
         ),
         _translation(
             RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
-            operation,
-            terminal=["last"],
+            *operations,
+            terminal=["last"] if operations else ["fetch"],
         ),
         discovered={
             "aid": source(

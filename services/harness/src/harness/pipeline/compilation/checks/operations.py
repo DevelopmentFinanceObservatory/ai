@@ -19,6 +19,7 @@ from harness.pipeline.compilation.readings import (
     frame_unit,
 )
 from harness.pipeline.compilation.shapes import (
+    ResolvedRole,
     ResolvedShape,
     operation_inputs,
     retrieved_with_a_fixed_end,
@@ -27,7 +28,7 @@ from harness.pipeline.compilation.shapes import (
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
 from harness.plan.model.keys import keyed_axes, roles_apart
-from harness.plan.model.plan import stated_names, unknown_names
+from harness.plan.model.plan import answering_results, authored, stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import (
     FamilyOverlap,
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
 class OperationChecks(BuildBase):
     def _check_operations(self: Build) -> None:
         for operation in self.operations.values():
+            self._check_sides_read(operation)
             if isinstance(operation, RetrieveOperation):
                 continue
             if isinstance(operation, AggregateOperation):
@@ -118,22 +120,25 @@ class OperationChecks(BuildBase):
                 self._check_join_keys_unique(operation)
             else:
                 self._check_filter(operation)
-            self._check_sides_read(operation)
             self._check_rolling_reads_open_periods(operation)
 
     def _check_sides_read(self, operation: Operation) -> None:
         """Report `MEMBERS_NOT_READ` for each side of a flow `operation` reads a row per
-        member of (`roles_apart`) that the sum read for it drops (`_drops`): analysis-mcp
-        would find no such column on the frame."""
+        member of (`roles_apart`), or lists as an answer (`answering_results`), that the sum read
+        for it drops (`_drops`): the frame has no such column."""
         output = self.shapes.get(operation.id)
         inputs = [self.shapes.get(input_id) for input_id in operation_inputs(operation)]
         if output is None or None in inputs:
             return
-        roles = roles_apart(
+        roles: tuple[ResolvedRole, ...] = roles_apart(
             operation,
             output=output.columns,
             inputs=[shape.columns for shape in inputs if shape is not None],
         )
+        if operation.id in {
+            self.satisfied_by.get(one) for one in answering_results(authored(self.plan))
+        }:
+            roles += tuple(role for role in output.columns if role.open)
         for role in dict.fromkeys(roles):
             if axis_of(role.column) in ("origin", "destination") and self._drops(role):
                 self._issue(

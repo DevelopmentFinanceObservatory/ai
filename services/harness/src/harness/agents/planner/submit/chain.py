@@ -184,6 +184,8 @@ from harness.plan.model.keys import roles_apart
 from harness.plan.model.plan import (
     DecisionPick,
     Plan,
+    answering_results,
+    authored,
     check_asks_keep_their_parties,
     check_shares_state_their_whole,
     check_wholes_span_their_totals,
@@ -2331,7 +2333,9 @@ def _roles_read_apart(
     """The `/v2` roles each pin of `plan` has to hold member by member, by pin: those of the
     sides its requirement reads whole (`across`), over variables fetched summed
     (`_fetched_summed`), that a step over it names members of (`members_beneath`) or needs a
-    row per member of (`roles_apart`). A read that is not summed lists every member its
+    row per member of (`roles_apart`), or that an answer lists: a result answering an ask
+    (`answering_results`), a read itself included, states one figure per member of each side
+    it still holds open. A read that is not summed lists every member its
     dataset holds, so it asks for none. Requirements sharing a pin share its roles, so a read
     of everyone and one that leaves members out stay one dataset. A requirement in `narrowed`
     keeps its pin."""
@@ -2346,6 +2350,10 @@ def _roles_read_apart(
             inputs=[shapes[input_id].roles for input_id in inputs_of(step)],
         ):
             if role.role is not None:
+                apart.setdefault(role.requirement_id, set()).add(role.role)
+    for output in answering_results(authored(plan)):
+        for role in shapes[output].roles:
+            if role.open and role.role is not None:
                 apart.setdefault(role.requirement_id, set()).add(role.role)
     roles: dict[str, set[str]] = {}
     for requirement in plan.evidence_requirements:
@@ -2460,10 +2468,11 @@ def _window_pins(
     copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
     the pin's own versions would put each group total among the parties.
 
-    A pin fetched summed whose definition does not state a side a step names members of or
-    needs a row per member of (`_roles_read_apart`) is copied with that side in `open_roles`
-    in the same edit, even over the requirement's own period. Where dfo-apis stored no copy
-    that opens it, the plan is refused (`SideNotOpened`).
+    A pin fetched summed whose definition does not state a side that a step names members
+    of or needs a row per member of, or that an answer lists (`_roles_read_apart`), is
+    copied with that side in `open_roles` in the same edit, even over the requirement's own
+    period. Where dfo-apis stored no copy that opens it, the plan is refused
+    (`SideNotOpened`).
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the

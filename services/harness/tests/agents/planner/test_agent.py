@@ -3731,7 +3731,11 @@ def _reads_each_donor(reader: str, read: DatasetRequirement) -> EvidenceRequirem
         ("shares", {}, "asked"),
         ("changes", {}, "asked"),
         ("joins", {}, "asked"),
+        ("lists", {}, "opened"),
+        ("lists", {}, "refused"),
+        ("lists", {"open_roles": ["provider"]}, None),
         ("leaves out unsummed", {}, None),
+        ("lists unsummed", {}, None),
     ],
     ids=[
         "left-out",
@@ -3746,7 +3750,11 @@ def _reads_each_donor(reader: str, read: DatasetRequirement) -> EvidenceRequirem
         "shared",
         "changed",
         "joined",
+        "listed",
+        "listed-copy-refused",
+        "listed-open-already",
         "rows-as-listed",
+        "listed-as-rows",
     ],
 )
 def test_a_pin_opens_the_side_a_step_reads_member_by_member(
@@ -3758,10 +3766,11 @@ def test_a_pin_opens_the_side_a_step_reads_member_by_member(
     answer: str | None,
 ) -> None:
     """A dataset whose definition states no provider sums its providers away, so a read of
-    every donor that a step leaves one out of, keeps one of, or needs a row per donor of is
-    pinned to route 5's copy opening that side, and a read of the same dataset with everyone
-    in it is pinned to the same copy. With no such copy the plan is refused. A read whose
-    variables are not summed lists every donor already, so it keeps its pin."""
+    every donor that a step leaves one out of, keeps one of, needs a row per donor of, or
+    lists as the answer is pinned to route 5's copy opening that side, and a read of the
+    same dataset with everyone in it is pinned to the same copy. With no such copy the plan
+    is refused. A read whose variables are not summed lists every donor already, so it keeps
+    its pin."""
     identity: dict[str, Any] = identity_v2.made(
         roles={"recipient": ["country/KEN"]}, window=_FLOWS_V2_WINDOW, **stated
     )
@@ -3807,7 +3816,7 @@ def test_a_pin_opens_the_side_a_step_reads_member_by_member(
         elif reader == "groups":
             by_donor = (GroupBy.ENTITY, GroupBy.PERIOD)
             steps.append(derived_requirement(group_by=by_donor, by="donor"))
-        else:
+        elif not reader.startswith("lists"):
             without = (_USA,) if reader.startswith("leaves out") else ()
             steps.append(derived_requirement(without=without))
 
@@ -3815,7 +3824,9 @@ def test_a_pin_opens_the_side_a_step_reads_member_by_member(
             return call_planner_tool(
                 tools["propose_plan"],
                 question="q",
-                answer_mode=AnswerMode.COMPUTED,
+                answer_mode=(
+                    AnswerMode.SERIES if reader.startswith("lists") else AnswerMode.COMPUTED
+                ),
                 decisions=drafts(decisions),
                 evidence_requirements=list(steps),
                 tool_context=ctx,

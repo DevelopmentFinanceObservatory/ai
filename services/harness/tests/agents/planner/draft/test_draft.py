@@ -284,17 +284,27 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 
 class _WindowCopies(entry.RecordedSurface):
     """A recorded surface that also stores route 5 copies over windows the recording
-    never asked for.
+    never asked for, and copies that open a role.
 
     A read stating only its spec reads the years of its spec block, where the recorded
     payload stated its own, so admission posts a window edit the recording lacks. The
     edit is answered as dfo-apis answers it, with the recording's copy of the same base
     over another window, under an id of its own and with the window asked, and likewise
-    the route 6 definition and route 4 description of that copy.
+    the route 6 definition and route 4 description of that copy. A copy over the latest
+    year covers the year its base does, so it is described as `searches`, the recorded
+    searches, describe the base.
     """
 
-    def __init__(self, results: dict[str, dict[str, Any]]) -> None:
+    def __init__(
+        self, results: dict[str, dict[str, Any]], searches: Sequence[Mapping[str, Any]] = ()
+    ) -> None:
         super().__init__(results)
+        self._found: dict[str, Any] = {
+            part["dataset"]["id"]: part
+            for search in searches
+            for part in (search.get("answer") or {}).get("parts") or ()
+            if part.get("dataset")
+        }
         self._recorded = results
         self._copies: dict[str, dict[str, Any]] = {}
         # The recorded copy each stored copy was made from, by the copy's id.
@@ -324,13 +334,16 @@ class _WindowCopies(entry.RecordedSurface):
         return await super().apis_exchange(request)
 
     def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
-        """The exchanges of a copy over the window `body` sets, made from a recorded
+        """The exchanges of a copy over the window `body` sets, with the roles it opens, made from a recorded
         copy of the same base over another window. Empty where the recording holds no
         such copy or `body` is not a window edit."""
         if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
             return {}
-        base, window = body.get("base"), (body.get("set") or {}).get("window")
-        if window is None or set(body) != {"base", "set"} or set(body["set"]) != {"window"}:
+        base, edits = body.get("base"), body.get("set") or {}
+        window = edits.get("window")
+        if window is None or set(body) != {"base", "set"}:
+            return {}
+        if not set(edits) <= {"window", "open_roles"}:
             return {}
         for key, answer in self._recorded.items():
             if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
@@ -341,7 +354,7 @@ class _WindowCopies(entry.RecordedSurface):
             recorded_id = answer["body"]["id"]
             copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
             self.made_from[copy_id] = recorded_id
-            stored = {**answer["body"]["definition"], "window": window}
+            stored = {**answer["body"]["definition"], **edits}
 
             def moved(value: Any, recorded_id: str = recorded_id, copy_id: str = copy_id) -> Any:
                 return json.loads(json.dumps(value).replace(recorded_id, copy_id))
@@ -350,6 +363,13 @@ class _WindowCopies(entry.RecordedSurface):
             described = self._recorded.get(
                 entry.apis_key("POST", "/v2/search/resolve", {"base": recorded_id})
             )
+            if (
+                described is not None
+                and window == {"kind": "latest"}
+                and (found := self._found.get(base)) is not None
+            ):
+                part = json.loads(json.dumps(found).replace(base, recorded_id))
+                described = {**described, "body": {**described["body"], "parts": [part]}}
             copies = {
                 entry.apis_key(method, path, body): {**moved(answer), "body": definition},
                 entry.apis_key("GET", f"/v2/datasets/{copy_id}", None): {
@@ -1794,9 +1814,10 @@ _TOP_DONORS = {"op": "top_n", "of": "aid", "by": "donor", "n": 10}
 async def test_one_latest_read_is_searchs_own_dataset(
     steps: list[dict[str, Any]], sides: str
 ) -> None:
-    """Health aid to Kenya in the latest year. The plan reads the dataset Search
-    found, whose definition says latest, with no copy over other years, and no step names a
-    year."""
+    """Health aid to Kenya in the latest year. The total reads the dataset Search found, whose
+    definition says latest, with no copy over other years. That definition opens no provider,
+    so a sum of its variables holds no donor: a list by donor, ranked or not, reads its copy
+    with the providers open, over the same latest year. No step names a year."""
     read = {"id": "aid", "op": "read", "spec": _KENYA_HEALTH}
     drafted = [read, *steps]
     drafted[-1] = drafted[-1] | {"ask": [0]}
@@ -1805,13 +1826,19 @@ async def test_one_latest_read_is_searchs_own_dataset(
         "share-kenya-health-of-oda-2024",
         drafted,
         AskedOutput(text="Kenya's health aid in the latest year", **{sides: ("donor",)}),
+        surface=lambda recording: _WindowCopies(recording["tools"], recording["searches"]),
     )
 
     assert plan.workflow is not None
     assert [r["kind"] for r in proposal.evidence_requirements].count("dataset") == 1
     [source] = plan.workflow.sources
     assert source.identity is not None
-    assert (source.spec_id, source.identity["window"]) == (_KENYA_HEALTH, {"kind": "latest"})
+    assert source.identity["window"] == {"kind": "latest"}
+    if sides == "over":
+        assert source.spec_id == _KENYA_HEALTH
+    else:
+        assert source.spec_id != _KENYA_HEALTH
+        assert source.identity["open_roles"] == ["provider"]
     if steps:
         derive, _ = _derive_sent(plan.workflow, "answer", opened=["provider"])
         assert re.search(r"latest|\b(19|20)\d\d\b", json.dumps(derive.steps)) is None
