@@ -505,7 +505,7 @@ async def test_a_trend_over_its_cap_draws_the_largest_at_the_period_most_hold(
     ("title", "written"),
     [
         ("Change in aid", "Change in aid ({cut})"),
-        ("Change in aid" * 9, "Change in aid" * 5 + "Chang ({cut})"),
+        ("Change in aid" * 9, "Change in aid" * 4 + "Change in ({cut})"),
         (None, "Providers ({cut})"),
     ],
     ids=["titled", "long", "untitled"],

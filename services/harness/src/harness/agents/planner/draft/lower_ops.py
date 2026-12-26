@@ -1101,7 +1101,8 @@ def _open_side_kept(state: Lowering, step: Step, names: Sequence[str]) -> str | 
     """The side filter `step` keeps members of that no read names, one its input holds member
     by member: the one its `by` names, else the lone such side. `None` where every name is a
     party a read names, where a name is a sector, whose rows hold the code's label and not
-    its node, and where several sides are held so, which `_members_unnamed` reports."""
+    its node, where it may be one (`_may_be_sectors`), and where several sides are held so,
+    which `_members_unnamed` reports."""
     assert step.of is not None
     held = sides_held(state, input_id(state, step.of))
     sides = [side for side, how in held.items() if how in (Held.OPEN, Held.KEPT)]
@@ -1114,7 +1115,19 @@ def _open_side_kept(state: Lowering, step: Step, names: Sequence[str]) -> str | 
     sectors = {label.casefold() for read in reads for label in _sectors_listed(state, read)}
     if len(sides) != 1 or any(name.casefold() in sectors for name in names):
         return None
+    if _may_be_sectors(state, step):
+        return None
     return sides[0] if _members_kept(state, step, names, sides[0]) else None
+
+
+def _may_be_sectors(state: Lowering, step: Step) -> bool:
+    """Whether the names filter `step` keeps can be sectors as well as parties: its rows add up
+    sectors, and a reading under it lists none, so nothing tells "Health" from a donor."""
+    assert step.of is not None
+    return SECTOR in _sides_by_member(state, step.of) and any(
+        _breaks_down_by_sector(state, read) and not _sectors_listed(state, read)
+        for read in state.reads_of(step.of)
+    )
 
 
 def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
@@ -1180,13 +1193,15 @@ def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
 
 def _keep_them_where(state: Lowering, step: Step) -> str:
     """How filter `step` can keep parties no read under it names, on the readings the program
-    has: say which of several open sides they are on, keep them before that side is summed,
-    or name them in a read of the same measure."""
+    has: say which open side they are on, where there are several or a name may be a sector,
+    keep them before that side is summed, or name them in a read of the same measure."""
     assert step.of is not None
     held = sides_held(state, input_id(state, step.of))
     sides = [side for side, how in held.items() if how in (Held.OPEN, Held.KEPT)]
     if step.by is None and len(sides) > 1:
         return f"say which side they are on: set by to {' or '.join(sides)}"
+    if step.by is None and sides:
+        return f"if each is a {sides[0]}, set by to {sides[0]}"
     for read in state.reads_of(step.of):
         if opened := [side for side in state.across.get(read.id, ()) if side != SECTOR]:
             return (

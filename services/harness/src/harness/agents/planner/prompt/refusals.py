@@ -121,8 +121,8 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "share_of_total over the side, or filter the result to one member first"
     ),
     CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE: (
-        "take share_of_total of the part, or of its total over the years, over the side the "
-        "whole leaves open: its whole is counted from the part's own data"
+        "take share_of_total of the part, or its total over the years, over the side the "
+        "whole leaves open; where it leaves members out, share_of with how=ratio"
     ),
     CompileIssueCode.SHARE_KEY_UNKNOWN: "share_of_total over a side both results hold",
     CompileIssueCode.RANK_AXIS_REQUIRED: "set top_n's by to the side it ranks",

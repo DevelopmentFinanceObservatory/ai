@@ -10781,9 +10781,8 @@ def test_a_share_of_a_total_without_a_sector_holds_none_of_it(
     }
     kenya = Entity(name="Kenya", role="recipient")
     health = LeftOut(name="health", role="sector")
-    binding = {"state": "set", "refs": [code(number) for number in codes]}
-    slots = [{"property": "crsPurpose", "binding": binding}]
-    parties = {"entities": {"destination": [_KENYA.ref]}}
+    roles = {"recipient": [_KENYA.ref]}
+    slots = {"crsPurpose": code(codes[0])} if codes else {}
     some = requirement(id="some", measure="aid", entities=[kenya])
     by_sector = requirement(
         id="all",
@@ -10825,14 +10824,16 @@ def test_a_share_of_a_total_without_a_sector_holds_none_of_it(
                 spec_id=SPEC_KENYA,
                 sentence="aid",
                 entities=(_KENYA,),
-                identity=parties | {"slots": slots if codes else []},
+                identity=identity_v2.made(
+                    roles=roles, shape={"measure": "amount"} | ({"slots": slots} if slots else {})
+                ),
                 code_paths={code(number): paths[code(number)] for number in codes},
             ),
             "all": source(
                 spec_id=SPEC_OTHER,
                 sentence="aid",
                 entities=(_KENYA,),
-                identity=parties | {"slots": []},
+                identity=identity_v2.made(roles=roles),
                 code_paths={code("120"): paths[code("120")]},
                 left_out_nodes=(LeftOutNode(name="health", role="sector", ref=code("120")),),
             ),

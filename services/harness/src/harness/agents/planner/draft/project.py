@@ -1028,14 +1028,19 @@ def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None
 
 
 def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:
-    """A side word for an aggregate keeping its named entities: the role of the first
-    named entity of a read under `step_id`, else `country`."""
+    """A side word for an aggregate keeping its named entities: the side a read under
+    `step_id` names several of, or a group's members on, whose total keeps the lone party of
+    any other side on its rows (`stated_side`), else the role of its first named entity that
+    has one, else `country`."""
     requirement = by_id.get(step_id, {})
     if requirement.get("kind") == "dataset":
-        for entity in requirement.get("entities") or ():
-            if entity.get("role"):
-                return entity["role"]
-        return "country"
+        entities = requirement.get("entities") or ()
+        roles = [entity.get("role") for entity in entities if entity.get("role")]
+        for entity in entities:
+            role = entity.get("role")
+            if role and (entity.get("members") or roles.count(role) > 1):
+                return role
+        return roles[0] if roles else "country"
     for ref in requirement_inputs(requirement):
         return _role_word(by_id, ref)
     return "country"

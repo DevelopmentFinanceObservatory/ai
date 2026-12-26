@@ -439,7 +439,14 @@ async def test_a_sum_of_a_group_without_a_member_says_who_it_leaves_out(
                 *(ResolvedEntity(role="origin", ref=ref, label=name) for ref, name in _G7_MEMBERS),
                 ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),
             ),
-            "groups": (ResolvedGroup(role="origin", label="G7", sum_differs=True),),
+            "groups": (
+                ResolvedGroup(
+                    role="origin",
+                    label="G7",
+                    members=tuple(ref for ref, _ in _G7_MEMBERS),
+                    sum_differs=True,
+                ),
+            ),
         }
     )
     oda = _dataset(

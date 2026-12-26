@@ -1430,6 +1430,7 @@ def _named_columns(op_spec: Any) -> tuple[set[str], set[str]]:
         left.update(stated.get(name) or ())
     for predicate in stated.get("predicates") or ():
         left.add(predicate["column"].removesuffix("_type"))
+    left.update(one["column"] for one in stated.get("leave_out") or ())
     left |= {*(stated.get("left_entity") or {}), *(stated.get("numerator_entity") or {})}
     right = {*(stated.get("right_entity") or {}), *(stated.get("denominator_entity") or {})}
     right |= {*(stated.get("denominator_by") or {}).values()}
@@ -1497,8 +1498,8 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
     outcomes = Counter(map(_recorded, _CALLS))
 
     assert outcomes == {
-        "compiled": 153,
-        "no op-spec": 42,
+        "compiled": 154,
+        "no op-spec": 43,
         # The form here that `/v2` has no step for: a rank by the class of a provider.
         Reason.PARTY_ATTRIBUTE: 1,
         # Joins that name no key, over frames whose columns the recording does not hold.
