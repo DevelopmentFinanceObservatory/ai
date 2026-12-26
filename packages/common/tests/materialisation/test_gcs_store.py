@@ -25,7 +25,7 @@ import pytest
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import (
+from common.materialisation.records.legacy.anchor_record import (
     AnchorRecord,
     AnchorRecordIntegrityError,
     encode_anchor_record,

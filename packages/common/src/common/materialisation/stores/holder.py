@@ -23,6 +23,7 @@ from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NamedRecord,
     NameUnread,
+    VersionUnverified,
     named_record,
     served_version,
 )
@@ -87,7 +88,7 @@ class RecordUndecodable:
 
 
 async def frame_mint_record(
-    spec_id: str, content_version: str, *, logger: logging.Logger
+    spec_id: str, content_version: str, *, logger: logging.Logger, v2_enabled: bool = False
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
     """The mint record of the frame `{spec_id, content_version}`, or what says it has
     none.
@@ -96,8 +97,9 @@ async def frame_mint_record(
     `/v2` frame, and every record is written through `rendering.write_mint_record`,
     which asks `version_of` of the record's dataset pair and writes none for a `/v2`
     version or a pair it cannot read, so a stored record decides first, whether or not the store holds the frame, with no dfo-apis call.
-    Without one, `version_of` tells a `/v2` version's pair, which no version 1 route
-    reads, before dfo-apis' renderings route is asked:
+    Without one, the version lookup identifies any `/v2` version the pair names.
+    Under v2, only an exact stored v1 rendering trace permits the legacy renderings
+    lookup. With the rollout off, a miss can also reach the renderings route:
 
     - the `MintRecord` the store keeps, or the one dfo-apis names
       (`record_lookup.named_record`);
@@ -119,12 +121,20 @@ async def frame_mint_record(
     if stored is not None:
         return stored
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    version = await version_of(ref, logger=logger)
+    version = await _frame_version(ref, logger=logger, v2_enabled=v2_enabled)
+    if isinstance(version, VersionUnverified):
+        return RecordUndecodable(reason="version_unverified")
     if isinstance(version, StoreUnread | NameUnread):
         return version
-    if version is not None:
+    if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
-    return await named_record(ref, logger=logger)
+    legacy_trace = isinstance(version, FrameNotNamed) and version.legacy
+    if not v2_enabled or legacy_trace:
+        named = await named_record(ref, logger=logger)
+        if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
+            named = version
+        return named
+    return FrameNotNamed()
 
 
 async def version_of(
@@ -139,12 +149,30 @@ async def version_of(
     no frame of has none, so those ask dfo-apis' version route
     (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
     may mend, logged on `logger`."""
+    version = await _frame_version(ref, logger=logger, v2_enabled=False)
+    return None if isinstance(version, FrameNotNamed | VersionUnverified) else version
+
+
+async def _frame_version(
+    ref: FrameRef, *, logger: logging.Logger, v2_enabled: bool
+) -> FrameRef | FrameNotNamed | StoreUnread | NameUnread | VersionUnverified | None:
     trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
     if isinstance(trace, StoreUnread):
         return trace
     if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
-        return _dataset_pair(trace, spec_id=ref.spec_id) if trace.v2_version else None
-    return await served_version(ref, logger=logger)
+        if v2_enabled and (trace.spec_id, trace.content_version) != (
+            ref.spec_id,
+            ref.content_version,
+        ):
+            logger.error(
+                "Stored trace names a different frame from %s/%s", ref.spec_id, ref.content_version
+            )
+            return VersionUnverified()
+        if trace.v2_version:
+            pair = _dataset_pair(trace, spec_id=ref.spec_id)
+            return VersionUnverified() if pair is None and v2_enabled else pair
+        return FrameNotNamed(legacy=True)
+    return await served_version(ref, logger=logger, v2_enabled=v2_enabled)
 
 
 async def stored_mint_record(

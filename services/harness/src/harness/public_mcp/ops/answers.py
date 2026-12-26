@@ -17,7 +17,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import RefusalEnvelope, RetryMode, refusal_meta
 from common.mcp.refusal_result import refusal_result

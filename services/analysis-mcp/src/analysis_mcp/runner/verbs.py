@@ -7,10 +7,10 @@ them (`op_spec_of`, which the harness reads too), and runs it on
 the runner (`analysis_mcp.runner.pipeline.run_on_runner`). An argument
 that forms no op-spec refuses `op_spec_invalid` before any call. A frame
 argument naming a `spec_` id alone is read at the Spec's newest version
-(`analysis_mcp.runner.tree.newest_ref`), and one naming any other id alone refuses
+(`analysis_mcp.runner.legacy.tree.newest_ref`), and one naming any other id alone refuses
 `frame_ref_incomplete`. `rank`, `aggregate` and `share_of` also take
 `place_level`, which no signature module has: it filters each input to one level
-of place on the runner (`analysis_mcp.runner.tree.verb_tree`). `compare`
+of place on the runner (`analysis_mcp.runner.legacy.tree.verb_tree`). `compare`
 takes `sum_of`'s form under `operation="sum"`, and `share_of` takes
 `quotient_of`'s under `operation="quotient"`. The form picks the op-spec, so each
 keeps its own runner call, result and refusals, and on the public server, which
@@ -24,14 +24,14 @@ fills it from the latest year of the call's tree. A `growth`, `rank` or
 `op_spec.with_anchor_key`. The key reaches no request. The call sends the roots
 of the anchor record it names as `anchor_roots`, and the runner checks each
 rolling literal against the latest period it finds over them
-(`analysis_mcp.runner.tree.verb_tree`). The call refuses when its `rolling.population` is not
+(`analysis_mcp.runner.legacy.tree.verb_tree`). The call refuses when its `rolling.population` is not
 the record's, or when the runner read a root the record was not resolved over
-(`analysis_mcp.runner.client.run_tree`).
+(`analysis_mcp.runner.legacy.client.run_tree`).
 
 `resolve_anchor` asks the runner's anchor route for the latest period of the
 root frames over the populations, then stores the anchor record and returns its
 `anchor_key`. Its argument checks that read no frame run here first
-(`analysis_mcp.tools.resolve_anchor.too_many`, `analysis_mcp.tools.resolve_anchor.unmatched`).
+(`analysis_mcp.runner.legacy.resolve_anchor.too_many`, `analysis_mcp.runner.legacy.resolve_anchor.unmatched`).
 
 `calculate` computes several verbs over `/v2` frames as one derived dataset
 (`analysis_mcp.runner.pipeline.run_calculation`) and answers as the last of them does.
@@ -47,9 +47,6 @@ from functools import partial
 from typing import Annotated, Any
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import AnchorRecord
-from common.materialisation.stores.holder import get_store
-from dfo_analysis_engine.spec.rolling import canonical_roots
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
@@ -79,13 +76,12 @@ from analysis_mcp.opspec.models import (
     with_anchor_key,
 )
 from analysis_mcp.opspec.types import Verb
-from analysis_mcp.runner.client import Pair, Pin, find_anchor, node_pin
+from analysis_mcp.runner.frames import newest_ref, place_level_columns
 from analysis_mcp.runner.pipeline import (
     build_op_spec_or_refusal,
     run_calculation,
     run_on_runner,
 )
-from analysis_mcp.runner.tree import newest_ref, place_level_columns, root_node
 from analysis_mcp.tools import aggregate as tools_aggregate
 from analysis_mcp.tools import calculate as tools_calculate
 from analysis_mcp.tools import compare as tools_compare
@@ -94,7 +90,6 @@ from analysis_mcp.tools import growth as tools_growth
 from analysis_mcp.tools import join as tools_join
 from analysis_mcp.tools import quotient_of as tools_quotient_of
 from analysis_mcp.tools import rank as tools_rank
-from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
 from analysis_mcp.tools import share_of as tools_share_of
 from analysis_mcp.tools import sum_of as tools_sum_of
 
@@ -146,7 +141,7 @@ def frame_ref_incomplete(arguments: Arguments) -> ToolRefusal | None:
 
 
 # The argument that lets a derived input's rolling years follow the call's tree
-# (`analysis_mcp.runner.client.run_tree`). The public server forces it on
+# (`analysis_mcp.runner.legacy.client.run_tree`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so its requests omit
 # `rolling` and its anchor records keep their own latest years.
 FOLLOWS_TREE = "rolling_follows_tree"
@@ -618,60 +613,8 @@ def _result_ref(index: int) -> FrameRef:
     return FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
 
 
-@functools.wraps(tools_resolve_anchor.resolve_anchor)
 async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
-    request = build_op_spec_or_refusal(
-        lambda: tools_resolve_anchor._AnchorRequest(populations=populations, roots=tuple(roots))
-    )
-    if isinstance(request, ToolResult):
-        return request
-    if (
-        refusal := tools_resolve_anchor.too_many(request) or tools_resolve_anchor.unmatched(request)
-    ) is not None:
-        return refusal
+    """Resolve an anchor for an older calculation."""
+    from analysis_mcp.runner.legacy.resolve_anchor import resolve_anchor_tool  # noqa: PLC0415 -- load the legacy reader only on its own path
 
-    distinct = [
-        FrameRef(**root) for root in canonical_roots(root.model_dump() for root in request.roots)
-    ]
-    nodes: list[dict[str, Any]] = []
-    refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
-    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
-    for ref in distinct:
-        root = await root_node(ref)
-        if isinstance(root, ToolRefusal):
-            return to_tool_result(root)
-        node, pair = root
-        nodes.append(node)
-        refs_by_root[pair] = (*refs_by_root.get(pair, ()), ref)
-        if (pin := node_pin(node)) is not None:
-            refs_by_pin[pin] = (*refs_by_pin.get(pin, ()), ref)
-
-    populations_json = [population.model_dump(mode="json") for population in request.populations]
-    answer = await find_anchor(
-        nodes, populations_json, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin
-    )
-    if isinstance(answer, ToolRefusal):
-        return to_tool_result(answer)
-
-    record = AnchorRecord(
-        populations=populations_json,
-        roots=request.roots,
-        rule=answer.rule,
-        period=answer.period,
-        left_out=answer.left_out,
-    )
-    store = get_store()
-    await store.put_anchor_record(record)
-    # The record the store keeps is the one the key names.
-    kept = await store.get_anchor_record(record.anchor_key) or record
-    result = tools_resolve_anchor.ResolvedAnchor(
-        anchor_key=record.anchor_key, period=kept.period, left_out=kept.left_out
-    )
-    return ToolResult(
-        content=(
-            f"The latest period is {result.period} (anchor_key {result.anchor_key}). "
-            f"{len(result.left_out)} of the series counted hold no value at it."
-        ),
-        structured_content=result.model_dump(mode="json"),
-        is_error=False,
-    )
+    return await resolve_anchor_tool(populations, roots)

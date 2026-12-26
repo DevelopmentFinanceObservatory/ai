@@ -148,7 +148,7 @@ its next mint. A stored record that does not decode, or whose `frame` is not the
 reference it was read under, raises `FrameIntegrityError`. The bucket's lifecycle
 rule deletes it on the schedule it deletes any object.
 
-An anchor record (`common.materialisation.records.anchor_record`) is one object per
+An anchor record (`common.materialisation.records.legacy.anchor_record`) is one object per
 `anchor_key`, `anchors/v5/{anchor_key}.json`, holding `encode_anchor_record`'s
 bytes. It is uploaded with `if_generation_match=0`, and a 412 means a record is
 already held, which stands. A stored record that does not decode, or whose
@@ -190,12 +190,6 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_name import frame_ref_for_options
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.anchor_record import (
-    AnchorRecord,
-    AnchorRecordIntegrityError,
-    decode_anchor_record,
-    encode_anchor_record,
-)
 from common.materialisation.records.mint_record import (
     MintRecord,
     decode_mint_record,
@@ -214,6 +208,7 @@ from common.service.lifecycle import LIFECYCLE
 from common.service.threads import ThreadCalls
 
 if TYPE_CHECKING:
+    from common.materialisation.records.legacy.anchor_record import AnchorRecord
     from common.materialisation.trace import StoredFrameTrace
 
 logger = logging.getLogger(__name__)
@@ -699,6 +694,8 @@ class GcsMaterialisationStore:
         await self._calls.run(self._put_anchor_record, record)
 
     def _put_anchor_record(self, record: AnchorRecord) -> None:
+        from common.materialisation.records.legacy.anchor_record import encode_anchor_record  # noqa: PLC0415 -- load the legacy reader only on its own path
+
         blob = self._client.bucket(self._bucket_name).blob(
             _anchor_record_object_name(record.anchor_key)
         )
@@ -714,6 +711,11 @@ class GcsMaterialisationStore:
         return await self._calls.run(self._anchor_record_of, anchor_key)
 
     def _anchor_record_of(self, anchor_key: str) -> AnchorRecord | None:
+        from common.materialisation.records.legacy.anchor_record import (  # noqa: PLC0415 -- load the legacy reader only on its own path
+            AnchorRecordIntegrityError,
+            decode_anchor_record,
+        )
+
         blob = self._client.bucket(self._bucket_name).blob(_anchor_record_object_name(anchor_key))
         try:
             data = blob.download_as_bytes()

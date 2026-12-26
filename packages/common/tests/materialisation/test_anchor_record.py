@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from common.materialisation.records.anchor_record import (
+from common.materialisation.records.legacy.anchor_record import (
     AnchorRecord,
     decode_anchor_record,
     encode_anchor_record,

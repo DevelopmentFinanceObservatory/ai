@@ -3,7 +3,7 @@
 Every analysis verb computes on the runner, which stores the frame it returns
 with its recipe, so the materialisation store holds no `ops_` frame. Each
 harness reader of a verb's result reads it from dfo-apis
-(`analysis_mcp.runner.client`):
+(`analysis_mcp.runner.legacy.client`):
 
 - `derived_recipe` is the frame's recipe as the runner stored it, from the
   frame's manifest. `harness.cards.rolling.cards` reads from it whether the frame rolls, and
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyarrow.parquet as pq
-from analysis_mcp.runner.derived import read_derived_file, read_derived_manifest
+from analysis_mcp.runner.legacy.derived import read_derived_file, read_derived_manifest
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame

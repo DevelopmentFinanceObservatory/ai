@@ -103,7 +103,7 @@ from harness.cards.charts.facts import (
     previous_period,
 )
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, PlacementQuery
-from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.legacy.derived import DerivedFile
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal

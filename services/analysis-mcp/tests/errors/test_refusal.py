@@ -12,7 +12,7 @@ import pytest
 from analysis_mcp import server
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
-from analysis_mcp.runner.client import RUNNER_CODES
+from analysis_mcp.runner.legacy.client import RUNNER_CODES
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message
 from testkit.v2_contract import contract, problem_codes

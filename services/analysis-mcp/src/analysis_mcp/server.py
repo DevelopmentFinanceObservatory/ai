@@ -11,8 +11,8 @@ the explicit name because the Python function backing it cannot be called
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
-(`analysis_mcp.runner.client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.legacy.tree`), and each runner refusal
+(`analysis_mcp.runner.legacy.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -30,6 +30,7 @@ import functools
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
+from importlib.util import find_spec
 from typing import Any
 
 import mcp.types as mt
@@ -69,14 +70,12 @@ from analysis_mcp.runner.verbs import (
     join,
     quotient_of,
     rank,
-    resolve_anchor,
     share_of,
     sum_of,
 )
 from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 from analysis_mcp.tools.calculate import CALCULATE_VERSION
-from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -222,20 +221,30 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` returns no frame, so it declares its own result schema and version in place
-# of the verbs'. `calculate` answers as the last verb it runs does.
-mcp.add_tool(
-    declared_tool(
-        Tool.from_function(
-            _with_internal_error_backstop(resolve_anchor, "resolve_anchor"),
-            name="resolve_anchor",
-            version=RESOLVE_ANCHOR_VERSION,
-            title="Find the latest period",
-            annotations=READ_ONLY_CATALOGUE,
-            output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+# The anchor tool is shipped with the legacy runner and retains its schema there.
+if find_spec("analysis_mcp.runner.legacy") is not None:
+    from analysis_mcp.runner.legacy.resolve_anchor import (
+        RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+        RESOLVE_ANCHOR_VERSION,
+        resolve_anchor_tool,
+    )
+
+    mcp.add_tool(
+        declared_tool(
+            Tool.from_function(
+                _with_internal_error_backstop(resolve_anchor_tool, "resolve_anchor"),
+                name="resolve_anchor",
+                version=RESOLVE_ANCHOR_VERSION,
+                title="Find the latest period",
+                annotations=READ_ONLY_CATALOGUE,
+                output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+            )
         )
     )
-)
+elif not settings().v2_graph_enabled:
+    raise RuntimeError("The legacy analysis runner is required with V2_GRAPH_ENABLED off.")
+
+# `calculate` answers as the last verb it runs does.
 
 mcp.add_tool(
     declared_tool(

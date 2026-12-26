@@ -14,12 +14,10 @@ from common.apis.auth import (
     service_token_headers,
 )
 from common.apis.client import live_refresh_headers
-from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.apis.derived_replay import problem_json as _json
 from common.apis.errors import LiveApisNotConfigured
-from common.apis.parsers import transient_status
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S, transient_status
+from common.apis.parsers import problem_json as _json
 from common.apis.v2_problem import read_v2_problem
-from common.materialisation.frame_ref import FrameRef
 from common.reading.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.caller import vouched_caller_headers
 from common.service.holder import Holder
@@ -29,10 +27,6 @@ from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
-DERIVED_PATH = "/api/datasets/derived/{spec_id}/{content_version}"
-DERIVED_FILE_PATH = f"{DERIVED_PATH}/file"
-# The derived file query that answers the frame's rows as one Parquet file.
-DERIVED_FILE_QUERY: Mapping[str, str] = {"format": "parquet", "bundle": "false"}
 # The typed node batch, a first-party read under the live-refresh principal.
 TYPED_NODES_PATH = "/internal/graph/nodes"
 
@@ -219,44 +213,3 @@ async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
         for item in entries
         if isinstance(detail := item.get("detail"), Mapping) and detail.get("ref") == item.get("id")
     ]
-
-
-def _derived_path(path: str, ref: FrameRef) -> str:
-    return path.format(spec_id=ref.spec_id, content_version=ref.content_version)
-
-
-async def read_derived_manifest(ref: FrameRef) -> Mapping[str, Any]:
-    """The manifest dfo-apis serves for the derived frame `ref`
-    (`GET /api/datasets/derived/{spec_id}/{content_version}`): its `recipe`, with
-    `replay_key` and `tree`, its `anchor`, its `roots` and the rest.
-
-    Raises:
-        DerivedUnread: dfo-apis holds no such frame (`snapshot_not_found`), its
-            stored frame has expired (`artifact_expired`), or the read failed.
-    """
-    answer = await runner_holder.get().get(_derived_path(DERIVED_PATH, ref))
-    if isinstance(answer, ToolRefusal) or not answer.is_success:
-        raise _derived_unread(answer)
-    body = _json(answer)
-    if body is None:
-        raise DerivedUnread(
-            code=ToolErrorCode.UPSTREAM_ERROR.value,
-            retryable=False,
-            detail="the derived manifest is no JSON object",
-        )
-    return body
-
-
-async def read_derived_file(ref: FrameRef) -> bytes:
-    """The rows of the derived frame `ref` as one Parquet file
-    (`GET /api/datasets/derived/{spec_id}/{content_version}/file`).
-
-    Raises:
-        DerivedUnread: As `read_derived_manifest`.
-    """
-    answer = await runner_holder.get().get(
-        _derived_path(DERIVED_FILE_PATH, ref), params=DERIVED_FILE_QUERY
-    )
-    if isinstance(answer, ToolRefusal) or not answer.is_success:
-        raise _derived_unread(answer)
-    return answer.content

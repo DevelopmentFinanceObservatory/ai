@@ -23,8 +23,8 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 
-from harness.cards.frames.derived import derived_warnings
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
+from harness.cards.frames.readers import derived_warnings
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_SERVICE,
@@ -525,7 +525,7 @@ async def calculated_frame(frame_ref: Mapping[str, Any]) -> CalculatedFrame:
     and its warnings are those the version states with a `detail`, both from the trace the
     store keeps with its frame (`common.materialisation.stores.holder.stored_derivation`),
     or those of a derived (`ops_`) frame's manifest
-    (`harness.cards.frames.derived.derived_warnings`). Empty for a retrieval's frame or a
+    (`harness.cards.frames.legacy.derived.derived_warnings`). Empty for a retrieval's frame or a
     pair that is not complete.
 
     A failed read logs the frame at WARNING and leaves the card to render

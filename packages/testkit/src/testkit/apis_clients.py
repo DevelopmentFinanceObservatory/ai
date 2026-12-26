@@ -23,6 +23,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from typing import Any, override
 
 import httpx2
@@ -33,6 +34,29 @@ from testkit.stub_transport import checked_reply, origin
 
 _VERBS = {name: name.upper() for name in ("get", "post", "put", "patch", "delete", "head")}
 _SENDS = frozenset({"request", "send", *_VERBS})
+_v2_requests: ContextVar[list[str] | None] = ContextVar("v2_requests", default=None)
+
+
+@contextmanager
+def only_v2_apis_requests() -> Generator[list[str]]:
+    """Record dfo-apis requests and refuse any public v1 path in this test."""
+    paths: list[str] = []
+    token = _v2_requests.set(paths)
+    try:
+        yield paths
+    finally:
+        _v2_requests.reset(token)
+
+
+def _hold_request(client: httpx2.AsyncClient, request: httpx2.Request, *, record: bool) -> None:
+    paths = _v2_requests.get()
+    if paths is None or origin(request.url) != origin(client.base_url):
+        return
+    path = request.url.path
+    if path == "/api" or path.startswith("/api/"):
+        refuse(f"v2 flow sent {request.method} to public v1 route {path}")
+    if record:
+        paths.append(path)
 
 
 def _stated(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[str, Any]:
@@ -70,8 +94,11 @@ class _Checked:
     @staticmethod
     def _sending(client: httpx2.AsyncClient, name: str, send: Callable[..., Any]) -> Any:
         async def sent(*args: Any, **kwargs: Any) -> httpx2.Response:
+            stated = _stated(name, args, kwargs)
+            if _v2_requests.get() is not None:
+                _hold_request(client, client.build_request(*stated), record=True)
             response = await send(*args, **kwargs)
-            await _check(client, response, _stated(name, args, kwargs))
+            await _check(client, response, stated)
             return response
 
         return sent
@@ -83,8 +110,11 @@ class _Checked:
     ) -> Any:
         @asynccontextmanager
         async def streamed(*args: Any, **kwargs: Any) -> AsyncGenerator[httpx2.Response]:
+            stated = _stated("request", args, kwargs)
+            if _v2_requests.get() is not None:
+                _hold_request(client, client.build_request(*stated), record=True)
             async with stream(*args, **kwargs) as response:
-                await _check(client, response, _stated("request", args, kwargs))
+                await _check(client, response, stated)
                 yield response
 
         return streamed
@@ -100,6 +130,7 @@ async def _check(client: httpx2.AsyncClient, response: object, stated: tuple[str
             request = reply.request
         except RuntimeError:
             request = client.build_request(*stated)
+        _hold_request(client, request, record=False)
         if origin(request.url) == origin(client.base_url):
             await checked_reply(request, reply)
 

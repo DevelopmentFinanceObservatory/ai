@@ -30,12 +30,10 @@ import httpx2
 from pydantic import ValidationError
 
 from common.apis.errors import RESPONSE_INVALID
+from common.apis.parsers import problem_json, retry_after_s
 from common.materialisation.frame_ref import FrameRef
 
 ANALYSIS_PATH = "/api/datasets/analysis"
-
-# The wait a retryable answer names when dfo-apis sent none.
-DEFAULT_RETRY_AFTER_S = 5.0
 
 _BUSY_CODE = "service_unavailable"
 
@@ -69,24 +67,6 @@ class ReplayFailed:
     response: httpx2.Response
     code: str | None
     detail: str
-
-
-def problem_json(response: httpx2.Response) -> Mapping[str, Any] | None:
-    """`response`'s JSON object body, `None` when it has none."""
-    try:
-        body = response.json()
-    except ValueError:
-        return None
-    return body if isinstance(body, Mapping) else None
-
-
-def retry_after_s(response: httpx2.Response) -> float:
-    """The wait `response`'s `Retry-After` header names, `DEFAULT_RETRY_AFTER_S`
-    without a readable one."""
-    try:
-        return max(float(response.headers.get("retry-after", "")), 0.0)
-    except ValueError:
-        return DEFAULT_RETRY_AFTER_S
 
 
 def pending(response: httpx2.Response) -> ReplayPending:

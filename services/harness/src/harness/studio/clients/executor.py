@@ -97,7 +97,6 @@ from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
 from harness.cards.charts.rows import VERSION_TYPES_TOOL
-from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -108,6 +107,7 @@ from harness.cards.frames.provenance import (
     merged_manifest,
     retrieval_stat_var_count,
 )
+from harness.cards.frames.readers import derived_recipe
 from harness.cards.rolling.cards import (
     AdmittedWrite,
     CardWithheld,
@@ -191,7 +191,7 @@ _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "ar
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
     """`frame` as dfo-apis' analysis runner published it, with the recipe it
-    stored beside it (`harness.cards.frames.derived.derived_recipe`), or why it holds
+    stored beside it (`harness.cards.frames.legacy.derived.derived_recipe`), or why it holds
     none: no such frame (`replay_unavailable`), a frame stored without a recipe
     (`recipe_unbuildable`), and any other failed read under its own code,
     retryable when dfo-apis says so."""

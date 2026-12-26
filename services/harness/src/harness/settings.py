@@ -281,7 +281,6 @@ class Settings(BaseServiceSettings):
     early_load: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
-    v2_components_enabled: bool = False
     # The publish principal the stated-scope reader sends (`DATASETS_FIRST_PARTY_PRINCIPAL`).
     datasets_first_party_principal: str | None = None
     # The combined server's limits for outside callers; see the class docstring.

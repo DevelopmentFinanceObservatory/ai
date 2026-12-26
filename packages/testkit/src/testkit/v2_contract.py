@@ -143,7 +143,7 @@ def check_reply(method: str, path: str, reply: httpx2.Response) -> None:
     header (`_READ_HEADERS`) the status requires (`Location` where the status is followed),
     the ones it declares and, on a problem, a `code` the route lists or every route raises with `status`
     equal to the HTTP status. A status that declares a body is served with one. A HEAD is
-    held to its GET's status and headers, with no body.
+    held to the status and headers of GET, with no body.
 
     Raises:
         AssertionError: `reply` breaks the operation, naming each place. It is recorded

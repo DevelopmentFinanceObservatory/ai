@@ -1,0 +1,6 @@
+packages/common/src/common/apis/legacy
+packages/common/src/common/materialisation/records/legacy
+services/analysis-mcp/src/analysis_mcp/runner/legacy
+services/harness/src/harness/cards/frames/legacy
+services/harness/src/harness/public_mcp/tools/steps/legacy
+services/presentation-mcp/src/presentation_mcp/assembler/legacy

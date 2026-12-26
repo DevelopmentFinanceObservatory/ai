@@ -22,7 +22,7 @@ from common.service.call_limit import CallDeadline, current_call_deadline, use_c
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
 from harness.cards.charts import binding as chart_binding
-from harness.cards.frames import derived as derived_frames
+from harness.cards.frames.legacy import derived as derived_frames
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,

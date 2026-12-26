@@ -1,4 +1,4 @@
-"""`common.apis.derived_replay`: the replay request and what each runner answer maps to."""
+"""`common.apis.legacy.derived_replay`: the replay request and what each runner answer maps to."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis.derived_replay import (
+from common.apis.errors import RESPONSE_INVALID
+from common.apis.legacy.derived_replay import (
     ANALYSIS_PATH,
-    DEFAULT_RETRY_AFTER_S,
     ReplayBusy,
     ReplayFailed,
     ReplayPending,
     replay_derived,
 )
-from common.apis.errors import RESPONSE_INVALID
+from common.apis.parsers import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_ref import FrameRef
 
 _LOST = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32)

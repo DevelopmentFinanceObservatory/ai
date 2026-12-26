@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.rank import render_rank_digest
-from analysis_mcp.runner.client import _unread_summary
+from analysis_mcp.runner.legacy.client import _unread_summary
 from analysis_mcp.summary.checks import VerbSummary, result_facts
 from analysis_mcp.summary.models import AggregateFacts, Bounded, EntityRank, RankFacts, ShareOfFacts
 from dfo_client_contract.analysis_summary import (
