@@ -1064,7 +1064,11 @@ def _serve_derived(
     async def derived(_: FrameRef) -> DerivedFile:
         return served
 
+    async def held_ranking(_: FrameRef) -> PlanRanking | None:
+        return ranking
+
     monkeypatch.setattr(frame_rows, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "derived_ranking", held_ranking)
 
 
 def _view(
@@ -2503,7 +2507,9 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
     ranks, lowest first for one that ranks the lowest first, and draws the largest first
     with no ranking. Studio's change of its type keeps those donors in that order,
     whichever order DFO stored on the card. An order the user picks wins, a later change
-    of type keeps it, and a card naming no donors is cut to the ones it puts first."""
+    of type keeps it, and a card naming no donors is cut to the ones it puts first, which
+    its title then states. A user who removes the order gets none, kept by a later change
+    of type. A chart whose ranking cannot be read is refused, to be drawn again."""
     ref = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
     members = _MEMBERS[:count]
     held = None
@@ -2579,6 +2585,32 @@ async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
         later, record = await edited(picked, change, record)
         assert sorted(later["select"]["financingProvider"]) == kept
         assert (later["order"]["direction"], record.chosen_order) == (other, other)
+
+    if count > cap:
+        was, now = ("smallest", "largest") if lowest_first else ("largest", "smallest")
+        stale = {**drawn, "title": f"Aid by donor, 2015 to 2022 ({cap} {was} of 30 in 2022)"}
+        retitled, _ = await edited(stale, {"type": "bar_chart", "select": named, **pick}, NO_RECORD)
+        assert retitled["title"] == f"Aid by donor ({cap} {now} of 30 in 2022)"
+        fewer = {**drawn["select"], "financingProvider": members[:2]}
+        unstated, _ = await edited(stale, {"select": fewer}, NO_RECORD)
+        assert unstated["title"] == "Aid by donor, 2015 to 2022"
+
+    plain, record = await edited(drawn, {"order": None}, NO_RECORD)
+    assert CardRecord.from_json(record.as_json()).chosen_order == "unordered"
+    if ranking or count <= cap:
+        assert "order" not in plain
+    later, record = await edited(plain, {"type": "table"}, record)
+    assert ("order" in later, record.chosen_order) == ("order" in plain, "unordered")
+
+    async def unheld(ref: FrameRef) -> Any:
+        raise DerivedUnread(code="upstream_error", retryable=True, detail=ref.spec_id)
+
+    for read in ("derived_file", "derived_ranking"):
+        monkeypatch.setattr(frame_rows, read, unheld)
+    unread = await run_chart(
+        {"frame_ref": ref, "recipe": "ranked_bar"}, _Answers(describe_frame=[view])
+    )
+    assert (unread.refusal or {})["code"] == "service_unavailable"
 
 
 @pytest.mark.parametrize(
@@ -3096,7 +3128,7 @@ async def test_a_stored_list_over_a_lowered_cap_is_refused_as_a_revise_and_its_f
     refusal = refused.refusal or {}
     assert (refusal["code"], refusal["fix"]) == ("show_over_cap", {"argument": "show", "cap": 3})
     assert "The stored chart lists 5 providers, more than the 3" in refusal["message"]
-    assert "or send compare alone to draw the largest" in refusal["message"]
+    assert "or send compare alone to draw" in refusal["message"]
     assert result.ok, result.text
     intent = _write_of(followed)["intent"]
     assert sorted(intent["select"]["financingProvider"]) == drawn
@@ -3106,7 +3138,7 @@ async def test_a_stored_list_over_a_lowered_cap_is_refused_as_a_revise_and_its_f
 async def test_a_show_over_the_cap_on_a_revise_offers_compare_alone(held: Hold) -> None:
     """A revise sending a show of ten donors to a trend, which draws eight, is refused
     `show_over_cap`. Leaving show out of a revise keeps the stored members, so the words
-    offer compare alone to draw the largest."""
+    offer compare alone."""
     await held(DEU, _growing(_MEMBERS[:12], _years(2016, 2022)))
     view = _view(_MEMBERS[:12], coverage=["2016", "2022"])
     stored = await _created(
@@ -3120,9 +3152,7 @@ async def test_a_show_over_the_cap_on_a_revise_offers_compare_alone(held: Hold) 
 
     refusal = result.refusal or {}
     assert (refusal["code"], refusal["fix"]) == ("show_over_cap", {"argument": "show", "cap": 8})
-    assert refusal["message"].endswith(
-        "and show names 10. Name fewer, or send compare alone to draw the largest."
-    )
+    assert "and show names 10. Name fewer, or send compare alone to draw" in refusal["message"]
 
 
 @pytest.mark.parametrize(

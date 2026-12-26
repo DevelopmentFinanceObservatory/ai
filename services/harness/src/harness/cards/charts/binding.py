@@ -46,7 +46,7 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
-from harness.cards.charts.cuts import RankedMembers, Ranking
+from harness.cards.charts.cuts import ANOTHER_MEASURE, RankedMembers, Ranking
 from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
@@ -852,10 +852,6 @@ class TopMembers:
         if self.by_own_value:
             return f"{drawn} {self.ranking} of {among}"
         return f"{drawn} of {among}, {ANOTHER_MEASURE}"
-
-
-# How a cut is stated whose members a plan ranked by a value its card does not draw.
-ANOTHER_MEASURE = "ranked by another measure"
 
 
 # The frame columns that are not coordinates of a series.

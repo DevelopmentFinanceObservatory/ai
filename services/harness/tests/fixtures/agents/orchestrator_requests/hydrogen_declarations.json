@@ -453,11 +453,22 @@
               "title": "Select Json",
               "type": "string"
             },
-            "order_by_value": {
-              "default": false,
-              "description": "True to draw largest first.",
-              "title": "Order By Value",
-              "type": "boolean"
+            "order": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "largest_first",
+                    "smallest_first"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Set only when the user asks for an order the plan does not already give.",
+              "title": "Order"
             },
             "state_values_for": {
               "description": "Series the user asked to be told a value of.",

@@ -13,16 +13,19 @@ harness reader of a verb's result reads it from dfo-apis
   values are rank positions (`holds_rank_positions`) and the one ranking its plan
   holds (`plan_ranking`). `make_charts` ranks it
   and checks a select against it (`harness.cards.charts.rows`).
+- `derived_ranking` is that ranking alone, from the frame's manifest, for a chart that
+  reads no rows.
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
   which `harness.studio.clients.executor.McpExecutor` adds to a card drawn from
   the frame.
 
-All three raise `analysis_mcp.runner.derived.DerivedUnread` for a frame dfo-apis
+Each raises `analysis_mcp.runner.derived.DerivedUnread` for a frame dfo-apis
 does not serve.
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -39,6 +42,7 @@ __all__ = [
     "Direction",
     "PlanRanking",
     "derived_file",
+    "derived_ranking",
     "derived_recipe",
     "derived_warnings",
     "holds_rank_positions",
@@ -222,17 +226,33 @@ def _carried(op_spec: Mapping[str, Any], slot: str, column: str) -> str | None:
     return next((name for name, paired in pairs.items() if paired == column), None)
 
 
-async def derived_file(ref: FrameRef) -> DerivedFile:
-    """The rows file of the derived frame `ref`, its manifest's word on whether they are
-    rank positions, and the ranking its recipe holds (`plan_ranking`).
+def _tree(manifest: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The recipe tree a derived frame's `manifest` holds, None for one with no recipe."""
+    recipe = manifest.get("recipe")
+    return recipe["tree"] if isinstance(recipe, Mapping) else None
+
+
+async def derived_ranking(ref: FrameRef) -> PlanRanking | None:
+    """The one ranking the plan behind the derived frame `ref` holds (`plan_ranking`),
+    from its manifest alone.
 
     Raises:
         DerivedUnread: dfo-apis serves no such frame, or the read failed.
     """
-    manifest = await read_derived_manifest(ref)
-    recipe = manifest.get("recipe")
-    tree = recipe["tree"] if isinstance(recipe, Mapping) else None
-    data = await read_derived_file(ref)
+    tree = _tree(await read_derived_manifest(ref))
+    return None if tree is None else plan_ranking(tree)
+
+
+async def derived_file(ref: FrameRef) -> DerivedFile:
+    """The rows file of the derived frame `ref`, its manifest's word on whether they are
+    rank positions, and the ranking its recipe holds (`plan_ranking`). The manifest and
+    the file are read together.
+
+    Raises:
+        DerivedUnread: dfo-apis serves no such frame, or the read failed.
+    """
+    manifest, data = await asyncio.gather(read_derived_manifest(ref), read_derived_file(ref))
+    tree = _tree(manifest)
     return DerivedFile(
         data=data,
         num_rows=pq.ParquetFile(io.BytesIO(data)).metadata.num_rows,

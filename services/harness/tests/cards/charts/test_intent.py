@@ -2686,6 +2686,13 @@ async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> Non
         pytest.param(
             "line_chart", {"financingProvider": _PROVIDERS[:3]}, None, None, id="none-asked"
         ),
+        pytest.param(
+            "line_chart",
+            {"financingProvider": _PROVIDERS[:3]},
+            facts_.UNORDERED,
+            None,
+            id="no-order-asked-for",
+        ),
     ],
 )
 async def test_the_order_a_request_states_is_the_order_a_card_writes(

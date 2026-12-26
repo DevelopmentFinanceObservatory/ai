@@ -8710,7 +8710,11 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
+    async def no_ranking(ref: Any) -> None:
+        return None
+
     monkeypatch.setattr(decide, "placement_facts", rows)
+    monkeypatch.setattr(decide, "frame_ranking", no_ranking)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
     frames, executor = await _edited(

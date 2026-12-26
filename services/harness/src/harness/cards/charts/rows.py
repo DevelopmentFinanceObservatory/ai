@@ -80,7 +80,13 @@ from harness.cards.charts.binding import (
 )
 from harness.cards.charts.cuts import RankedMembers
 from harness.cards.frames.arguments import frame_arguments
-from harness.cards.frames.derived import DerivedFile, Direction, PlanRanking, derived_file
+from harness.cards.frames.derived import (
+    DerivedFile,
+    Direction,
+    PlanRanking,
+    derived_file,
+    derived_ranking,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,10 +96,12 @@ FRAME_READ_SPAN = "frame.read"
 
 @dataclass(frozen=True, kw_only=True)
 class FrameRows:
-    """A frame's rows, read column by column, and whether its values are rank positions."""
+    """A frame's rows, read column by column, whether its values are rank positions, and
+    the one ranking of the plan behind a derived frame, None for none."""
 
     frame: FrameColumns
     rank_positions: bool
+    ranking: PlanRanking | None = None
 
 
 # Why a frame's rows were not read: its pair failed for good earlier inside
@@ -142,6 +150,13 @@ _derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextV
     "derived_files", default=None
 )
 
+# The rankings one `frame_reads_once` block has read from derived frames' manifests
+# (`frame_ranking`), by frame pair, a read that would fail again included, or no mapping
+# outside a block.
+_rankings: ContextVar[dict[tuple[str, str], PlanRanking | FrameUnread | None] | None] = ContextVar(
+    "rankings", default=None
+)
+
 # The failures of decoding a frame's columns: the same file fails the same way
 # again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
 _UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
@@ -161,14 +176,16 @@ _derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
 
 @contextmanager
 def frame_reads_once() -> Generator[None]:
-    """Inside the block, read each derived file from dfo-apis once, and each
-    frame pair that fails for good once, or for a cause that may pass twice."""
+    """Inside the block, read each derived file and each ranking from dfo-apis once, and
+    each frame pair that fails for good once, or for a cause that may pass twice."""
     unread_token = _unread.set(set())
     files_token = _derived_files.set({})
     retried_token = _derived_retried.set(set())
+    rankings_token = _rankings.set({})
     try:
         yield
     finally:
+        _rankings.reset(rankings_token)
         _derived_retried.reset(retried_token)
         _derived_files.reset(files_token)
         _unread.reset(unread_token)
@@ -298,7 +315,7 @@ async def _claimed_read(
         if isinstance(error, _Undecoded):
             return FrameUnread(reason="undecoded")
         return FrameUnread(reason="failed", passes=not _fails_again(error))
-    return claim, FrameRows(frame=frame, rank_positions=rank_positions)
+    return claim, FrameRows(frame=frame, rank_positions=rank_positions, ranking=readable.ranking)
 
 
 async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
@@ -655,8 +672,8 @@ class PlacementQuery:
     draws. `values` asks, beside each such period, for the values of the one
     series a stat card draws (`PlacementFacts.values`). `compare` is the
     chart's named compare, the dimension a cut lists (`cut_dimension_of`), None
-    for a select that names none. `follows_plan` asks for the members in the order of the
-    one ranking of the plan behind the frame, which a cut then keeps them by.
+    for a select that names none. `follows_plan` asks for the one
+    ranking of the plan behind the frame, by which a cut then keeps its members.
     `direction` is the order by value the request states, by which a cut keeps its members,
     None for a request that states none. `limits`, given for a chart whose series are
     counted, asks for the count of each select it may write uncut
@@ -714,9 +731,9 @@ class PlacementFacts:
     period every series of it holds (`drawn_period`), and
     `values`, when the query asks, the value of its one series at each period
     (`series_values`), and `units` the unit the valued rows of a stat card's
-    select hold (`series_unit_ref`), read with any rows. `ranked` is the ranking of the
-    plan behind the frame when the query's `follows_plan` asks for it and it places
-    members the frame holds, else None.
+    select hold (`series_unit_ref`), read with any rows. `ranking` is the one
+    ranking of the plan behind the frame when the query's `follows_plan` asks for it, None
+    for none.
     """
 
     select: dict[str, Any] | None
@@ -727,7 +744,7 @@ class PlacementFacts:
     units: Mapping[str, HeldUnit] = field(default_factory=dict)
     counts: Mapping[str, SeriesCount] = field(default_factory=dict)
     observed: frozenset[str] = frozenset()
-    ranked: RankedMembers | None = None
+    ranking: PlanRanking | None = None
 
     def period_at(self, select: Mapping[str, Any]) -> str | None:
         """The period `periods` holds for `select`, None when it holds none."""
@@ -774,13 +791,39 @@ async def placement_facts(
     ref: Mapping[str, Any], query: PlacementQuery
 ) -> PlacementFacts | FrameUnread:
     """The `PlacementFacts` of `query` from one read of the frame `ref` names
-    (`read_frame`), or why its rows could not be read. With `query.follows_plan`, the
-    frame the plan's ranking gave is read first (`_plan_order`), and a frame whose
-    ranking could not be read is unread, since a cut of it would keep other members."""
-    ranked = await _plan_order(ref) if query.follows_plan else None
-    if isinstance(ranked, FrameUnread):
-        return ranked
+    (`read_frame`), or why its rows could not be read. With `query.follows_plan`, a chart
+    whose series are counted, so that it may be cut, reads the frame the plan's ranking
+    gave too (`_plan_order`), and a frame whose ranked members could not be read is unread,
+    since a cut of it would keep other members."""
+    ranked = None
+    if query.follows_plan and query.cuts and query.limits is not None:
+        ranked = await _plan_order(ref)
+        if isinstance(ranked, FrameUnread):
+            return ranked
     return await read_frame(ref, functools.partial(_placement, query=query, ranked=ranked))
+
+
+async def frame_ranking(ref: Mapping[str, Any]) -> PlanRanking | FrameUnread | None:
+    """The one ranking of the plan behind the derived frame `ref`, None for none, or why it
+    could not be read: from its manifest, or from its file where `frame_reads_once` holds
+    it. No row is read."""
+    pair, files, rankings = _pair(ref), _derived_files.get(), _rankings.get()
+    if files is not None and pair in files:
+        return files[pair].ranking
+    if rankings is not None and pair in rankings:
+        return rankings[pair]
+    try:
+        ranking = await derived_ranking(FrameRef(spec_id=pair[0], content_version=pair[1]))
+    except Exception as error:
+        logger.warning("could not read the ranking of %s from dfo-apis", ref, exc_info=True)
+        passes = not isinstance(error, DerivedUnread) or error.retryable
+        unread = FrameUnread(reason="failed", passes=passes)
+        if rankings is not None and not passes:
+            rankings[pair] = unread
+        return unread
+    if rankings is not None:
+        rankings[pair] = ranking
+    return ranking
 
 
 async def _plan_order(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread | None:
@@ -949,7 +992,7 @@ def _placement(
         units=units,
         counts=counts,
         observed=observed,
-        ranked=ranked,
+        ranking=held.ranking if query.follows_plan else None,
     )
 
 
@@ -1029,6 +1072,11 @@ def follows_plan(ref: Mapping[str, Any]) -> bool:
     """Whether the frame stored under the pair `ref` can hold a plan's ranking for its
     charts to follow (`harness.cards.charts.facts.ChartFacts.follows_plan`): dfo-apis'
     analysis runner computed it, so its manifest holds the plan."""
+    return _derived(ref)
+
+
+def _derived(ref: Mapping[str, Any]) -> bool:
+    """Whether dfo-apis' analysis runner computed the frame stored under the pair `ref`."""
     return str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX)
 
 
@@ -1039,7 +1087,7 @@ def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
     none, and None for a dataset frame, whose answer its record gives."""
     if _views_kinds(view):
         return True
-    return False if follows_plan(ref) else None
+    return False if _derived(ref) else None
 
 
 async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:

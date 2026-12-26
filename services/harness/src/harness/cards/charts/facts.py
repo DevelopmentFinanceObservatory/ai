@@ -13,8 +13,8 @@ from dfo_frame_grammar.grammar import TimeGrain
 from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
 from harness.cards.charts.binding import TopMembers, dimension_count, frame_span, held_period
-from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
-from harness.cards.frames.derived import Direction
+from harness.cards.charts.rows import FrameUnread, PlacementFacts, PlacementQuery, drawn_at_one
+from harness.cards.frames.derived import Direction, PlanRanking
 
 logger = logging.getLogger(__name__)
 
@@ -23,14 +23,18 @@ type ChartType = Literal["line_chart", "bar_chart", "stat_card", "table"]
 
 @dataclass(frozen=True)
 class Order:
-    """An order of a chart's members by value: its `direction`, and the `period` it
-    ranks at, None for the platform's own choice. `chosen` is False for an order DFO
-    gave the chart, which a request keeps without stating it
-    (`ChartRequest.states_order`)."""
+    """An order of a chart's members by value: its `direction`, None for no order
+    (`UNORDERED`), and the `period` it ranks at, None for the platform's own choice.
+    `chosen` is False for an order DFO gave the chart, which a request keeps without
+    stating it (`ChartRequest.stated_direction`)."""
 
-    direction: Direction
+    direction: Direction | None
     period: str | None = None
     chosen: bool = field(default=True, compare=False)
+
+
+# The order of a chart whose caller asked for its members to be drawn in none.
+UNORDERED = Order(None)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,11 +91,17 @@ class ChartRequest:
             object.__setattr__(self, "select", select)
 
     @property
-    def states_order(self) -> bool:
-        """Whether the caller chose the chart's `order`. A chart that states none follows
-        the one ranking of its frame's plan (`ChartFacts.follows_plan`), and an order DFO
-        gave it is drawn only where the frame has no such ranking."""
-        return self.order is not None and self.order.chosen
+    def stated_direction(self) -> Direction | None:
+        """The direction the caller chose for the chart's `order`. A chart that states
+        none follows the one ranking of its frame's plan (`ChartFacts.follows_plan`), and
+        an order DFO gave it is drawn only where the frame has no such ranking."""
+        return self.order.direction if self.order is not None and self.order.chosen else None
+
+    @property
+    def unordered(self) -> bool:
+        """Whether the caller asked for the members to be drawn in no order. A cut chart
+        still keeps the members its frame's ranking puts first."""
+        return self.order is not None and self.order.chosen and self.order.direction is None
 
     @property
     def relative(self) -> bool:
@@ -129,10 +139,11 @@ class ChartFacts:
     not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
     own retrieval cannot be minted again. None when that is known only from a read
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
-    frame's mint record. `follows_plan` says a chart that states no order
-    (`ChartRequest.states_order`) keeps and orders its members by the one ranking of the
-    plan behind the frame (`harness.cards.frames.derived.plan_ranking`), which its rows'
-    read gives."""
+    frame's mint record. `follows_plan` says a chart that states no
+    direction (`ChartRequest.stated_direction`) keeps and orders its members by the one
+    ranking of the plan behind the frame (`harness.cards.frames.derived.plan_ranking`),
+    which its rows' read gives, or for a chart that reads no rows a read `decide` asks for
+    (`ReadsRanking`)."""
 
     rolls: bool | None = None
     reads_kinds: bool | None = True
@@ -146,13 +157,17 @@ class Placement:
     members' kinds were asked for, so a cut that still lacks them gives none;
     and whether the frame rolls, as a `ReadsRolls` read answered it, and whether its
     members' kinds can be read, as a `ReadsKinds` read answered it, each None
-    before."""
+    before. `ranking` is the ranking of the plan behind the frame as a `ReadsRanking` read
+    answered it, None for none or before that read, and why when it could not be read
+    (`FrameUnread`); `ranking_read` says the read ran."""
 
     facts: PlacementFacts | None = None
     read: bool = False
     kinds_tried: bool = False
     rolls: bool | None = None
     reads_kinds: bool | None = None
+    ranking: PlanRanking | FrameUnread | None = None
+    ranking_read: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -172,6 +187,13 @@ class ReadsRolls:
     depends on it; None for a read whose refusal stands."""
 
     fallback: ChartRefusal | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadsRanking:
+    """The read of the ranking of the plan behind the frame, without its rows, which
+    `decide` needs before it decides, asked only of a chart that follows the ranking
+    (`ChartFacts.follows_plan`) and whose rows gave none."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -257,7 +279,8 @@ class ChartRefusal:
 # one counted over them on several dimensions, or on a facet (`over_limit`); a
 # window of more periods than one series draws (`points_over_limit`); an empty
 # select no select names every series of, or whose rows could not be read to
-# find one;
+# find one, or a chart whose order follows a ranking that could not be read
+# (`rows_unread`);
 # a decision that asked for more reads than its caller runs; and a fault
 # raised while placing the chart, which its caller refuses by
 # (`placement_fault`), or one a later attempt may not meet, such as memory

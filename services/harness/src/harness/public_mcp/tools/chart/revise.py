@@ -18,7 +18,7 @@ from common.reading.role_nouns import role_nouns
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 
-from harness.cards.charts.binding import ANOTHER_MEASURE
+from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.charts.facts import ChangeDropped, ChartIntent, ChartRefusal, ChartRequest
 from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import PLACEMENT_FAULT

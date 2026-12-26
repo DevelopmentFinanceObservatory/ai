@@ -21,13 +21,12 @@ from pydantic_core import PydanticKnownError
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import (
-    ANOTHER_MEASURE,
     MAX_CHARTS_PER_CALL,
     TopMembers,
     enriched_member,
     frame_span,
 )
-from harness.cards.charts.cuts import NO_RECORD, CardRecord, Ranking
+from harness.cards.charts.cuts import NO_RECORD, TITLE_CHARS, CardRecord, cut_ending, without_cut
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -61,12 +60,14 @@ from harness.cards.charts.rows import (
     PlacementFacts,
     PlacementQuery,
     follows_plan,
+    frame_ranking,
     frame_reads_once,
     frame_work,
     kinds_known,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.derived import Direction, PlanRanking
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -244,16 +245,16 @@ class Chart(BaseModel):
             "as the chart draws."
         )
     )
-    order_by_value: bool = Field(
-        default=False,
+    order: Literal["largest_first", "smallest_first"] | None = Field(
+        default=None,
         description=(
-            "set true to draw a line_chart, bar_chart or table largest first: its lines, "
-            "bars or rows ranked by value at the period most of them report. A table is "
-            "ordered only when its rows share one unit. Leave it false on a frame computed "
-            "from one ranking: the chart then keeps and draws its members in the direction of "
-            "that ranking, lowest first for one that ranks the lowest first, and true draws "
-            "the largest first in its place. Any other cut chart is drawn largest first "
-            "whether this flag is true or false"
+            "the order the user asked a line_chart, bar_chart or table to be drawn in: its "
+            "lines, bars or rows ranked by value at the period most of them report. A table "
+            "is ordered only when its rows share one unit. Set it only when the user asks for "
+            "an order the plan does not already give: a chart of a frame computed from one "
+            "ranking keeps and draws its members in the direction of that ranking, lowest "
+            "first for one that ranks the lowest first, and an order set here replaces it. "
+            "Left unset, any other cut chart is drawn largest first"
         ),
     )
     state_values_for: Annotated[list[str], BeforeValidator(_within_series_per_component)] = Field(
@@ -334,17 +335,6 @@ async def _member_cells(
     return cells
 
 
-# The suffix a cut card's title ends with, as `_card_title` writes it, the
-# periods a cut line chart or table draws included.
-_CUT_SUFFIX = re.compile(
-    r"(?:, [\d/-]+ to [\d/-]+)? \(\d+ (?:(?:"
-    + "|".join(Ranking)
-    + r") of \d+ in [^()]+|of \d+ in [^()]+, "
-    + ANOTHER_MEASURE
-    + r")\)$"
-)
-
-
 def _card_title(
     subject: str, *, whole: str | None, period: str | None, cut: TopMembers | None
 ) -> tuple[str, str | None]:
@@ -357,14 +347,10 @@ def _card_title(
     only beside a shortened subject is left out of the title and returned,
     for the card's note (`_whole_note`); the subject is then shortened so
     the rest fits."""
-    suffix = ""
-    if period is not None:
-        suffix = f", {period}"
-    if cut is not None:
-        suffix += f" ({cut.words})"
-    if whole is not None and len(subject + _whole_clause(whole) + suffix) <= 120:
+    suffix = cut_ending(None if cut is None else cut.words, period=period)
+    if whole is not None and len(subject + _whole_clause(whole) + suffix) <= TITLE_CHARS:
         return f"{subject}{_whole_clause(whole)}{suffix}", None
-    return f"{subject[: max(0, 120 - len(suffix))]}{suffix}", whole
+    return f"{subject[: max(0, TITLE_CHARS - len(suffix))]}{suffix}", whole
 
 
 def _whole_clause(whole: str) -> str:
@@ -416,6 +402,13 @@ def _unchanged_intent(intent: Mapping[str, Any], decided: ChartIntent) -> dict[s
     return unchanged
 
 
+# The direction of each order a chart names.
+_DIRECTIONS: Mapping[str, Direction] = {
+    "largest_first": "descending",
+    "smallest_first": "ascending",
+}
+
+
 def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
     """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
     states no window of fixed periods: its `latest_periods` is the window of that
@@ -428,7 +421,7 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
         type=chart.type,
         select=select,
         window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
-        order=Order("descending") if chart.order_by_value else None,
+        order=None if chart.order is None else Order(_DIRECTIONS[chart.order]),
         change=new_headline_change(None) if headline else None,
     )
 
@@ -528,6 +521,9 @@ class _FrameReader:
 
     async def rolls(self) -> bool:
         return bool(self.frame["view"].get("rolling"))
+
+    async def ranking(self) -> PlanRanking | FrameUnread | None:
+        return await frame_ranking(frame_store_ref(self.frame))
 
     async def reads_kinds(self) -> bool:
         return await _reads_kinds(self.frame)
@@ -1028,8 +1024,8 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 window_dropped=decided.window_dropped is not None,
             )
             # The order the call stated, on a card drawn in one.
-            stated = request.order if intent.get("order") else None
-            record = CardRecord(chosen_order=None if stated is None else stated.direction)
+            stated = request.stated_direction if intent.get("order") else None
+            record = CardRecord(chosen_order=stated)
             _remember_drawn(
                 identity,
                 {
@@ -1064,7 +1060,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 # suffix, and one copied from a card of shares everything from
                 # the whole's clause on, its period included, so the card's own
                 # suffixes are the only ones.
-                subject = _CUT_SUFFIX.sub("", chart.title)
+                subject = without_cut(chart.title)
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:

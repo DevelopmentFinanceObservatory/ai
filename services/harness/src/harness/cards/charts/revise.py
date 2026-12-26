@@ -8,9 +8,9 @@ from enum import Enum
 from typing import Any, Literal
 
 from harness.cards.charts.binding import dimension_count, period_inside
-from harness.cards.charts.facts import ChangeDropped, ChartRequest, ChartType, Order
+from harness.cards.charts.cuts import ChosenOrder
+from harness.cards.charts.facts import UNORDERED, ChangeDropped, ChartRequest, ChartType, Order
 from harness.cards.charts.intent import window_held_whole, window_of
-from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode
 from harness.wire.base import ErrorCode
 
@@ -42,8 +42,9 @@ class Edit:
     """What a revise names of a stored chart, in terms each surface maps its own to.
 
     `select`, `window` and `order` each say one of three things: None, not named, so
-    the stored one stays; `CLEARED`, cleared (every series, no window, no order); or a
-    value, which replaces the stored one whole. `type` is a type other than the
+    the stored one stays; `CLEARED`, cleared (every series, no window, no order stated, so
+    a ranked frame orders the chart); or a value, which replaces the stored one whole. An
+    `order` of `UNORDERED` asks for the members in no order. `type` is a type other than the
     stored one, None for the stored one. `new_frame` says the chart is drawn on
     another frame than the stored one. Either makes the revise a create
     (`revised_request`).
@@ -113,13 +114,16 @@ def stored_compare(stored: Mapping[str, Any], view: Mapping[str, Any]) -> str | 
     return next((key for key, value in select.items() if key in plural and value), None)
 
 
-def stored_order(stored: Mapping[str, Any], *, chosen: Direction | None = None) -> Order | None:
+def stored_order(stored: Mapping[str, Any], *, chosen: ChosenOrder | None = None) -> Order | None:
     """The order a stored intent names, None for none and for one an `Order` cannot
     state: one by anything but value, or with no direction. A surface keeps such an
-    order as stored when its edit names none. `chosen` is the direction of the order the
-    card's user chose (`harness.cards.charts.cuts.CardRecord.chosen_order`): a stored
-    order in another, or with none chosen, is one DFO gave the chart."""
+    order as stored when its edit names none. `chosen` is the order the card's user chose
+    (`harness.cards.charts.cuts.CardRecord.chosen_order`): a stored order in another
+    direction, or with none chosen, is one DFO gave the chart, and a user who chose no
+    order keeps that choice (`UNORDERED`)."""
     order = stored.get("order")
+    if chosen == "unordered" and (not order or order.get("by", "value") == "value"):
+        return UNORDERED
     if not isinstance(order, Mapping) or order.get("by", "value") != "value":
         return None
     direction = order.get("direction")
@@ -257,12 +261,12 @@ def revised_change(
 
 
 # The order DFO gives a bar chart no order is stated for: largest first, where its
-# frame's plan holds no one ranking to follow (`ChartRequest.states_order`).
+# frame's plan holds no one ranking to follow (`ChartRequest.stated_direction`).
 BAR_ORDER = Order("descending", chosen=False)
 
 
 def members_order(
-    stored: Mapping[str, Any], *, type_: ChartType, chosen: Direction | None = None
+    stored: Mapping[str, Any], *, type_: ChartType, chosen: ChosenOrder | None = None
 ) -> Named[Order]:
     """The order an edit naming other members of the `stored` chart, and naming no
     order, gives a `type_` chart. An order that ranks at no period orders any members
@@ -401,7 +405,7 @@ def revised_request(
     edit: Edit,
     view: Mapping[str, Any],
     *,
-    chosen: Direction | None = None,
+    chosen: ChosenOrder | None = None,
 ) -> ChartRequest | None:
     """The request a revise of the `stored` intent (as the platform returns it) by
     `edit` asks `decide` for, on the frame `view` describes; None when the edit names
@@ -426,7 +430,7 @@ def revised_request(
     drops, and the platform ranks at its own period. A new type keeps it, since the
     series ranked and the period labels they hold are the same. A period the edit
     names afresh stands; one equal to the stored period counts as stored. `chosen` is the
-    direction of the stored order when the card's user chose it (`stored_order`).
+    order the card's user chose (`stored_order`).
 
     `change` is None: each surface sets a headline's change from its own recipe.
 

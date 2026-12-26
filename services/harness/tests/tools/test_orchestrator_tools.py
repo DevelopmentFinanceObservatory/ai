@@ -2677,7 +2677,12 @@ async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
     """A card the rolling-card rules moved to a replayed frame draws that
     frame's values, so a series the platform's summary states no coordinates
     for is placed by its rows, not by those of the frame the intent named."""
+
+    async def no_ranking(_: FrameRef) -> None:
+        return None
+
     monkeypatch.setattr(frame_rows, "derived_file", two_derived_files)
+    monkeypatch.setattr(frame_rows, "derived_ranking", no_ranking)
     tools, ctx = _tools(executor=ReplayingPlatform())
     await tools["fetch"](SPEC_LIFE, ctx)
     # The card's select names the donors it draws, as dfo-apis matches them
@@ -5323,23 +5328,29 @@ _LISTED = {
 
 
 @pytest.mark.parametrize(
-    ("type_", "select", "order"),
+    ("type_", "select", "named", "order"),
     [
-        ("table", _LISTED, {"by": "value", "direction": "descending"}),
-        ("line_chart", _LISTED, {"by": "value", "direction": "descending"}),
-        ("bar_chart", _LISTED, {"by": "value", "direction": "descending"}),
+        ("table", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
+        ("line_chart", _LISTED, "smallest_first", {"by": "value", "direction": "ascending"}),
+        ("bar_chart", _LISTED, "largest_first", {"by": "value", "direction": "descending"}),
         # A stat card draws one value, and its intent takes no order.
-        ("stat_card", {"financingRecipient": "country/KEN", "financingProvider": "donor/00"}, None),
+        (
+            "stat_card",
+            {"financingRecipient": "country/KEN", "financingProvider": "donor/00"},
+            "largest_first",
+            None,
+        ),
     ],
 )
 async def test_make_charts_orders_by_value_without_reading_the_frame(
     monkeypatch: pytest.MonkeyPatch,
     type_: str,
     select: dict[str, Any],
+    named: str,
     order: dict[str, str] | None,
 ) -> None:
-    """`order_by_value` writes the select as the model listed it with an
-    `order` largest first and no period, which the platform ranks at, and
+    """A chart naming an `order` is written with the select as the model listed it and an
+    `order` in that direction with no period, which the platform ranks at, and
     reads no frame to rank it."""
     store = CountedFrames(providers=5, carried=True)
 
@@ -5348,7 +5359,7 @@ async def test_make_charts_orders_by_value_without_reading_the_frame(
         store,
         providers=5,
         type=type_,
-        order_by_value=True,
+        order=named,
         select_json=json.dumps(select),
     )
 
@@ -5877,10 +5888,14 @@ async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_rankin
         _DERIVED_REF["spec_id"]: (joined, _runner_file(rows("USDollar", "Percent"))),
     }
 
+    reads: list[str] = []
+
     async def manifest(ref: FrameRef) -> dict[str, Any]:
+        reads.append(ref.spec_id)
         return {"recipe": {"tree": served[ref.spec_id][0]}}
 
     async def file(ref: FrameRef) -> bytes:
+        reads.append(ref.spec_id)
         return served[ref.spec_id][1].data
 
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
@@ -5909,7 +5924,7 @@ async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_rankin
             "select_json": json.dumps({"unit": "Percent"}),
             "title": titles[0] if drawn else "Change",
         },
-        {"select_json": json.dumps({"unit": "USDollar"}), "order_by_value": True},
+        {"select_json": json.dumps({"unit": "USDollar"}), "order": "largest_first"},
     ]
 
     result = await tools["make_charts"]([chart | one for one in asked], ctx)
@@ -5923,6 +5938,9 @@ async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_rankin
     ]
     records = charts_.card_records(ctx.state)
     assert [record.chosen_order for record in records.values()] == ["descending"]
+    # The ranked frame is read only for a cut.
+    own, ranked_reads = (reads.count(ref["spec_id"]) for ref in (_DERIVED_REF, _RANKED_REF))
+    assert (own <= 2, ranked_reads) == (True, 0 if drawn is None else 2), reads
     if drawn is None:
         return
     first = [members[number] for number in drawn]

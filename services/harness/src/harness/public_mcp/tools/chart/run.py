@@ -8,7 +8,8 @@ dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
 compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
 (`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
-decides the rest from the frame's rows: the cut to the largest values, the window, the
+decides the rest from the frame's rows: the cut to the members the frame's ranking puts
+first, else to the largest values, the window, the
 order and a headline's change. Its reads run through the driver Studio shares
 (`harness.cards.charts.read_protocol.decide_with_reads`, at most two). With no compare the chart
 draws
@@ -80,7 +81,8 @@ those reads no frame and keeps the stored select and window. A window revise kee
 stored members, a cut trend's the largest in the old window; a `show` names the members
 of the stored compare, beside every other key of the stored select; a `compare` with no
 `show` works its members out again, as a create does: every value, or past the cap the
-largest. A compare naming no dimension, such as the years, draws the frame's one series.
+first by the frame's ranking, else the largest. A compare naming no dimension, such as
+the years, draws the frame's one series.
 `/mcp` names no order, so every order it writes is derived. A revise naming members, a
 `show` or a `compare` alone, is ordered as a create of them is, unless its `show`
 selects the stored members; one naming neither keeps the stored order, its period only
@@ -91,7 +93,7 @@ stored ones writes nothing and answers that nothing changed. A window of `{}` cl
 stored one, and the chart's window is worked out as on a chart created with none. A
 stored list over what the admitted release draws refuses `show_over_cap`, naming the
 stored list and the fixes a revise takes: `show` with fewer values, or `compare` alone
-to draw the largest.
+to draw the first by the frame's ranking, else the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
   members that came out different (`harness.cards.charts.revise.revise_patch`), each whole,
@@ -241,16 +243,19 @@ from harness.cards.charts.revise import (
     stored_compare,
 )
 from harness.cards.charts.rows import (
+    FrameUnread,
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
     follows_plan,
+    frame_ranking,
     frame_reads_once,
     kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.derived import PlanRanking
 from harness.cards.rolling.cards import (
     WINDOW_RETRY_S,
     AdmittedWrite,
@@ -879,8 +884,9 @@ async def _drawn(
     """The intent a create of `recipe` draws of the frame `view` describes (`Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
-    the cut to the largest values, the window, the order and a headline's change are
-    decided as Studio decides them (`harness.cards.charts.intent.decide`), from the frame's
+    the cut (by the frame's ranking, else to the largest values), the window, the order
+    and a headline's change are decided as Studio decides them
+    (`harness.cards.charts.intent.decide`), from the frame's
     rows (`_decided`)."""
     bound = bind(view, recipe=recipe, compare=compare)
     listed = None if bound is None else await _shown(view, bound, show=show, run=run)
@@ -1172,6 +1178,16 @@ class _McpReader:
     def refusals(self) -> tuple[type[Exception], ...]:
         return (ChartRefusalError, ChildRefusedError)
 
+    async def ranking(self) -> PlanRanking | FrameUnread | None:
+        """The ranking of the plan behind the frame (`harness.cards.charts.rows.frame_ranking`),
+        read no later than the call's deadline less `WRITE_RESERVE_S` (`in_time`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, for a read still
+                running then.
+        """
+        return await in_time(frame_ranking(self.frame))
+
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
         return await within_reserve(placement_facts(self.frame, query))
 
@@ -1362,7 +1378,7 @@ async def _bound_edit(
     nothing is bound.
 
     `/mcp` names no order, so every order it writes is derived, and a frame of one plan
-    ranking gives it (`harness.cards.charts.facts.ChartRequest.states_order`). A create
+    ranking gives it (`harness.cards.charts.facts.ChartRequest.stated_direction`). A create
     names the order a create of its members takes, largest first on a ranked bar
     (`BAR_ORDER`) and none on any other chart. In place, an edit naming other members
     names the order `harness.cards.charts.revise.members_order` gives, as Studio's Edit

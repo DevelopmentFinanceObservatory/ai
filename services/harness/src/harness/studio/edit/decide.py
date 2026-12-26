@@ -18,8 +18,9 @@ from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import frame_span, period_inside
-from harness.cards.charts.cuts import NO_RECORD, CardRecord
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, recut_title
 from harness.cards.charts.facts import (
+    UNORDERED,
     ChangeDropped,
     ChartFacts,
     ChartIntent,
@@ -52,12 +53,14 @@ from harness.cards.charts.rows import (
     PlacementFacts,
     PlacementQuery,
     follows_plan,
+    frame_ranking,
     frame_reads_once,
     kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.derived import PlanRanking
 from harness.cards.frames.provenance import CardLineage, retrieval_frame_ref
 from harness.cards.plan_card.sentences import advises_asking_again, failure_cause
 from harness.cards.units.card import CARD_UNIT_KEY, ConversationBlocks, UnitCard, encoded, unit_card
@@ -231,13 +234,15 @@ def drafted_edit(
     record: CardRecord = NO_RECORD,
 ) -> Edit:
     """The `harness.cards.charts.revise.Edit` a draft names of the `stored` intent. A patch
-    names each field it holds, null clearing it and an order the card's type cannot
+    names each field it holds, null clearing it, an `order` null asking for no order
+    (`harness.cards.charts.facts.UNORDERED`), and an order the card's type cannot
     take (`_drafted_order`) left unnamed; a `type` in a patch is no edit of the type,
     and is refused as create-only. A patch naming other members and no order names
     the order `harness.cards.charts.revise.members_order` gives, as `/mcp`'s `chart` does. An
     order a recreate restates in the stored direction, at the stored period or none, is
     no new choice: it is one the user chose where the card's `record` says so. A
-    recreate is a full intent: it names every field, a field it leaves out cleared,
+    recreate is a full intent: it names every field, a field it leaves out cleared, a
+    stored order it leaves out asking for no order,
     a restated order `Order` cannot state left unnamed, and a type only when it differs
     from the stored one. Studio names members through `select`, never `compare` or
     `show`."""
@@ -246,7 +251,7 @@ def drafted_edit(
         order = patch.get("order")
         drafted = _drafted_order(order, type_=type_) if order is not None else None
         named: Named[Order] = (
-            None if order is not None and drafted is None else _patched(patch, "order", drafted)
+            UNORDERED if "order" in patch and order is None and type_ in _ORDERED_TYPES else drafted
         )
         select = patch.get("select")
         if (
@@ -277,10 +282,14 @@ def drafted_edit(
         and drafted_order.period in (None, held.period)
     ):
         drafted_order = replace(drafted_order, chosen=held.chosen)
-    if drafted_order is None and restated and type_ in _ORDERED_TYPES:
+    unnamed = not recreate.get("order") and type_ in _ORDERED_TYPES
+    if unnamed and ("order" in recreate or stored.get("order") or held == UNORDERED):
+        # No order where the card has one, or beside a choice of none, is that choice.
+        recreated: Named[Order] = UNORDERED
+    elif drafted_order is None and restated and type_ in _ORDERED_TYPES:
         # A recreate restating a stored order `Order` cannot state, such as one by
         # label, names none, so the order stays as stored.
-        recreated: Named[Order] = None
+        recreated = None
     else:
         recreated = drafted_order or CLEARED
     return Edit(
@@ -470,6 +479,17 @@ class _EditReader:
     async def rolls(self) -> bool:
         return bool(self.view.get("rolling"))
 
+    async def ranking(self) -> PlanRanking | FrameUnread | None:
+        unread = FrameUnread(reason="failed", passes=True)
+        bound = _read_bound(self.write_deadline_s)
+        if bound <= 0:
+            return unread
+        try:
+            async with asyncio.timeout(bound):
+                return await frame_ranking(self.pair)
+        except TimeoutError:
+            return unread
+
     async def reads_kinds(self) -> bool:
         return await self._shielded(reads_kinds(self.pair, self.view), "whether kinds read")
 
@@ -551,12 +571,13 @@ class EditDecided:
 
 
 def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
-    """`record`, the card's own, with the direction of the order `edit` names: one the
-    user chose, or none for an order cleared or given by DFO."""
+    """`record`, the card's own, with the order `edit` names: one the user chose, no
+    order included, or none for an order cleared or given by DFO."""
     if edit.order is None:
         return record
-    chosen = edit.order.direction if isinstance(edit.order, Order) and edit.order.chosen else None
-    return replace(record, chosen_order=chosen)
+    chosen = isinstance(edit.order, Order) and edit.order.chosen
+    order = edit.order.direction or "unordered" if chosen else None
+    return replace(record, chosen_order=order)
 
 
 def _written_edit(
@@ -579,12 +600,20 @@ def _written_edit(
     and an order `Order` cannot state, as stored, the change only while the frame's
     periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
     does not work out (a `scale`, and a create-only `type` or `frame_ref`, which the
-    platform or the rebuild refuses). A recreate is a full intent, so the patch also
-    sets or clears every other key that differs from the stored one. The written
+    platform or the rebuild refuses). A title that states a cut states the one the card
+    now draws, and none when it draws other members uncut
+    (`harness.cards.charts.cuts.recut_title`). A recreate is a full intent, so the patch
+    also sets or clears every other key that differs from the stored one. The written
     intent is the stored one with the patch merged in, on `frame_ref`, so a revise in
     place, a rebuild for want of a write token, a rebuild on another frame and a
     recreate all write the same card."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
+    title = carried.get("title")
+    if isinstance(title, str) and (
+        card.cut is not None or not same_select(stored.get("select") or {}, card.select)
+    ):
+        words = None if card.cut is None else card.cut.words
+        carried["title"] = recut_title(title, words, period=card.period)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,
@@ -1064,7 +1093,7 @@ async def redrawn(
     }
     if request.window is not None:
         written["window"] = dict(request.window)
-    if request.order is not None:
+    if request.order is not None and request.order.direction is not None:
         order = {"by": "value", "direction": request.order.direction}
         written["order"] = order | (
             {"period": request.order.period} if request.order.period is not None else {}

@@ -12,7 +12,7 @@ from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
 from harness.agents.host.events import StepProgress
 from harness.agents.planner.submit.chain import SEARCH_DEFAULT_RATIONALE
-from harness.cards.charts.binding import ANOTHER_MEASURE
+from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
