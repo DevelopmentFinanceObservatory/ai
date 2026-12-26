@@ -623,7 +623,7 @@ class Severity(TitlelessEnum):
 
 
 class EvidenceIssueCode(TitlelessEnum):
-    """What `check_evidence` found."""
+    """What `check_evidence` found, or the compiler let through (`Workflow.warnings`)."""
 
     NO_DATA_AT_SOURCE = "no_data_at_source"
     DATA_UNVERIFIED = "data_unverified"
@@ -668,6 +668,9 @@ class EvidenceIssueCode(TitlelessEnum):
     STATISTICS_UNAVAILABLE = "statistics_unavailable"
     COVERAGE_GAPS = "coverage_gaps"
     GRAIN_AMBIGUOUS = "grain_ambiguous"
+    # What the compiler finds of a sum whose sides it cannot show apart
+    # (`harness.plan.search.families.family_overlap`). dfo-apis decides when it builds the sum.
+    SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
 
 
 class SeriesEntity(StrictModel):

@@ -43,8 +43,14 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, GroupBy, Period
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.records import (
+    EntityIn,
+    EvidenceIssue,
+    EvidenceIssueCode,
+    GroupBy,
+    Period,
+    Severity,
+)
 
 if TYPE_CHECKING:
     from harness.pipeline.compilation.compile import Build
@@ -176,9 +182,10 @@ class OperationChecks(BuildBase):
         parties they bind do not keep their figures apart: the sum would add
         some values to themselves. Two parties of which one holds the other, Africa
         and Kenya, are two figures, and dfo-apis warns on the sum
-        (`places_or_donors_overlap`). `SUM_OVERLAP_UNDECIDED` when a side
-        lists no members and the two identities cannot show the families
-        apart (`harness.plan.search.families.family_overlap`). Whether two
+        (`places_or_donors_overlap`). Where the two identities cannot show the
+        families apart (`harness.plan.search.families.family_overlap`), the sum
+        compiles with a warning, which the plan card states, and dfo-apis decides
+        when it builds it. Whether two
         distinct sources are additive is a methodological fact the plan's
         decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
         dataset requirements behind the sum are not all in the unit one of them
@@ -189,14 +196,12 @@ class OperationChecks(BuildBase):
         left_roots = self._root_requirement_ids(operation.left.input)
         right_roots = self._root_requirement_ids(operation.right.input)
         found = {
-            overlap
+            shared
             for left_id in left_roots
             for right_id in right_roots
-            if (overlap := self._sources_overlap(left_id, right_id)) is not None
+            if (shared := self._sources_overlap(left_id, right_id)) is not None
         }
-        if overlaps := sorted(
-            what for code, what in found if code is CompileIssueCode.SUM_SIDES_OVERLAP
-        ):
+        if overlaps := sorted(what for overlap, what in found if overlap is FamilyOverlap.NESTED):
             self._issue(
                 CompileIssueCode.SUM_SIDES_OVERLAP,
                 f"operation {operation.id!r} adds two sides that both read "
@@ -204,14 +209,16 @@ class OperationChecks(BuildBase):
                 operation_id=operation.id,
             )
         if undecided := sorted(
-            what for code, what in found if code is CompileIssueCode.SUM_OVERLAP_UNDECIDED
+            what for overlap, what in found if overlap is FamilyOverlap.UNDECIDED
         ):
-            self._issue(
-                CompileIssueCode.SUM_OVERLAP_UNDECIDED,
-                f"operation {operation.id!r} adds {'; '.join(undecided)}, and the search "
-                "results cannot rule out a StatVar both families hold, so the sum could count "
-                "those values twice",
-                operation_id=operation.id,
+            self.warnings.append(
+                EvidenceIssue(
+                    code=EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
+                    severity=Severity.WARNING,
+                    requirement_id=operation.requirement_id,
+                    detail=f"it adds {'; '.join(undecided)}, which may hold some of the same "
+                    "amounts, so the sum could count those twice",
+                )
             )
         roots = [
             requirement
@@ -236,25 +243,30 @@ class OperationChecks(BuildBase):
         source = self._source_of(requirement_id)
         return source_stated_unit(source) if source is not None else None
 
-    def _sources_overlap(self, left_id: str, right_id: str) -> tuple[CompileIssueCode, str] | None:
-        """What the sources two requirements' retrievals selected read in common, if anything.
+    def _sources_overlap(self, left_id: str, right_id: str) -> tuple[FamilyOverlap, str] | None:
+        """How the sources two requirements' retrievals selected overlap, and what they read.
 
         Nothing when the parties they bind keep their figures apart
         (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
 
-        `SUM_SIDES_OVERLAP` with what both read when they share a definition,
-        or one family holds the other, decided from the
-        two identities (`harness.plan.search.families.family_overlap`):
-        `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
-        show the families apart.
+        `NESTED` when they share a definition or one family holds the other, and
+        `UNDECIDED` when their identities cannot show the families apart
+        (`harness.plan.search.families.family_overlap`).
         """
         left = self._source_of(left_id)
         right = self._source_of(right_id)
         if left is None or right is None or entity_scopes_disjoint(left, right):
             return None
         if left.spec_id == right.spec_id:
-            return CompileIssueCode.SUM_SIDES_OVERLAP, f"definition {left.spec_id}"
-        return _family_overlap_issue(left, right)
+            return FamilyOverlap.NESTED, f"definition {left.spec_id}"
+        families = f"the StatVar families of definitions {left.spec_id} and {right.spec_id}"
+        match overlap := family_overlap(left, right):
+            case FamilyOverlap.DISJOINT:
+                return None
+            case FamilyOverlap.NESTED:
+                return overlap, f"{families}, one of which holds the other"
+            case FamilyOverlap.UNDECIDED:
+                return overlap, families
 
     def _check_rank(self: Build, operation: RankOperation) -> None:
         source = self._source_upstream(operation.input)
@@ -561,23 +573,6 @@ def _roles_several(operation: RankOperation, read: ResolvedShape) -> list[str]:
         for role, column in zip(read.shape.roles, read.columns, strict=True)
         if role is not axis and not role.single
     ]
-
-
-def _family_overlap_issue(
-    left: SelectedSource, right: SelectedSource
-) -> tuple[CompileIssueCode, str] | None:
-    """The sum issue two StatVar families raise, judged from their identities alone."""
-    definitions = f"the StatVar families of definitions {left.spec_id} and {right.spec_id}"
-    match family_overlap(left, right):
-        case FamilyOverlap.DISJOINT:
-            return None
-        case FamilyOverlap.NESTED:
-            return (
-                CompileIssueCode.SUM_SIDES_OVERLAP,
-                f"{definitions}, one of which holds the other",
-            )
-        case FamilyOverlap.UNDECIDED:
-            return CompileIssueCode.SUM_OVERLAP_UNDECIDED, definitions
 
 
 def _unit_words(requirement: DatasetRequirement) -> str:

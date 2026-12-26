@@ -66,16 +66,6 @@ from langfuse.api import DatasetItem, NotFoundError
 from pydantic import ValidationError
 from testkit.v2_contract import dataset_created, problem
 
-# Translation's discovery search answers another dataset than the one the plan pins, the
-# one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
-# spec_3cc208204c984ea87585607fd1f7e9f4), so translation refuses `pinned_source_not_found`
-# for 20 tasks of the /v2 recordings.
-_SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
-    strict=True,
-    reason="sum-net-flows-aid-debt-ghana: sum_overlap_undecided, since /v2 definitions list "
-    "bound slots only and DAC2a aid and IDS debt are not shown disjoint",
-)
-
 _CALCULATIONS = {
     plan["plan"]: plan for plan in json.loads(plan_calculations.CALCULATIONS.read_text())
 }
@@ -83,14 +73,7 @@ _CALCULATIONS = {
 
 @pytest.mark.parametrize(
     "task",
-    [
-        pytest.param(
-            task,
-            id=task.id,
-            marks=_SUM_OVERLAP_UNDECIDED if task.id == "sum-net-flows-aid-debt-ghana" else (),
-        )
-        for task in recordings_.load_tasks()
-    ],
+    [pytest.param(task, id=task.id) for task in recordings_.load_tasks()],
 )
 async def test_every_task_validates(
     task: recordings_.Task, monkeypatch: pytest.MonkeyPatch

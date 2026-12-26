@@ -76,15 +76,14 @@ class LeftOutSeries(StrictModel):
 
 
 class AnchorResult(StrictModel):
-    """The newest period one group of a run's rolling steps stands on
-    (`harness.pipeline.compilation.rolling.anchor_groups`).
+    """The newest period the calls of a run counted their rolling years from.
 
-    `period` is the year the group's calls counted from, as their answers state it
+    `period` is the year the calls counted from, as their answers state it
     (`harness.pipeline.execution.artifacts.declared_latest_year`). `steps` are the
-    rolling steps of every group that stands on it
-    (`AnchorGroup.steps`), `roots` the retrieval steps of those groups
-    (`AnchorGroup.roots`), and `populations` the series of those retrievals the
-    group's steps read, spelled the way the retrieved frames spell their columns
+    steps called (`harness.pipeline.compilation.rolling.calculations`), or, for a period
+    read before a run, the rolling steps of one group (`AnchorGroup.steps`). `roots` are the
+    retrieval steps the years were counted over, and `populations` the series of the
+    group's retrievals its steps read, spelled the way the retrieved frames spell their columns
     (`harness.pipeline.surface.frame_columns.bound_populations`). `anchor_key` and
     `left_out` are set only on a stored outcome whose run resolved the period by a
     call of its own: the key of that resolution and the series with no value at it.
@@ -229,9 +228,9 @@ class Accepted(StrictModel):
     """Every step ran and every requirement is met.
 
     `anchors` holds each newest period the run's rolling steps were written
-    from, in the order resolved, one for each group of rolling steps
-    (`harness.pipeline.compilation.rolling.anchor_groups`), with groups over the same series and
-    frames sharing one. Empty when no step rolls.
+    from, one for each call that counted one
+    (`harness.pipeline.compilation.rolling.calculations`), with calls over the same series
+    and year sharing one. Empty when no step rolls.
     """
 
     kind: Literal["accepted"] = "accepted"
@@ -1004,6 +1003,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "statistics_unavailable": Remedy.USER,
     # No check reports these as a failure.
     "source_substituted": Remedy.USER,
+    "sum_overlap_undecided": Remedy.USER,
     "unit_matches": Remedy.USER,
 }
 

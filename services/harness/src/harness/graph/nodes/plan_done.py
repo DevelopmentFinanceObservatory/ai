@@ -1009,10 +1009,13 @@ _DRAFT_FAULTS: Mapping[str, str] = {
 }
 
 
-def _no_plan(code: object, last: object) -> str:
+def _no_plan(code: object, last: object, because: object = None) -> str:
     """Why a planner that ended on `code` made no plan, its last draft refused on `last`. Where
     the draft's own form or the turn's budget is what failed, no figure was judged, and the
-    text says so. Empty for a refusal with a cause of its own, which its sentence gives."""
+    text says so. Empty for a refusal with a cause of its own, which its sentence gives; where
+    a planner that ran out of drafts has one, `because`, the user is to be told it."""
+    if because and code == StopCode.PLAN_NOT_READY:
+        return "Give the user that reason. "
     if code not in _TIME_SPENT and (code != StopCode.PLAN_NOT_READY or not isinstance(last, str)):
         return ""
     fault = _DRAFT_FAULTS.get(last) if isinstance(last, str) else None
@@ -1208,7 +1211,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 },
                 text="The planner could not make a plan: "
                 f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}"
-                f"{_no_plan(node_input.get('code'), node_input.get('last_refusal'))}"
+                f"{_no_plan(node_input.get('code'), node_input.get('last_refusal'), because)}"
                 f"{_refusal_step()}{after}",
                 body={
                     **listing,

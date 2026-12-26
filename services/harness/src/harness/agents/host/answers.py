@@ -46,6 +46,7 @@ from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_SLOT,
     PICKS_WARNED_SLOT,
     PLAN_ROUNDS_SLOT,
+    YEARS_APART_REASON,
     RefusedSpec,
     clear_plan,
     clear_unsupported,
@@ -384,7 +385,8 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
     `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
     call was refused on, when one was, however the run then ended
-    (`MinimalRun.last_refusal`)."""
+    (`MinimalRun.last_refusal`), and under `declined` each ask whose calculation stays refused
+    for its years (`MinimalRun.years_apart`), as `NOTHING_TO_PLAN` names a decline."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -410,8 +412,19 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    last = run.last_refusal
-    return RunEnd(not_ready={"code": code, "detail": {"last_refusal": last} if last else {}})
+    detail: dict[str, Any] = {}
+    if run.last_refusal:
+        detail["last_refusal"] = run.last_refusal
+    if run.years_apart and code == StopCode.PLAN_NOT_READY:
+        detail["declined"] = [
+            {
+                "ask": ask,
+                "code": UnsupportedOperation.UNSUPPORTED_ASK.value,
+                "reason": YEARS_APART_REASON,
+            }
+            for ask in run.years_apart
+        ]
+    return RunEnd(not_ready={"code": code, "detail": detail})
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

@@ -796,8 +796,9 @@ class PlannerAdapter:
         under `new_question_in`, which of the user's messages the call named
         as asking the new question, when it named one, and a run that
         made no plan, under `last_refusal`, the code its last draft was refused on
-        (`ended`), and one that declines every ask, under `because`, the one cause
-        its declines share (`declined_because`)."""
+        (`ended`), and one that declines every ask, or that ran out of drafts on an ask whose
+        calculation stays refused for its years, under `because`, the one cause its declines
+        share (`declined_because`)."""
         detail = refused.get("detail")
         detail = detail if isinstance(detail, Mapping) else {}
         source, last = detail.get("new_question_in"), detail.get("last_refusal")

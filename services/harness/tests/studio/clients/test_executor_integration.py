@@ -1327,24 +1327,25 @@ async def test_a_rolling_plan_runs_from_the_newest_year_half_of_the_series_hold(
     period: str,
     first: str,
 ) -> None:
-    """The plan states 2018 to 2023. The filter and the growth are sent years relative to
-    the latest one, dfo-apis counts it over the series they read, and the outcome names it.
+    """The plan states 2018 to 2023. The filter and the growth are one calculation of years
+    relative to the latest one, dfo-apis counts it over the series they read, and the outcome
+    names it.
     A second run over the same version reads what the first one built."""
     outcome, again, calls = await run_rolling_plan(reporting_2024=reporting_2024)
 
-    assert [name for name, _ in calls] == ["get_data", "filter", "growth"] * 2
-    (_, kept), (_, growth) = calls[1:3]
+    assert [name for name, _ in calls] == ["get_data", "calculate"] * 2
+    kept, growth = (call["arguments"] for call in calls[1][1]["calls"])
     assert [predicate["value"] for predicate in kept["predicates"]] == [
         {"anchor": "latest", "offset": -5}
     ]
     assert growth["window_end"] == {"anchor": "latest", "offset": 0}
     (anchor,) = outcome.anchors
-    assert (anchor.period, anchor.steps) == (period, ("recent", "change"))
+    assert (anchor.period, anchor.steps) == (period, ("change",))
     kept_years = {row["time_period"] for row in derives.rows(outcome.results["change"])}
     assert kept_years == {f"{first}/{period}"}
     assert again.anchors == outcome.anchors
     assert again.results == outcome.results
-    assert derives.builds == ["filter", "growth"]
+    assert derives.builds == ["calculate"]
 
 
 async def test_a_run_stopped_in_a_build_and_started_again_ends_on_the_same_figures(
@@ -1375,9 +1376,9 @@ async def test_a_run_stopped_in_a_build_and_started_again_ends_on_the_same_figur
 
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
-    stopped_in, again, growth = derives.requested
-    assert stopped_in == again != growth
-    assert derives.builds == ["filter", "growth"]
+    stopped_in, again = derives.requested
+    assert stopped_in == again
+    assert derives.builds == ["calculate"]
 
 
 # --- the cards of a rolling plan, drawn by the orchestrator's make_charts --------

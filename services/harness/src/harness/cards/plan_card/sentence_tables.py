@@ -191,10 +191,6 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "the parts of a sum overlap, so adding them would count some values twice"
     ),
-    CompileIssueCode.SUM_OVERLAP_UNDECIDED: (
-        "it is not known whether the parts of a sum overlap, so adding them could count "
-        "values twice"
-    ),
     CompileIssueCode.FAMILY_UNSUMMABLE: (
         "these figures are different measures that cannot be added into one total"
     ),
@@ -692,7 +688,8 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
         "mixed": _realigned(basis, about, words)
         if basis is not None
         else f"{f'for {about}, ' if about else ''}{unsupported}",
-        "why": referral_reason(detail.get("kind"), detail.get("constraint"), gap=detail.get("gap")),
+        "why": declined_because(detail)
+        or referral_reason(detail.get("kind"), detail.get("constraint"), gap=detail.get("gap")),
         "asks": "; ".join(
             f"{decline.get('ask')} ({why})"
             if (why := _declined_why(decline))
@@ -1108,6 +1105,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "members_not_held",
             "open_axis_unresolved",
             "statistics_unavailable",
+            "sum_overlap_undecided",
             "authorisation_mismatch",
             "manifest_outside_authorisation",
             HarnessCode.PROVENANCE_UNAVAILABLE,
@@ -1441,7 +1439,10 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     StopCode.TRANSLATION_REPEATED: FailureText(
         "The plan for this failed the same way twice", "so ask for it another way"
     ),
-    StopCode.PLAN_NOT_READY: FailureText("A plan for what was asked could not be completed"),
+    StopCode.PLAN_NOT_READY: FailureText(
+        "A plan for what was asked could not be completed",
+        filled="What was asked could not be calculated because {fill}",
+    ),
     ProblemCode.QUESTION_FIXED: FailureText(
         "The plan on record already answers this question",
         "so ask the other question as its own message",

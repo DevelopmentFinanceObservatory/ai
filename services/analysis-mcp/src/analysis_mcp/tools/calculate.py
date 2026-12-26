@@ -1,9 +1,9 @@
-"""The `latest_year` tool's signature and docstring, its arguments and its result.
+"""The `calculate` tool's signature and docstring, and its arguments.
 
 Two sides of a share, a comparison or a join that each count their own latest year can
-count from different ones, or from one year for which no member has both. `latest_year`
+count from different ones, or from one year for which no member has both. `calculate`
 sends the verbs of both sides and the verb that pairs them as one derived definition, so
-one year is counted for all of them. `verbs.latest_year` runs the tool.
+one year is counted for all of them. `verbs.calculate` runs the tool.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Annotated, Any
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
-LATEST_YEAR_VERSION = "1"
+CALCULATE_VERSION = "1"
 
 # The most verbs one call takes, as many as a compiled plan has operations.
 MAX_CALLS = 24
@@ -29,21 +29,7 @@ class VerbCall(BaseModel):
     arguments: dict[str, Any]
 
 
-class LatestYear(BaseModel):
-    """What `latest_year` returns as `structuredContent`: the `period` every relative year
-    of the calls counts from, `None` where the calculation states none, and the number of
-    `rows` the last call gives on it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    period: str | None
-    rows: int
-
-
-LATEST_YEAR_OUTPUT_SCHEMA: dict[str, Any] = LatestYear.model_json_schema(mode="serialization")
-
-
-async def latest_year(
+async def calculate(
     calls: Annotated[
         list[VerbCall],
         Field(
@@ -57,16 +43,16 @@ async def latest_year(
         ),
     ],
 ) -> ToolResult:
-    """Find the year several verbs count their relative years from when run as one calculation.
+    """Run several verbs as one calculation and return the frame of the last one.
 
     The verbs are computed together, as one derived dataset, so both sides of a share,
-    a comparison or a join count from one year. The frame is not returned.
+    a comparison or a join count their relative years from one latest year.
 
     Args:
         calls: The verbs of the calculation.
 
     Returns:
-        The latest `period`, and the number of `rows` the last verb gives on it. On
-        refusal, a typed error with a machine-readable fix.
+        The result the last verb gives. On refusal, a typed error with a
+        machine-readable fix.
     """
-    raise NotImplementedError(f"{__name__} is a signature; verbs.latest_year runs the tool")
+    raise NotImplementedError(f"{__name__} is a signature; verbs.calculate runs the tool")

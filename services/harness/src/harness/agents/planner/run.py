@@ -278,6 +278,8 @@ class MinimalRun:
     answered. `last_refusal` is the code the last `plan` call counted toward `MAX_PLAN_CALLS`
     was answered with, at whatever stage refused it (`_refusal_code`), `None` where it
     was refused on none; a second call in one generation never sets it.
+    `years_apart` holds the asks whose share or ratio a draft was refused for as its amounts
+    cover different years (`YEARS_APART_REASON`), and no later draft stated again.
     `problems` counts the codes every `plan` answer listed, and `answers` keeps
     each answer's problems whole, with their `say` and `fix`. `unknown_calls` names
     each call of a tool the planner does not declare, in order, each answered with
@@ -312,6 +314,7 @@ class MinimalRun:
     picks_not_held: list[str] = field(default_factory=list)
     proposals: list[dict[str, Any] | None] = field(default_factory=list)
     last_refusal: str | None = None
+    years_apart: tuple[str, ...] = ()
     problems: Counter[str] = field(default_factory=Counter)
     answers: list[list[dict[str, Any]]] = field(default_factory=list)
     unknown_calls: list[str] = field(default_factory=list)
@@ -745,6 +748,12 @@ class _Run:
         self.record.ending = ending
         self.record.code = code
         self.record.plan = load_plan(self.state)
+        asks = ASKS_SLOT.read(self.state)
+        self.record.years_apart = tuple(
+            asks[ask]
+            for ask, gap in sorted(READ_GAPS_SLOT.read(self.state).items())
+            if gap == YEARS_APART_REASON and ask < len(asks)
+        )
 
     async def drive(self) -> None:
         """Run the planner until a program compiles, the user is asked, or the run
@@ -1297,15 +1306,20 @@ class _Run:
         the `common.mcp.search_gap.Gap`)."""
         steps: list[DraftStep] = []
         problems: list[dict[str, Any]] = []
-        # An ask this draft answers again has no gap but the ones its own reads meet, and one
-        # it answers in part, by the two amounts of a refused share, keeps why it declines the
-        # share.
+        # An ask this draft answers again has no gap but the ones its own reads meet. A share
+        # refused for its years is still what the ask is for where the draft answers by any
+        # other step, so its reason stands until a draft states a share of two amounts again.
         tried = {ask for step in draft.steps for ask in step.ask}
-        declined = {decline.ask for decline in draft.declined}
+        shared = {
+            ask
+            for step in draft.steps
+            if step.op is Op.SHARE_OF
+            for ask in asks_resting_on(draft, step.id)
+        }
         gaps = {
             ask: gap
             for ask, gap in READ_GAPS_SLOT.read(self.state).items()
-            if ask not in tried or (gap == YEARS_APART_REASON and ask in declined)
+            if ask not in (shared if gap == YEARS_APART_REASON else tried)
         }
         READ_GAPS_SLOT.write(self.state, gaps)
         parts: dict[int, Mapping[str, Any]] = {}

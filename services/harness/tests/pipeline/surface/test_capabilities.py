@@ -75,7 +75,7 @@ async def test_every_pinned_hash_matches_the_live_schema() -> None:
 async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     # Studio's in-process surface lists each child's own schema, so the hashes
     # `harness/pipeline/surface/capabilities.py` pins hold for it unchanged: every tool equals what
-    # the child lists, and the analysis verbs, `get_data`, `latest_year`,
+    # the child lists, and the analysis verbs, `get_data`, `calculate`,
     # `resolve_anchor` and `resolve_definition` hash to their rows.
     vouched = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
@@ -84,7 +84,7 @@ async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     rows = {c.tool.name: c for c in CAPABILITIES}
 
     assert by_name == await _live_schemas()
-    for name in (*VERBS, "get_data", "latest_year", "resolve_anchor", "resolve_definition"):
+    for name in (*VERBS, "get_data", "calculate", "resolve_anchor", "resolve_definition"):
         assert by_name[name].server == rows[name].tool.server, name
         assert schema_hash(by_name[name].parameters) == rows[name].input_schema_hash, name
 
@@ -331,7 +331,7 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
                 "rank",
                 "share_of",
                 "sum_of",
-                "latest_year",
+                "calculate",
             )
         },
     }

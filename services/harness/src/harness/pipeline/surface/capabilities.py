@@ -136,7 +136,7 @@ def _analysis(name: str) -> ToolId:
     return ToolId(server="analysis-mcp", name=name)
 
 
-LATEST_YEAR = _analysis("latest_year")
+CALCULATE = _analysis("calculate")
 
 _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
@@ -339,14 +339,14 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         input_schema_hash="b224fd1e21eb002766ab8824e3137838d407b14417dc4183bdb3ed2508bb2339",
         output_schema_hash="ffdf1f6391fc47ddc06800966ce926284776edee051f9744de1fdbc42578ab18",
     ),
-    # Finds the one year both sides of a paired step count from
-    # (`harness.pipeline.execution.run.Run._paired_year`). No workflow step calls it.
+    # Computes a step with the steps under it whose years follow the newest data
+    # (`harness.pipeline.execution.run.Run._calculation`). No workflow step names it.
     ToolCapability(
-        tool=LATEST_YEAR,
+        tool=CALCULATE,
         phase=Phase.WORKFLOW,
         implementation_version="1",
         input_schema_hash="6cfd10fe43fdf4637f2e00f927d96f9215ae436ce43df4e1f16e5549305d08fb",
-        output_schema_hash="d7a3c13274393a4d8503c1641315697870877ec0ea6d1b74c6cea2d8875e7cc8",
+        output_schema_hash=_VERB_RESULT_HASH,
         call_timeout_s=_VERB_CALL_TIMEOUT_S,
     ),
 )

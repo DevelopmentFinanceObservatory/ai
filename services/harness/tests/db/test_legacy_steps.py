@@ -52,7 +52,7 @@ from harness.db.legacy_steps import (
     migrate_step,
 )
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
+from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
     RequestAuthorisation,
@@ -146,17 +146,6 @@ def _compiled(entry: dict[str, Any]) -> CompileResult:
     )
 
 
-def _sums_undecided_version_1_families(entry: dict[str, Any]) -> bool:
-    """Whether today's compiler refuses `entry`'s plan only for a sum whose sides read
-    version 1 identities. The family check reads `/v2` definitions, so it cannot tell
-    two version 1 families apart; a stored plan holding them compiles again only after
-    the conversion moves its identities to `/v2` definitions."""
-    issues = _compiled(entry).issues
-    return bool(issues) and all(
-        issue.code is CompileIssueCode.SUM_OVERLAP_UNDECIDED for issue in issues
-    )
-
-
 def _compiled_in_the_op_shape(entry: dict[str, Any]) -> dict[str, Any]:
     """The workflow today's compiler writes for `entry`'s plan, its steps' `tool`
     read as `op`."""
@@ -201,14 +190,17 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
     # `without_party_totals` while the compiler wrote it.
     schemas = _live_schemas()
     failed = []
-    version_1_sums = []
+    undecided_sums = []
     for entry in _CORPUS:
-        if _sums_undecided_version_1_families(entry):
-            version_1_sums.append(entry)
-            continue
         stored_steps = entry["plan"]["workflow"]["steps"]
         migrated = cast("dict[str, Any]", migrate_plan(entry["plan"])["workflow"])
         compiled = _compiled_in_the_op_shape(entry)
+        # The family check reads `/v2` definitions, so a sum of two version 1 families gains
+        # a warning no stored plan holds.
+        warnings = compiled["warnings"]
+        compiled["warnings"] = [w for w in warnings if w["code"] != "sum_overlap_undecided"]
+        if compiled["warnings"] != warnings:
+            undecided_sums.append(entry)
         pinned = [_pins_match(step, schemas.get(step["tool"]["name"])) for step in stored_steps]
         kept = all(
             {pin: step.get(pin) for pin in _PINS} == {pin: stored[pin] for pin in _PINS}
@@ -224,10 +216,10 @@ def test_a_captured_plan_compiles_to_its_migrated_workflow() -> None:
             failed.append(entry["id"])
 
     assert failed == []
-    assert version_1_sums
+    assert undecided_sums
     assert {
         source.get("identity", {}).get("identity_version")
-        for entry in version_1_sums
+        for entry in undecided_sums
         for source in entry["plan"]["workflow"]["sources"]
     } == {"spec1"}
 

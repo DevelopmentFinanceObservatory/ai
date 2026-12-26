@@ -20,19 +20,19 @@ from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_ba
 from analysis_mcp.settings import Settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 from analysis_mcp.tools import aggregate as tools_aggregate
+from analysis_mcp.tools import calculate as tools_calculate
 from analysis_mcp.tools import compare as tools_compare
 from analysis_mcp.tools import filter as tools_filter
 from analysis_mcp.tools import growth as tools_growth
 from analysis_mcp.tools import join as tools_join
-from analysis_mcp.tools import latest_year as tools_latest_year
 from analysis_mcp.tools import quotient_of as tools_quotient_of
 from analysis_mcp.tools import rank as tools_rank
 from analysis_mcp.tools import resolve_anchor as tools_resolve_anchor
 from analysis_mcp.tools import share_of as tools_share_of
 from analysis_mcp.tools import sum_of as tools_sum_of
 from analysis_mcp.tools.aggregate import aggregate
+from analysis_mcp.tools.calculate import CALCULATE_VERSION
 from analysis_mcp.tools.compare import compare
-from analysis_mcp.tools.latest_year import LATEST_YEAR_OUTPUT_SCHEMA, LATEST_YEAR_VERSION
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 from common.materialisation.records import record_lookup
 from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
@@ -67,12 +67,12 @@ async def test_every_verb_declares_its_implementation_version_and_output_schema(
     tools = {tool.name: tool for tool in await mcp.list_tools(run_middleware=False)}
     # Each tool that is no verb states its own result and version.
     anchor_tool = tools.pop("resolve_anchor")
-    year_tool = tools.pop("latest_year")
+    calculation_tool = tools.pop("calculate")
 
     assert anchor_tool.version == RESOLVE_ANCHOR_VERSION
     assert anchor_tool.output_schema == RESOLVE_ANCHOR_OUTPUT_SCHEMA
-    assert year_tool.version == LATEST_YEAR_VERSION
-    assert year_tool.output_schema == LATEST_YEAR_OUTPUT_SCHEMA
+    assert calculation_tool.version == CALCULATE_VERSION
+    assert calculation_tool.output_schema == VERB_OUTPUT_SCHEMA
     assert set(tools) == set(IMPLEMENTATION_VERSIONS)
     for tool in tools.values():
         assert tool.version == IMPLEMENTATION_VERSIONS[tool.name]
@@ -135,11 +135,11 @@ async def test_a_verb_result_states_its_role_keys_and_stat_var_count(
     ],
     ids=["a-call-reading-itself", "no-verb", "no-frame"],
 )
-async def test_latest_year_refuses_calls_that_form_no_calculation(
+async def test_calculate_refuses_calls_that_form_no_calculation(
     calls: list[dict[str, Any]],
 ) -> None:
     async with Client(server.mcp) as client:
-        result = await client.call_tool("latest_year", {"calls": calls}, raise_on_error=False)
+        result = await client.call_tool("calculate", {"calls": calls}, raise_on_error=False)
 
     assert result.is_error is True
     assert result.structured_content["code"] == "op_spec_invalid"
@@ -360,11 +360,11 @@ _IN_PROCESS_TWINS = {
     "filter": tools_filter.filter_verb,
     "sum_of": tools_sum_of.sum_of,
     "quotient_of": tools_quotient_of.quotient_of,
-    "latest_year": tools_latest_year.latest_year,
+    "calculate": tools_calculate.calculate,
     "resolve_anchor": tools_resolve_anchor.resolve_anchor,
 }
 # The tools that run no verb of their own, so take none of the verbs' flags.
-_NO_VERBS = {"latest_year", "resolve_anchor"}
+_NO_VERBS = {"calculate", "resolve_anchor"}
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a

@@ -1788,7 +1788,7 @@ def test_absolute_growth_over_a_collapsing_rank_is_refused_as_a_span():
     assert "span" in reason
 
 
-def test_absolute_growth_over_an_unnarrowed_per_period_rank_names_the_filter_as_the_fix():
+def test_absolute_growth_over_an_unnarrowed_per_period_rank_is_sent_back_to_the_ranking():
     ordinal = ranked(
         _shape(roles=(_role(role="recipient", narrowed=False),)),
         axis="recipient",
@@ -1799,7 +1799,7 @@ def test_absolute_growth_over_an_unnarrowed_per_period_rank_names_the_filter_as_
     )
     reason = rejects(ShapeVerb.GROWTH, ordinal, change=GrowthChange.ABSOLUTE)
     assert reason is not None
-    assert "filter" in reason
+    assert reason.index("leave this step out") < reason.index("add a filter")
     assert "recipient" in reason
 
 
@@ -2630,6 +2630,7 @@ def test_only_a_join_of_different_years_is_told_to_leave_the_results_apart(
         assert isinstance(reason, ShapeRefusal)
         assert reason.rule == YEARS_APART_RULE
         assert ("leave the two unjoined" in reason) is (verb is ShapeVerb.JOIN)
+        assert ("per_period" in reason) is (verb is ShapeVerb.JOIN)
 
 
 @pytest.mark.parametrize(

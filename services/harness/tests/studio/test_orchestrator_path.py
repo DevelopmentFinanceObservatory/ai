@@ -21,7 +21,7 @@ from harness.agents.host.events import AgentStatus
 from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.plan_card import steps
-from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, YEARS_APART
 from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes import execute as execute_module
 from harness.graph.nodes.plan_done import _DROPPED
@@ -379,6 +379,29 @@ async def test_a_refusal_of_the_drafts_form_judges_no_figure(
     read = request_text(model.requests[-1])
     assert "No plan was made" in read
     assert ("says nothing about whether the figures can be compared" in read) is not judged
+
+
+async def test_a_planner_out_of_drafts_with_a_reason_hands_it_back_to_be_told(
+    pg_engine: AsyncEngine,
+):
+    """The reason the calculation asked for is refused stands in place of the last draft's
+    fault, which says nothing of what the user asked."""
+    ask = "Aid of the last five years as a share of all aid since 2000"
+    runner, model = orchestrator_runner(
+        pg_engine,
+        call("plan", brief=ask, asks=[ask]),
+        text_part("Here are the two."),
+        planner=RefusingPlanner(
+            last_refusal="ask_role_dropped", code="plan_not_ready", because=YEARS_APART
+        ),
+    )
+    await open_session(runner)
+
+    await run_turn(runner, f"{ask}?")
+
+    read = request_text(model.requests[-1])
+    assert "Give the user that reason" in read
+    assert "says nothing about whether the figures can be compared" not in read
 
 
 async def test_each_plan_call_holds_the_planner_to_its_own_asks_alone(pg_engine: AsyncEngine):

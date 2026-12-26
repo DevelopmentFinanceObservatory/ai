@@ -59,6 +59,7 @@ from harness.cards.plan_card.sentence_tables import (
     TRY_AGAIN,
     FailureClass,
     FailureText,
+    StopCode,
 )
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
@@ -97,6 +98,7 @@ _FILL_KEYS: Mapping[str, str] = {
     ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN: "anchor",
     ExecutorCode.ROLLING_PAIR_UNMATCHED: "sides",
     ProblemCode.NOTHING_TO_PLAN: "because",
+    StopCode.PLAN_NOT_READY: "because",
     "series_counted_twice": "amounts",
     "stock_added_over_years": "amounts",
     "share_part_outside": "amounts",

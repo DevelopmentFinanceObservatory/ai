@@ -143,11 +143,10 @@ class EndDrift(StrEnum):
 
     `FIXED` is a fixed year: a fixed bound, or the end a retrieval states.
     `ANCHOR` is a bound that follows the newest data. At run time it is the
-    anchor, the newest year at least half the series hold
-    (`harness.pipeline.execution.run.Run._on_one_year`), moved by the bound's
-    offset; the run finds one anchor per group of rolling years
-    (`harness.plan.model.requirements.rolling_groups`), and every step of one group counts
-    from it. That anchor is the plan's stated newest year or later.
+    anchor, the newest year at least half the series hold, moved by the bound's
+    offset. The steps computed as one calculation count from one anchor
+    (`harness.pipeline.compilation.rolling.calculations`). That anchor is the plan's
+    stated newest year or later.
     Translation states the rolling years from the anchor it reads, and the
     run refuses an earlier one (`harness.pipeline.execution.run.Run._behind_plan`). `DATA`
     is each series' own newest year, which a retrieval stating no end year
@@ -1080,21 +1079,18 @@ def _rejects_growth(
         if shape.value is ValueKind.ORDINAL
         else []
     )
-    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
-        narrowing = (
-            f" and add a filter narrowing {unnarrowed!r} before this growth" if unnarrowed else ""
-        )
-        return (
-            f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
-            f"{narrowing}"
-        )
     if unnarrowed:
+        # A place depends on which entities reported that year, so a change in place across a
+        # population mixes movement with reporting.
+        absolute = " and state change='absolute'" if change is GrowthChange.RELATIVE else ""
         return (
-            "an absolute growth over a rank position has to be about one entity, because "
-            "each year's rank position depends on which entities reported that year, so a "
-            "change in position across a population mixes movement with reporting; add a "
-            f"filter narrowing {unnarrowed!r} before this growth"
+            "a change in rank is for one entity alone; leave this step out and answer with the "
+            "yearly ranking, which holds every place each year, so the moves are read from it; "
+            "for one entity's move, add a filter narrowing "
+            f"{unnarrowed!r} before this growth{absolute}"
         )
+    if change is GrowthChange.RELATIVE and shape.value in (ValueKind.RATIO, ValueKind.ORDINAL):
+        return f"a relative growth misreads a {shape.value.value} input; state change='absolute'"
     return None
 
 
@@ -1376,8 +1372,8 @@ YEARS_APART_RULE: Final = "years_apart"
 # What to do about two results over different years a join would match on their years: the
 # rows of the years one side lacks drop out of any join of them.
 _LEFT_UNJOINED = (
-    "leave the two unjoined, each a result of its own, and for an amount's change between two "
-    "years use change_over on a read that holds both"
+    "leave the two unjoined; for an amount's change use change_over on a read of both years, "
+    "for places moved rank all with per_period"
 )
 
 

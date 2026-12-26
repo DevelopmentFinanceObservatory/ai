@@ -598,31 +598,36 @@ A count outside the bound is `shape_mismatch`. A `get_data` asked to sum its fam
 **A rolling step's years are written from the data the run retrieved.** A
 `growth`, `rank` or `filter` step that states a period against the newest data
 carries the tool's `rolling` argument beside the years the plan read from
-Search (`harness.pipeline.compilation.rolling.is_rolling`). The rolling steps that some step reads
-together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on
-one newest period. Each step's call states its years relative to the latest one
-(`harness.pipeline.compilation.rolling.relative_arguments`). dfo-apis counts that year over the
-data the call reads, the newest one at least half of its series hold, and the
-answer names it (`common.mcp.meta_keys.LATEST_YEAR_META_KEY`). The group's year is
-the earliest one its leads count from, the steps of it that read no other step of
-it, which run in one wave. Where the group's rows end in a step that pairs two sides,
-such as a share or a join, the leads, that step and the steps between go to
-`latest_year` as one calculation, and the group's year is the one it counts from. Each
-side alone can count from a year for which nothing pairs. A step that counted from another year is called again
-with the group's years by name, so one group's figures are of the same years. The
-outcome carries each group's year in `anchors`. The group's rolling years, less
+Search (`harness.pipeline.compilation.rolling.is_rolling`). A call states its years relative to
+the latest one (`harness.pipeline.compilation.rolling.relative_arguments`). dfo-apis counts that
+year over the data the call reads, the newest one at least half of its series hold, and the
+answer names it (`common.mcp.meta_keys.LATEST_YEAR_META_KEY`).
+
+A rolling step, or a step that pairs rolling rows, such as a share or a join, goes to
+`calculate` with every step under it that rests on a rolling step
+(`harness.pipeline.compilation.rolling.calculations`). They are one derived dataset, which counts
+one latest year, and its stored definition names no year. The run keeps that result as the
+step's. A step computed inside another's call is called by itself only when it is an answer
+of its own or another call reads its frame. That call counts its own latest year, which can
+differ, and the answer's notes then say so (`harness.graph.answer.answer_notes`). The outcome
+carries the year of each call in `anchors`. A calculation past the limits of one derived
+dataset is refused `calculation_too_long`.
+
+The rolling steps that some step reads together form a group
+(`harness.pipeline.compilation.rolling.anchor_groups`), and the plan states one newest period
+for it. The group's rolling years, less
 their offsets, state the newest year the plan was checked against, and the run
-reads them moved later only. An earlier newest year stops the run, and the user
+reads them moved later only. A call that counts from an earlier year stops the run, and the user
 asks again to plan from the year the data holds. Translation reads the same newest
-years before approval (`read_anchors`, the run's own steps up to the leads, with no
-ledger) and states the plan from them, so this stop
+years before approval (`read_anchors`, the run's own calls, with no
+ledger) and states the plan from the earliest of them, so this stop
 fires when the data changed between approval and the run, when translation had
 no time to read them or met a method choice or a source to discover again, and
 for a plan translated before translation read them.
 
 | Stop                                                                                   | Reported as                                                                                       |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The newest year is before the one the group's rolling years, less their offsets, state | `rolling_anchor_behind_plan`, with a payload of the same code, and no figure of the group stands  |
+| A call's newest year is before the one the group's rolling years, less offsets, state  | `rolling_anchor_behind_plan`, with a payload of the same code                                     |
 | A rolled start is before the first year its retrieval's evidence records               | `rolling_window_outside_dataset`, with a payload of the same code                                 |
 | The two sides of a paired step have no row in common                                   | `empty_answer`, with a payload of code `rolling_pair_unmatched` naming each side's newest year    |
 | A rolling step answers rows and names no latest year                                   | `step_result_unusable`                                                                            |

@@ -30,6 +30,7 @@ from harness.agents.planner.draft.model import (
     Reading,
     Readings,
 )
+from harness.cards.plan_card.display import card_rows
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.results import Outcome
@@ -37,11 +38,12 @@ from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.plan import Plan
 from harness.plan.search.answer import block_source, spec_block_view
 from harness.plan.search.envelope import readable_source
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import ASKS_SLOT, PIN_SOURCES_SLOT, PinSource
-from harness.plan.terms.records import StatVarReading
+from harness.plan.terms.records import EvidenceIssueCode, StatVarReading
 
 from ...support.agents.planner_agent import _FakeToolContext, _pins, _SearchRefused
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
@@ -97,6 +99,13 @@ def _id(held: Mapping[str, Any]) -> str:
 
 
 async def _compile(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> CompileResult:
+    """What `_compiled_plan` compiles `steps` to."""
+    return (await _compiled_plan(steps, parts))[1]
+
+
+async def _compiled_plan(
+    steps: Sequence[Mapping[str, Any]], parts: Parts
+) -> tuple[Plan, CompileResult]:
     """The draft `steps`, after a read of each of `parts` they use, lowered, admitted, each read discovered from its pin and compiled
     against data-mcp's and analysis-mcp's schemas."""
     ctx = _FakeToolContext()
@@ -132,12 +141,15 @@ async def _compile(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) ->
     tools = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
-    return compile_plan(
+    translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
+    result = compile_plan(
         plan=plan,
-        translation=build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()}),
+        translation=translation,
         schemas={tool.name: tool for tool in tools},
         discovered=discovered,
     )
+    update = {"translation": translation, "workflow": result.workflow}
+    return plan.model_copy(update=update), result
 
 
 def _sum(name: str, of: str, to: str) -> dict[str, Any]:
@@ -287,16 +299,21 @@ async def test_a_side_whose_series_count_one_flow_gross_and_net_stays_refused(
     ]
 
 
-async def test_a_sum_of_two_sectors_that_share_one_stays_refused() -> None:
+async def test_a_sum_whose_sides_may_overlap_compiles_with_a_caution_on_its_card_row() -> None:
     """Education aid bound to population aid too, which the health part holds, in a set
     whose descendants the part does not state."""
     parts = copy.deepcopy(_PARTS)
     slots = parts["germany_education"]["definition"]["shape"]["slots"]
     slots["crsPurpose"] = {"set": ["CRSPurposeCode110", "CRSPurposeCode130"]}
 
-    result = await _compile([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
+    plan, result = await _compiled_plan([_GERMANY, *_ALL_DONORS, _share("part", "whole")], parts)
 
-    assert [issue.code for issue in result.issues] == [CompileIssueCode.SUM_OVERLAP_UNDECIDED]
+    assert result.issues == ()
+    assert [(warning.code, warning.requirement_id) for warning in result.warnings] == [
+        (EvidenceIssueCode.SUM_OVERLAP_UNDECIDED, "part")
+    ]
+    rows = card_rows(plan)
+    assert [row["id"] for row in rows if "count twice" in str(row["description"])] == ["part"]
 
 
 def _problems(steps: Sequence[Mapping[str, Any]], parts: Parts = _PARTS) -> tuple[Problem, ...]:

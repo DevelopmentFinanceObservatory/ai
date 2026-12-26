@@ -305,10 +305,16 @@ class RefusingPlanner:
 
     It records each entry's question and readings, and the asks, their
     breakdowns and the asks across years the entry's state holds. Its refusal
-    names `last_refusal` when given, as a planner whose last draft was refused does, and `code`."""
+    names `last_refusal` when given, as a planner whose last draft was refused does, and `code`
+    and `because`."""
 
     def __init__(
-        self, *, final: bool = False, last_refusal: str | None = None, code: str | None = None
+        self,
+        *,
+        final: bool = False,
+        last_refusal: str | None = None,
+        code: str | None = None,
+        because: str | None = None,
     ) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
@@ -317,6 +323,7 @@ class RefusingPlanner:
         self.across_years: list[tuple[int, ...]] = []
         self.final = final
         self.last_refusal = last_refusal
+        self.because = because
         self.code = code
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
@@ -326,7 +333,11 @@ class RefusingPlanner:
         self.asks.append(ASKS_SLOT.read(state))
         self.breakdowns.append(ASK_BREAKDOWNS_SLOT.read(state))
         self.across_years.append(ASKS_ACROSS_YEARS_SLOT.read(state))
-        named = {"last_refusal": self.last_refusal, "code": self.code}
+        named = {
+            "last_refusal": self.last_refusal,
+            "code": self.code,
+            "because": self.because,
+        }
         return {
             "refused": {
                 "text": "the planner ran out of rounds",
