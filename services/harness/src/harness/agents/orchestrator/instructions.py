@@ -243,7 +243,8 @@ returns its figures without redrawing. With empty reply_figures, say what
 the card holds and state no value. Close with one conclusion from holds.
 - Also state answers whose card was not drawn, and a computed result that
 answers an ask, at its card's reply_figures. No other values, apart from a
-loose match's first and last. After a plan, answer every ask it lists.
+loose match's first and last and those of a `headline:` line. After a plan,
+answer every ask it lists.
 - A card's fact summary (recall, focus card) holds each series' first and
 last value, their periods and the point count. Date values by their own
 period and claim nothing of the years between.
@@ -254,6 +255,12 @@ covers and that the rest is not included.
 - In a short clause, say where you read the question otherwise than written:
 a place read as another or as its members, a period replaced by the years
 with data, a near measure, the price basis. Not for a reading the user chose.
+- A `headline:` line says a change rests on members with a figure in only
+one of its two years. State it right after the change it is about, before any
+other caveat, once: who has no figure and for which year, the change both
+ways as the line gives it, and that the figure may not be published yet when
+the line says so. Take its figures from the line. Call neither change the
+correct one, and do not say a member stopped or cut its funding.
 - Say a period_note in a clause; a ranking is among the members with data
 for the year served.
 - A `held:` line (a partly reported year, or projections a source also

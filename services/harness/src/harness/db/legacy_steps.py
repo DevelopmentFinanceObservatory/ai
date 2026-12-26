@@ -219,7 +219,8 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "PendingHold": _fields("code reason retry_after_s"),
         "RunFailure": _fields("code reason"),
         "SummedRead": _fields("spec_id content_version count"),
-        "AnalysisWarning": _fields("code severity message"),
+        "AnalysisWarning": _fields("code severity message", series="[OneYearSeries]"),
+        "OneYearSeries": _fields("entities missing"),
         "EvidenceRecord": _fields(
             "requirement_id step_id spec_id stat_vars citation",
             frame_ref="FrameRef",

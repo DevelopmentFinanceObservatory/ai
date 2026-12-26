@@ -112,16 +112,27 @@ class SummedRead(StrictModel):
     count: int = Field(ge=1)
 
 
+class OneYearSeries(StrictModel):
+    """The series of a member a warning names as having no figure for the year
+    `missing` (`analysis_mcp.summary.result.OneYearSeries`): the entity it holds in each
+    role column of `entities`."""
+
+    entities: dict[str, str]
+    missing: str
+
+
 class AnalysisWarning(StrictModel):
     """A warning an analysis call's answer raised (`analysis_mcp.summary.result.AnalysisWarning`):
     its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
-    organisations whose accounts may overlap."""
+    organisations whose accounts may overlap. `one_year_members` says a change rests on
+    members with a figure in one of its two years alone, and `series` are those it names."""
 
     code: str
     severity: str
     message: str
+    series: tuple[OneYearSeries, ...] = Field(default=(), exclude_if=lambda series: not series)
 
 
 def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:

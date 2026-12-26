@@ -218,6 +218,18 @@ _REPORTERS_SUMMED = {
             ["reporters_summed", "a_code_this_harness_does_not_name"],
             id="raised",
         ),
+        pytest.param(
+            [
+                {
+                    "code": "one_year_members",
+                    "severity": "warn",
+                    "message": "m",
+                    "series": [{"entities": {"recipient": "country/KEN"}, "missing": "2025"}],
+                }
+            ],
+            ["one_year_members"],
+            id="names-series",
+        ),
         pytest.param(None, [], id="none-raised"),
     ],
 )

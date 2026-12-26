@@ -140,7 +140,7 @@ _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 # The nine analysis verbs declare one output schema (`analysis_mcp.summary.result.VERB_OUTPUT_SCHEMA`),
 # so they share this one pin.
-_VERB_RESULT_HASH = "103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40"
+_VERB_RESULT_HASH = "9407b32235f8ab1b54b19fe39a9a051857f383a8b7e44cd402eba390f0146aeb"
 
 # The pin of `get_data` covers its `goal` parameter, which orders the `Next:` line its
 # digest ends with on `/mcp` (`harness.public_mcp.server.next_line`).

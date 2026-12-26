@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.echoed_text import quoted_value
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.period_note import period_note
@@ -43,7 +44,9 @@ from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    AnalysisWarning,
     EvidenceRecord,
+    OneYearSeries,
     RunOutcome,
     StepEnding,
     StepRecord,
@@ -586,8 +589,10 @@ def answer_notes(
     terminals: Collection[str] | None = None,
 ) -> list[str]:
     """The notes on how an answer's figures were computed, over every
-    answer frame (`answer_frames`) or only those of `terminals`: one per
-    summed family (`_stat_var_totals`), one per named set a retrieval reads
+    answer frame (`answer_frames`) or only those of `terminals`: first one per
+    change that rests on members with a figure in one of its two years alone
+    (`_headline_lines`), then one per summed family (`_stat_var_totals`), one
+    per named set a retrieval reads
     (`_group_reading_sentences`), one per entity a retrieval left out
     (`_left_out_entity_sentences`), one per window of the user's that a
     series misses part of and one per window a series misses years inside
@@ -597,6 +602,7 @@ def answer_notes(
     earlier year is named (`_period_notes`), then one per partial or
     projected run of years a retrieval holds or left out (`_held_lines`)."""
     return [
+        *_headline_lines(outcome, terminals=terminals),
         *_stat_var_totals(tool_surface, outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
@@ -607,6 +613,28 @@ def answer_notes(
         *_period_notes(tool_surface, outcome, plan=plan, terminals=terminals),
         *_held_lines(tool_surface, outcome, plan=plan, terminals=terminals),
     ]
+
+
+def _one_year_warnings(
+    outcome: RunOutcome, terminals: Collection[str] | None
+) -> dict[str, AnalysisWarning]:
+    """The `ONE_YEAR_MEMBERS` warning each answer frame's own step raised, by step id."""
+    answers = answer_frames(outcome)
+    return {
+        record.step_id: warning
+        for record in _ran(outcome)
+        if record.step_id in answers and (terminals is None or record.step_id in terminals)
+        for warning in record.warnings
+        if warning.code == ONE_YEAR_MEMBERS
+    }
+
+
+def _headline_lines(outcome: RunOutcome, *, terminals: Collection[str] | None = None) -> list[str]:
+    """One `headline:` line per statement that an answer frame's change rests on members
+    with a figure in one year alone, as the analysis service worded it, each once. The
+    reply states it beside the change (`harness.agents.orchestrator.instructions`)."""
+    warnings = _one_year_warnings(outcome, terminals).values()
+    return list(dict.fromkeys(f"headline: {warning.message}" for warning in warnings))
 
 
 def _period_notes(
@@ -960,6 +988,10 @@ def _short_series_sentences(
     still is. The partial
     years are read from the retrieval's recorded `get_data` manifest
     (`incomplete_after`, `_partial_years`) through `tool_surface`.
+
+    A first or last year of the window that the answer frame's `headline:` line says a
+    series' member has no figure for is likewise set aside for that series
+    (`_without_stated_year`), so a reader is told of it once.
     """
     written = {
         requirement.id: requirement
@@ -974,6 +1006,7 @@ def _short_series_sentences(
     anchors: dict[str, dict[str, _Anchoring]] = {}
     reaches: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
     holes: dict[Period, dict[_SeriesKey, _ShortSeries]] = {}
+    one_year = _one_year_warnings(outcome, terminals)
     manifest_of = getattr(tool_surface, "retrieval_manifest", None)
     for terminal_id, record in _terminal_evidence(outcome, plan=plan, terminals=terminals):
         origin = origins.get(record.requirement_id, record.requirement_id)
@@ -1011,6 +1044,8 @@ def _short_series_sentences(
                     and window.end in partial_years(gap.stat_var)
                 ):
                     measured = Period(start=window.start, end=window.end - 1)
+                if (warning := one_year.get(terminal_id)) is not None:
+                    measured = _without_stated_year(measured, gap.entities, warning.series)
                 short = _short_reach(reach, measured)
                 if short is not None:
                     reaches.setdefault(window, {}).setdefault(
@@ -1037,6 +1072,24 @@ def _short_series_sentences(
     return [
         _short_series_note(by_series) for notes in (reaches, holes) for by_series in notes.values()
     ]
+
+
+def _without_stated_year(
+    window: Period, entities: Sequence[SeriesEntity], stated: Sequence[OneYearSeries]
+) -> Period:
+    """`window` less its first or last year where `stated` names the series of
+    `entities` as having no figure for it. A window of one year keeps it."""
+    refs = {entity.role: _bare(entity.ref) for entity in entities}
+    start, end = window.start, window.end
+    for one in stated:
+        if any(refs.get(role) != _bare(ref) for role, ref in one.entities.items()):
+            continue
+        missing = period_year(one.missing)
+        if missing == end and start < end:
+            end -= 1
+        elif missing == start and start < end:
+            start += 1
+    return Period(start=start, end=end)
 
 
 def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:

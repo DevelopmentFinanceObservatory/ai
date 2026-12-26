@@ -42,8 +42,10 @@ from harness.graph.answer import (
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    AnalysisWarning,
     AnchorResult,
     EvidenceRecord,
+    OneYearSeries,
     StepRecord,
     SummedRead,
 )
@@ -1236,6 +1238,74 @@ def _short(
 
 
 _ASKED = Period(start=2015, end=2024)
+
+
+@pytest.mark.parametrize(
+    ("role", "ref", "missing", "reach", "stated"),
+    [
+        pytest.param("recipient", "country/Uganda", "2024", (2015, 2023), [], id="stated"),
+        pytest.param("recipient", "country/Uganda", "2015", (2016, 2024), [], id="start-year"),
+        pytest.param(
+            "recipient",
+            "country/Uganda",
+            "2024",
+            (2015, 2021),
+            ["Uganda's series ends in 2021."],
+            id="ends-earlier",
+        ),
+        pytest.param(
+            "recipient",
+            "country/Kenya",
+            "2024",
+            (2015, 2023),
+            ["Uganda's series ends in 2023."],
+            id="another-member",
+        ),
+        pytest.param(
+            "donor",
+            "country/Uganda",
+            "2024",
+            (2015, 2023),
+            ["Uganda's series ends in 2023."],
+            id="another-role",
+        ),
+    ],
+)
+async def test_a_headline_line_comes_first_and_replaces_the_note_on_the_same_series(
+    schemas: dict[str, ToolSchema],
+    role: str,
+    ref: str,
+    missing: str,
+    reach: tuple[int, int],
+    stated: list[str],
+) -> None:
+    """The answer frame's own warning opens the notes, for its own terminal alone. The
+    note on a series is left out where that warning names the series and its year."""
+    plan = _pooled_share(schemas)
+    surface, outcome = _run(plan, summed={}, role_keys={})
+    outcome = _with_gaps(outcome, "aid_op", _short("Uganda", reach=reach), window=_ASKED)
+    [terminal] = outcome.results
+    warning = AnalysisWarning(
+        code="one_year_members",
+        severity="warn",
+        message="The change rests on it.",
+        series=(OneYearSeries(entities={role: ref}, missing=missing),),
+    )
+    outcome = outcome.model_copy(
+        update={
+            "steps": tuple(
+                step.model_copy(update={"warnings": (warning,)})
+                if step.step_id == terminal
+                else step
+                for step in outcome.steps
+            )
+        }
+    )
+
+    notes = answer_notes(surface, outcome, plan=plan)
+
+    assert notes == ["headline: The change rests on it.", *stated]
+    assert answer_notes(surface, outcome, plan=plan, terminals=[]) == []
 
 
 async def test_a_pooled_share_states_the_year_a_recipients_series_ends(

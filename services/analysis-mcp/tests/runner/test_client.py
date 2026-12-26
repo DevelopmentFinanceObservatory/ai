@@ -1477,6 +1477,85 @@ async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digest
     assert "reporters_summed" not in result.content[0].text
 
 
+_ONE_YEAR = {
+    "frame": {"spec_id": "ops_1", "content_version": "ocv_1"},
+    "window_start": "2024",
+    "window_end": "2025",
+    "end_is_latest": True,
+    "role": "financingProvider",
+    "unit": "USDollar",
+    "groups": [
+        {
+            "key": {},
+            "value_start": 5000.0,
+            "value_end": 4000.0,
+            "start_only": {
+                "count": 1,
+                "amount": 500.0,
+                "largest": [{"member": "country/USA", "amount": 500.0}],
+            },
+            "end_only": {"count": 0, "amount": 0.0, "largest": []},
+        }
+    ],
+    "groups_omitted": 0,
+}
+
+
+async def test_a_change_resting_on_one_year_members_is_stated_first_by_their_labels(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The result, the digest and the caveats in `_meta` carry one text."""
+    body = {
+        **_recorded_ready("growth"),
+        "warnings": [_REPORTERS_SUMMED],
+        "one_year_members": [_ONE_YEAR],
+    }
+    _install(
+        httpx2.Response(200, json=body),
+        nodes={"country/USA": {"ref": "country/USA", "kind": "country", "label": "United States"}},
+    )
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert result.is_error is False, result.content
+    own, other = _structured(result)["warnings"]
+    assert own["code"] == "one_year_members"
+    assert own["series"] == [{"entities": {"financingProvider": "country/USA"}, "missing": "2025"}]
+    assert "United States (US$500 in 2024) has no figure for 2025." in own["message"]
+    assert other == _REPORTERS_SUMMED
+    lines = result.content[0].text.split("\n")
+    at = lines.index("Read before using these figures:")
+    assert lines[at + 1] == f"  - {own['message']}"
+    assert (result.meta or {})[RESULT_CAVEATS_META_KEY] == [own["message"]]
+
+
+@pytest.mark.parametrize("stated", [{}, {"one_year_members": []}], ids=["absent", "none"])
+async def test_an_answer_with_no_one_year_member_states_nothing(
+    store: InMemoryMaterialisationStore, stated: dict[str, Any]
+) -> None:
+    _install(httpx2.Response(200, json={**_recorded_ready("growth"), **stated}))
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert _structured(result)["warnings"] == []
+    assert "Read before using these figures:" not in result.content[0].text
+    assert RESULT_CAVEATS_META_KEY not in (result.meta or {})
+
+
+async def test_one_year_members_outside_the_contract_refuse_the_answer(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("growth"), "one_year_members": [{"role": "recipient"}]}
+        )
+    )
+
+    result = await verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021")
+
+    assert result.is_error is True
+
+
 @pytest.mark.parametrize("caveats", [["A facet the engine chose."], []], ids=["stated", "none"])
 async def test_the_caveats_a_digest_lists_reach_meta_beside_it(
     store: InMemoryMaterialisationStore, caveats: list[str]

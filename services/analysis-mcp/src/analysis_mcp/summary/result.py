@@ -45,19 +45,32 @@ class StatVarsSummed(BaseModel):
     count: int = Field(ge=1)
 
 
+class OneYearSeries(BaseModel):
+    """The series of a member a warning names as having no figure for the year
+    `missing`: the entity it holds in each role column of `entities`."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    entities: dict[str, str]
+    missing: str
+
+
 class AnalysisWarning(BaseModel):
     """A warning dfo-apis' analysis answer raises for the whole answer, from the
     Datasets warning catalogue: its `code`, `severity` and `message`. The answer
     raises it whichever step of the tree it holds for, an input root and an inner
     step included. `reporters_summed` says a value adds the rows of two or more
     reporting organisations whose accounts may overlap. A code this service does
-    not name is kept as dfo-apis states it, since the catalogue grows."""
+    not name is kept as dfo-apis states it, since the catalogue grows.
+    `one_year_members` is this service's own (`analysis_mcp.digest.one_year`), and names
+    its members' `series`, left out where there are none."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     code: str
     severity: str
     message: str
+    series: tuple[OneYearSeries, ...] = Field(default=(), exclude_if=lambda series: not series)
 
 
 class VerbResult(BaseModel):
@@ -100,8 +113,8 @@ class VerbResult(BaseModel):
       more than one StatVar, with how many it summed. Empty when the call
       summed none.
     - `warnings`: each warning dfo-apis raised for the whole answer
-      (`AnalysisWarning`), whichever step it holds for. Empty when it
-      raised none.
+      (`AnalysisWarning`), whichever step it holds for, after this service's
+      own `one_year_members`. Empty when there is none.
     """
 
     model_config = ConfigDict(extra="forbid")
