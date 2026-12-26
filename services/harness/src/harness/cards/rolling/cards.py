@@ -511,6 +511,10 @@ class _Fixed:
     recipe: Mapping[str, Any]
 
 
+class _MissingAnchor(CardWithheld):
+    """The stored recipe rolls but has no anchor for a fresh drawing."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Withheld:
     """A kept `CardWithheld`, as data, so no raised exception and the frames its
@@ -520,9 +524,11 @@ class _Withheld:
     # The recipe the refusal was found in, which a window read of the frame uses.
     recipe: Mapping[str, Any] | None = None
 
+    missing_anchor: bool = False
+
     def raised(self) -> CardWithheld:
         """A new `CardWithheld` carrying this refusal."""
-        return CardWithheld(self.refusal)
+        return _MissingAnchor(self.refusal) if self.missing_anchor else CardWithheld(self.refusal)
 
 
 def _walk_withheld(exc: Exception) -> CardWithheld:
@@ -670,6 +676,9 @@ _DATASET_UNHELD = frozenset(
 )
 
 
+_MISSING_FRAME = _DATASET_UNHELD | {(HTTPStatus.NOT_FOUND, "version_unknown")}
+
+
 def _unread_code(exc: LiveApisError, what: str) -> str:
     """The code a card refuses with when dfo-apis failed the read of `what` and no other
     stored object states the window, classed as the record lookup classes a failed
@@ -766,13 +775,19 @@ async def _moving_periods(
         return None
     facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
     built = facts.get("inputs") or {}
-    read = await asyncio.gather(
-        *(
-            _moving_periods(client, str(source), str(built[name]))
-            for name, source in definition["inputs"].items()
-            if name in built
+    try:
+        read = await asyncio.gather(
+            *(
+                _moving_periods(client, str(source), str(built[name]))
+                for name, source in definition["inputs"].items()
+                if name in built
+            )
         )
-    )
+    except LiveApisError as exc:
+        # A missing input says nothing about whether the calculation itself rolls.
+        if (exc.status, exc.code) in _MISSING_FRAME:
+            raise _refused_frame() from exc
+        raise
     moving = [periods for periods in read if periods is not None]
     offsets = relative_offsets(steps)
     if not offsets and not moving:
@@ -893,9 +908,7 @@ class RollingCards:
         try:
             periods = await _moving_periods(client, frame.spec_id, frame.content_version)
         except LiveApisError as exc:
-            if (exc.status, exc.code) in _DATASET_UNHELD or (
-                exc.status == HTTPStatus.NOT_FOUND and exc.code == "version_unknown"
-            ):
+            if (exc.status, exc.code) in _MISSING_FRAME:
                 return None
             if _unread_code(exc, f"the calculation of {frame.spec_id}") == _UNAVAILABLE:
                 raise recipe_pending(frame.spec_id) from exc
@@ -940,7 +953,9 @@ class RollingCards:
                 )
             elif populations:
                 logger.warning("the rolling recipe of %s has no anchor", frame.spec_id)
-                found = _Withheld(refusal=_refused_frame().refusal, recipe=recipe)
+                found = _Withheld(
+                    refusal=_refused_frame().refusal, recipe=recipe, missing_anchor=True
+                )
         except Exception as exc:
             # Broad on purpose: the tree is stored JSON that any member of can be unreadable.
             found = _Withheld(refusal=_walk_withheld(exc).refusal, recipe=recipe)
@@ -1374,14 +1389,9 @@ class RollingCards:
         ref = merged.get("frame_ref")
         try:
             frame = await self.frame(ref) if isinstance(ref, Mapping) else None
-        except CardWithheld as withheld:
-            # A revise of the title alone draws the stored card on the periods it
-            # holds, so a frame refused for its null anchor is judged as one that
-            # does not roll. Any other revise, or refusal, stands.
-            if not (
-                set(patch) <= {"title"}
-                and withheld.refusal.get("code") == HarnessCode.ROLLING_REPLAY_REFUSED
-            ):
+        except _MissingAnchor:
+            # A title-only edit keeps the stored drawing and its periods.
+            if set(patch) != {"title"}:
                 raise
             frame = None
         if frame is None:
