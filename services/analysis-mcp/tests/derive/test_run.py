@@ -23,7 +23,8 @@ from analysis_mcp.derive.sources import (
     read_source,
     together,
 )
-from analysis_mcp.runner import verbs
+from analysis_mcp.digest.shared import DigestLists
+from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.client import LiveApisClient
 from common.apis.derive import DATASET_MOVED
@@ -33,7 +34,11 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.echoed_text import MAX_LABEL_CHARS
-from common.mcp.meta_keys import LATEST_YEAR_META_KEY, RESULT_CAVEATS_META_KEY
+from common.mcp.meta_keys import (
+    DIGEST_LIST_LINES_META_KEY,
+    LATEST_YEAR_META_KEY,
+    RESULT_CAVEATS_META_KEY,
+)
 from common.moves.rules import frame_moves
 from common.reading.breakdown_labels import NODES_PATH
 from common.service.call_limit import CallDeadline
@@ -1042,6 +1047,40 @@ async def test_a_source_of_any_size_is_read_by_its_facts(
 
     assert _answered(await verbs.aggregate(**_AGGREGATE))["rows"] == 10
     # The one file read is the result's.
+    assert apis.routes().count(f"GET {_DATA}") == 1
+
+
+async def test_the_amounts_of_a_share_are_no_dimension_of_it(apis: RecordedDerives) -> None:
+    facts = _facts("sources", f"/v2/datasets/{_AID}/versions/{_READ[_AID]}")
+    amounts = {"part_value": 1.0, "whole_value": 2.0}
+    share = facts | {
+        "amounts_unit": {"currency": "USD", "prices": "current"},
+        "preview": [row | amounts for row in facts["preview"]],
+    }
+    apis.answer_next(
+        "GET", _VERSION, off_contract(_facts_reply(share), reason="the pin predates amounts_unit")
+    )
+
+    source = await read_source(
+        derived_apis_holder.get(), _AID, _READ[_AID], deadline=CallDeadline.after(5.0)
+    )
+
+    assert set(source.columns.values()) == {_PROVIDER, _RECIPIENT}
+
+
+async def test_a_studio_calculation_run_again_states_its_figures_from_one_file_read(
+    apis: RecordedDerives, store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pipeline, "_digest_lists", lambda: DigestLists(lines="counts"))
+
+    for frame_ref in (_AID_FRAME, {"spec_id": _AID}):
+        result = await verbs.aggregate(**{**_AGGREGATE, "frame_ref": frame_ref})
+        lines = _text(result).splitlines()
+        runs = (result.meta or {})[DIGEST_LIST_LINES_META_KEY]
+        figures = [lines[start:end] for start, end in runs]
+        assert [line.split(":")[0] for [line] in figures] == ["  - Ghana", "  - Kenya"]
+        assert all("latest US$" in line for [line] in figures)
+
     assert apis.routes().count(f"GET {_DATA}") == 1
 
 

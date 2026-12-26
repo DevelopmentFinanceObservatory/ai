@@ -71,6 +71,7 @@ from common.mcp.refusal import shape_mismatch_detail
 from common.mcp.warning_audience import for_model
 from common.moves.rules import FrameFacts, moves_meta
 from common.reading.lists import joined
+from common.reading.share_amounts import stated_amounts
 from common.reading.version_notes import listed_series, series_lines
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
@@ -568,6 +569,8 @@ def _digest(
     series = _series_lines(facts)
     if series and (unit := _shared_unit(facts)) is not None:
         lines.append(f"Values in {unit}.")
+    if series and (amounts := stated_amounts(facts)) is not None and amounts.whole:
+        lines.extend(note for note in [amounts.unit_note] if note)
     series_at = len(lines)
     if series:
         lines.append("\n".join(series))
@@ -619,7 +622,9 @@ def _warnings(facts: Mapping[str, Any]) -> list[WarningModel]:
 def _series_lines(facts: Mapping[str, Any]) -> list[str]:
     """One line for each series the digest lists (`common.reading.version_notes`). A lone series
     has no label, which the sentence states, and starts "First"."""
-    lines = series_lines(facts, cap=STATISTICS_SERIES_CAP, names_one=False)
+    lines = series_lines(
+        facts, cap=STATISTICS_SERIES_CAP, names_one=False, amounts=stated_amounts(facts)
+    )
     return lines if len(lines) > 1 else [line[:1].upper() + line[1:] for line in lines]
 
 

@@ -129,7 +129,8 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 
 # The list lines of a result's digest, as `[start, end)` pairs of 0-based indices into
 # `text.splitlines()`, each pair one run of list-body lines (`get_data`'s series lines
-# with their estimates sentences, `data_mcp.get_data.statistics_digest.GetDataDigest`).
+# with their estimates sentences, `data_mcp.get_data.statistics_digest.GetDataDigest`, or
+# the rows or series of a `/v2` calculation, `analysis_mcp.derive.answer.DerivedDigest`).
 # A reader cutting the digest to a bound drops whole runs, the last first, and leaves
 # one count in place of runs that touch. The lines outside them (the lead, coverage,
 # unit, held, source, caveat and warning lines) are kept up to the reader's ceiling. An

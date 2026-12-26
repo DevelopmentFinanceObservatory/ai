@@ -25,7 +25,7 @@ from common.apis.derive import (
     DerivedVersion,
     build_derived,
     derivation_of,
-    derived_rows,
+    share_amounts,
 )
 from common.apis.errors import ApisCallError
 from common.apis.versions import VersionUnread
@@ -37,7 +37,12 @@ from common.service.caller import current_writer
 from common.service.row_budget import RowBudgetExhausted
 from dfo_frame_grammar import mint_content_version
 
-from analysis_mcp.derive.answer import DerivedAnswer, answer_of, moves_places
+from analysis_mcp.derive.answer import (
+    DerivedAnswer,
+    answer_of,
+    lists_past_preview,
+    moves_places,
+)
 from analysis_mcp.derive.compile import (
     Derive,
     DeriveRefusal,
@@ -78,6 +83,8 @@ STORE_WRITE_TIMEOUT_S = 5.0
 # The bound on reading a stored frame for words the answer can do without, such as the ranking a
 # change of position was computed from.
 POSITIONS_TIMEOUT_S = 5.0
+# The bound on reading the amounts of a share past the rows that its facts preview.
+AMOUNTS_TIMEOUT_S = 5.0
 # The time kept for writing the answer.
 ANSWER_RESERVE_S = 0.5
 
@@ -227,9 +234,8 @@ async def _computed(
     words: CallWords, *, apis: DerivedApis, deadline: CallDeadline
 ) -> DerivedAnswer:
     version = await _built(words.derive, words.sources.values(), apis=apis, deadline=deadline)
-    async with derived_rows(
-        apis.client, version, max_rows=apis.max_rows, deadline=deadline, storage=apis.storage
-    ) as rows:
+    async with apis.rows_of(version, deadline=deadline) as rows:
+        apis.keep_rows(version, rows)
         _keep_source(version, rows, words=words, apis=apis)
         stored = asyncio.create_task(
             _store(version, rows, timeout_s=_time_for(STORE_WRITE_TIMEOUT_S, deadline))
@@ -243,10 +249,19 @@ async def _computed(
                     max_rows=apis.max_rows,
                     timeout_s=_time_for(POSITIONS_TIMEOUT_S, deadline),
                 )
+            amounts = await share_amounts(
+                apis.client,
+                version,
+                rows,
+                past_preview=lists_past_preview(version, words),
+                timeout_s=_time_for(AMOUNTS_TIMEOUT_S, deadline),
+                deadline=deadline,
+                storage=apis.storage,
+            )
             await stored
         finally:
             stored.cancel()
-        return answer_of(version, rows, words=words, moves=moves)
+        return answer_of(version, rows, words=words, moves=moves, amounts=amounts)
 
 
 def _ranking_read(version: DerivedVersion, words: CallWords) -> FrameRef | None:

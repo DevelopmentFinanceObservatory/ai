@@ -203,9 +203,9 @@ def declared_list_lines(
     """The runs of list lines `text` holds, as `meta` declares them under
     `DIGEST_LIST_LINES_META_KEY`: `[start, end)` indexes into `text.splitlines()`, in
     order, each run non-empty and none overlapping the next. `()` means the digest
-    holds no list lines. `None` means the result declares none, as an analysis digest
-    does, or declares something other than such pairs, which logs a warning naming step
-    `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
+    holds no list lines. `None` means the result declares none, as the digest of a
+    version 1 analysis does, or declares something other than such pairs, which logs a
+    warning naming step `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
     (`harness.graph.nodes.plan_done._hand_back_text`)."""
     declared = (meta or {}).get(DIGEST_LIST_LINES_META_KEY)
     if declared is None:

@@ -1208,6 +1208,25 @@ async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_
     assert meta[DIGEST_LIST_LINES_META_KEY] == [[at, at + 1], [at + 1, at + 2]]
 
 
+async def test_a_stored_share_states_the_amounts_it_was_divided_from(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    points = [{"period": "2015", "value": 20.0}, {"period": "2023", "value": 25.0}]
+    amounts = [{"part_value": 2e6, "whole_value": 1e7}, {"part_value": 3e6, "whole_value": 1.2e7}]
+    facts = _facts(
+        series=[_series("Kenya", "Percent", 20.0, 25.0)],
+        series_total=1,
+        preview=[point | pair for point, pair in zip(points, amounts, strict=True)],
+    ) | {"amounts_unit": {"currency": "USD", "prices": "current"}}
+    reply = off_contract(httpx2.Response(200, json=facts), reason="the pin predates amounts_unit")
+    apis = _apis({("POST", _VERSIONS): [reply], **_STORED_FILE})
+
+    text = text_of(await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET}))
+
+    assert "US$2.00 million of US$10.00 million (2015)" in text
+    assert "US$3.00 million of US$12.00 million (2023)" in text
+
+
 @pytest.mark.parametrize(
     ("count", "line"),
     [

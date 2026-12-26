@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -28,7 +29,9 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import (
+    TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
+    VALUE_COLUMN,
     Frame,
     FrameError,
     UnitCell,
@@ -57,8 +60,17 @@ from common.apis.versions import (
 )
 from common.http import default_sleep
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
+from common.reading.share_amounts import (
+    AMOUNT_COLUMNS,
+    ShareAmounts,
+    ShareRow,
+    amounts_of,
+    stated_amounts,
+)
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import row_budget
+
+logger = logging.getLogger(__name__)
 
 DATASETS_ROUTE = "/v2/datasets"
 
@@ -465,3 +477,48 @@ async def derived_rows(
             keys=tuple(name for name in frame.columns if name not in _GRAMMAR_COLUMNS),
             units=tuple(unit_cells(unit, unit_codes(unit))),
         )
+
+
+async def share_amounts(
+    sender: ApisSender,
+    version: DerivedVersion,
+    rows: DerivedRows,
+    *,
+    past_preview: bool,
+    timeout_s: float,
+    deadline: CallDeadline,
+    storage: httpx2.AsyncBaseTransport | None = None,
+) -> ShareAmounts | None:
+    """The amounts each of the version's `rows` was divided from, `None` where they are not those
+    of a share. The preview states them for the first rows, and the version's Parquet file, which
+    has the frame's rows in its order, for all: with `past_preview` it is read where the preview
+    stops short. The preview's stand where the file is not read within `timeout_s`."""
+    facts = version.facts
+    stated = stated_amounts(facts)
+    if stated is None or stated.whole or not past_preview:
+        return stated
+    try:
+        async with asyncio.timeout(timeout_s):
+            link = file_link(facts, "parquet", dataset=version.dataset_id, cv=version.version_id)
+            data = await fetch_file(sender, link, deadline=deadline, storage=storage)
+        check_file(data, facts, file_format="parquet")
+        cells = pq.read_table(io.BytesIO(data), columns=list(AMOUNT_COLUMNS))
+        if cells.shape != (rows.frame.num_rows, len(AMOUNT_COLUMNS)):
+            raise AnswerUnusable("the Parquet file does not have two amounts for each row")
+    except (ApisCallError, VersionUnread, TimeoutError, pa.ArrowException):
+        logger.warning("the amounts of %s were not read", version.dataset_id, exc_info=True)
+        return stated
+    pairs = zip(*(cells.column(name).to_pylist() for name in AMOUNT_COLUMNS), strict=True)
+    points = zip(
+        rows.frame.table.column(TIME_PERIOD_COLUMN).to_pylist(),
+        rows.frame.table.column(VALUE_COLUMN).to_pylist(),
+        strict=True,
+    )
+    return replace(
+        stated,
+        rows=tuple(
+            ShareRow(period, value, amounts_of(pair))
+            for (period, value), pair in zip(points, pairs, strict=True)
+        ),
+        whole=True,
+    )
