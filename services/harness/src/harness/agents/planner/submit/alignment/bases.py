@@ -1594,8 +1594,8 @@ def scope_unread_problem(reads: Sequence[ScopeRead], proposer: Proposer) -> dict
 
 def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict[str, object]:
     """Return the `WINDOW_UNMINTED` problem naming each copy of a `/v2` dataset over a
-    requirement's period, or without the group totals a rank or an aggregate reads,
-    that dfo-apis has not stored yet.
+    requirement's period, without the group totals a rank or an aggregate reads, or
+    with a side open that a step names members of, that dfo-apis has not stored yet.
 
     `source_reads.with_source_reads` answers it by posting each to route 5
     (`source_reads.mint_window`) and proposing again, so the planner sees it only where
@@ -1606,13 +1606,13 @@ def windows_unminted(wanted: Sequence[WindowWanted], proposer: Proposer) -> dict
     return problem(
         ProblemCode.WINDOW_UNMINTED,
         f"These datasets are pinned over other years than the ones each read covers, or "
-        f"with group totals a rank or an aggregate would count, and no copy could be made "
-        f"here: {named}. Pin each to a dataset a search answered over the years it reads.",
+        f"with group totals a rank or an aggregate would count, or without a side a step "
+        f"names members of, and no copy could be made here: {named}. Pin each to a dataset a search answered over the years it reads.",
         outcome=Outcome.REFUSED,
         action=proposer.action(needs=("evidence_requirements",)),
         detail={
             "requirement_id": wanted[0].requirement_id,
-            "window": [item._asdict() for item in wanted],
+            "window": [item.detail() for item in wanted],
         },
     )
 

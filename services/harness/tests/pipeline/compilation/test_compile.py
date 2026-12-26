@@ -10565,6 +10565,73 @@ def test_a_filter_keeps_members_of_an_open_side(
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
+@pytest.mark.parametrize("verb", ["keep", "leave-out"])
+@pytest.mark.parametrize(
+    ("reading", "open_roles", "code"),
+    [
+        (StatVarReading.SUM, None, Code.MEMBERS_NOT_READ),
+        (StatVarReading.SUM, ["provider"], None),
+        (StatVarReading.SEPARATE, None, None),
+    ],
+    ids=["summed-away", "open", "rows-as-listed"],
+)
+def test_a_step_names_no_member_of_a_side_the_sum_it_reads_drops(
+    build: Any,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    reading: StatVarReading,
+    open_roles: list[str] | None,
+    code: Code | None,
+    verb: str,
+) -> None:
+    """A dataset can list a row per donor while its definition states no provider. Read
+    summed, its frame holds no donor to name."""
+    usa = LeftOut(name="United States", role="donor")
+    keep = {"predicates": (MemberIn(members=(usa,)),)}
+    rest = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": (usa,)}
+    stated = {"open_roles": open_roles} if open_roles else {}
+    ran = {"id": "last", "requirement_id": "last", "input": "fetch"}
+    step = {"id": "last", "decision_ids": ["measure"], "input_id": "aid"}
+    result = build(
+        _draft(
+            [decision()],
+            [
+                requirement(
+                    id="aid",
+                    measure="official development assistance",
+                    entities=[Entity(name="Kenya", role="recipient")],
+                    across=("donor",),
+                    stat_vars=reading,
+                ),
+                FilterRequirement(**step, **keep)
+                if verb == "keep"
+                else AggregateRequirement(**step, **rest),
+            ],
+        ),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            FilterOperation(**ran, **keep) if verb == "keep" else _aggregate(**ran, **rest),
+            terminal=["last"],
+        ),
+        discovered={
+            "aid": source(
+                spec_id=SPEC_KENYA,
+                sentence="official development assistance",
+                entities=(_KENYA,),
+                identity=identity_v2.made(roles={"recipient": [_KENYA.ref]}, **stated),
+                shape_member_count=40,
+                shape_member_digest="c" * 64,
+                served_count=None,
+                open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),),
+                left_out_nodes=(_US_NODE,),
+            )
+        },
+    )
+
+    assert (Code.MEMBERS_NOT_READ in _codes(result)) is (code is not None), _codes(result)
+
+
 @pytest.mark.parametrize("node", [_US_NODE, _G7_NODE], ids=["by-name", "in-a-group"])
 @pytest.mark.parametrize("again", ["keep", "leave-out"])
 def test_a_member_a_list_left_out_is_named_in_no_step_after_it(

@@ -55,6 +55,7 @@ from itertools import chain
 from types import MappingProxyType
 from typing import Annotated, Any, Final, NamedTuple, cast
 
+from common.apis.definition_roles import kept_apart
 from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
@@ -209,6 +210,7 @@ from harness.plan.model.requirements import (
     answer_mode_of,
     check_acyclic,
     check_references,
+    members_beneath,
     named_party_reads,
     open_window,
     opened_role,
@@ -285,7 +287,9 @@ from harness.plan.terms.parties import (
     COUNTRY,
     PARTY_ROLES,
     BreakdownWord,
+    Party,
     across_party,
+    flow_side,
     party_role,
 )
 from harness.plan.terms.records import (
@@ -316,6 +320,16 @@ class PartyTotalsKept(Exception):  # noqa: N818 -- a refusal of the plan, not a 
         super().__init__(kept, requirement_ids)
         self.kept = tuple(kept)
         self.requirement_ids = tuple(requirement_ids)
+
+
+class SideNotOpened(Exception):  # noqa: N818 -- a refusal of the plan, not a fault
+    """Raised by `_window_pins` where a step names members of a side its pin's definition
+    does not open, and dfo-apis holds no copy that opens it: `closed` gives each such
+    answer by the requirement pinning the dataset."""
+
+    def __init__(self, closed: Mapping[str, MintedWindow]) -> None:
+        super().__init__(closed)
+        self.closed = dict(closed)
 
 
 @dataclass(frozen=True)
@@ -928,6 +942,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         return windows_unminted(exc.wanted, proposer)
     except PartyTotalsKept as exc:
         return _party_totals_kept(exc, proposer)
+    except SideNotOpened as exc:
+        return _side_not_opened(exc, proposer)
     except (ValidationError, ValueError) as exc:
         if (fixed := pins_checked()) is not None:
             return fixed
@@ -1344,6 +1360,36 @@ def _party_totals_kept(exc: PartyTotalsKept, proposer: Proposer) -> dict[str, ob
                 for requirement_id, held in zip(exc.requirement_ids, exc.kept, strict=True)
             ],
         },
+    )
+
+
+def _side_not_opened(exc: SideNotOpened, proposer: Proposer) -> dict[str, object]:
+    """Return the `SIDE_NOT_OPENED` problem for the pins `_window_pins` refused.
+
+    `detail.requirement_id` names the first requirement for the refusal's sentence
+    (`harness.cards.plan_card.sentences`), and `detail.closed` each pin, the requirement
+    pinning it, the roles its copy was to open, and why there is no such copy.
+    """
+    closed = [
+        {
+            "requirement_id": requirement_id,
+            "spec_id": held.origin,
+            "open_roles": list(held.open_roles),
+            "reason": held.reason or "the copy stored does not open them",
+        }
+        for requirement_id, held in exc.closed.items()
+    ]
+    named = "; ".join(
+        f"{one['requirement_id']!r} pins {one['spec_id']}: {one['reason']}" for one in closed
+    )
+    return problem(
+        ProblemCode.SIDE_NOT_OPENED,
+        "A step leaves out or keeps members of a side these datasets do not list member "
+        f"by member, and no copy listing them could be made: {named}. Pin each to a dataset "
+        "a search answered with that side open, or decline the ask.",
+        outcome=Outcome.REFUSED,
+        action=proposer.action(needs=("evidence_requirements",)),
+        detail={"requirement_id": closed[0]["requirement_id"], "closed": closed},
     )
 
 
@@ -2255,6 +2301,41 @@ def _party_totals_split(
     )
 
 
+# The role a `/v2` definition opens for each side of a flow.
+_SIDE_ROLES: Mapping[Party, str] = {"giving": "provider", "receiving": "recipient"}
+
+
+def _roles_named_apart(plan: Plan, *, narrowed: Collection[str]) -> dict[str, set[str]]:
+    """The `/v2` roles each pin of `plan` has to hold member by member, by pin: those of the
+    sides its requirement reads whole (`across`) that a step over it leaves members out of
+    or keeps members of (`members_beneath`). Requirements sharing a pin share its roles, so
+    a read of everyone and one that leaves members out stay one dataset. A requirement in
+    `narrowed` keeps its pin."""
+    named = members_beneath(plan.evidence_requirements)
+    roles: dict[str, set[str]] = {}
+    for requirement in plan.evidence_requirements:
+        if (
+            not isinstance(requirement, DatasetRequirement)
+            or requirement.source_spec_id is None
+            or requirement.id in narrowed
+        ):
+            continue
+        whole = {across_party(word) for word in requirement.across}
+        sides = {flow_side(one.role) for one in named.get(requirement.id, ())} & whole
+        if found := {_SIDE_ROLES[side] for side in sides if side is not None}:
+            roles.setdefault(requirement.source_spec_id, set()).update(found)
+    return roles
+
+
+def _open_roles(identity: Mapping[str, Any], named: Collection[str]) -> tuple[str, ...]:
+    """The `open_roles` of a copy of the `/v2` definition `identity` that holds each role of
+    `named` member by member: its own and those it neither binds nor opens. Empty where it
+    states them all (`kept_apart`). A sum over the dataset's variables keeps the stated roles
+    alone, though the dataset lists rows for others."""
+    missing = set(named) - set(kept_apart(identity))
+    return (*(identity.get("open_roles") or ()), *sorted(missing)) if missing else ()
+
+
 def _window_pins(
     plan: Plan,
     *,
@@ -2304,6 +2385,11 @@ def _window_pins(
     them. Where dfo-apis refused such a
     copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
     the pin's own versions would put each group total among the parties.
+
+    A pin whose definition does not state a side a step names members of
+    (`_roles_named_apart`) is copied with that side in `open_roles` in the same edit, even
+    over the requirement's own period. Where dfo-apis stored no copy that opens it, the
+    plan is refused (`SideNotOpened`).
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
@@ -2359,6 +2445,7 @@ def _window_pins(
         PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a step
             reads across the parties of without the group totals its definition keeps,
             naming every such pin. A copy still to mint is asked for first.
+        SideNotOpened: If `minted` holds no copy that opens a side a step names members of.
     """
     plan = _party_totals_split(
         plan, shown=shown, definition_lookup=definition_lookup, narrowed=narrowed
@@ -2372,6 +2459,8 @@ def _window_pins(
     retrieved: dict[str, str] = {}
     minted_copies: dict[str, WindowedPin] = {}
     kept: dict[str, MintedWindow] = {}
+    closed: dict[str, MintedWindow] = {}
+    named_apart = _roles_named_apart(plan, narrowed=narrowed)
     for requirement in plan.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
             continue
@@ -2407,7 +2496,15 @@ def _window_pins(
             if requirement.id in collapsed and keeps_party_totals(identity)
             else None
         )
-        if is_version_2(identity) and same_window(identity, window) and totals is None:
+        open_roles = (
+            _open_roles(identity, named_apart.get(pin, ())) if is_version_2(identity) else ()
+        )
+        if (
+            is_version_2(identity)
+            and same_window(identity, window)
+            and totals is None
+            and not open_roles
+        ):
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
@@ -2416,10 +2513,16 @@ def _window_pins(
             requirement_id=named_as.get(requirement.id, requirement.id),
             window=stated,
             party_totals=totals,
+            open_roles=open_roles,
         )
         held = minted.get(copy_wanted.key)
         if held is None:
             wanted.setdefault(copy_wanted.key, copy_wanted)
+            continue
+        if open_roles and (
+            held.windowed is None or _open_roles(held.windowed.identity, named_apart[pin])
+        ):
+            closed[copy_wanted.requirement_id] = held
             continue
         if held.windowed is None:
             if totals is not None:
@@ -2439,6 +2542,8 @@ def _window_pins(
             minted_copies.setdefault(held.windowed.spec_id, held.windowed)
     if wanted:
         raise WindowsUnminted(tuple(wanted.values()))
+    if closed:
+        raise SideNotOpened(closed)
     if kept:
         raise PartyTotalsKept(tuple(kept.values()), tuple(kept))
     targets: dict[str, set[str]] = {}

@@ -144,6 +144,10 @@ class ProblemCode(StrEnum):
     # reading those totals as parties is admitted
     # (`harness.agents.planner.submit.chain._window_pins`).
     PARTY_TOTALS_KEPT = "party_totals_kept"
+    # A step leaves out or keeps members of a side its `/v2` dataset does not open, and
+    # dfo-apis stored no copy that opens it, so the step would find no column to name them
+    # on (`harness.agents.planner.submit.chain._window_pins`).
+    SIDE_NOT_OPENED = "side_not_opened"
     # A whole the planner declared (`harness.plan.model.requirements.DatasetRequirement.whole_of`)
     # cannot be compiled from its part's own dataset with the axis left open
     # (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`).

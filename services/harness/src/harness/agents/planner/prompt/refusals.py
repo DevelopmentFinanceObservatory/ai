@@ -313,6 +313,11 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A rank, total, share or ratio reads a reading that holds group totals among its "
         "parties. Read another reading, or drop that step."
     ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "A step names members to leave out or keep on a side the reading's source gives "
+        "only as a total. Read another reading that holds that side member by member, or "
+        "decline the ask."
+    ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "
         "the whole yourself and use share_of with how=share."

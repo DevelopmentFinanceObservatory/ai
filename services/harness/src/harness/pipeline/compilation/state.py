@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
+from common.apis.definition_roles import kept_apart, word_of
+from common.apis.identity_view import is_version_2
 from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import SINGLE_INPUT, Parties, Upstream, canonical_key
-from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
+from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape, operation_inputs
 from harness.pipeline.evidence.entities import left_out_node, named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
@@ -43,8 +45,22 @@ from harness.plan.terms.records import (
     LeftOut,
     MemberIn,
     Reduction,
+    StatVarReading,
 )
 from harness.plan.terms.workflow import LeftOutNode, SelectedSource, ToolId, WorkflowStep
+
+
+def _sums_away(source: SelectedSource, column: str, *, broken_down: bool) -> bool:
+    """Whether the frame read from `source`, a `/v2` dataset, drops the role `column` its rows
+    are listed by. `get_data` adds the dataset's variables up where the source is read summed
+    or `broken_down`, and that sum keeps apart only the roles the definition binds or opens
+    (`kept_apart`), or the place where it states none."""
+    definition = source.identity
+    if definition is None or not is_version_2(definition):
+        return False
+    if source.stat_var_reading is not StatVarReading.SUM and not broken_down:
+        return False
+    return word_of(column) not in (kept_apart(definition) or ("place",))
 
 
 def _wholes_and_parts(
@@ -434,6 +450,18 @@ class BuildBase:
                 break
         return frozenset(gone)
 
+    def _drops(self, role: ResolvedRole) -> bool:
+        """Whether the frame read for `role`'s requirement carries no column for it
+        (`_sums_away`)."""
+        source = self._source_of(role.requirement_id)
+        requirement = self.requirements.get(role.requirement_id)
+        return source is not None and _sums_away(
+            source,
+            role.column,
+            broken_down=isinstance(requirement, DatasetRequirement)
+            and requirement.breakdown is not None,
+        )
+
     def _member_nodes(
         self,
         operation: AggregateOperation | FilterOperation,
@@ -445,8 +473,9 @@ class BuildBase:
         """The graph nodes of `members`, which `operation` names, by the column of its input
         they sit on, or `None` where one has no column there or no node. With `report`, each
         of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
-        side the sources do not hold member by member or a member a sum beneath left out
-        already, `UNKNOWN_ENTITY` for a name the graph ties to no one member."""
+        side the sources do not hold member by member, one the sum read for them drops
+        (`_drops`), or a member a sum beneath left out already, `UNKNOWN_ENTITY` for a name
+        the graph ties to no one member."""
         resolved = self.shapes.get(operation.input)
         sources = [
             source
@@ -476,6 +505,15 @@ class BuildBase:
                         CompileIssueCode.MEMBERS_NOT_READ,
                         f"cannot {cannot} {one.name!r}: source {read} does not hold "
                         f"each {one.role} apart; read that side member by member",
+                    )
+                )
+            elif self._drops(role):
+                faults.append(
+                    (
+                        CompileIssueCode.MEMBERS_NOT_READ,
+                        f"cannot {cannot} {one.name!r}: the sum read for {role.requirement_id!r} "
+                        f"adds every {one.role} together, since its source's definition does not "
+                        "open that side; read that side member by member",
                     )
                 )
             elif node is None or node.ref is None:

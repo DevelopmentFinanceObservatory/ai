@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 import pytest
@@ -43,6 +44,7 @@ from harness.cards.plan_card.display import card_rows, card_title, shown_asks
 from harness.cards.plan_card.sentence_tables import decline_reason
 from harness.cards.plan_card.steps import step_rows
 from harness.cards.records.chips import basis_line
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     Part,
@@ -79,6 +81,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
 )
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, source_of_answer, spec_block_view
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -93,6 +96,7 @@ from harness.plan.state.plan_slots import (
     UNITS_APART_REASON,
     WINDOWED_PINS_SLOT,
     PinSource,
+    current_recorded_identity,
     windowed_origins,
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
@@ -3361,6 +3365,33 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     without = (LeftOutNode(name="France", role="recipient", ref="country/FRA"),)
     searched = source.model_copy(update={"left_out_nodes": without})
     assert (await moved_source(searched, resolved_spec(family.part))).left_out_nodes == without
+
+
+@pytest.mark.parametrize("part_opens", [False, True], ids=["opened-by-the-plan", "as-searched"])
+async def test_a_read_moved_back_to_its_searched_prices_keeps_the_side_the_plan_opened(
+    part_opens: bool,
+) -> None:
+    """The part Search found states no provider, and the plan reads its copy opening that
+    side in other prices. The edit back to the part's prices opens the side again. A part
+    that opens it needs no such edit."""
+    window = {"kind": "range", "from": 2020, "to": 2024}
+    opened = identity_v2.made(open_roles=["provider"], window=window)
+    part = opened if part_opens else identity_v2.made(window=window)
+    read = SimpleNamespace(
+        source=SimpleNamespace(identity=opened, spec_id="spec_" + "b" * 32),
+        part=SimpleNamespace(spec_id="spec_" + "a" * 32),
+        block={"spec_id": "spec_" + "a" * 32},
+    )
+    token = current_recorded_identity.set(lambda _: RecordedIdentity(identity=part))
+    try:
+        edit = await price_gate._series_wanted(
+            cast(Any, read), _CURRENT_CHOICE, _CURRENT_CHOICE, currencies=NO_HELD_CURRENCIES
+        )
+    finally:
+        current_recorded_identity.reset(token)
+
+    side = {} if part_opens else {"open_roles": ["provider"]}
+    assert edit == {"base": read.part.spec_id, "set": {"window": window, **side}}
 
 
 async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit() -> None:

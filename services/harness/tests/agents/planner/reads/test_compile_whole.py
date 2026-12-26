@@ -374,16 +374,21 @@ _COPY_ID = f"spec_{'c' * 32}"
 
 
 @pytest.mark.parametrize(
-    ("refused", "party_totals"),
-    [(False, None), (True, None), (False, "left_out")],
-    ids=["copied", "refused", "party-totals-left-out"],
+    ("refused", "party_totals", "open_roles"),
+    [
+        (False, None, ()),
+        (True, None, ()),
+        (False, "left_out", ()),
+        (False, None, ("provider",)),
+    ],
+    ids=["copied", "refused", "party-totals-left-out", "a-side-opened"],
 )
 async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it_stores(
-    refused: bool, party_totals: str | None
+    refused: bool, party_totals: str | None, open_roles: tuple[str, ...]
 ) -> None:
     """A `/v2` dataset read over other years is copied by dfo-apis: route 5's edit sets
-    its window, and `party_totals` where the copy is wanted without the group totals,
-    and the copy held is the dataset route 5 stored, with the route 4
+    its window, `party_totals` where the copy is wanted without the group totals, and
+    `open_roles` where it is wanted with a side open, and the copy held is the dataset route 5 stored, with the route 4
     describe of it as its block and its stored definition as its identity. A refused
     edit holds no copy, and why, so the pin keeps its window and is not asked again."""
     problem = v2_contract.problem_response("requested_option_unavailable")
@@ -406,6 +411,7 @@ async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it
                 requirement_id="whole",
                 window=window,
                 party_totals=party_totals,
+                open_roles=open_roles,
             )
         )
     finally:
@@ -415,9 +421,12 @@ async def test_a_window_copy_posts_route_5s_window_edit_and_holds_the_dataset_it
     edit_set: dict[str, Any] = {"window": window}
     if party_totals is not None:
         edit_set["party_totals"] = party_totals
+    if open_roles:
+        edit_set["open_roles"] = list(open_roles)
     assert apis.requests[0] == ("/v2/datasets", {"base": _ORIGIN_ID, "set": edit_set})
     (held,) = MINTED_WINDOWS_SLOT.read(state).values()
     assert (held.origin, held.window, held.party_totals) == (_ORIGIN_ID, window, party_totals)
+    assert held.open_roles == open_roles
     if refused:
         assert held.windowed is None
         assert held.reason is not None and "requested_option_unavailable" in held.reason

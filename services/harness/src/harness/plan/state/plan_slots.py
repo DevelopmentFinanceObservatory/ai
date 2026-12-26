@@ -610,32 +610,44 @@ class WindowedPin(StrictModel):
 
 class MintedWindow(StrictModel):
     """dfo-apis' answer to the route 5 edit setting the window of the `/v2` dataset
-    `origin` to `window` (`dataset_window`), and its `party_totals` where it is set:
-    the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
+    `origin` to `window` (`dataset_window`), and its `party_totals` and `open_roles`
+    where they are set: the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
     or definition could not be read, no copy and the `reason`. A dataset with no copy
     over a window alone keeps its own window, as a pin with no identity on record
-    does, and a plan wanting one without its party totals is refused
+    does, and a plan wanting one without its party totals, or with a side open, is refused
     (`harness.agents.planner.submit.chain._window_pins`)."""
 
     origin: SpecId
     window: dict[str, Any]
     party_totals: str | None = Field(default=None, exclude_if=lambda totals: totals is None)
+    open_roles: tuple[str, ...] = Field(default=(), exclude_if=lambda roles: not roles)
     windowed: WindowedPin | None = None
     reason: str | None = None
 
     @property
     def key(self) -> str:
         """The key the edit is held under (`minted_window_key`)."""
-        return minted_window_key(self.origin, self.window, party_totals=self.party_totals)
+        return minted_window_key(
+            self.origin,
+            self.window,
+            party_totals=self.party_totals,
+            open_roles=self.open_roles,
+        )
 
 
 def minted_window_key(
-    origin: str, window: Mapping[str, Any], *, party_totals: str | None = None
+    origin: str,
+    window: Mapping[str, Any],
+    *,
+    party_totals: str | None = None,
+    open_roles: Sequence[str] = (),
 ) -> str:
     """The key `MINTED_WINDOWS_SLOT` holds the copy of `origin` over `window` under,
-    with `party_totals` where the edit sets it."""
+    with `party_totals` and `open_roles` where the edit sets them."""
     key = f"{origin} {json.dumps(dict(window), sort_keys=True)}"
-    return key if party_totals is None else f"{key} party_totals={party_totals}"
+    if party_totals is not None:
+        key += f" party_totals={party_totals}"
+    return f"{key} open_roles={','.join(open_roles)}" if open_roles else key
 
 
 def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:

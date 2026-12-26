@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Final
 
 from common.apis.edit import DatasetEdit
@@ -78,11 +78,16 @@ class WindowNotCopiedError(Exception):
 
 
 async def window_copy(
-    spec_id: str, window: Mapping[str, Any], *, party_totals: str | None = None
+    spec_id: str,
+    window: Mapping[str, Any],
+    *,
+    party_totals: str | None = None,
+    open_roles: Sequence[str] = (),
 ) -> WindowedPin:
     """The dataset route 5 stores for `{base: spec_id, set: {window}}`, `window` a `/v2`
     definition's window, which replaces the dataset's window whole and keeps every
-    other choice, with `party_totals` in the `set` where given (`set_copy`).
+    other choice, with `party_totals` and `open_roles` in the `set` where given
+    (`set_copy`). `open_roles` replaces the dataset's list of open roles whole.
 
     Raises:
         WindowNotCopiedError: If the window is not a definition's, dfo-apis refused the
@@ -91,6 +96,8 @@ async def window_copy(
     edit_set: dict[str, Any] = {"window": dict(window)}
     if party_totals is not None:
         edit_set["party_totals"] = party_totals
+    if open_roles:
+        edit_set["open_roles"] = list(open_roles)
     try:
         edit = DatasetEdit.model_validate({"base": spec_id, "set": edit_set})
     except ValidationError as exc:

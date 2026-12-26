@@ -433,6 +433,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "A rank, total, share or ratio{at} would count the data's group totals as parties, "
         "so nothing was recorded."
     ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "The data the plan reads{at} does not list each member of the side the question "
+        "singles members out of, so nothing was recorded."
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
         "for, so nothing was recorded."
@@ -517,6 +521,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
     ProblemCode.PARTY_TOTALS_KEPT: (
         "{lead}a rank, total, share or ratio would count the data's group totals as parties"
+    ),
+    ProblemCode.SIDE_NOT_OPENED: (
+        "{lead}the data does not list each member of the side the question singles members out of"
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"
@@ -1067,6 +1074,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.STATED_SCOPE_UNATTRIBUTED,
             ProblemCode.SHARE_OF_ITSELF,
             ProblemCode.PARTY_TOTALS_KEPT,
+            ProblemCode.SIDE_NOT_OPENED,
         }
     ),
     FailureClass.SOURCE_GONE: frozenset(

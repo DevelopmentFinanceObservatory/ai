@@ -277,6 +277,8 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
+    MemberIn,
     Period,
     PeriodThreshold,
     RankAmong,
@@ -3346,6 +3348,7 @@ def _hold_window(ctx: _FakeToolContext, wanted: WindowWanted, copy: WindowedPin 
         origin=wanted.spec_id,
         window=wanted.window,
         party_totals=wanted.party_totals,
+        open_roles=wanted.open_roles,
         windowed=copy,
         reason=None if copy is not None else "route 5 refused the window",
     )
@@ -3672,6 +3675,102 @@ def test_a_refused_copy_without_party_totals_refuses_the_plan_where_a_step_colla
                 "reason": "route 5 refused the window",
             }
         ]
+    finally:
+        current_recorded_identity.reset(token)
+
+
+_USA = LeftOut(name="United States", role="donor")
+
+
+@pytest.mark.parametrize(
+    ("reader", "stated", "answer"),
+    [
+        ("leaves out", {}, "opened"),
+        ("keeps", {}, "opened"),
+        ("leaves out", {}, "closed"),
+        ("leaves out", {}, "refused"),
+        ("leaves out", {"open_roles": ["provider"]}, None),
+        ("totals", {}, None),
+    ],
+    ids=["left-out", "kept", "copy-not-open", "copy-refused", "open-already", "nobody-left-out"],
+)
+def test_a_pin_opens_the_side_a_step_names_members_of(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    derived_requirement: DerivedRequirementFactory,
+    reader: str,
+    stated: dict[str, Any],
+    answer: str | None,
+) -> None:
+    """A dataset whose definition states no provider sums its providers away, so a read of
+    every donor that a step leaves one out of, or keeps one of, is pinned to route 5's copy
+    opening that side, and a read of the same dataset with everyone in it is pinned to the
+    same copy. With no such copy the plan is refused."""
+    identity: dict[str, Any] = identity_v2.made(
+        roles={"recipient": ["country/KEN"]}, window=_FLOWS_V2_WINDOW, **stated
+    )
+    recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
+    token = current_recorded_identity.set(recorded.get)
+    try:
+        tools = planner_tools(mints_windows=False)
+        ctx = _FakeToolContext()
+        decision = pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+        read = requirement(
+            source_spec_id=_FLOWS_V2_SPEC,
+            measure="ODA",
+            entities=[Entity(name="Kenya", role="recipient")],
+            across=("donor",),
+        )
+        everyone = read.model_copy(update={"id": "everyone"})
+        steps: list[EvidenceRequirement] = [read, everyone]
+        steps.append(derived_requirement(id="all", input_id="everyone"))
+        if reader == "keeps":
+            steps.append(
+                FilterRequirement(
+                    id="kept",
+                    decision_ids=["measure"],
+                    input_id=read.id,
+                    predicates=(MemberIn(members=(_USA,)),),
+                )
+            )
+        else:
+            without = (_USA,) if reader == "leaves out" else ()
+            steps.append(derived_requirement(without=without))
+
+        def propose() -> dict[str, object]:
+            return _propose_one(tools, ctx, decision, steps)
+
+        def pins() -> set[str | None]:
+            plan = load_plan(ctx.state)
+            assert plan is not None
+            return {
+                r.source_spec_id
+                for r in plan.evidence_requirements
+                if isinstance(r, DatasetRequirement)
+            }
+
+        first = propose()
+        if answer is None:
+            assert first["outcome"] == Outcome.OK.value, first
+            assert pins() == {_FLOWS_V2_SPEC}
+            return
+        (wanted,) = _windows_wanted(first)
+        assert (wanted.window, wanted.open_roles) == (_FLOWS_V2_WINDOW, ("provider",))
+        opened = {"open_roles": ["provider"]} if answer == "opened" else {}
+        copy = WindowedPin(
+            spec_id=_FLOWS_V2_COPY,
+            identity={**identity, **opened},
+            windowed_from=_FLOWS_V2_SPEC,
+            block={"spec_id": _FLOWS_V2_COPY},
+        )
+        _hold_window(ctx, wanted, None if answer == "refused" else copy)
+        result = propose()
+        if answer == "opened":
+            assert result["outcome"] == Outcome.OK.value, result
+            assert pins() == {_FLOWS_V2_COPY}
+            return
+        assert result["code"] == ProblemCode.SIDE_NOT_OPENED.value, result
+        assert {one["spec_id"] for one in result["detail"]["closed"]} == {_FLOWS_V2_SPEC}
     finally:
         current_recorded_identity.reset(token)
 

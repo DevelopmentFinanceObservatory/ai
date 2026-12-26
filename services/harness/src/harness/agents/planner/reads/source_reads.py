@@ -868,7 +868,8 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     which replaces the dataset's
     window whole and keeps every other choice, with `party_totals` in the `set` where
     `wanted` states it, so the copy's versions leave out the group totals a step ranks
-    or aggregates. It holds the route 4 answer describing
+    or aggregates, and `open_roles` where it states them, so a sum of the copy keeps each
+    member of those sides apart. It holds the route 4 answer describing
     the dataset it stored (`WindowedPin.block`) with the definition dfo-apis stores for
     it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
     definition cannot be read, for a reason no later ask mends, it holds no copy and
@@ -886,7 +887,12 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     reason: str | None = None
     posted_at = datetime.now(UTC)
     try:
-        copy = await window_copy(wanted.spec_id, wanted.window, party_totals=wanted.party_totals)
+        copy = await window_copy(
+            wanted.spec_id,
+            wanted.window,
+            party_totals=wanted.party_totals,
+            open_roles=wanted.open_roles,
+        )
     except WindowNotCopiedError as exc:
         if exc.configuration_fault:
             logger.error("window copy: dfo-apis is not configured for it: %s", exc)
@@ -897,6 +903,7 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
         origin=wanted.spec_id,
         window=wanted.window,
         party_totals=wanted.party_totals,
+        open_roles=wanted.open_roles,
         windowed=copy,
         reason=reason,
     )
@@ -1127,7 +1134,7 @@ def _window_not_minted(wanted: WindowWanted, exc: WindowNotCopiedError) -> dict[
         ProblemCode.SURFACE_UNAVAILABLE,
         say,
         outcome=Outcome.REFUSED,
-        detail={"window": {**wanted._asdict(), "code": exc.code}},
+        detail={"window": {**wanted.detail(), "code": exc.code}},
     )
 
 
