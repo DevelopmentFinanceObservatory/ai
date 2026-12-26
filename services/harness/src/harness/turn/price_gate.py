@@ -545,15 +545,15 @@ async def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) 
 
 @dataclass(frozen=True)
 class _PlanRead:
-    """A plan's retrieval of a part: the `id` of its requirement, the `source`
-    discovery selected for it, `unit`, what the conversation reads its part
+    """A plan's retrieval of a part, or a fetch's of one alone (`_alone`): the `id` of its
+    requirement, the source discovery `selected` for it, `None` for a fetch, `unit`, what the conversation reads its part
     in (`part_unit` of its origin, `_origin`), and `stated`, the unit its
     requirement states, which it keeps, `picked` where the user chose that one for
     its data or on the plan card. `pin` is the dataset the requirement names, if any, and
     `measure` its words for what is read."""
 
     id: str
-    source: SelectedSource
+    selected: SelectedSource | None
     unit: PartUnit
     stated: UnitChoice | None = None
     picked: bool = False
@@ -561,8 +561,19 @@ class _PlanRead:
     measure: str = ""
 
     @property
+    def source(self) -> SelectedSource:
+        """The source of a plan's read, whose compiler selects one for each."""
+        assert self.selected is not None, "a fetch of one part has no selected source"
+        return self.selected
+
+    @property
     def part(self) -> Part:
         return self.unit.part
+
+    @property
+    def spec_ids(self) -> tuple[str, ...]:
+        """The dataset of the part, then that of the selected source."""
+        return (self.part.spec_id, *(() if self.selected is None else (self.selected.spec_id,)))
 
     @property
     def block(self) -> Mapping[str, Any] | None:
@@ -823,7 +834,8 @@ def _searched(reads: Sequence[_PlanRead]) -> UnitChoice | None:
     for read in unstated:
         if read.block:
             return served_unit(read.block)
-    return source_served_unit(unstated[0].source) if unstated else None
+    first = unstated[0].selected if unstated else None
+    return None if first is None else source_served_unit(first)
 
 
 def _own_unit(state: SessionState, read: _PlanRead) -> UnitChoice | None:
@@ -1182,7 +1194,7 @@ def _key_units(
     keyed: dict[str, _KeyUnit] = {}
     for key, of_part in by_key.items():
         unstated = [read for read in of_part if read.stated is None]
-        spec_ids = (s for read in of_part for s in (read.part.spec_id, read.source.spec_id))
+        spec_ids = (spec_id for read in of_part for spec_id in read.spec_ids)
         keys = tuple(dict.fromkeys((key, *spec_ids)))
         held = read_price_decision(state, keys)
         entry = keyed[key] = _KeyUnit(
@@ -1462,7 +1474,7 @@ def _alone(state: SessionState, held: PartUnit, named: NamedPrices | None) -> _K
     """The part of `held` as a plan reading it alone keys it (`_key_units`); `None` where its
     decision names no readable unit."""
     spec_id = held.part.spec_id
-    read = _PlanRead(spec_id, SelectedSource(spec_id=spec_id, sentence="", has_data=None), held)
+    read = _PlanRead(spec_id, None, held)
     keyed = _key_units(state, [read], named)
     return None if isinstance(keyed, UnitNotServed) else next(iter(keyed.values()))
 

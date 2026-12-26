@@ -917,7 +917,8 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_d
     store: InMemoryMaterialisationStore,
 ) -> None:
     """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
-    reaches no version 1 route: neither the renderings lookup nor the runner."""
+    reaches no version 1 route: neither the renderings lookup nor the runner. Its definition and
+    its facts are read at once."""
     facts = version_facts(_SPEC, _CV)
     paths = _naming_apis(
         _apis_problem(404, "snapshot_not_found"), version=httpx2.Response(200, json=facts)
@@ -928,7 +929,8 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_is_d
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     assert _structured(result)["upstream_code"] == "rate_limited"
-    assert derived == [_V2_DATASETS + _SPEC]
+    of_dataset = _V2_DATASETS + _SPEC
+    assert sorted(derived) == [of_dataset, f"{of_dataset}/versions/{_CV}"]
     assert paths == []
     assert runner.requests == []
 

@@ -144,7 +144,8 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
 
         def no_dataset(request: httpx2.Request) -> httpx2.Response:
             asked.append(f"{request.method} {request.url.path}")
-            return problem_response("dataset_unknown")
+            of_version = "/versions/" in request.url.path
+            return problem_response("not_found" if of_version else "dataset_unknown")
 
         derived_apis_holder.set(
             DerivedApis(
@@ -164,4 +165,4 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     # The one assertion that proves the boundary: `filter` reads the dataset route only for a
     # frame the store's trace names as a `/v2` version's, which `data_mcp.get_data` stored,
     # so both servers resolve one store.
-    assert asked[:1] == [f"GET /v2/datasets/{_SPEC_ID}"]
+    assert f"GET /v2/datasets/{_SPEC_ID}" in asked
