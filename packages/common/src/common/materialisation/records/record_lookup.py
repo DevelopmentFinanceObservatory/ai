@@ -329,12 +329,7 @@ async def _read_version(
             facts = await client.read_dataset_version(
                 dataset_id=ref.spec_id, content_version=ref.content_version
             )
-        if (facts["dataset"]["id"], facts["id"]) != (ref.spec_id, ref.content_version):
-            logger.warning(
-                "version %s/%s answered with another reference", ref.spec_id, ref.content_version
-            )
-            return NameUnread()
-        return ref
+        return FrameRef(spec_id=facts["dataset"]["id"], content_version=facts["id"])
     except TimeoutError:
         logger.warning(
             "version %s/%s unread within %.1fs", ref.spec_id, ref.content_version, budget

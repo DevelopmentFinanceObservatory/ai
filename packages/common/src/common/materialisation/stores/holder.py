@@ -119,17 +119,14 @@ async def frame_mint_record(
     if stored is not None:
         return stored
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    version = await _frame_version(ref, logger=logger)
+    version = await _frame_version(ref, logger=logger, exact=not legacy_lookup)
     if isinstance(version, StoreUnread | NameUnread):
         return version
     if isinstance(version, FrameRef):
         return FrameNotNamed(version=version)
     if not legacy_lookup:
         return version if isinstance(version, FrameNotNamed) else FrameNotNamed()
-    named = await named_record(ref, logger=logger)
-    if isinstance(version, FrameNotNamed) and isinstance(named, FrameNotNamed):
-        return version
-    return named
+    return await named_record(ref, logger=logger)
 
 
 async def version_of(
@@ -149,7 +146,7 @@ async def version_of(
 
 
 async def _frame_version(
-    ref: FrameRef, *, logger: logging.Logger
+    ref: FrameRef, *, logger: logging.Logger, exact: bool = True
 ) -> FrameRef | FrameNotNamed | StoreUnread | NameUnread | None:
     trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
     if isinstance(trace, StoreUnread):
@@ -158,7 +155,10 @@ async def _frame_version(
         if trace.v2_version:
             return _dataset_pair(trace, spec_id=ref.spec_id) or NameUnread()
         return FrameNotNamed(legacy=True)
-    return await served_version(ref, logger=logger)
+    version = await served_version(ref, logger=logger)
+    if exact and isinstance(version, FrameRef) and version != ref:
+        return NameUnread()
+    return version
 
 
 async def stored_mint_record(

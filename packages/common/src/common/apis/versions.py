@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
 from urllib.parse import unquote
@@ -380,6 +381,8 @@ async def read_version_at(
             if not allow_redirect:
                 raise AnswerUnusable(f"{VERSION_ROUTE} redirected a certified saved frame")
             path = api_path(_location(response, what=VERSION_ROUTE), what=VERSION_ROUTE)
+            if not re.fullmatch(r"/v2/datasets/spec_[0-9a-f]{32}/versions/cv_[0-9a-f]{32}", path):
+                raise AnswerUnusable(f"{VERSION_ROUTE} did not name a pinned version")
             continue
         if response.is_success:
             return _answered_facts(response)
