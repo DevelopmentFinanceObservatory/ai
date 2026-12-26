@@ -48,7 +48,7 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.lifecycle import LIFECYCLE
 from testkit.stub_transport import StubTransport, off_contract
-from testkit.v2_contract import problem_response
+from testkit.v2_contract import problem_response, version_facts
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
@@ -106,8 +106,10 @@ _GONE = RecordVerdict(verdict=Verdict.GONE)
 _REVOKED = RecordVerdict(verdict=Verdict.REVOKED)
 
 
-async def _verdict(ref: FrameRef = _FRAME) -> RecordVerdict:
-    return await frame_verdict(ref.spec_id, ref.content_version, logger=_LOGGER)
+async def _verdict(ref: FrameRef = _FRAME, *, v2_enabled: bool = False) -> RecordVerdict:
+    return await frame_verdict(
+        ref.spec_id, ref.content_version, logger=_LOGGER, v2_enabled=v2_enabled
+    )
 
 
 def _problem(status: int, code: str, *, retryable: bool = False) -> httpx2.Response:
@@ -220,7 +222,7 @@ async def test_a_version_s_own_pair_resolves_to_the_default_read(
     [
         ("version_withdrawn", RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=_FRAME)),
         ("version_expired", RecordVerdict(verdict=Verdict.SEND_AS_GIVEN, version=_FRAME)),
-        ("forbidden", _APIS_UNREAD),
+        ("service_unavailable", _APIS_UNREAD),
     ],
 )
 async def test_a_v2_version_problem_never_reaches_a_legacy_reader(
@@ -232,20 +234,82 @@ async def test_a_v2_version_problem_never_reaches_a_legacy_reader(
     def reply(request: httpx2.Request) -> httpx2.Response:
         paths.append(request.url.path)
         assert request.url.path == version_path
-        if code == "forbidden":
-            return off_contract(
-                httpx2.Response(403), reason="The gateway refused the service credentials."
-            )
         return problem_response(code)
 
     set_record_lookup(
         LiveApisClient(
-            base_url="https://apis.test", transport=httpx2.MockTransport(reply), max_attempts=1
+            base_url="https://apis.test",
+            transport=StubTransport(reply, apis="https://apis.test"),
+            max_attempts=1,
         )
     )
 
-    assert await _verdict() == expected
+    assert await _verdict(v2_enabled=True) == expected
     assert paths == [version_path]
+
+
+@pytest.mark.parametrize("problem", ["not_found", "forbidden", "malformed"])
+async def test_a_permanent_version_failure_only_goes_to_legacy_on_rollback(
+    store: InMemoryMaterialisationStore,
+    problem: str,
+) -> None:
+    version_path = f"/v2/datasets/{_SPEC}/versions/{_FRAME.content_version}"
+    name_path = f"/api/datasets/{_SPEC}/renderings/{_FRAME.content_version}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == name_path:
+            return _named()
+        assert request.url.path == version_path
+        if problem == "not_found":
+            return problem_response("not_found")
+        if problem == "forbidden":
+            return off_contract(
+                httpx2.Response(403), reason="the gateway refused the service credentials"
+            )
+        return off_contract(
+            httpx2.Response(200, json={"id": _FRAME.content_version}),
+            reason="missing version identity",
+        )
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(reply, apis="https://apis.test"),
+            max_attempts=1,
+        )
+    )
+    with lookups_for_call():
+        rollback = await _verdict()
+        guarded = await _verdict(v2_enabled=True)
+    assert rollback.verdict is Verdict.READ
+    assert rollback.record is not None
+    assert guarded == RecordVerdict(verdict=Verdict.UNDECODABLE, reason="version_unverified")
+    assert paths == [version_path, name_path, version_path]
+
+
+async def test_v2_record_lookup_refuses_a_version_response_for_a_different_pair(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    asked = f"/v2/datasets/{_SPEC}/versions/{_FRAME.content_version}"
+    paths: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        return httpx2.Response(200, json=version_facts(_SPEC, "cv_" + "f" * 32))
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="https://apis.test",
+            transport=StubTransport(reply, apis="https://apis.test"),
+            max_attempts=1,
+        )
+    )
+    assert await _verdict(v2_enabled=True) == RecordVerdict(
+        verdict=Verdict.UNDECODABLE, reason="version_unverified"
+    )
+    assert paths == [asked]
 
 
 @pytest.mark.parametrize(

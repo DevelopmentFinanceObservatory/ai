@@ -20,7 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import httpx2
 from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider, service_token_headers
@@ -33,7 +33,7 @@ from common.apis.components import (
 from common.apis.parsers import transient_status
 from common.apis.v2_problem import read_v2_problem
 from common.http import default_sleep, parse_problem_json, retry_pause_s, stated_wait_s
-from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.records.record_verdict import Verdict, frame_verdict
 from common.mcp.refusal import RETRY_MODE_BY_ACTION, RetryMode, relayed_problem
 from common.service.caller import (
     WEBSITE_CALLER,
@@ -52,7 +52,6 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.assembler.holder import held_release
-from presentation_mcp.assembler.legacy.client import LegacyPresentationClient
 from presentation_mcp.assembler.native import (
     chart_create,
     native_create,
@@ -187,6 +186,10 @@ def _legacy_frame(spec_id: str, content_version: str | None, sent: Sent | None) 
     )
 
 
+if TYPE_CHECKING:
+    from presentation_mcp.assembler.legacy.client import LegacyPresentationClient
+
+
 class PlatformAssembler:
     """`Assembler` implementation calling apis' `/api/presentation/*` surface.
 
@@ -215,7 +218,6 @@ class PlatformAssembler:
             transport: `httpx2` transport override, `httpx2.MockTransport` in
                 tests.
         """
-        self._legacy = LegacyPresentationClient(self)
         self._v2 = V2PresentationClient(self)
         self._v2_presentation_enabled = settings.v2_presentation_enabled
         self._v2_components_enabled = settings.v2_components_enabled
@@ -270,6 +272,12 @@ class PlatformAssembler:
         # The repr of each write reply `catalog_version` `_check_catalog_version`
         # has logged as differing from the admitted release's.
         self._unadmitted: set[str] = set()
+
+    @property
+    def _legacy(self) -> LegacyPresentationClient:
+        from presentation_mcp.assembler.legacy.client import LegacyPresentationClient  # noqa: PLC0415 -- load the legacy reader only on its own path
+
+        return LegacyPresentationClient(self)
 
     async def __aenter__(self) -> Self:
         return self
@@ -350,7 +358,6 @@ class PlatformAssembler:
             latest = await self._v2.resolve_bare_frame(checked[0])
             if isinstance(latest, Refusal):
                 return latest
-            legacy = latest is None
         if legacy:
             return await self._legacy.create_component(
                 body,
@@ -439,14 +446,13 @@ class PlatformAssembler:
                 pair = sent.pair if sent is not None else await self._v2.resolve_bare_frame(spec_id)
                 if isinstance(pair, Refusal):
                     return pair
-                if pair is not None:
-                    return await self._v2.read_frame_view(
-                        *pair,
-                        dimension=dimension,
-                        query=query,
-                        rebuild_lost_frames=rebuild_lost_frames,
-                        remember_bare=sent is None,
-                    )
+                return await self._v2.read_frame_view(
+                    *pair,
+                    dimension=dimension,
+                    query=query,
+                    rebuild_lost_frames=rebuild_lost_frames,
+                    remember_bare=sent is None,
+                )
         return await self._legacy.read_frame_view(
             spec_id,
             content_version,
@@ -688,7 +694,18 @@ class PlatformAssembler:
         `frame_unavailable` when it does not hold it; `get_frame_view` and
         `create_component` with `rebuild_lost_frames` then build it again.
         """
-        read = await frame_verdict(spec_id, content_version, logger=logger)
+        read = await frame_verdict(
+            spec_id,
+            content_version,
+            logger=logger,
+            v2_enabled=self._v2_components_enabled,
+        )
+        if self._v2_components_enabled and read.verdict is Verdict.UNDECODABLE:
+            return Refusal(
+                error="frame_unavailable",
+                retry=RetryMode.DO_NOT_RETRY,
+                detail="The stored frame could not be verified.",
+            )
         if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
         if read.version is not None:

@@ -6,6 +6,7 @@ from common.apis.v2_problem import Action, V2Problem
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
+SNAPSHOT_NOT_FOUND = "snapshot_not_found"
 
 # The code of `ApisRouteGroupAbsent`.
 ROUTE_GROUP_ABSENT = "route_group_absent"
@@ -58,9 +59,8 @@ class LiveApisNotConfigured(RuntimeError):  # noqa: N818 -- a configuration stat
     """A principal this call needs is unset or blank. No request was made."""
 
 
+# A caller cannot use figures whose withdrawal status could not be checked.
 WITHDRAWAL_CHECK_FAILED = "withdrawal_check_failed"
-"""The warning of an answer whose figures dfo-apis left out because it could not check whether
-they were withdrawn, and the code of the `LiveApisError` for one a caller cannot use."""
 
 
 class ApisCallError(Exception):

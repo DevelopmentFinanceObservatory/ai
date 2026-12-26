@@ -91,7 +91,6 @@ from harness.public_mcp.ops.stated import (
     resolve,
 )
 from harness.public_mcp.tools.chart.words import FrameView
-from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts, read_spec_facts
 from harness.public_mcp.tools.steps.run import (
     FactsOf,
     FrameNotHeld,
@@ -113,22 +112,31 @@ async def stated_facts(frame: Mapping[str, str]) -> StatedFacts | None:
     if spec_id.startswith("spec_") and content_version.startswith("cv_"):
         return await _read_spec_frame_facts(spec_id, content_version, earlier_step=held is not None)
     if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-        return None if held is not None else await read_derived_facts(spec_id, content_version)
+        if held is not None:
+            return None
+        from harness.public_mcp.tools.steps.legacy.frame_facts import read_derived_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
+
+        return await read_derived_facts(spec_id, content_version)
     return FrameNotHeld()
 
 
 async def _read_spec_frame_facts(
     spec_id: str, content_version: str, *, earlier_step: bool
 ) -> StatedFacts | None:
-    read = await frame_verdict(spec_id, content_version, logger=logger)
+    v2_enabled = data_settings().v2_graph_enabled
+    read = await frame_verdict(spec_id, content_version, logger=logger, v2_enabled=v2_enabled)
+    if v2_enabled and read.verdict is Verdict.UNDECODABLE:
+        return FrameNotHeld()
     if read.version is not None:
         return VersionFrame()
     if earlier_step:
         return None
     if read.verdict in REFUSING_VERDICTS:
         return read
-    if read.record is None and not read.legacy and data_settings().v2_graph_enabled:
+    if read.record is None and not read.legacy and v2_enabled:
         return FrameNotHeld()
+    from harness.public_mcp.tools.steps.legacy.frame_facts import read_spec_facts  # noqa: PLC0415 -- load the legacy reader only on its own path
+
     return await read_spec_facts(spec_id, content_version, read)
 
 

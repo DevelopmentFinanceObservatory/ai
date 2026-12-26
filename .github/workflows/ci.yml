@@ -64,6 +64,10 @@ jobs:
       - name: Install workspace
         run: uv sync --frozen --all-packages
 
+      - name: Exercise native MCP after deleting v1 packages
+        timeout-minutes: 5
+        run: uv run --no-sync python .github/scripts/check_v1_deletion.py
+
       - name: ruff check
         run: uv run ruff check .
 

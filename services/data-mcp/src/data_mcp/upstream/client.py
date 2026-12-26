@@ -275,7 +275,7 @@ class UpstreamClient:
         self.v2_graph_enabled = settings.v2_graph_enabled
         self._surface_probes = {
             **GATED_PREFIXES,
-            **({} if settings.use_bundled_skills else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
+            **({} if settings.local_skills_enabled else {SKILLS_PREFIX: _LEGACY_SKILLS_PROBE}),
         }
         self._client = httpx2.AsyncClient(
             base_url=settings.dfo_apis_url,

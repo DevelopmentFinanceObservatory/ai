@@ -33,7 +33,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
@@ -78,7 +78,11 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
-from harness.cards.frames.legacy.derived import DerivedFile, derived_file
+from harness.cards.frames.readers import derived_file
+
+if TYPE_CHECKING:
+    from harness.cards.frames.legacy.derived import DerivedFile
+
 
 logger = logging.getLogger(__name__)
 

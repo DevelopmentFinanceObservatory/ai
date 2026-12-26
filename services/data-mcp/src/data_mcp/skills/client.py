@@ -541,7 +541,7 @@ async def fetch_skill_list() -> Cacheable[SkillList]:
         SkillReadRefused: the Skills API refused, or its answer is not a list
             of skills whose manifests open with `SKILL.md`.
     """
-    if settings().use_bundled_skills:
+    if settings().local_skills_enabled:
         return Cacheable(
             value=SkillList(skills=[guide.entry for guide in _guide_bundle().values()]),
             max_age_s=_BUNDLE_MAX_AGE_S,
@@ -561,7 +561,7 @@ async def fetch_skill(skill_id: str) -> Cacheable[Skill]:
             answer is not a skill whose manifest opens with `SKILL.md`.
     """
     _raise_if_refused(check_skill_id(skill_id))
-    if settings().use_bundled_skills:
+    if settings().local_skills_enabled:
         return Cacheable(value=_guide(skill_id).entry, max_age_s=_BUNDLE_MAX_AGE_S)
     response = await _get(f"/api/skills/{skill_id}", route=_SKILL_ROUTE, skill_id=skill_id)
     return Cacheable(
@@ -577,7 +577,7 @@ async def fetch_skill_file(skill_id: str, path: str) -> SkillFileContent:
             or its answer is not a skill file.
     """
     _raise_if_refused(check_skill_id(skill_id) or check_path(path))
-    if settings().use_bundled_skills:
+    if settings().local_skills_enabled:
         if (file := _guide(skill_id).files.get(path)) is None:
             raise SkillReadRefused(
                 ToolRefusal.skill_resource_not_found(skill_id=skill_id, path=path),

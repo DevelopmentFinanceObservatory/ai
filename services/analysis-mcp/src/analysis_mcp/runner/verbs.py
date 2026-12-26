@@ -47,9 +47,6 @@ from functools import partial
 from typing import Annotated, Any
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
-from common.materialisation.stores.holder import get_store
-from dfo_analysis_engine.spec.rolling import canonical_roots
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
@@ -79,10 +76,7 @@ from analysis_mcp.opspec.models import (
     with_anchor_key,
 )
 from analysis_mcp.opspec.types import Verb
-from analysis_mcp.runner.frames import newest_ref
-from analysis_mcp.runner.legacy import resolve_anchor as tools_resolve_anchor
-from analysis_mcp.runner.legacy.client import Pair, Pin, find_anchor, node_pin
-from analysis_mcp.runner.legacy.tree import place_level_columns, root_node
+from analysis_mcp.runner.frames import newest_ref, place_level_columns
 from analysis_mcp.runner.pipeline import (
     build_op_spec_or_refusal,
     run_calculation,
@@ -619,60 +613,8 @@ def _result_ref(index: int) -> FrameRef:
     return FrameRef(spec_id=f"spec_{index:032x}", content_version="cv_" + "0" * 32)
 
 
-@functools.wraps(tools_resolve_anchor.resolve_anchor)
 async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
-    request = build_op_spec_or_refusal(
-        lambda: tools_resolve_anchor._AnchorRequest(populations=populations, roots=tuple(roots))
-    )
-    if isinstance(request, ToolResult):
-        return request
-    if (
-        refusal := tools_resolve_anchor.too_many(request) or tools_resolve_anchor.unmatched(request)
-    ) is not None:
-        return refusal
+    """Resolve an anchor for an older calculation."""
+    from analysis_mcp.runner.legacy.resolve_anchor import resolve_anchor_tool  # noqa: PLC0415 -- load the legacy reader only on its own path
 
-    distinct = [
-        FrameRef(**root) for root in canonical_roots(root.model_dump() for root in request.roots)
-    ]
-    nodes: list[dict[str, Any]] = []
-    refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
-    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
-    for ref in distinct:
-        root = await root_node(ref)
-        if isinstance(root, ToolRefusal):
-            return to_tool_result(root)
-        node, pair = root
-        nodes.append(node)
-        refs_by_root[pair] = (*refs_by_root.get(pair, ()), ref)
-        if (pin := node_pin(node)) is not None:
-            refs_by_pin[pin] = (*refs_by_pin.get(pin, ()), ref)
-
-    populations_json = [population.model_dump(mode="json") for population in request.populations]
-    answer = await find_anchor(
-        nodes, populations_json, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin
-    )
-    if isinstance(answer, ToolRefusal):
-        return to_tool_result(answer)
-
-    record = AnchorRecord(
-        populations=populations_json,
-        roots=request.roots,
-        rule=answer.rule,
-        period=answer.period,
-        left_out=answer.left_out,
-    )
-    store = get_store()
-    await store.put_anchor_record(record)
-    # The record the store keeps is the one the key names.
-    kept = await store.get_anchor_record(record.anchor_key) or record
-    result = tools_resolve_anchor.ResolvedAnchor(
-        anchor_key=record.anchor_key, period=kept.period, left_out=kept.left_out
-    )
-    return ToolResult(
-        content=(
-            f"The latest period is {result.period} (anchor_key {result.anchor_key}). "
-            f"{len(result.left_out)} of the series counted hold no value at it."
-        ),
-        structured_content=result.model_dump(mode="json"),
-        is_error=False,
-    )
+    return await resolve_anchor_tool(populations, roots)

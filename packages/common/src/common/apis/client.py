@@ -58,7 +58,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import httpx2
 
@@ -74,7 +74,6 @@ from common.apis.errors import (
     absent_route_group,
 )
 from common.apis.identity_view import is_version_2
-from common.apis.legacy.datasets import LegacyDatasetsClient
 from common.apis.models import (
     PlaceListing,
     RefreshResult,
@@ -111,7 +110,7 @@ _OPTIONS_PAGE_SIZE = 500
 _EMPTIED_AXES = frozenset({"currency", "base_year"})
 _ANSWER_PATH = "/v2/search/resolve"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
-_STATED_SCOPE_FIRST_PARTY_PATH = "/internal/search/stated-scope"
+_STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
 
 # Codes apis registers that a caller branches on.
@@ -119,6 +118,10 @@ SPEC_NOT_FOUND = "spec_not_found"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
 SNAPSHOT_REVOKED = "snapshot_revoked"
 ARTIFACT_EXPIRED = "artifact_expired"
+
+
+if TYPE_CHECKING:
+    from common.apis.legacy.datasets import LegacyDatasetsClient
 
 
 class LiveApisClient:
@@ -157,7 +160,6 @@ class LiveApisClient:
             backoff_base_s: The first retry waits up to this long, each later one twice as long.
             sleep: Backoff sleep, replaced in tests.
         """
-        self._legacy = LegacyDatasetsClient(self._send, live_headers=self._live_headers)
         self._datasets_principal = datasets_principal
         self._live_refresh_principal = live_refresh_principal
         self._caller_principal = caller_principal
@@ -171,6 +173,12 @@ class LiveApisClient:
             timeout=httpx2.Timeout(connect_timeout_s, read=read_timeout_s),
             transport=transport,
         )
+
+    @property
+    def _legacy(self) -> LegacyDatasetsClient:
+        from common.apis.legacy.datasets import LegacyDatasetsClient  # noqa: PLC0415 -- load the legacy reader only on its own path
+
+        return LegacyDatasetsClient(self._send, live_headers=self._live_headers)
 
     async def __aenter__(self) -> Self:
         return self
@@ -523,7 +531,7 @@ class LiveApisClient:
         `max_query_chars` (apis' capabilities document), and refuses more with
         `request_invalid`, which the caller keeps its texts under.
 
-        With `first_party`, the call goes to `POST /internal/search/stated-scope`
+        With `first_party`, the call goes to `POST /api/search/stated-scope-read`
         with the datasets principal, which apis admits only from the publish
         principal (any other caller gets 403 `forbidden`) and serves only when it
         runs its v2 search mount (otherwise 404). The body and answer are the same.

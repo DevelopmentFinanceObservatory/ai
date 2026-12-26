@@ -15,12 +15,14 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import Verdict, frame_verdict
 from common.mcp.allowance import ALLOWANCE_EXHAUSTED, allowance_named
 from common.mcp.refusal import relayed_problem
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE, TYPED_ROLES, type_column
 
 from analysis_mcp.derive.refusals import refusal_of_failure
 from analysis_mcp.derive.run import Read
 from analysis_mcp.derive.sources import together
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
+from analysis_mcp.opspec.models import AggregateOpSpec, RankOpSpec
 from analysis_mcp.runner.derived import runner_holder
 from analysis_mcp.runner.refusals import record_refusal
 
@@ -114,16 +116,17 @@ async def _placed(
         dataset = await _v2_dataset(ref.spec_id)
         return (None, dataset) if isinstance(dataset, ToolRefusal) else (dataset, None)
     if ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
-        read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+        v2_enabled = runner_holder.get().v2_graph_enabled
+        read = await frame_verdict(
+            ref.spec_id, ref.content_version, logger=logger, v2_enabled=v2_enabled
+        )
         if read.verdict in {Verdict.GONE, Verdict.REVOKED}:
             # Only the legacy name lookup returns these verdicts. Its runner adapter
             # preserves the lost-frame refusal and the rebuild note.
             return None, None
-        if (
-            read.verdict is Verdict.SEND_AS_GIVEN
-            and read.version is None
-            and not read.legacy
-            and runner_holder.get().v2_graph_enabled
+        if v2_enabled and (
+            read.verdict is Verdict.UNDECODABLE
+            or (read.verdict is Verdict.SEND_AS_GIVEN and read.version is None and not read.legacy)
         ):
             return None, ToolRefusal.frame_not_held(
                 spec_id=ref.spec_id, content_version=ref.content_version
@@ -202,3 +205,29 @@ async def _v2_dataset(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
             action=None if problem is None else problem.action,
         )
     )
+
+
+def place_role(keys: tuple[str, ...]) -> str:
+    """The role whose places a `place_level` step keeps on a side keyed by `keys`."""
+    return next((key for key in keys if key in TYPED_ROLES), PLACE_ROLE)
+
+
+def side_keys(op_spec: OpSpecVariant) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The columns `op_spec` keys `data` and `other` by. A rank keys by `rank_by`, then
+    `partition_by`, so a rank of keys with no place keeps the partitions' places."""
+    if isinstance(op_spec, RankOpSpec):
+        keys = (*op_spec.rank_by, *op_spec.partition_by)
+        return keys, keys
+    if isinstance(op_spec, AggregateOpSpec):
+        return op_spec.group_by, op_spec.group_by
+    numerator_by: tuple[str, ...] = getattr(op_spec, "numerator_by", ())
+    denominator_by: Mapping[str, str] = getattr(op_spec, "denominator_by", {})
+    if not denominator_by:
+        # A pooled denominator, which no column keys.
+        return numerator_by, ()
+    return numerator_by, tuple(denominator_by.get(key, key) for key in numerator_by)
+
+
+def place_level_columns(op_spec: OpSpecVariant) -> frozenset[str]:
+    """The columns the `place_level` steps of a call of `op_spec` read."""
+    return frozenset(type_column(place_role(keys)) for keys in side_keys(op_spec))

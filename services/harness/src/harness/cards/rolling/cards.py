@@ -121,7 +121,7 @@ from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populat
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
 
-from harness.cards.frames.legacy.derived import derived_recipe
+from harness.cards.frames.readers import derived_recipe
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 

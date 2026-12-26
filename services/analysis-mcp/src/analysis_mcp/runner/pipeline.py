@@ -84,13 +84,6 @@ from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from analysis_mcp.runner.frames import LegacyFrames, V2Frames, analysis_frames, newest_ref
-from analysis_mcp.runner.legacy.client import Pair, replay_derived, run_tree
-from analysis_mcp.runner.legacy.tree import (
-    Tree,
-    record_spec_reads,
-    spec_root,
-    verb_tree,
-)
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 
@@ -100,6 +93,8 @@ if TYPE_CHECKING:
     from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 
     from analysis_mcp.opspec.identity import OpSpecVariant
+    from analysis_mcp.runner.legacy.client import Pair
+    from analysis_mcp.runner.legacy.tree import Tree
 
 logger = logging.getLogger(__name__)
 
@@ -243,6 +238,9 @@ async def _rebuilt(
     """The root that rebuilds `ref`, which the refusal `lost` names, or the refusal the
     call answers when no root can. A replay is sent once more when it leaves `reserve_s`
     for the call sent after it (`_sent_again_once`)."""
+    from analysis_mcp.runner.legacy.client import replay_derived  # noqa: PLC0415 -- load the legacy reader only on its own path
+    from analysis_mcp.runner.legacy.tree import spec_root  # noqa: PLC0415 -- load the legacy reader only on its own path
+
     if ref.spec_id.startswith("ops_"):
         replayed = await _sent_again_once(lambda: replay_derived(ref), reserve_s=reserve_s)
         if isinstance(replayed, ToolRefusal):
@@ -354,6 +352,9 @@ async def _run_on_runner(
         return to_tool_result(frames)
     if isinstance(frames, V2Frames):
         return await _run_on_versions(op_spec, frames, place_level=place_level, refine=refine)
+    from analysis_mcp.runner.legacy.client import run_tree  # noqa: PLC0415 -- load the legacy reader only on its own path
+    from analysis_mcp.runner.legacy.tree import record_spec_reads, verb_tree  # noqa: PLC0415 -- load the legacy reader only on its own path
+
     replaced: dict[Pair, dict[str, Any]] = {
         (spec_id, newest_ref(spec_id).content_version): {"spec_id": spec_id} for spec_id in newest
     }

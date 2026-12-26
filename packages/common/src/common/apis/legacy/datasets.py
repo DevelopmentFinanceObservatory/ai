@@ -7,11 +7,10 @@ from typing import Any, Protocol
 
 import httpx2
 
-from common.apis.errors import LiveApisError
+from common.apis.errors import SNAPSHOT_NOT_FOUND, LiveApisError
 from common.apis.models import Current, Moved, Pending, RefreshResult, RenderingName
 from common.apis.parsers import invalid, json_object, rendering_name, required_frame, segment, text
 
-SNAPSHOT_NOT_FOUND = "snapshot_not_found"
 _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"

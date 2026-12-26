@@ -74,9 +74,14 @@ from common.apis.client import (
     SPEC_NOT_FOUND,
     LiveApisClient,
 )
-from common.apis.errors import RESPONSE_INVALID, LiveApisError, LiveApisTransportError
-from common.apis.legacy.datasets import SNAPSHOT_NOT_FOUND
+from common.apis.errors import (
+    RESPONSE_INVALID,
+    SNAPSHOT_NOT_FOUND,
+    LiveApisError,
+    LiveApisTransportError,
+)
 from common.apis.models import RenderingName
+from common.apis.parsers import dataset_ref_id
 from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
@@ -137,6 +142,11 @@ class NameUnread:
 class NameOutsideContract:
     """dfo-apis answered outside the route's contract: a misconfigured or older
     deployment, which no retry mends."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class VersionUnverified:
+    """The version route permanently failed to identify this pair."""
 
 
 type NamedRecord = (
@@ -294,14 +304,11 @@ async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
         return NameOutsideContract()
 
 
-async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef | NameUnread | None:
-    """The `/v2` dataset version dfo-apis serves under the `spec_` pair `ref`, read from
-    the version route (`LiveApisClient.read_dataset_version`). A missing version, an explicit
-    `dataset_not_carried_over`, or a pinned v1 redirect allows a legacy name lookup.
-    A generic `not_found` cannot establish that the version route is available. A refusal
-    that identifies a v2 version still returns its reference, so the selected
-    operation can report withdrawal or handle expiry. Any other failed or invalid
-    version read returns `NameUnread`."""
+async def served_version(
+    ref: FrameRef, *, logger: logging.Logger, v2_enabled: bool = False
+) -> FrameRef | NameUnread | VersionUnverified | None:
+    """Read the version served under `ref`. With v2 enabled, an ambiguous or malformed
+    response cannot select another reader. Rollback keeps the original lookup rules."""
     client = frame_lookup_client()
     if client is None:
         return NameUnread() if _installed.closed else None
@@ -315,26 +322,43 @@ async def served_version(ref: FrameRef, *, logger: logging.Logger) -> FrameRef |
             budget,
         )
         return NameUnread()
-    return await _read_version(client, ref, budget=budget, logger=logger)
+    return await _read_version(client, ref, budget=budget, logger=logger, v2_enabled=v2_enabled)
 
 
 async def _read_version(
-    client: LiveApisClient, ref: FrameRef, *, budget: float, logger: logging.Logger
-) -> FrameRef | NameUnread | None:
+    client: LiveApisClient,
+    ref: FrameRef,
+    *,
+    budget: float,
+    logger: logging.Logger,
+    v2_enabled: bool,
+) -> FrameRef | NameUnread | VersionUnverified | None:
     """What dfo-apis' version route answers of `ref` within `budget` seconds."""
     try:
         async with asyncio.timeout(budget):
             facts = await client.read_dataset_version(
                 dataset_id=ref.spec_id, content_version=ref.content_version
             )
-        return FrameRef(spec_id=facts["dataset"]["id"], content_version=facts["id"])
+        if not v2_enabled:
+            return FrameRef(spec_id=str(facts["dataset"]["id"]), content_version=str(facts["id"]))
+        if (dataset_ref_id(facts.get("dataset")), facts.get("id")) != (
+            ref.spec_id,
+            ref.content_version,
+        ):
+            raise LiveApisError(
+                status=None,
+                code=RESPONSE_INVALID,
+                retryable=False,
+                detail="The version response named a different frame.",
+            )
+        return ref
     except TimeoutError:
         logger.warning(
             "version %s/%s unread within %.1fs", ref.spec_id, ref.content_version, budget
         )
         return NameUnread()
     except LiveApisError as exc:
-        return _version_refused(ref, exc, logger=logger)
+        return _version_refused(ref, exc, logger=logger, v2_enabled=v2_enabled)
     except Exception as exc:
         if isinstance(exc, httpx2.HTTPError | ApisAuthError) or (
             isinstance(exc, RuntimeError) and client.is_closed
@@ -344,32 +368,48 @@ async def _read_version(
             )
             return NameUnread()
         logger.exception("version %s/%s failed", ref.spec_id, ref.content_version)
-        return NameUnread()
+        return VersionUnverified() if v2_enabled else None
 
 
 def _version_refused(
-    ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger
-) -> FrameRef | NameUnread | None:
+    ref: FrameRef, exc: LiveApisError, *, logger: logging.Logger, v2_enabled: bool
+) -> FrameRef | NameUnread | VersionUnverified | None:
     """What a refused or failed version read says of `ref` (`served_version`)."""
-    if exc.status == 308 or (exc.status, exc.code) in {
-        (404, "version_unknown"),
-        (410, "dataset_not_carried_over"),
-    }:
-        return None
-    if exc.status == 410 and exc.code in {
-        "version_expired",
-        "version_withdrawn",
-        "version_replaced",
-    }:
-        return ref
-    logger.warning(
-        "version %s/%s unread: status=%s code=%s",
-        ref.spec_id,
-        ref.content_version,
-        exc.status,
-        exc.code,
-    )
-    return NameUnread()
+    if v2_enabled:
+        if exc.status == 308 or (exc.status, exc.code) in {
+            (404, "version_unknown"),
+            (410, "dataset_not_carried_over"),
+        }:
+            return None
+        if exc.status == 410 and exc.code in {
+            "version_expired",
+            "version_withdrawn",
+            "version_replaced",
+        }:
+            return ref
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or exc.status == _UNAUTHENTICATED
+        or (exc.status is not None and exc.status >= _SERVER_ERROR)
+    ):
+        logger.warning(
+            "version %s/%s unread: status=%s code=%s",
+            ref.spec_id,
+            ref.content_version,
+            exc.status,
+            exc.code,
+        )
+        return NameUnread()
+    if v2_enabled or exc.code == RESPONSE_INVALID or exc.status in _CREDENTIAL_STATUSES:
+        logger.error(
+            "version %s/%s refused: status=%s code=%s",
+            ref.spec_id,
+            ref.content_version,
+            exc.status,
+            exc.code,
+        )
+    return VersionUnverified() if v2_enabled else None
 
 
 async def _looked_up(

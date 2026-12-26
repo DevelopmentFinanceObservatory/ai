@@ -20,6 +20,7 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.rendering import write_mint_record
 from common.materialisation.stores.holder import (
+    RecordUndecodable,
     StoreUnread,
     aclose_store,
     frame_mint_record,
@@ -162,7 +163,7 @@ _RECORD = MintRecord(
         ),
         pytest.param(
             problem_response("not_found"),
-            NameUnread(),
+            RecordUndecodable(reason="version_unverified"),
             [_V2_VERSION],
             id="route-unavailable",
         ),
@@ -211,7 +212,9 @@ async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
         )
     )
     try:
-        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+        read = await frame_mint_record(
+            _SPEC, _FRAME_CV, logger=logging.getLogger(__name__), v2_enabled=True
+        )
     finally:
         await reset_record_lookup()
         set_store(None)
@@ -380,7 +383,7 @@ _CALLER_RECORDS = {
     [
         pytest.param(httpx2.Response(200, json=version_facts(_SPEC, _FRAME_CV)), False, id="v2"),
         pytest.param(problem_response("version_unknown"), True, id="v1"),
-        pytest.param(problem_response("not_found"), False, id="route-unavailable"),
+        pytest.param(problem_response("not_found"), True, id="route-unavailable-on-rollback"),
         pytest.param(problem_response("service_unavailable"), False, id="unread"),
     ],
 )

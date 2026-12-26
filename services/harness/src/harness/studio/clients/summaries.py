@@ -23,8 +23,8 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 
-from harness.cards.frames.legacy.derived import derived_warnings
 from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
+from harness.cards.frames.readers import derived_warnings
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_SERVICE,

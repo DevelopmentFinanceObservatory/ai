@@ -107,7 +107,7 @@ class Settings(BaseServiceSettings):
 
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) calls. The reader
-    posts to `POST /internal/search/stated-scope` with `datasets_first_party_principal`
+    posts to `POST /api/search/stated-scope-read` with `datasets_first_party_principal`
     (`DATASETS_FIRST_PARTY_PRINCIPAL`, the variable presentation-mcp's setting of the
     same name reads); apis serves that route only with its v2 search mount on and admits
     only the publish principal.

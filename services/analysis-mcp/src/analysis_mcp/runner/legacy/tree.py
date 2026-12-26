@@ -71,8 +71,8 @@ later call naming the frame pair reads the same root as the call that named it.
 verb, on each input, so the call computes the tree an explicit `filter` call and
 the verb over its result would, and gets its ids. The step's predicate reads the
 `{role}_type` column of the first typed role (`dfo_analysis_engine.vocabulary.place_type.TYPED_ROLES`)
-the side keys by (`_place_role`), a rank's `partition_by` after its `rank_by`
-(`_side_keys`), else of `observationAbout`, the one place role
+the side keys by (`place_role`), a rank's `partition_by` after its `rank_by`
+(`side_keys`), else of `observationAbout`, the one place role
 whose mixed levels refuse `place_levels_mixed`. A frame without that column
 refuses `role_ambiguous` on `predicates`, a parameter the caller did not send, so
 `verbs` rewrites that refusal for the columns `place_level_columns` names.
@@ -106,8 +106,6 @@ from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
 from dfo_analysis_engine.vocabulary.place_type import (
-    PLACE_ROLE,
-    TYPED_ROLES,
     PlaceLevel,
     type_column,
 )
@@ -115,9 +113,10 @@ from pydantic import ValidationError
 
 from analysis_mcp.errors.refusal import ToolRefusal
 from analysis_mcp.opspec.identity import OpSpecVariant
-from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
+from analysis_mcp.opspec.models import FilterOpSpec
 from analysis_mcp.opspec.types import PlaceLevelPredicate, Populations, Verb
 from analysis_mcp.runner.derived import DerivedUnread
+from analysis_mcp.runner.frames import place_role, side_keys
 from analysis_mcp.runner.legacy.client import Anchor, Pair, Pin, RefsByPin, node_pin
 from analysis_mcp.runner.legacy.derived import read_derived_manifest
 from analysis_mcp.runner.refusals import record_refusal
@@ -335,38 +334,12 @@ async def _anchor(anchor_key: str, *, populations: Populations) -> Anchor | Tool
     return Anchor(key=anchor_key, nodes=tuple(nodes), pairs=frozenset(pairs))
 
 
-def _place_role(keys: tuple[str, ...]) -> str:
-    """The role whose places a `place_level` step keeps on a side keyed by `keys`."""
-    return next((key for key in keys if key in TYPED_ROLES), PLACE_ROLE)
-
-
-def _side_keys(op_spec: OpSpecVariant) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The columns `op_spec` keys `data` and `other` by. A rank keys by `rank_by`, then
-    `partition_by`, so a rank of keys with no place keeps the partitions' places."""
-    if isinstance(op_spec, RankOpSpec):
-        keys = (*op_spec.rank_by, *op_spec.partition_by)
-        return keys, keys
-    if isinstance(op_spec, AggregateOpSpec):
-        return op_spec.group_by, op_spec.group_by
-    numerator_by: tuple[str, ...] = getattr(op_spec, "numerator_by", ())
-    denominator_by: Mapping[str, str] = getattr(op_spec, "denominator_by", {})
-    if not denominator_by:
-        # A pooled denominator, which no column keys.
-        return numerator_by, ()
-    return numerator_by, tuple(denominator_by.get(key, key) for key in numerator_by)
-
-
-def place_level_columns(op_spec: OpSpecVariant) -> frozenset[str]:
-    """The columns the `place_level` steps of a call of `op_spec` read."""
-    return frozenset(type_column(_place_role(keys)) for keys in _side_keys(op_spec))
-
-
 def _level_step(
     node: dict[str, Any], ref: FrameRef, *, level: PlaceLevel, keys: tuple[str, ...]
 ) -> dict[str, Any]:
     """`node` under the `filter` step an explicit `filter` call keeping the places at
     `level` sends, its arguments built as `verb_tree` builds every verb's."""
-    predicate = PlaceLevelPredicate(column=type_column(_place_role(keys)), level=level)
+    predicate = PlaceLevelPredicate(column=type_column(place_role(keys)), level=level)
     step = FilterOpSpec(frame_ref=ref, predicates=(predicate,))
     arguments = step.model_dump(mode="json", exclude=set(_FRAME_SLOTS), exclude_none=True)
     return {"verb": str(Verb.FILTER), "arguments": arguments, "inputs": {"data": node}}
@@ -402,7 +375,7 @@ async def verb_tree(
     refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
     spec_roots: set[str] = set()
     data, other = _sides(op_spec)
-    keys = dict(zip(("data", "other"), _side_keys(op_spec), strict=True))
+    keys = dict(zip(("data", "other"), side_keys(op_spec), strict=True))
     for name, ref in (("data", data), ("other", other)):
         if ref is None:
             continue

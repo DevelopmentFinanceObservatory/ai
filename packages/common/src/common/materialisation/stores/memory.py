@@ -14,13 +14,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.store import FrameExpired, FrameListing, FrameTooLarge, HeldFrame
 from common.materialisation.trace import StoredFrameTrace
 
 if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
+
+    from common.materialisation.records.legacy.anchor_record import AnchorRecord
 
 # Matches the Datasets working tier's own retention window.
 FRAME_TTL = timedelta(days=30)

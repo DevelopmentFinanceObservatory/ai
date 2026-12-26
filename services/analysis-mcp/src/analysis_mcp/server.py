@@ -30,6 +30,7 @@ import functools
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
+from importlib.util import find_spec
 from typing import Any
 
 import mcp.types as mt
@@ -58,10 +59,6 @@ from analysis_mcp.derive.sources import derived_apis_holder
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import runner_holder
-from analysis_mcp.runner.legacy.resolve_anchor import (
-    RESOLVE_ANCHOR_OUTPUT_SCHEMA,
-    RESOLVE_ANCHOR_VERSION,
-)
 from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
@@ -73,7 +70,6 @@ from analysis_mcp.runner.verbs import (
     join,
     quotient_of,
     rank,
-    resolve_anchor,
     share_of,
     sum_of,
 )
@@ -225,20 +221,30 @@ _register(filter_verb, "filter")
 _register(sum_of, "sum_of")
 _register(quotient_of, "quotient_of")
 
-# `resolve_anchor` returns no frame, so it declares its own result schema and version in place
-# of the verbs'. `calculate` answers as the last verb it runs does.
-mcp.add_tool(
-    declared_tool(
-        Tool.from_function(
-            _with_internal_error_backstop(resolve_anchor, "resolve_anchor"),
-            name="resolve_anchor",
-            version=RESOLVE_ANCHOR_VERSION,
-            title="Find the latest period",
-            annotations=READ_ONLY_CATALOGUE,
-            output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+# The anchor tool is shipped with the legacy runner and retains its schema there.
+if find_spec("analysis_mcp.runner.legacy") is not None:
+    from analysis_mcp.runner.legacy.resolve_anchor import (
+        RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+        RESOLVE_ANCHOR_VERSION,
+        resolve_anchor_tool,
+    )
+
+    mcp.add_tool(
+        declared_tool(
+            Tool.from_function(
+                _with_internal_error_backstop(resolve_anchor_tool, "resolve_anchor"),
+                name="resolve_anchor",
+                version=RESOLVE_ANCHOR_VERSION,
+                title="Find the latest period",
+                annotations=READ_ONLY_CATALOGUE,
+                output_schema=RESOLVE_ANCHOR_OUTPUT_SCHEMA,
+            )
         )
     )
-)
+elif not settings().v2_graph_enabled:
+    raise RuntimeError("The legacy analysis runner is required with V2_GRAPH_ENABLED off.")
+
+# `calculate` answers as the last verb it runs does.
 
 mcp.add_tool(
     declared_tool(

@@ -18,17 +18,22 @@ refuses too.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Iterator
 from typing import Annotated, Any
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import LeftOutSeries
-from dfo_analysis_engine.spec.rolling import ANCHOR_KEY_PATTERN
+from common.materialisation.records.legacy.anchor_record import AnchorRecord, LeftOutSeries
+from common.materialisation.stores.holder import get_store
+from dfo_analysis_engine.spec.rolling import ANCHOR_KEY_PATTERN, canonical_roots
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.opspec.types import PairingPopulation, Population, Populations, RootPopulation
+from analysis_mcp.runner.legacy.client import Pair, Pin, find_anchor, node_pin
+from analysis_mcp.runner.legacy.tree import root_node
+from analysis_mcp.runner.pipeline import build_op_spec_or_refusal
 
 RESOLVE_ANCHOR_VERSION = "1"
 
@@ -187,3 +192,60 @@ async def resolve_anchor(
         with a machine-readable fix.
     """
     raise NotImplementedError(f"{__name__} is a signature; verbs.resolve_anchor runs the tool")
+
+
+@functools.wraps(resolve_anchor)
+async def resolve_anchor_tool(populations: Any, roots: Any) -> ToolResult:
+    request = build_op_spec_or_refusal(
+        lambda: _AnchorRequest(populations=populations, roots=tuple(roots))
+    )
+    if isinstance(request, ToolResult):
+        return request
+    if (refusal := too_many(request) or unmatched(request)) is not None:
+        return refusal
+
+    distinct = [
+        FrameRef(**root) for root in canonical_roots(root.model_dump() for root in request.roots)
+    ]
+    nodes: list[dict[str, Any]] = []
+    refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
+    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
+    for ref in distinct:
+        root = await root_node(ref)
+        if isinstance(root, ToolRefusal):
+            return to_tool_result(root)
+        node, pair = root
+        nodes.append(node)
+        refs_by_root[pair] = (*refs_by_root.get(pair, ()), ref)
+        if (pin := node_pin(node)) is not None:
+            refs_by_pin[pin] = (*refs_by_pin.get(pin, ()), ref)
+
+    populations_json = [population.model_dump(mode="json") for population in request.populations]
+    answer = await find_anchor(
+        nodes, populations_json, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin
+    )
+    if isinstance(answer, ToolRefusal):
+        return to_tool_result(answer)
+
+    record = AnchorRecord(
+        populations=populations_json,
+        roots=request.roots,
+        rule=answer.rule,
+        period=answer.period,
+        left_out=answer.left_out,
+    )
+    store = get_store()
+    await store.put_anchor_record(record)
+    # The record the store keeps is the one the key names.
+    kept = await store.get_anchor_record(record.anchor_key) or record
+    result = ResolvedAnchor(
+        anchor_key=record.anchor_key, period=kept.period, left_out=kept.left_out
+    )
+    return ToolResult(
+        content=(
+            f"The latest period is {result.period} (anchor_key {result.anchor_key}). "
+            f"{len(result.left_out)} of the series counted hold no value at it."
+        ),
+        structured_content=result.model_dump(mode="json"),
+        is_error=False,
+    )

@@ -23,6 +23,7 @@ from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NamedRecord,
     NameUnread,
+    VersionUnverified,
     named_record,
     served_version,
 )
@@ -87,7 +88,7 @@ class RecordUndecodable:
 
 
 async def frame_mint_record(
-    spec_id: str, content_version: str, *, logger: logging.Logger
+    spec_id: str, content_version: str, *, logger: logging.Logger, v2_enabled: bool = False
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
     """The mint record of the frame `{spec_id, content_version}`, or what says it has
     none.
@@ -119,7 +120,9 @@ async def frame_mint_record(
     if stored is not None:
         return stored
     ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    version = await _frame_version(ref, logger=logger)
+    version = await _frame_version(ref, logger=logger, v2_enabled=v2_enabled)
+    if isinstance(version, VersionUnverified):
+        return RecordUndecodable(reason="version_unverified")
     if isinstance(version, StoreUnread | NameUnread):
         return version
     if isinstance(version, FrameRef):
@@ -142,21 +145,22 @@ async def version_of(
     no frame of has none, so those ask dfo-apis' version route
     (`record_lookup.served_version`). `StoreUnread` or `NameUnread` for a read a retry
     may mend, logged on `logger`."""
-    version = await _frame_version(ref, logger=logger)
-    return None if isinstance(version, FrameNotNamed) else version
+    version = await _frame_version(ref, logger=logger, v2_enabled=False)
+    return None if isinstance(version, FrameNotNamed | VersionUnverified) else version
 
 
 async def _frame_version(
-    ref: FrameRef, *, logger: logging.Logger
-) -> FrameRef | FrameNotNamed | StoreUnread | NameUnread | None:
+    ref: FrameRef, *, logger: logging.Logger, v2_enabled: bool
+) -> FrameRef | FrameNotNamed | StoreUnread | NameUnread | VersionUnverified | None:
     trace = await _stored_trace(ref.spec_id, ref.content_version, logger=logger)
     if isinstance(trace, StoreUnread):
         return trace
     if isinstance(trace, MaterialisationTrace) and trace.format_version >= TRACE_FORMAT_VERSION:
         if trace.v2_version:
-            return _dataset_pair(trace, spec_id=ref.spec_id) or NameUnread()
+            pair = _dataset_pair(trace, spec_id=ref.spec_id)
+            return VersionUnverified() if pair is None and v2_enabled else pair
         return FrameNotNamed(legacy=True)
-    return await served_version(ref, logger=logger)
+    return await served_version(ref, logger=logger, v2_enabled=v2_enabled)
 
 
 async def stored_mint_record(

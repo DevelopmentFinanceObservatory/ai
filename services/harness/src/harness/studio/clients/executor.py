@@ -97,7 +97,6 @@ from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
 from harness.cards.charts.rows import VERSION_TYPES_TOOL
-from harness.cards.frames.legacy.derived import derived_recipe
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -108,6 +107,7 @@ from harness.cards.frames.provenance import (
     merged_manifest,
     retrieval_stat_var_count,
 )
+from harness.cards.frames.readers import derived_recipe
 from harness.cards.rolling.cards import (
     AdmittedWrite,
     CardWithheld,

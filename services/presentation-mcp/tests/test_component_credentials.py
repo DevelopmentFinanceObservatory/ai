@@ -15,7 +15,9 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
-from common.materialisation.records.record_verdict import RecordVerdict, Verdict
+from common.materialisation.records.record_lookup import record_lookup_swapped
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.echoed_text import MAX_DETAIL_CHARS, MAX_LABEL_CHARS
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY
 from common.mcp.refusal import RetryMode
@@ -452,7 +454,11 @@ def _redirect(request: httpx2.Request, location: str) -> httpx2.Response:
 
 
 @pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
-async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bool) -> None:
+@pytest.mark.parametrize("enabled", [False, True], ids=["rollback", "native"])
+async def test_a_bare_spec_with_no_v2_head_stays_on_the_selected_surface(
+    create: bool,
+    enabled: bool,
+) -> None:
     asked = f"/v2/datasets/{_DATASET}"
     legacy = _COMPONENTS_ROUTE if create else f"/api/presentation/frames/{_DATASET}"
     paths: list[str] = []
@@ -466,18 +472,24 @@ async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bo
             return httpx2.Response(201, json={"component_id": "cmp_old", "revision": 1})
         return httpx2.Response(200, json={"dimensions": []})
 
-    async with _client(reply) as client:
+    async with _client(reply, enabled=enabled) as client:
         bare = {"spec_id": _DATASET}
-        if create:
-            written = await client.create_component(
+        written = (
+            await client.create_component(
                 intent={**_INTENT, "frame_ref": bare}, caller=Caller.FIRST_PARTY
             )
-            assert isinstance(written, WriteReply)
-            assert written.component_id == "cmp_old"
-        else:
-            assert await client.get_frame_view(frame_ref=bare) == {"dimensions": []}
-
-    assert paths == [asked, legacy]
+            if create
+            else await client.get_frame_view(frame_ref=bare)
+        )
+    if enabled:
+        assert isinstance(written, Refusal)
+        assert written.error == "not_found"
+    elif create:
+        assert isinstance(written, WriteReply)
+        assert written.component_id == "cmp_old"
+    else:
+        assert written == {"dimensions": []}
+    assert paths == ([asked] if enabled else [legacy])
 
 
 @pytest.mark.parametrize(
@@ -493,7 +505,7 @@ async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bo
     ],
     ids=["v2-without-head", "wrong-dataset", "missing-links", "invalid-head"],
 )
-async def test_a_bare_spec_needs_valid_legacy_metadata_to_read_v1(
+async def test_a_bare_spec_without_a_valid_head_refuses_in_v2(
     body: dict[str, Any], error: str
 ) -> None:
     def reply(_: httpx2.Request) -> httpx2.Response:
@@ -506,6 +518,43 @@ async def test_a_bare_spec_needs_valid_legacy_metadata_to_read_v1(
     assert isinstance(refused, Refusal)
     assert refused.error == error
     assert paths == [f"/v2/datasets/{_DATASET}"]
+
+
+@pytest.mark.parametrize("create", [False, True], ids=["read", "create"])
+async def test_an_unverified_version_response_never_reaches_a_chart_door(
+    create: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("presentation_mcp.assembler.client.frame_verdict", frame_verdict)
+    store = InMemoryMaterialisationStore()
+    monkeypatch.setattr("common.materialisation.stores.holder.get_store", lambda: store)
+    asked = f"/v2/datasets/{_DATASET}/versions/{_VERSION}"
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == asked
+        return httpx2.Response(200, json=version_facts(_DATASET, _KEPT))
+
+    def unexpected(request: httpx2.Request) -> httpx2.Response:
+        pytest.fail(f"The chart reader was called at {request.url.path}")
+
+    lookup = LiveApisClient(
+        base_url="http://apis.test",
+        transport=StubTransport(reply, apis="http://apis.test"),
+    )
+    with only_v2_apis_requests() as paths:
+        async with _client(unexpected) as client, record_lookup_swapped(lookup):
+            ref = {"spec_id": _DATASET, "content_version": _VERSION}
+            refused = (
+                await client.create_component(
+                    intent={**_INTENT, "frame_ref": ref}, caller=Caller.FIRST_PARTY
+                )
+                if create
+                else await client.get_frame_view(frame_ref=ref)
+            )
+
+    assert isinstance(refused, Refusal)
+    assert (refused.error, refused.retry) == ("frame_unavailable", RetryMode.DO_NOT_RETRY)
+    assert paths == [asked]
 
 
 async def test_an_unknown_bare_spec_refuses_without_trying_v1() -> None:

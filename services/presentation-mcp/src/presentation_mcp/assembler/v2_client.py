@@ -520,16 +520,14 @@ class V2PresentationClient:
             component_id=component_id
         )
 
-    async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal | None:
-        """The version of a bare Spec, or `None` for a registered legacy dataset."""
+    async def resolve_bare_frame(self, dataset: str) -> tuple[str, str] | Refusal:
+        """Resolve a bare Spec to a version served through the v2 route."""
         try:
-            return await self._latest_frame(dataset, allow_legacy=True)
+            return await self._latest_frame(dataset)
         except PlatformError as exc:
             return self._platform._refusal(exc)
 
-    async def _latest_frame(
-        self, dataset: str, *, allow_legacy: bool = False
-    ) -> tuple[str, str] | None:
+    async def _latest_frame(self, dataset: str) -> tuple[str, str]:
         path = _DATASET_ROUTE.format(dataset_id=dataset)
         answer = await self._platform.request("GET", path, route=_DATASET_ROUTE, redirect=True)
         moved = answer.status_code == httpx2.codes.PERMANENT_REDIRECT
@@ -555,21 +553,6 @@ class V2PresentationClient:
         ):
             raise invalid_response()
         latest = document["latest_version"]
-        if (
-            latest is None
-            and allow_legacy
-            and not moved
-            and document["kind"] == "base"
-            and {
-                "definition",
-                "checked_at",
-                "expires_at",
-                "sentence",
-                "variables",
-                "whole",
-            }.isdisjoint(document)
-        ):
-            return None
         if latest is None:
             raise PlatformError(
                 status=404,
@@ -710,7 +693,6 @@ class V2PresentationClient:
             )
         try:
             pair = (dataset, version) if version is not None else await self._latest_frame(dataset)
-            assert pair is not None
             return await self._read_version(*pair)
         except PlatformError as exc:
             return self._platform._refusal(exc)

@@ -76,8 +76,8 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
-from harness.cards.frames.legacy.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.frames.readers import derived_recipe
 from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
 from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.search.dataset_definition import DEFINITION_ROLES, definition_role

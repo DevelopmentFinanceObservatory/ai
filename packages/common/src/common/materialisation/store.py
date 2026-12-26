@@ -41,12 +41,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.legacy.anchor_record import AnchorRecord
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import StoredFrameTrace
 
 if TYPE_CHECKING:
     from dfo_frame_grammar import Frame
+
+    from common.materialisation.records.legacy.anchor_record import AnchorRecord
 
 
 class FrameIntegrityError(Exception):

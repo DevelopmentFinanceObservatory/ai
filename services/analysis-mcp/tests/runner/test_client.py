@@ -178,6 +178,7 @@ def _install(
     *,
     principal: str | None = None,
     nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response | None = None,
+    v2_graph_enabled: bool = False,
 ) -> _Runner:
     runner = _Runner(answer, nodes={} if nodes is None else nodes)
     runner_holder.set(
@@ -188,6 +189,7 @@ def _install(
             caller_principal=principal,
             auth=_no_token,
             transport=StubTransport(runner.handle, apis="http://runner.test"),
+            v2_graph_enabled=v2_graph_enabled,
         )
     )
     return runner
@@ -946,11 +948,11 @@ async def test_a_v2_version_lookup_failure_never_runs_legacy_analysis(
             httpx2.Response(403), reason="The gateway refused the service credentials."
         ),
     )
-    runner = _install(_problem(422, "op_spec_invalid"))
+    runner = _install(_problem(422, "op_spec_invalid"), v2_graph_enabled=True)
 
     result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    assert _structured(result)["code"] == "service_unavailable"
+    assert _structured(result)["code"] == "frame_not_held"
     assert paths == []
     assert runner.requests == []
 
@@ -3823,7 +3825,7 @@ async def test_a_second_send_that_outruns_the_deadline_answers_the_first_refusal
             await asyncio.sleep(2.0)
         return await run_tree(*args, **kwargs)
 
-    monkeypatch.setattr(pipeline, "run_tree", slow_second)
+    monkeypatch.setattr("analysis_mcp.runner.legacy.client.run_tree", slow_second)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         if "get" in body:
@@ -3866,7 +3868,7 @@ async def test_recording_a_spec_read_gives_way_to_the_deadline_and_the_answer_st
             raise
         return {}
 
-    monkeypatch.setattr(pipeline, "record_spec_reads", slow_record)
+    monkeypatch.setattr("analysis_mcp.runner.legacy.tree.record_spec_reads", slow_record)
     _install(httpx2.Response(200, json=_recorded_ready("aggregate")))
     started = time.monotonic()
     deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S + 0.2, clock=lambda: 0.0)
