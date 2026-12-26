@@ -3516,7 +3516,7 @@ def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
     part = Part(key=spec_id, spec_id=spec_id, block=block)
     return _PlanRead(
         id="us_oda",
-        source=source,
+        selected=source,
         unit=PartUnit(part=part, decision=None, held_under=None, verdict=Unread(), wanted=None),
         pin=spec_id,
     )
