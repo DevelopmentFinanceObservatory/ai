@@ -55,7 +55,7 @@ from itertools import chain
 from types import MappingProxyType
 from typing import Annotated, Any, Final, NamedTuple, cast
 
-from common.apis.definition_roles import kept_apart, word_of
+from common.apis.definition_roles import kept_apart, open_roles, word_of
 from common.apis.identity_view import engine_view, is_version_2, same_window
 from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
@@ -2396,7 +2396,7 @@ def _open_roles(identity: Mapping[str, Any], named: Collection[str]) -> tuple[st
     states them all (`kept_apart`). A sum over the dataset's variables keeps the stated roles
     alone, though the dataset lists rows for others."""
     missing = set(named) - set(kept_apart(identity))
-    return (*(identity.get("open_roles") or ()), *sorted(missing)) if missing else ()
+    return (*open_roles(identity), *sorted(missing)) if missing else ()
 
 
 def _window_pins(

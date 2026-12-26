@@ -23,6 +23,7 @@ from harness.plan.model.requirements import (
     whole_on_source,
     whole_side,
 )
+from harness.plan.search.breakdowns import breakdown_system
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.rules import role_named
 from harness.plan.terms.operations import (
@@ -452,7 +453,9 @@ class BuildBase:
 
     def _drops(self, role: ResolvedRole) -> bool:
         """Whether the frame read for `role`'s requirement carries no column for it
-        (`_sums_away`)."""
+        (`_sums_away`). The codes of a breakdown are the ones its sum keeps apart."""
+        if breakdown_system(role.column) is not None:
+            return False
         source = self._source_of(role.requirement_id)
         requirement = self.requirements.get(role.requirement_id)
         return source is not None and _sums_away(

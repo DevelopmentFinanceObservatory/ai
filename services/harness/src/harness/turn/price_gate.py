@@ -22,7 +22,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
 
-from common.apis.definition_roles import kept_apart, word_of
+from common.apis.definition_roles import kept_apart, open_roles, word_of
 from common.apis.identity_view import identity_window, is_version_2
 from common.mcp.refusal import RetryMode
 from common.mcp.search_gap import Gap
@@ -93,7 +93,6 @@ from harness.plan.search.dataset_definition import (
     HeldCurrencies,
     read_dataset_definition,
 )
-from harness.plan.search.groups import strings
 from harness.plan.search.part_reads import heading, prices_bound, unit_label
 from harness.plan.state.held_plan import stored_source
 from harness.plan.state.plan_slots import (
@@ -2011,7 +2010,7 @@ async def _series_wanted(
         # source is a series in another unit, a pricing copy among them. A side the read's
         # dataset opens and the part's definition does not state stays open.
         part = recorded_identity(read.part.spec_id)
-        opened = strings(identity.get("open_roles"))
+        opened = list(open_roles(identity))
         if part is not None and {word_of(role) for role in opened} - set(kept_apart(part.identity)):
             windowed = {"set": {**windowed.get("set", {}), "open_roles": opened}}
         return {"base": read.part.spec_id, **windowed}
