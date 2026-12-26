@@ -32,9 +32,11 @@ from analysis_mcp.derive.compile import (
     compile_derive,
 )
 from analysis_mcp.derive.lines import RowFacts, dataset_rows
-from analysis_mcp.derive.sources import definition_at
+from analysis_mcp.derive.refusals import CallWords, refusal_of_problem
+from analysis_mcp.derive.sources import Source, definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
+from common.apis.v2_problem import v2_problem
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.definition.as_input import read_as_input
 from dfo_analysis_engine.definition.lines import Lines, column_word, step_lines
@@ -42,7 +44,7 @@ from dfo_analysis_engine.definition.values import Values
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from dfo_spec_kit.identity import canonicalize
 from pydantic import TypeAdapter
-from testkit.v2_contract import as_input, contract
+from testkit.v2_contract import as_input, check_body, contract
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CALLS: list[dict[str, Any]] = json.loads((_FIXTURES / "verb_call_arguments.json").read_text())
@@ -1106,20 +1108,6 @@ _MANY = {f"key{index}": f"key{index}" for index in range(9)}
             ],
             Reason.SPAN_PERIODS,
         ),
-        (
-            [
-                (
-                    "aggregate",
-                    {
-                        "frame_ref": _AID,
-                        "aggregation": "sum",
-                        "group_by": ["time_period"],
-                        "unit": "Euro",
-                    },
-                )
-            ],
-            Reason.UNIT_PIN,
-        ),
     ],
 )
 def test_each_form_with_no_step_is_refused_by_name(calls: list[Call], reason: str) -> None:
@@ -1501,7 +1489,8 @@ def test_a_pin_is_answered_by_the_unit_of_the_lines(unit: UnitRequest | None) ->
         frames=_frames(d=_frame("d", rows=RowFacts(unit=unit))),
     )
 
-    assert isinstance(outcome, DeriveRefusal) == (unit is None)
+    assert isinstance(outcome, Derive)
+    assert outcome.steps[-1].get("unit") == (pin if unit is None else None)
 
 
 def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
@@ -1594,3 +1583,214 @@ def test_the_bounds_of_a_derive_are_the_contracts() -> None:
 def test_every_gap_has_a_reason_no_other_table_names() -> None:
     assert all(gap and edit for gap, edit in API_GAPS.values())
     assert set(API_GAPS) < set(Reason)
+
+
+def test_a_converted_candidate_is_written_on_the_earliest_rank_reduction() -> None:
+    pin = {"currency": "USD", "prices": "current", "recipe": "chosen"}
+    outcome = _compiled(
+        (
+            "rank",
+            {"frame_ref": _AID, "rank_by": ["destination"], "aggregation": "sum", "unit": pin},
+        ),
+        frames=_frames(a=_frame("a", rows=RowFacts())),
+    )
+    assert isinstance(outcome, Derive)
+    reduction = next(step for step in outcome.steps if step["op"] == "aggregate")
+    assert reduction["unit"] == pin
+
+
+def test_a_comparison_pins_each_side_after_its_entity_filter() -> None:
+    outcome = _compiled(
+        (
+            "compare",
+            {
+                "frame_ref": _AID,
+                "left_entity": {"origin": "dcid:DonorA"},
+                "right_entity": {"origin": "dcid:DonorB"},
+                "on": ["destination"],
+                "left_unit": "dcid:USDollar",
+                "right_unit": "dcid:Euro",
+            },
+        ),
+        frames=_frames(a=_frame("a", rows=RowFacts())),
+    )
+    assert isinstance(outcome, Derive)
+    step = outcome.steps[-1]
+    assert (step["input_unit"], step["of_unit"]) == ("dcid:Euro", "dcid:USDollar")
+    assert all(
+        any(s["as"] == step[side] and s["op"] in {"filter", "aggregate"} for s in outcome.steps)
+        for side in ("input", "of")
+    )
+
+
+def test_a_rank_requiring_a_period_filter_refuses_the_pin_instead_of_changing_the_order() -> None:
+    outcome = _compiled(
+        (
+            "rank",
+            {
+                "frame_ref": _AID,
+                "rank_by": ["destination"],
+                "aggregation": "sum",
+                "window_start": "2020",
+                "window_end": "2021",
+                "unit": "Euro",
+            },
+        ),
+        frames=_frames(a=_frame("a", rows=RowFacts())),
+    )
+    assert isinstance(outcome, DeriveRefusal)
+    assert outcome.reason == Reason.UNIT_PIN
+    assert "period filter" in outcome.detail
+
+
+def test_mixed_unit_aggregate_retry_is_a_valid_api_request() -> None:
+    pin = {"currency": "EUR", "prices": "constant", "base_year": 2020, "deflation_basis": "donor"}
+    outcome = _compiled(
+        (
+            "aggregate",
+            {
+                "frame_ref": _AID,
+                "aggregation": "sum",
+                "group_by": ["destination", "time_period"],
+                "unit": pin,
+            },
+        ),
+        frames=_frames(a=_frame("a", rows=RowFacts())),
+    )
+    assert isinstance(outcome, Derive)
+    assert outcome.steps == [
+        {
+            "as": "step0",
+            "op": "aggregate",
+            "input": "in0",
+            "by": ["recipient"],
+            "operation": "sum",
+            "unit": pin,
+        }
+    ]
+    check_body("DatasetCreateRequest", outcome.body)
+    assert outcome.rows.unit == UnitRequest("EUR", "constant", 2020, deflation_basis="donor")
+
+
+def test_a_v2_problem_exposes_exact_unit_candidates_for_retry() -> None:
+    pin = {"currency": "USD", "prices": "current", "recipe": "chosen"}
+    op = op_spec_of(
+        "aggregate",
+        {"frame_ref": _AID, "aggregation": "sum", "group_by": ["destination", "time_period"]},
+    )
+    frame = _frame("a", rows=RowFacts())
+    outcome = _compiled(
+        (
+            "aggregate",
+            {"frame_ref": _AID, "aggregation": "sum", "group_by": ["destination", "time_period"]},
+        ),
+        frames=_frames(a=frame),
+    )
+    assert isinstance(outcome, Derive)
+    problem = v2_problem(
+        {
+            "type": "https://example.test/derive_step_invalid",
+            "status": 422,
+            "action": "fix",
+            "code": "derive_step_invalid",
+            "cause": "unit_heterogeneous",
+            "params": {"step": "step0", "side": "input", "units": [pin, "dcid:Euro"]},
+        }
+    )
+    assert problem is not None
+    refusal = refusal_of_problem(
+        problem,
+        words=CallWords(
+            op_spec=op,
+            derive=outcome,
+            sources={"frame_ref": Source(frame=frame, columns={"recipient": "destination"})},
+        ),
+    )
+    assert refusal.fix["parameter"] == "unit"
+    assert refusal.fix["units"] == [pin, "dcid:Euro"]
+    assert refusal.fix["disambiguation"]["candidates"][0]["id"] == pin
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "side", "expected"),
+    [
+        (
+            "compare",
+            {"frame_ref": _AID, "right_frame_ref": _DEBT, "on": ["destination"]},
+            "input",
+            "right_unit",
+        ),
+        (
+            "compare",
+            {"frame_ref": _AID, "right_frame_ref": _DEBT, "on": ["destination"]},
+            "of",
+            "left_unit",
+        ),
+        (
+            "share_of",
+            {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["destination"]},
+            "input",
+            "numerator_unit",
+        ),
+        (
+            "share_of",
+            {"frame_ref": _AID, "denominator_frame_ref": _DEBT, "numerator_by": ["destination"]},
+            "of",
+            "denominator_unit",
+        ),
+    ],
+)
+def test_v2_candidate_side_names_the_correct_tool_parameter(verb, arguments, side, expected):
+    frame = _frame("a", _lines("recipient"), rows=RowFacts())
+    outcome = _compiled((verb, arguments), frames=_frames(a=frame))
+    assert isinstance(outcome, Derive)
+    op = op_spec_of(verb, arguments)
+    problem = v2_problem(
+        {
+            "type": "https://example.test/x",
+            "status": 422,
+            "action": "fix",
+            "code": "derive_step_invalid",
+            "cause": "unit_heterogeneous",
+            "params": {"step": outcome.steps[-1]["as"], "side": side, "units": ["USD", "EUR"]},
+        }
+    )
+    assert problem is not None
+    refusal = refusal_of_problem(
+        problem,
+        words=CallWords(
+            op_spec=op,
+            derive=outcome,
+            sources={"frame_ref": Source(frame=frame, columns={"recipient": "destination"})},
+        ),
+    )
+    assert refusal.fix["parameter"] == expected
+    assert refusal.fix["units"] == ["USD", "EUR"]
+
+
+def test_a_v2_problem_with_an_incomplete_candidate_set_offers_no_pin():
+    frame = _frame("a", rows=RowFacts())
+    args = {"frame_ref": _AID, "aggregation": "sum", "group_by": ["destination", "time_period"]}
+    outcome = _compiled(("aggregate", args), frames=_frames(a=frame))
+    assert isinstance(outcome, Derive)
+    problem = v2_problem(
+        {
+            "type": "https://example.test/x",
+            "status": 422,
+            "action": "fix",
+            "code": "derive_step_invalid",
+            "cause": "unit_heterogeneous",
+            "params": {"step": "step0", "side": "input", "units": ["USD"], "bounded": False},
+        }
+    )
+    assert problem is not None
+    refusal = refusal_of_problem(
+        problem,
+        words=CallWords(
+            op_spec=op_spec_of("aggregate", args),
+            derive=outcome,
+            sources={"frame_ref": Source(frame=frame, columns={})},
+        ),
+    )
+    assert "units" not in refusal.fix
+    assert "parameter" not in refusal.fix

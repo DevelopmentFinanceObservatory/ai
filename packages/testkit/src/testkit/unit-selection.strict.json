@@ -1,0 +1,361 @@
+{
+  "fields": {
+    "StoredDerivedV2_Aggregate": {
+      "unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "StoredDerivedV2_Rank": {
+      "unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "StoredDerivedV2_Growth": {
+      "unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "StoredDerivedV2_Compare": {
+      "input_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      },
+      "of_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "StoredDerivedV2_Share": {
+      "input_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      },
+      "of_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "StoredDerivedV2_Join": {
+      "input_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      },
+      "of_unit": {
+        "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+      }
+    },
+    "ProblemParams": {
+      "units": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "description": "The complete exact unit candidates for a unit_heterogeneous cause. Absent where the set or its byte size exceeds the response bound, or its side is not known.",
+        "items": {
+          "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+        }
+      },
+      "side": {
+        "type": "string",
+        "enum": [
+          "input",
+          "of"
+        ],
+        "description": "The side of a step whose unit candidates are listed, as it is named in the derive definition."
+      }
+    },
+    "ProblemParamsExtensible": {
+      "units": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "description": "The complete exact unit candidates for a unit_heterogeneous cause. Absent where the set or its byte size exceeds the response bound, or its side is not known.",
+        "items": {
+          "$ref": "#/components/schemas/StoredDerivedV2_ExactUnit"
+        }
+      },
+      "side": {
+        "type": "string",
+        "enum": [
+          "input",
+          "of"
+        ],
+        "description": "The side of a step whose unit candidates are listed, as it is named in the derive definition."
+      }
+    }
+  },
+  "schemas": {
+    "StoredDerivedV2_ExactUnit": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "else": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "base_year"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "deflation_basis"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "if": {
+                "properties": {
+                  "prices": {
+                    "const": "constant"
+                  }
+                },
+                "required": [
+                  "prices"
+                ]
+              },
+              "then": {
+                "required": [
+                  "base_year"
+                ]
+              }
+            }
+          ],
+          "properties": {
+            "currency": {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            "prices": {
+              "enum": [
+                "current",
+                "constant"
+              ]
+            },
+            "base_year": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "recipe": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "deflation_basis": {
+              "enum": [
+                "donor",
+                "national",
+                "recipient"
+              ]
+            }
+          },
+          "required": [
+            "currency",
+            "prices"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "numerator": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "else": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "base_year"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "deflation_basis"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "if": {
+                        "properties": {
+                          "prices": {
+                            "const": "constant"
+                          }
+                        },
+                        "required": [
+                          "prices"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "base_year"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "currency": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "prices": {
+                      "enum": [
+                        "current",
+                        "constant"
+                      ]
+                    },
+                    "base_year": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "recipe": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "deflation_basis": {
+                      "enum": [
+                        "donor",
+                        "national",
+                        "recipient"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "prices"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "stat_var": {
+                      "maxLength": 200,
+                      "pattern": "^dcid:.+",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stat_var"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "denominator": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "else": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "base_year"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "deflation_basis"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "if": {
+                        "properties": {
+                          "prices": {
+                            "const": "constant"
+                          }
+                        },
+                        "required": [
+                          "prices"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "base_year"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "currency": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "prices": {
+                      "enum": [
+                        "current",
+                        "constant"
+                      ]
+                    },
+                    "base_year": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "recipe": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "deflation_basis": {
+                      "enum": [
+                        "donor",
+                        "national",
+                        "recipient"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "prices"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "stat_var": {
+                      "maxLength": 200,
+                      "pattern": "^dcid:.+",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stat_var"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  }
+}

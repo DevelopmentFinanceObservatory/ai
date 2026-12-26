@@ -15,7 +15,7 @@ from typing import Any
 from dfo_analysis_engine.definition.lines import Lines, column_word
 from dfo_analysis_engine.definition.values import Makes, makes
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
-from dfo_frame_grammar.grammar import UnitCell
+from dfo_frame_grammar.grammar import UnitCell, unit_cell_from_json
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -65,8 +65,12 @@ def step_rows(step: Mapping[str, Any], inputs: Mapping[str, RowFacts]) -> RowFac
         case Makes.QUOTIENT | Makes.POSITION:
             unit = None
         case _:
-            unit = source.unit
-    if step["op"] == "join" and unit != inputs[step["of"]].unit:
-        unit = None
+            pin = step.get("unit", step.get("input_unit"))
+            unit = unit_cell_from_json(pin) if pin is not None else source.unit
+    if step["op"] == "join":
+        pin = step.get("of_unit")
+        of_unit = unit_cell_from_json(pin) if pin is not None else inputs[step["of"]].unit
+        if unit != of_unit:
+            unit = None
     kept = step["op"] in ("rank", "growth", "filter")
     return RowFacts(unbound=source.unbound if kept else frozenset(), unit=unit)
