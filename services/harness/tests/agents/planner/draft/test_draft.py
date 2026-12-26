@@ -45,6 +45,7 @@ from harness.agents.planner.draft.lower import (
     lower,
     lowered,
     lowered_for,
+    unexplained_declines,
 )
 from harness.agents.planner.draft.lower_ops import Lowering, Site, requirement_inputs
 from harness.agents.planner.draft.model import (
@@ -5529,6 +5530,15 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
             "unsupported_ask",
             "withheld",
         ),
+        (
+            "in words",
+            {
+                "declines": {1: UnsupportedOperation.UNSUPPORTED_ASK},
+                "decline_reasons": {1: "unstated"},
+            },
+            "unsupported_ask",
+            "unstated",
+        ),
         ("no_operation_covers", {"declines": {1: _NOT_KEPT}}, "breakdown_not_kept", None),
         (
             "unsupported_ask",
@@ -5552,6 +5562,7 @@ _NOT_KEPT = UnsupportedOperation.BREAKDOWN_NOT_KEPT
         "a-code-another-ask-earned",
         "held-by-the-plan",
         "held-with-its-reason",
+        "held-with-none",
         "held-over-a-code-nothing-earned",
         "gap-over-held",
     ],
@@ -5572,6 +5583,10 @@ def test_a_decline_takes_its_reason_from_what_the_entry_was_told(
     draft = Draft(
         steps=(Step(id="oda", op="read", spec="spec_11111111111111111111111111111111", ask=(0,)),),
         declined=({"ask": 1, "why": why},),
+    )
+    held = 1 in readings.declines
+    assert unexplained_declines(draft, readings) == (
+        (1,) if reason == "unstated" and not held else ()
     )
 
     found = lowered(draft, readings)
