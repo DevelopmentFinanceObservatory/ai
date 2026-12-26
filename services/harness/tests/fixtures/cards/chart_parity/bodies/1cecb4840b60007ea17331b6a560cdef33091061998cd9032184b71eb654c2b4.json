@@ -1,0 +1,35 @@
+{
+  "created_at": "2026-12-26T05:08:47Z",
+  "drawn_on": {
+    "since": "2026-12-26T05:08:47.164670+00:00",
+    "version": "cv_ce2a073f5aa2a14bc3ba518ddd3a83c0"
+  },
+  "id": "comp_01MARC0QXDMJMK82VEP92VHYH7",
+  "kind": "key_number",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:08:47Z",
+      "revision": 1,
+      "version": "cv_ce2a073f5aa2a14bc3ba518ddd3a83c0"
+    }
+  ],
+  "select": {
+    "intent": {
+      "select": {
+        "financingProvider": "country/FRA",
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_91fbbc91bc406359560d87f4f17d3094",
+      "id": "spec_91fbbc91bc406359560d87f4f17d3094"
+    },
+    "version": "cv_ce2a073f5aa2a14bc3ba518ddd3a83c0"
+  },
+  "title": "Aid by donor, 2019 to 2022"
+}

@@ -1,0 +1,47 @@
+{
+  "created_at": "2026-12-26T05:05:39Z",
+  "drawn_on": {
+    "since": "2026-12-26T05:05:39.419066+00:00",
+    "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "id": "comp_01MARBV0EJK24S7H6DH7JS29J4",
+  "kind": "bar",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:05:39Z",
+      "revision": 1,
+      "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "country/FRA",
+          "country/GBR",
+          "country/USA"
+        ],
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      },
+      "window": {
+        "end": "2022",
+        "start": "2022"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d",
+      "id": "spec_0b64f10a976ac8da64ef99607f42221d"
+    },
+    "version": "cv_ffea5c1cf277e598b86922bc6f82d65b"
+  },
+  "title": "Aid by donor, 2022"
+}

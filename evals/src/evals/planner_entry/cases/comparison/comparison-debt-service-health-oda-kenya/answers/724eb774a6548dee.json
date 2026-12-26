@@ -1,0 +1,80 @@
+{
+  "answer": {
+    "body": {
+      "as_input": {
+        "columns": [
+          {
+            "name": "crsPurpose",
+            "state": "key"
+          },
+          {
+            "name": "crsTypeOfFinance",
+            "state": "summed"
+          },
+          {
+            "name": "crsTypeOfFlow",
+            "state": "summed"
+          },
+          {
+            "name": "provider",
+            "state": "unstated"
+          },
+          {
+            "name": "recipient",
+            "state": "single"
+          }
+        ],
+        "depth": 0,
+        "kind": "points",
+        "one_period": false,
+        "spans": false,
+        "values": "figures"
+      },
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "unit": {
+          "base_year": 2024,
+          "currency": "USD",
+          "prices": "constant"
+        },
+        "window": {
+          "from": 2016,
+          "kind": "range",
+          "to": 2021
+        }
+      },
+      "id": "spec_70c7e551a0d4ff1230a4e7e62ad1e3f7",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_70c7e551a0d4ff1230a4e7e62ad1e3f7/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_70c7e551a0d4ff1230a4e7e62ad1e3f7 {\"body\":null}"
+}

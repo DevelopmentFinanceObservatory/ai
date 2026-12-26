@@ -62,7 +62,6 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "id": VERSION,
         "dataset": {"id": DATASET, "href": f"/v2/datasets/{DATASET}"},
         "built_at": "2026-12-16T11:00:41Z",
-        "facts_format": 1,
         "cite_as": f"https://data.example/v/{VERSION}",
         "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
         "citation": [

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to Guatemala from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_e7a7887df2177125644cc8d31392a125",
+      "status": "definite"
+    },
+    "text": "spec_e7a7887df2177125644cc8d31392a125: Net disbursements (bilateral flows) to Guatemala from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_c15d0da1490585fd942e74be626cc35a\"}"
+}

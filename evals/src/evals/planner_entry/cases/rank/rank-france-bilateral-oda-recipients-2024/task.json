@@ -32,7 +32,7 @@
       ]
     }
   ],
-  "brief": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_02ddd74babd6f084e84f9272b90a96c2, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
+  "brief": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_d2fd23172be6fd63776539d819d81ecf, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
   "asks": [
     {
       "by": [
@@ -66,12 +66,12 @@
   "unit_asked": true,
   "period_reduction": "none",
   "reference_payload": {
-    "question": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_02ddd74babd6f084e84f9272b90a96c2, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
+    "question": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_d2fd23172be6fd63776539d819d81ecf, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
     "answer_mode": "computed",
     "evidence_requirements": [
       {
         "id": "france_bilateral_oda",
-        "source_spec_id": "spec_02ddd74babd6f084e84f9272b90a96c2",
+        "source_spec_id": "spec_d2fd23172be6fd63776539d819d81ecf",
         "entities": [
           {
             "name": "France",

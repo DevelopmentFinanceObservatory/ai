@@ -96,6 +96,19 @@
               }
             ]
           },
+          "as_input": {
+            "columns": [
+              {
+                "name": "recipient",
+                "state": "key"
+              }
+            ],
+            "kind": "span",
+            "spans": true,
+            "one_period": true,
+            "values": "relative_changes",
+            "depth": 1
+          },
           "latest_version": null,
           "links": {
             "versions": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02/versions"
@@ -120,8 +133,13 @@
             "id": "spec_8c2244fd5f52ed17be47b1be8176cf02",
             "href": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02"
           },
-          "built_at": "2026-12-24T10:42:20Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:02:20Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "RelativeChange",
+            "label": "Relative change"
+          },
           "series": [
             {
               "unit": "Relative change",
@@ -176,40 +194,37 @@
               "financingRecipient": "Kenya"
             }
           ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
           "coverage": {
             "to": 2022,
             "from": 2019,
             "rows": 2,
             "series": 2
           },
-          "rows_sha256": "6d398fbd5d86dc76d6dd52aff80c43bee1c7f589a9d9f47bc48b111b86c18e8a",
-          "facts_format": 1,
-          "series_total": 2,
-          "resolved_periods": {
-            "rule": "half1",
-            "period": "2022",
-            "left_out": [
-              {
-                "input": "aid",
-                "label": "country/GRC, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/ISL, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVK, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVN, official, party, false, country/GHA, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
-              },
-              {
-                "input": "aid",
-                "label": "country/SVN, official, party, false, country/KEN, official, party, false, provenance/ONEDAC2aBilateral, dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal, CurrencyUSD"
+          "sentence": "Change in net disbursements for official development assistance",
+          "dimensions": [
+            {
+              "axis": "destination",
+              "name": "financingRecipient",
+              "noun": {
+                "plural": "recipients",
+                "singular": "recipient"
               }
-            ]
+            }
+          ],
+          "rows_sha256": "6d398fbd5d86dc76d6dd52aff80c43bee1c7f589a9d9f47bc48b111b86c18e8a",
+          "series_total": 2,
+          "party_totals_left_out": [],
+          "resolved_periods": {
+            "period": "2022",
+            "rule": "half1",
+            "left_out": []
           },
           "inputs": {
             "aid": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
@@ -217,13 +232,12 @@
           "files": {
             "bundle": {
               "href": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02/versions/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab/data?format=bundle",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             },
             "csv": {
               "href": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02/versions/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab/data?format=csv",
-              "bytes": 906,
-              "sha256": "e9c6a900233f28b70dc00a6e509c6011302c1dd6ef99e7248a046e1eb96997d1",
+              "bytes": 926,
+              "sha256": "0fb03d6a0113fa998c13b16f256678d881c98f077461f9de1054d9e6e7168e97",
               "state": "stored"
             },
             "frame": {
@@ -234,18 +248,17 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02/versions/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab/data?format=parquet",
-              "bytes": 6192,
-              "sha256": "56b29cad6fd598f318c167bcf3d19f6f2dc2a8d62ea8fdc50ca24b38bb242721",
+              "bytes": 6245,
+              "sha256": "ef0870ba6714042ec691bb800327f05c8a70e584054056db25fc8adc821e2ac0",
               "state": "stored"
             },
             "xlsx": {
               "href": "/v2/datasets/spec_8c2244fd5f52ed17be47b1be8176cf02/versions/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab/data?format=xlsx",
-              "state": "pending",
-              "ready_in": 3
+              "state": "stored"
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T10:17:19Z",
+          "expires_at": "2027-01-25T04:37:19Z",
           "cite_as": "https://data.example/v/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab"
         }
       }
@@ -257,7 +270,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_c0cf1cb8d9072cd2c94b2d26e0d018ab.frame"
         },
         "body": null

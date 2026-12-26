@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_ece7911ed2d8404f495dd6ef293b4daf",
+      "status": "definite"
+    },
+    "text": "spec_ece7911ed2d8404f495dd6ef293b4daf: Germany's net disbursements (bilateral flows) to Ethiopia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_a9a2c9a024af585a93a693fa88a0e3f0\"}"
+}

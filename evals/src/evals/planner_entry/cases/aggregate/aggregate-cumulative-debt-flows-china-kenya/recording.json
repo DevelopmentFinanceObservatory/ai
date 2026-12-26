@@ -1,9 +1,9 @@
 {
   "answers": [
+    "002c990fd67c12cd",
     "1b41b09bf1c33bf0",
     "542b5cbb56371ab0",
     "6c66a51d4f704a6a",
-    "8704d092a407cb93",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
@@ -14,13 +14,13 @@
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T09:53:43+00:00",
+  "dfo_apis_url": "http://127.0.0.1:58090",
+  "recorded_at": "2026-12-26T05:00:33+00:00",
   "schema": 2,
   "searches": [
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "guides": [
           "debt-ids",
           "debt-profile",
@@ -215,7 +215,7 @@
                 "kind": "slot",
                 "label": "disbursement",
                 "node": "Disbursement",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "about": "how:nettingBasis",
@@ -235,7 +235,7 @@
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -256,7 +256,7 @@
             ],
             "question": "cumulative net flow of external debt",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "qualifier_not_bound",
               "detail": "DFO elected 2 readings. \"cumulative\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
               "params": {
@@ -308,7 +308,7 @@
                 "about": "how:financialFlowType",
                 "kind": "slot",
                 "node": "Disbursement",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "disbursement"
               },
@@ -351,7 +351,7 @@
                 "about": "unit:",
                 "kind": "unit",
                 "node": "CurrencyUSD",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "byline",
                 "text": "Current US dollars"
               },
@@ -372,18 +372,11 @@
                 "segment": "byline",
                 "text": "."
               }
-            ],
-            "warnings": [
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
-              }
             ]
           }
         ],
         "question": "cumulative net flow of external debt",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "\"cumulative\" is not a distinction this data records. Try the question without it.",
         "status": "no_data"
       },
@@ -411,14 +404,14 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "parts": [
           {
             "index": 0,
             "names": [],
             "question": "net financial flows on external debt",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "variable_not_resolved",
               "detail": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
             },
@@ -436,17 +429,12 @@
                 "code": "time_window_defaulted",
                 "detail": "No years were given, so the answer covers every year with data.",
                 "severity": "warn"
-              },
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
               }
             ]
           }
         ],
         "question": "net financial flows on external debt",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Could not match \"net financial flows on external debt\" to a supported indicator. Try a different wording or a related indicator.",
         "status": "no_data"
       },
@@ -470,7 +458,7 @@
   "task": "aggregate-cumulative-debt-flows-china-kenya",
   "translation": {
     "answers": [
-      "031390e3df4b62e5"
+      "e993d0b8b7979923"
     ],
     "resolved": {}
   }

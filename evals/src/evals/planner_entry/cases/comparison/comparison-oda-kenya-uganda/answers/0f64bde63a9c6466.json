@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Net disbursements (bilateral flows) to Kenya and Uganda from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+      "spec_id": "spec_5c37ece026817e5d8d0b690ce03b4c7d",
+      "status": "definite"
+    },
+    "text": "spec_5c37ece026817e5d8d0b690ce03b4c7d: Net disbursements (bilateral flows) to Kenya and Uganda from official donors (DAC) for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a. This shows official donors (DAC), the source's total for every official donor. To list each donor, use the edit offered with this note. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_0e6c30f5c1f8845e76c79564dd5b707c\"}"
+}

@@ -79,7 +79,7 @@ CALCULATIONS: dict[str, dict[str, Any]] = {
             "sectors",
             "aggregate",
             "aid",
-            by=[{"role": "crsPurpose", "level": 0}, "recipient"],
+            by=[{"role": "crsPurpose", "level": 2}, "recipient"],
         ),
         aid=_SECTORS,
     ),

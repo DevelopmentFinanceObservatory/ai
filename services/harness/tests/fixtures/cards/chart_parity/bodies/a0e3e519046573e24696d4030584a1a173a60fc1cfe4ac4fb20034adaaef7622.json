@@ -1,0 +1,469 @@
+{
+  "items": [
+    {
+      "description": "The institutions established by the European Union's treaties. Distinct from the European Union as a grouping of member states.",
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "description": "The institutions established by the European Union's treaties. Distinct from the European Union as a grouping of member states.",
+        "gaps": [],
+        "kind": "organisation",
+        "label": "European Union institutions",
+        "links": {},
+        "organisation": {
+          "roles": [
+            "financingExtender",
+            "financingProvider",
+            "financingRecipient"
+          ]
+        },
+        "ref": "EuropeanUnionInstitutions",
+        "types": [
+          "Organization"
+        ]
+      },
+      "id": "EuropeanUnionInstitutions",
+      "kind": "organisation",
+      "label": "European Union institutions",
+      "origin": "dfo"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "European Union",
+              "ref": "EuropeanUnion"
+            },
+            {
+              "label": "Western Europe",
+              "ref": "WesternEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Germany",
+        "links": {},
+        "ref": "country/DEU",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/DEU",
+      "kind": "place",
+      "label": "Germany",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "North America",
+              "ref": "northamerica"
+            },
+            {
+              "label": "Americas",
+              "ref": "undata-geo/G00134000"
+            },
+            {
+              "label": "Northern America",
+              "ref": "undata-geo/G00136000"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "United States of America",
+        "links": {},
+        "ref": "country/USA",
+        "types": [
+          "Country",
+          "Place"
+        ]
+      },
+      "id": "country/USA",
+      "kind": "place",
+      "label": "United States of America",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "Eastern Asia",
+              "ref": "EasternAsia"
+            },
+            {
+              "label": "Asia",
+              "ref": "asia"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Japan",
+        "links": {},
+        "ref": "country/JPN",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/JPN",
+      "kind": "place",
+      "label": "Japan",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "European Union",
+              "ref": "EuropeanUnion"
+            },
+            {
+              "label": "Western Europe",
+              "ref": "WesternEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "France",
+        "links": {},
+        "ref": "country/FRA",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/FRA",
+      "kind": "place",
+      "label": "France",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "Northern Europe",
+              "ref": "NorthernEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "United Kingdom",
+        "links": {},
+        "ref": "country/GBR",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/GBR",
+      "kind": "place",
+      "label": "United Kingdom",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "European Union",
+              "ref": "EuropeanUnion"
+            },
+            {
+              "label": "Southern Europe",
+              "ref": "SouthernEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Italy",
+        "links": {},
+        "ref": "country/ITA",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/ITA",
+      "kind": "place",
+      "label": "Italy",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "North America",
+              "ref": "northamerica"
+            },
+            {
+              "label": "Americas",
+              "ref": "undata-geo/G00134000"
+            },
+            {
+              "label": "Northern America",
+              "ref": "undata-geo/G00136000"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Canada",
+        "links": {},
+        "ref": "country/CAN",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/CAN",
+      "kind": "place",
+      "label": "Canada",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "Western Asia",
+              "ref": "WesternAsia"
+            },
+            {
+              "label": "Asia",
+              "ref": "asia"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Turkey",
+        "links": {},
+        "ref": "country/TUR",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/TUR",
+      "kind": "place",
+      "label": "Turkey",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "European Union",
+              "ref": "EuropeanUnion"
+            },
+            {
+              "label": "Western Europe",
+              "ref": "WesternEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Netherlands",
+        "links": {},
+        "ref": "country/NLD",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/NLD",
+      "kind": "place",
+      "label": "Netherlands",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "Northern Europe",
+              "ref": "NorthernEurope"
+            },
+            {
+              "label": "Europe",
+              "ref": "europe"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "Norway",
+        "links": {},
+        "ref": "country/NOR",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/NOR",
+      "kind": "place",
+      "label": "Norway",
+      "origin": "base"
+    },
+    {
+      "detail": {
+        "built_from": {
+          "code_index": "a995b910a6230307fe2b1a4a7605ff4c83640aaa977144d1fcd3ef0c25f95c24"
+        },
+        "country": {
+          "contained_in": [
+            {
+              "label": "Eastern Asia",
+              "ref": "EasternAsia"
+            },
+            {
+              "label": "Asia",
+              "ref": "asia"
+            },
+            {
+              "label": "Organisation for Economic Co-operation and Development (OECD)",
+              "ref": "undata-geo/G00406000"
+            }
+          ],
+          "membership": null
+        },
+        "description": null,
+        "gaps": [],
+        "kind": "country",
+        "label": "South Korea",
+        "links": {},
+        "ref": "country/KOR",
+        "types": [
+          "Country"
+        ]
+      },
+      "id": "country/KOR",
+      "kind": "place",
+      "label": "South Korea",
+      "origin": "base"
+    }
+  ],
+  "mode": "batch"
+}

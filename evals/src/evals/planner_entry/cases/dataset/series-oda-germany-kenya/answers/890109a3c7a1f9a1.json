@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's net disbursements (bilateral flows) to Kenya for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_ecd5006935a8cc85ba07288ab98bbabc",
+      "status": "definite"
+    },
+    "text": "spec_ecd5006935a8cc85ba07288ab98bbabc: Germany's net disbursements (bilateral flows) to Kenya for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_0f823a25247dda56550bb06d4d51b76d\"}"
+}

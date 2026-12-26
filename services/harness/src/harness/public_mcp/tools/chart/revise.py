@@ -267,7 +267,7 @@ def note(
         cut = decided.cut
         plural = role_nouns(compare)[1]
         lead = (
-            f"It shows the {len(cut.members)} {cut.ranking} of the {cut.holding} {plural} with a "
+            f"It shows the {len(cut.members)} {cut.ranking.words} of the {cut.holding} {plural} with a "
             f"value in {cut.period}."
         )
     elif decided.change_dropped == "not_positive":

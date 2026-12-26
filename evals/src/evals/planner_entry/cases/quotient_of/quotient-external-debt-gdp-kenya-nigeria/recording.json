@@ -1,33 +1,33 @@
 {
   "answers": [
-    "0dee07f1d101a577",
+    "0573caa811bbf5c6",
     "1b41b09bf1c33bf0",
-    "51d72095bd270faf",
+    "21d441f25574cc4a",
+    "3be72edda1ccd0ab",
+    "43efa345eb44c833",
     "542b5cbb56371ab0",
-    "60119d1b89f95d42",
     "671e5e10062c0804",
     "6c66a51d4f704a6a",
     "88de6a769b895100",
     "8ef81f5e3a3a4717",
     "91ee569a80e046d6",
-    "9f2eb861aad9738b",
-    "a7df7af5c1aada35",
+    "c1a918add51f8b31",
     "c781cb2fa01c5bbd",
     "cbc83e9e6149021e",
+    "d0733b2d18d2bbcb",
     "e19d69e56b2eae03",
-    "e8f8487e4125119c",
     "ece1592d74929101",
     "f0f84ee44d180516",
     "f7e85a692b2e5d81",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T10:05:29+00:00",
+  "dfo_apis_url": "http://127.0.0.1:58090",
+  "recorded_at": "2026-12-26T05:07:38+00:00",
   "schema": 2,
   "searches": [
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "parts": [
           {
             "dataset": {
@@ -64,7 +64,7 @@
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -93,7 +93,7 @@
             ],
             "question": "external debt as a share of GDP",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "qualifier_not_bound",
               "detail": "DFO elected 1 reading. \"external debt\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
               "params": {
@@ -130,7 +130,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "1993 to 2025"
               },
@@ -167,17 +167,12 @@
                 "code": "time_window_defaulted",
                 "detail": "No years were given, so the answer covers every year with data.",
                 "severity": "warn"
-              },
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
               }
             ]
           }
         ],
         "question": "external debt as a share of GDP",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "\"external debt\" is not a distinction this data records. Try the question without it.",
         "status": "no_data"
       },
@@ -197,7 +192,7 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "guides": [
           "imf-weo"
         ],
@@ -237,7 +232,7 @@
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -266,7 +261,7 @@
             ],
             "question": "external debt stocks as a share of GDP",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "qualifier_not_bound",
               "detail": "DFO elected 1 reading. \"external\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
               "params": {
@@ -303,7 +298,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "1993 to 2025"
               },
@@ -334,11 +329,6 @@
               {
                 "code": "time_window_defaulted",
                 "detail": "No years were given, so the answer covers every year with data.",
-                "severity": "warn"
-              },
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
                 "severity": "warn"
               }
             ]
@@ -421,11 +411,6 @@
                 "code": "time_window_defaulted",
                 "detail": "No years were given, so the answer covers every year with data.",
                 "severity": "warn"
-              },
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
               }
             ]
           },
@@ -466,7 +451,12 @@
               "rows": 132,
               "rows_exact": true,
               "series": 2,
-              "to": 2025
+              "to": 2025,
+              "years_with_data": {
+                "from": 1960,
+                "gap_years": [],
+                "to": 2025
+              }
             },
             "dataset": {
               "href": "/v2/datasets/spec_84036e610b621079b97cdb301c07f793",
@@ -500,14 +490,14 @@
                 "about": "when:",
                 "kind": "period",
                 "label": "1960 to 2025",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "USDollar",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -528,12 +518,6 @@
                 "origin": "asked"
               }
             ],
-            "preview": {
-              "label": "gross domestic production",
-              "period": "2025",
-              "unit": "USDollar",
-              "value": 290794361542.112
-            },
             "question": "GDP",
             "sentence": "GDP in Kenya and Nigeria, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
             "status": "definite",
@@ -565,7 +549,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "1960 to 2025"
               },
@@ -583,7 +567,7 @@
                 "about": "unit:",
                 "kind": "unit",
                 "node": "USDollar",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "byline",
                 "text": "Current US dollars"
               },
@@ -615,13 +599,26 @@
           }
         ],
         "question": "external debt stocks as a share of GDP; external debt; GDP",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Answered 1 of 3 parts. \"external\" is not a distinction this data records. Try the question without it. Could not tell who is giving and who is receiving among \"Kenya\" and \"Nigeria\". Put \"from\" or \"to\" before a name. GDP in Kenya and Nigeria, 1960 to 2025. Current US dollars \u00b7 World Development Indicators.",
         "status": "mixed"
       },
       "apis": {
         "dfo-apis GET /v2/datasets/spec_84036e610b621079b97cdb301c07f793 {\"body\":null}": {
           "body": {
+            "as_input": {
+              "columns": [
+                {
+                  "name": "place",
+                  "state": "key"
+                }
+              ],
+              "depth": 0,
+              "kind": "points",
+              "one_period": false,
+              "spans": false,
+              "values": "figures"
+            },
             "definition": {
               "family": "@EconomicActivity|amount|measuredValue|Nominal|",
               "identity_version": 2,
@@ -704,7 +701,7 @@
     },
     {
       "answer": {
-        "as_of": "2026-12-16",
+        "as_of": "2026-12-26",
         "guides": [
           "debt-ids",
           "debt-profile",
@@ -770,7 +767,7 @@
                 "about": "when:",
                 "kind": "period",
                 "label": "1993 to 2025",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -799,7 +796,7 @@
             ],
             "question": "external debt stocks as a share of GDP",
             "refusal": {
-              "action": "stop",
+              "action": "fix",
               "code": "qualifier_not_bound",
               "detail": "DFO elected 1 reading. \"external\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
               "params": {
@@ -836,7 +833,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "1993 to 2025"
               },
@@ -878,11 +875,6 @@
                 "code": "time_window_defaulted",
                 "detail": "No years were given, so the answer covers every year with data.",
                 "severity": "warn"
-              },
-              {
-                "code": "skills_not_matchable",
-                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
-                "severity": "warn"
               }
             ]
           },
@@ -915,11 +907,15 @@
               "from": 1970,
               "gaps_known": true,
               "kind": "exact",
-              "places": 2,
               "rows": 112,
               "rows_exact": true,
               "series": 2,
-              "to": 2025
+              "to": 2025,
+              "years_with_data": {
+                "from": 1970,
+                "gap_years": [],
+                "to": 2025
+              }
             },
             "dataset": {
               "href": "/v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a",
@@ -965,14 +961,14 @@
                 "about": "when:",
                 "kind": "period",
                 "label": "1970 to 2025",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "about": "unit:",
                 "kind": "unit",
                 "label": "Current US dollars",
                 "node": "CurrencyUSD",
-                "origin": "asked"
+                "origin": "assumed"
               },
               {
                 "kind": "source",
@@ -992,12 +988,6 @@
                 "text": "DT.DOD.DECT.CD"
               }
             ],
-            "preview": {
-              "label": "amount outstanding",
-              "period": "2025",
-              "unit": "US Dollar",
-              "value": 145015495626.3
-            },
             "question": "external debt",
             "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: amount outstanding; every creditor.",
             "status": "definite",
@@ -1042,7 +1032,7 @@
               {
                 "about": "when:",
                 "kind": "period",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "1970 to 2025"
               },
@@ -1060,7 +1050,7 @@
                 "about": "unit:",
                 "kind": "unit",
                 "node": "CurrencyUSD",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "byline",
                 "text": "Current US dollars"
               },
@@ -1097,13 +1087,30 @@
           }
         ],
         "question": "external debt stocks as a share of GDP; external debt",
-        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
         "sentence": "Answered 1 of 2 parts. \"external\" is not a distinction this data records. Try the question without it. You named Kenya as a recipient, but this measure has no recipients, so this checked Kenya itself. You named Nigeria as a recipient, but this measure has no recipients, so this checked Nigeria itself. Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2025. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: amount outstanding; every creditor.",
         "status": "mixed"
       },
       "apis": {
         "dfo-apis GET /v2/datasets/spec_0c007cfa6536fd313feaf7ac62a8bc5a {\"body\":null}": {
           "body": {
+            "as_input": {
+              "columns": [
+                {
+                  "name": "provider",
+                  "state": "unstated"
+                },
+                {
+                  "name": "recipient",
+                  "state": "key"
+                }
+              ],
+              "depth": 0,
+              "kind": "points",
+              "one_period": false,
+              "spans": false,
+              "values": "figures"
+            },
             "definition": {
               "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
               "identity_version": 2,

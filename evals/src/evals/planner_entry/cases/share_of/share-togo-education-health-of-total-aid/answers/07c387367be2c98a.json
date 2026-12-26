@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Togo from 37 providers for education, 1990 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "spec_id": "spec_ee78dfc97fae3a18f17198417879babd",
+      "status": "definite"
+    },
+    "text": "spec_ee78dfc97fae3a18f17198417879babd: Gross ODA disbursements to Togo from 37 providers for education, 1990 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_e3f8737fbd9211401ac5ecc1cd8debc6\"}"
+}

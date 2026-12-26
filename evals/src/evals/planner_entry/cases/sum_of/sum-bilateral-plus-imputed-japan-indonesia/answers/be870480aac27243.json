@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Japan's net disbursements (bilateral flows) to Indonesia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_1252083759caf8ba0434ead37e2732e1",
+      "status": "definite"
+    },
+    "text": "spec_1252083759caf8ba0434ead37e2732e1: Japan's net disbursements (bilateral flows) to Indonesia for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_7352cacc25930a08e72110d6efd1b8f1\"}"
+}

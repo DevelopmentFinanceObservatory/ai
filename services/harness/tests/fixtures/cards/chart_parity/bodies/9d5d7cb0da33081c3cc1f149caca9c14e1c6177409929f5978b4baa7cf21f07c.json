@@ -1,0 +1,60 @@
+{
+  "as_input": {
+    "columns": [
+      {
+        "name": "provider",
+        "state": "key"
+      }
+    ],
+    "depth": 1,
+    "kind": "points",
+    "one_period": false,
+    "spans": false,
+    "values": "rates"
+  },
+  "checked_at": "2026-12-26T05:10:32Z",
+  "definition": {
+    "identity_version": 2,
+    "inputs": {
+      "in0": "spec_0b64f10a976ac8da64ef99607f42221d"
+    },
+    "steps": [
+      {
+        "as": "step0",
+        "input": "in0",
+        "op": "filter",
+        "where": {
+          "column": "provider",
+          "in": [
+            "country/USA"
+          ]
+        }
+      },
+      {
+        "as": "step1",
+        "by": "provider",
+        "input": "in0",
+        "match": "pooled",
+        "of": "step0",
+        "op": "share",
+        "operation": "quotient"
+      }
+    ]
+  },
+  "id": "spec_e981a29d28836708bb1cf57018d81bd3",
+  "kind": "derived",
+  "latest_version": {
+    "built_at": "2026-12-26T05:10:33Z",
+    "data_built_at": "2026-12-26T05:04:30Z",
+    "expires_at": "2027-01-25T04:45:32Z",
+    "href": "/v2/datasets/spec_e981a29d28836708bb1cf57018d81bd3/versions/cv_07b74286b1222d1b49a46452b0fc4a2b",
+    "id": "cv_07b74286b1222d1b49a46452b0fc4a2b",
+    "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+    "retention": "temporary",
+    "stale": false
+  },
+  "links": {
+    "versions": "/v2/datasets/spec_e981a29d28836708bb1cf57018d81bd3/versions"
+  },
+  "variables": 1
+}

@@ -1,0 +1,68 @@
+{
+  "created_at": "2026-12-26T05:14:38Z",
+  "drawn_on": {
+    "since": "2026-12-26T05:14:38.534508+00:00",
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "id": "comp_01MARCBF1EJ7K5KAGCN15EDFM2",
+  "kind": "bar",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:14:38Z",
+      "revision": 1,
+      "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "observationAbout": [
+          "nuts/CH013",
+          "nuts/CH070",
+          "nuts/ES415",
+          "nuts/CH032",
+          "nuts/ES300",
+          "nuts/ES412",
+          "nuts/CH064",
+          "nuts/ES211",
+          "nuts/FR105",
+          "nuts/ES220",
+          "nuts/CH066",
+          "nuts/ES419",
+          "nuts/CH011",
+          "nuts/ES416",
+          "nuts/SE231",
+          "nuts/FR101",
+          "nuts/FR103",
+          "nuts/ITI14",
+          "nuts/ES418",
+          "nuts/FRJ23",
+          "nuts/ITH20",
+          "nuts/ITH34",
+          "nuts/ES424",
+          "nuts/CH04"
+        ],
+        "stat_var": "dcid:LifeExpectancy_Person"
+      },
+      "window": {
+        "end": "2021",
+        "start": "2021"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc",
+      "id": "spec_999860e798252a3368e08288150a61bc"
+    },
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "title": "Aid by donor (24 largest of 681 in 2021)"
+}

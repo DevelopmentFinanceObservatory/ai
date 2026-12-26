@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "France's net disbursements (bilateral flows) to 173 recipients and 23 unallocated amounts for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_1cf204c1badb43bde932686f1aad956a",
+      "status": "definite"
+    },
+    "text": "spec_1cf204c1badb43bde932686f1aad956a: France's net disbursements (bilateral flows) to 173 recipients and 23 unallocated amounts for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_d2fd23172be6fd63776539d819d81ecf\"}"
+}

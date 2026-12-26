@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Ghana and Kenya from 59 providers for health and population policy, programme, and reproductive health, 1990 to 2025. Constant 2023 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "spec_id": "spec_1ac9b573ddba5bbad127d4f5cceb9874",
+      "status": "definite"
+    },
+    "text": "spec_1ac9b573ddba5bbad127d4f5cceb9874: Gross ODA disbursements to Ghana and Kenya from 59 providers for health and population policy, programme, and reproductive health, 1990 to 2025. Constant 2023 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_3cc208204c984ea87585607fd1f7e9f4\"}"
+}

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Germany's net disbursements (bilateral flows) to Tanzania for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a.",
+      "spec_id": "spec_1d697e77d10f8dc38385d888c5001a47",
+      "status": "definite"
+    },
+    "text": "spec_1d697e77d10f8dc38385d888c5001a47: Germany's net disbursements (bilateral flows) to Tanzania for official development assistance, 1961 to 2025. Current US dollars \u00b7 OECD DAC2a."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_4bf14b7f5a4c8fdf3dab723c99f984d9\"}"
+}

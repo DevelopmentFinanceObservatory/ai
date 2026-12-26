@@ -1,0 +1,49 @@
+{
+  "created_at": "2026-12-26T05:14:06Z",
+  "drawn_on": {
+    "since": "2026-12-26T05:14:06.448084+00:00",
+    "version": "cv_9088d3e9a2f9120e76a3040fc198f9c3"
+  },
+  "id": "comp_01MARCAFQ107PSSXRY0MQ9WEH0",
+  "kind": "line",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:14:06Z",
+      "revision": 1,
+      "version": "cv_9088d3e9a2f9120e76a3040fc198f9c3"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending",
+        "period": "2025"
+      },
+      "select": {
+        "financingProvider": [
+          "country/ITA",
+          "country/DEU",
+          "country/USA",
+          "country/NLD",
+          "country/JPN",
+          "country/SWE",
+          "country/BEL",
+          "country/KOR"
+        ],
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8",
+      "id": "spec_24814e19149ab217a81cf55cf2c6fbc8"
+    },
+    "version": "cv_9088d3e9a2f9120e76a3040fc198f9c3"
+  },
+  "title": "Aid by donor (8 largest, positive or negative, of 17 in 2025)"
+}

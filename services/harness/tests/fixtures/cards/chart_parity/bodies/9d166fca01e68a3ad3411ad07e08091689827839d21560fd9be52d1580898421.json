@@ -1,0 +1,68 @@
+{
+  "created_at": "2026-12-26T05:03:10Z",
+  "drawn_on": {
+    "since": "2026-12-26T05:03:10.477951+00:00",
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "id": "comp_01MARBPF3Y54B6H06K1AD9W0M9",
+  "kind": "bar",
+  "listed": false,
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:03:10Z",
+      "revision": 1,
+      "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "financingProvider": [
+          "InternationalDevelopmentAssociation",
+          "country/USA",
+          "country/ITA",
+          "EuropeanUnionInstitutions",
+          "GlobalFund",
+          "country/GBR",
+          "country/KOR",
+          "country/DEU",
+          "InternationalMonetaryFund",
+          "country/DNK",
+          "country/JPN",
+          "country/CAN",
+          "country/SWE",
+          "AfricanDevelopmentFund",
+          "UnitedNationsHighCommissionerForRefugees",
+          "InternationalFundForAgriculturalDevelopment",
+          "UnitedNationsEnvironmentProgramme",
+          "country/FRA",
+          "country/NLD",
+          "country/FIN",
+          "country/NOR",
+          "country/CHE",
+          "UnitedNationsChildrensFund",
+          "WorldFoodProgramme"
+        ],
+        "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      },
+      "window": {
+        "end": "2025",
+        "start": "2025"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47",
+      "id": "spec_8c851d498d3e806d71b21abb3f785f47"
+    },
+    "version": "cv_d9a8cdaf6687242d195ad02c1d5c33ea"
+  },
+  "title": "Aid by donor (24 largest, positive or negative, of 72 in 2025)"
+}

@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data.",
+      "spec_id": "spec_97fddf9c80164f4587914645d415a3d2",
+      "status": "definite"
+    },
+    "text": "spec_97fddf9c80164f4587914645d415a3d2: Total population across 216 countries, 1960 to 2025. World Development Indicators. Assumed: every country with data."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_b87b22ae1b0693c6b3191ad1cdecb79d\"}"
+}

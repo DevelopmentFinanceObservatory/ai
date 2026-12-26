@@ -148,7 +148,7 @@ def canonical(
 
 # How both surfaces state that a card draws some of a frame's members. Each names the
 # members in its own noun.
-_CUT = re.compile(r"the ([\d,]+) ([a-z ]+) of the ([\d,]+) [\w ]+ with a value in ([\d/-]+)")
+_CUT = re.compile(r"the ([\d,]+) ([a-z, ]+) of the ([\d,]+) [\w ]+ with a value in ([\d/-]+)")
 
 
 def stated_cut(text: str) -> dict[str, str] | None:

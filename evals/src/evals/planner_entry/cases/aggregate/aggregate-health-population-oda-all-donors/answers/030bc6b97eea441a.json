@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 179 recipients and 25 unallocated amounts from 115 providers, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+      "spec_id": "spec_7a7570c85d3098546b35e0343d22a05a",
+      "status": "definite"
+    },
+    "text": "spec_7a7570c85d3098546b35e0343d22a05a: Gross ODA disbursements to 179 recipients and 25 unallocated amounts from 115 providers, 1973 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_dc37aa86a9272ad2f7b9cd1de62b5e78\"}"
+}

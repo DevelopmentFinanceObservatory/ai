@@ -1,0 +1,1355 @@
+{
+  "created_at": "2026-12-26T05:14:38Z",
+  "description": {
+    "about": {
+      "drawn": {
+        "dimensions": [
+          {
+            "count": 7,
+            "of": 500,
+            "property": {
+              "label": "place",
+              "ref": "observationAbout"
+            },
+            "values": [
+              {
+                "label": "Gen\u00e8ve",
+                "ref": "nuts/CH013"
+              },
+              {
+                "label": "Ticino",
+                "ref": "nuts/CH070"
+              },
+              {
+                "label": "Basel-Landschaft",
+                "ref": "nuts/CH032"
+              },
+              {
+                "label": "Obwalden",
+                "ref": "nuts/CH064"
+              },
+              {
+                "label": "Zug",
+                "ref": "nuts/CH066"
+              },
+              {
+                "label": "canton Vaud",
+                "ref": "nuts/CH011"
+              },
+              {
+                "label": "Z\u00fcrich",
+                "ref": "nuts/CH04"
+              }
+            ]
+          }
+        ],
+        "period": {
+          "end": "2021",
+          "grain": "year",
+          "start": "2021"
+        },
+        "series": 24
+      },
+      "fixed": [],
+      "measure": {
+        "definition": null,
+        "label": "Life Expectancy",
+        "ref": "LifeExpectancy_Person"
+      },
+      "unit": {
+        "at_mint": true,
+        "label": "Year",
+        "ref": "Year"
+      }
+    },
+    "built_from": {
+      "facts_schema": 1,
+      "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    },
+    "caveats": [],
+    "cite": {
+      "component_id": "comp_01MARCBF1EJ7K5KAGCN15EDFM2",
+      "content_version": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
+      "data": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348",
+      "id": "spec_999860e798252a3368e08288150a61bc",
+      "retrieved": "2026-12-26",
+      "revision": 1,
+      "text": "OECD Regional Demography Statistics Life Expectancy (2026), via the Development Finance Observatory",
+      "title": "Life Expectancy"
+    },
+    "describes": {
+      "component_id": "comp_01MARCBF1EJ7K5KAGCN15EDFM2",
+      "kind": "card_revision",
+      "revision": 1
+    },
+    "freshness": {
+      "estimated_values": null,
+      "latest_period": "2021",
+      "partial_periods": [],
+      "provisional_values": null,
+      "series_reaching_it": 24
+    },
+    "gaps": [
+      "steps.source_pipeline",
+      "steps.s2.choice.chosen.label",
+      "steps.s3.choice.chosen.label",
+      "steps.s3.choice.others.0.label",
+      "about.measure.definition",
+      "freshness.estimated_values",
+      "freshness.provisional_values"
+    ],
+    "lead": "In 2021, Gen\u00e8ve had the highest life Expectancy, at 84.8 years, and Z\u00fcrich the lowest, at 83.8 years.",
+    "sources": [
+      {
+        "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FOECDRegionalDemography_LifeExpectancy",
+        "label": "OECD Regional Demography Statistics Life Expectancy",
+        "licence": "Creative Commons Attribution License",
+        "publisher": "OECD",
+        "ref": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "series": 24
+      }
+    ],
+    "steps": [
+      {
+        "choice": {
+          "chosen": {
+            "label": "OECD Regional Demography Statistics Life Expectancy",
+            "ref": "dc/base/OECDRegionalDemography_LifeExpectancy"
+          },
+          "others": [
+            {
+              "at_mint": true,
+              "label": "WorldDevelopmentIndicators",
+              "ref": "dc/base/WorldDevelopmentIndicators"
+            },
+            {
+              "at_mint": true,
+              "label": "Cotedivoire_Census",
+              "ref": "dc/base/Cotedivoire_Census"
+            }
+          ],
+          "ranking": [
+            "places_covered",
+            "years_covered",
+            "observation_count"
+          ]
+        },
+        "id": "s1",
+        "op": "choose_source",
+        "policy": "facet_default_by_coverage",
+        "text": "Chose OECD Regional Demography Statistics Life Expectancy over WorldDevelopmentIndicators and Cotedivoire_Census, ranking by places covered, then years covered, then observation count."
+      },
+      {
+        "choice": {
+          "chosen": {
+            "ref": "OECDRegionalStatistics"
+          },
+          "others": [],
+          "ranking": [
+            "places_covered",
+            "years_covered",
+            "observation_count"
+          ]
+        },
+        "id": "s2",
+        "op": "choose_source",
+        "policy": "facet_default_by_coverage",
+        "text": "Chose an unnamed source, ranking by places covered, then years covered, then observation count."
+      },
+      {
+        "choice": {
+          "chosen": {
+            "ref": "Year"
+          },
+          "others": [
+            {
+              "ref": "Years"
+            }
+          ],
+          "ranking": [
+            "places_covered",
+            "years_covered",
+            "observation_count"
+          ]
+        },
+        "id": "s3",
+        "op": "choose_source",
+        "policy": "facet_default_by_coverage",
+        "text": "Chose an unnamed source over an unnamed source, ranking by places covered, then years covered, then observation count."
+      },
+      {
+        "id": "s4",
+        "input": {
+          "content_version": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
+          "id": "spec_999860e798252a3368e08288150a61bc",
+          "label": "Life Expectancy"
+        },
+        "kept": {
+          "series": 24
+        },
+        "op": "select",
+        "params": {
+          "coordinates": {
+            "measurementMethod": [
+              "OECDRegionalStatistics"
+            ],
+            "observationAbout": [
+              "nuts/CH011",
+              "nuts/CH013",
+              "nuts/CH032",
+              "nuts/CH04",
+              "nuts/CH064",
+              "nuts/CH066",
+              "nuts/CH070",
+              "nuts/ES211",
+              "nuts/ES220",
+              "nuts/ES300",
+              "nuts/ES412",
+              "nuts/ES415",
+              "nuts/ES416",
+              "nuts/ES418",
+              "nuts/ES419",
+              "nuts/ES424",
+              "nuts/FR101",
+              "nuts/FR103",
+              "nuts/FR105",
+              "nuts/FRJ23",
+              "nuts/ITH20",
+              "nuts/ITH34",
+              "nuts/ITI14",
+              "nuts/SE231"
+            ],
+            "stat_var": [
+              "LifeExpectancy_Person"
+            ]
+          },
+          "window": {
+            "end": "2021",
+            "start": "2021"
+          }
+        },
+        "policy": "card_selection",
+        "text": "Drew 24 series of life Expectancy, 2021."
+      }
+    ],
+    "title": "Life Expectancy, 2021"
+  },
+  "drawn_on": {
+    "expires_at": "2027-01-25T04:49:33Z",
+    "retention": "temporary",
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "id": "comp_01MARCBF1EJ7K5KAGCN15EDFM2",
+  "kind": "bar",
+  "links": {
+    "image": "/v2/components/comp_01MARCBF1EJ7K5KAGCN15EDFM2?format=png",
+    "version_data": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=csv"
+  },
+  "listed": false,
+  "payload": {
+    "chart": {
+      "catalog_version": "2026.12.6",
+      "fact_summary": {
+        "change": null,
+        "changed": [],
+        "defaults": [],
+        "order": {
+          "detail": null,
+          "direction": "descending",
+          "period": "2021"
+        },
+        "series": [
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/CH013",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.8",
+            "id": "s_3852d5b8c2074928",
+            "label": "Gen\u00e8ve",
+            "last_value": "84.8",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/CH070",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.8",
+            "id": "s_5968280b8646ded0",
+            "label": "Ticino",
+            "last_value": "84.8",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES415",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.7",
+            "id": "s_1076cc35449c151f",
+            "label": "Salamanca",
+            "last_value": "84.7",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/CH032",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.6",
+            "id": "s_53c986e73a3cff8e",
+            "label": "Basel-Landschaft",
+            "last_value": "84.6",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES300",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.6",
+            "id": "s_ab3e3edf3b6e39d0",
+            "label": "Madrid",
+            "last_value": "84.6",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES412",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.5",
+            "id": "s_ab33445edea44d6a",
+            "label": "Province of Burgos",
+            "last_value": "84.5",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/CH064",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.5",
+            "id": "s_25655b3c0b471955",
+            "label": "Obwalden",
+            "last_value": "84.5",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES211",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.3",
+            "id": "s_34008bcb2d0d9f3a",
+            "label": "\u00c1lava",
+            "last_value": "84.3",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/FR105",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.3",
+            "id": "s_4a9353d704da00aa",
+            "label": "Hauts-de-Seine",
+            "last_value": "84.3",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES220",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.3",
+            "id": "s_ef5272842a9644d0",
+            "label": "Navarra",
+            "last_value": "84.3",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/CH066",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.2",
+            "id": "s_3123285ebd986c13",
+            "label": "Zug",
+            "last_value": "84.2",
+            "point_count": 1
+          },
+          {
+            "coordinates": {
+              "measurementMethod": "OECDRegionalStatistics",
+              "observationAbout": "nuts/ES419",
+              "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "stat_var": "dcid:LifeExpectancy_Person",
+              "unit": "Year"
+            },
+            "first_value": "84.2",
+            "id": "s_4abf9696310b44a1",
+            "label": "Zamora Province",
+            "last_value": "84.2",
+            "point_count": 1
+          }
+        ],
+        "series_cut": 12,
+        "source_refs": null,
+        "unit": "Year",
+        "window": null
+      },
+      "latest_periods": null,
+      "period_end": "2021",
+      "period_grain": "year",
+      "period_mode": "fixed",
+      "period_start": "2021",
+      "resolved_payload": {
+        "catalog_version": "2026.12.6",
+        "component": {
+          "category_axis": {
+            "category_dimension": "observationAbout",
+            "mode": "entity",
+            "period": "2021"
+          },
+          "series": [
+            {
+              "id": "s_3852d5b8c2074928",
+              "label": "Gen\u00e8ve",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.8
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_5968280b8646ded0",
+              "label": "Ticino",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.8
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_1076cc35449c151f",
+              "label": "Salamanca",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.73
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_53c986e73a3cff8e",
+              "label": "Basel-Landschaft",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.6
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_ab3e3edf3b6e39d0",
+              "label": "Madrid",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.56
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_ab33445edea44d6a",
+              "label": "Province of Burgos",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.55
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_25655b3c0b471955",
+              "label": "Obwalden",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.5
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_34008bcb2d0d9f3a",
+              "label": "\u00c1lava",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.31
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_4a9353d704da00aa",
+              "label": "Hauts-de-Seine",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.3
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_ef5272842a9644d0",
+              "label": "Navarra",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.26
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_3123285ebd986c13",
+              "label": "Zug",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.2
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_4abf9696310b44a1",
+              "label": "Zamora Province",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.15
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_9460baebb295452b",
+              "label": "canton Vaud",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.1
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_f97ec52fa89179da",
+              "label": "Segovia Province",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.06
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_4d63cb8d710fc1bc",
+              "label": "Hallands l\u00e4n",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84.05
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_27ba319ea448241e",
+              "label": "Paris",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_5dc28327f93ec380",
+              "label": "Yvelines",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_0f1c5f6c54e498f1",
+              "label": "Firenze",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 84
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_931346994966d508",
+              "label": "Valladolid Province",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.96
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_f50ece034084e69f",
+              "label": "Haute-Garonne",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.9
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_f95cb437bed4fba6",
+              "label": "Trento",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.9
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_aad3cfd78425014f",
+              "label": "Treviso",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.9
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_b4613ecb70b73e05",
+              "label": "Guadalajara Province",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.86
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            },
+            {
+              "id": "s_d878d58ab31f8b5b",
+              "label": "Z\u00fcrich",
+              "points": [
+                {
+                  "period": "2021",
+                  "value": 83.8
+                }
+              ],
+              "source_ref": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "unit": "Year"
+            }
+          ],
+          "title": {
+            "authorship": "model",
+            "text": "Aid by donor (24 largest of 681 in 2021)"
+          },
+          "type": "bar_chart",
+          "value_axis": {
+            "label": "Life Expectancy",
+            "range": {
+              "max": null,
+              "min": null
+            },
+            "scale": "linear"
+          }
+        },
+        "component_id": "comp_01MARCBF1EJ7K5KAGCN15EDFM2",
+        "provenance": {
+          "citation": "OECD Regional Demography Statistics Life Expectancy (2026), via the Development Finance Observatory",
+          "execution_ref": null,
+          "freshness": {
+            "data_through": "2024",
+            "last_refreshed": null,
+            "next_expected": null,
+            "partial_period": false
+          },
+          "generated_at": "2026-12-26T05:14:36.470327Z",
+          "inputs": [
+            {
+              "content_version": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
+              "spec_id": "spec_999860e798252a3368e08288150a61bc"
+            }
+          ],
+          "refreshed_from": null,
+          "sources": [
+            {
+              "data_commons": {
+                "id": "base",
+                "name": "Data Commons by Google"
+              },
+              "id": "src_dc_base_oecdregionaldemography_lifeexpec_ad945815",
+              "licence": "Creative Commons Attribution License",
+              "name": "OECD Regional Demography Statistics Life Expectancy",
+              "ref": "dc/base/OECDRegionalDemography_LifeExpectancy",
+              "retrieved": "2026-12-26",
+              "source": {
+                "id": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                "name": "Organisation for Economic Co-operation and Development (OECD)"
+              },
+              "url": "https://data-explorer.oecd.org/vis?df[ds]=DisseminateFinalDMZ&df[id]=DSD_REG_DEMO%40DF_LIFE_EXP&df[ag]=OECD.CFE.EDS&df[vs]=2.0&dq=A.......&pd=%2C&to[TIME_PERIOD]=false&vw=tb"
+            }
+          ],
+          "warnings": [
+            {
+              "code": "withheld_by_registry",
+              "detail": "A series came back empty because every facet for it sits under a provenance the origin registry does not admit; the warning names those provenances. No observations were served for 3 entities, where 1 withheld provenance holds data. Not served: wikidataId/Q1489, wikidataId/Q61309, wikidataId/Q82112. Withheld series: Life Expectancy. Withheld sources: 1 source.",
+              "kind": "coverage_gap"
+            }
+          ]
+        },
+        "revision": 1,
+        "schema_version": 1
+      },
+      "stored_intent": {
+        "frame_ref": {
+          "content_version": "cv_68c9c196d7e43cf2f61fe1fe0df78348",
+          "spec_id": "spec_999860e798252a3368e08288150a61bc"
+        },
+        "order": {
+          "by": "value",
+          "direction": "descending"
+        },
+        "select": {
+          "observationAbout": [
+            "nuts/CH011",
+            "nuts/CH013",
+            "nuts/CH032",
+            "nuts/CH04",
+            "nuts/CH064",
+            "nuts/CH066",
+            "nuts/CH070",
+            "nuts/ES211",
+            "nuts/ES220",
+            "nuts/ES300",
+            "nuts/ES412",
+            "nuts/ES415",
+            "nuts/ES416",
+            "nuts/ES418",
+            "nuts/ES419",
+            "nuts/ES424",
+            "nuts/FR101",
+            "nuts/FR103",
+            "nuts/FR105",
+            "nuts/FRJ23",
+            "nuts/ITH20",
+            "nuts/ITH34",
+            "nuts/ITI14",
+            "nuts/SE231"
+          ],
+          "stat_var": "dcid:LifeExpectancy_Person"
+        },
+        "title": "Aid by donor (24 largest of 681 in 2021)",
+        "type": "bar_chart",
+        "window": {
+          "end": "2021",
+          "start": "2021"
+        }
+      }
+    },
+    "rows": [
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH011",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "canton Vaud",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.1
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH013",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Gen\u00e8ve",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.8
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH032",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Basel-Landschaft",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.6
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH04",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Z\u00fcrich",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.8
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH064",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Obwalden",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.5
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH066",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Zug",
+        "observationAbout_type": "AdministrativeArea1,Canton,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.2
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/CH070",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Ticino",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.8
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES211",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "\u00c1lava",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.31
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES220",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Navarra",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.26
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES300",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Madrid",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.56
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES412",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Province of Burgos",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.55
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES415",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Salamanca",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.73
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES416",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Segovia Province",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.06
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES418",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Valladolid Province",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.96
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES419",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Zamora Province",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.15
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ES424",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Guadalajara Province",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.86
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/FR101",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Paris",
+        "observationAbout_type": "AdministrativeArea2,AdministrativeArea4,AdministrativeArea5,City,Department,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.0
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/FR103",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Yvelines",
+        "observationAbout_type": "AdministrativeArea2,Department,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.0
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/FR105",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Hauts-de-Seine",
+        "observationAbout_type": "AdministrativeArea2,Department,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.3
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/FRJ23",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Haute-Garonne",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.9
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ITH20",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Trento",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.9
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ITH34",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Treviso",
+        "observationAbout_type": "AdministrativeArea2,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 83.9
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/ITI14",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Firenze",
+        "observationAbout_type": "EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.0
+      },
+      {
+        "measurementMethod": "OECDRegionalStatistics",
+        "measurementMethod_label": null,
+        "observationAbout": "nuts/SE231",
+        "observationAbout_code": null,
+        "observationAbout_code_system": null,
+        "observationAbout_label": "Hallands l\u00e4n",
+        "observationAbout_type": "AdministrativeArea1,County,EurostatNUTS3",
+        "provenance": "dc/base/OECDRegionalDemography_LifeExpectancy",
+        "provenance_label": "OECDRegionalDemography_LifeExpectancy",
+        "stat_var": "LifeExpectancy_Person",
+        "stat_var_label": "Life Expectancy",
+        "status": null,
+        "time_period": "2021",
+        "unit": "Year",
+        "unit_label": null,
+        "value": 84.05
+      }
+    ]
+  },
+  "published": true,
+  "revision": 1,
+  "revisions": [
+    {
+      "created_at": "2026-12-26T05:14:38Z",
+      "revision": 1,
+      "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+    }
+  ],
+  "select": {
+    "intent": {
+      "order": {
+        "by": "value",
+        "direction": "descending"
+      },
+      "select": {
+        "observationAbout": [
+          "nuts/CH013",
+          "nuts/CH070",
+          "nuts/ES415",
+          "nuts/CH032",
+          "nuts/ES300",
+          "nuts/ES412",
+          "nuts/CH064",
+          "nuts/ES211",
+          "nuts/FR105",
+          "nuts/ES220",
+          "nuts/CH066",
+          "nuts/ES419",
+          "nuts/CH011",
+          "nuts/ES416",
+          "nuts/SE231",
+          "nuts/FR101",
+          "nuts/FR103",
+          "nuts/ITI14",
+          "nuts/ES418",
+          "nuts/FRJ23",
+          "nuts/ITH20",
+          "nuts/ITH34",
+          "nuts/ES424",
+          "nuts/CH04"
+        ],
+        "stat_var": "dcid:LifeExpectancy_Person"
+      },
+      "window": {
+        "end": "2021",
+        "start": "2021"
+      }
+    }
+  },
+  "source": {
+    "dataset": {
+      "href": "/v2/datasets/spec_999860e798252a3368e08288150a61bc",
+      "id": "spec_999860e798252a3368e08288150a61bc"
+    },
+    "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+  },
+  "title": "Aid by donor (24 largest of 681 in 2021)",
+  "warnings": [
+    {
+      "code": "withheld_by_registry",
+      "detail": "A series came back empty because every facet for it sits under a provenance the origin registry does not admit; the warning names those provenances. No observations were served for 3 entities, where 1 withheld provenance holds data.",
+      "severity": "warn"
+    },
+    {
+      "code": "not_kept",
+      "detail": "The data shown here is kept until 25 January 2027.",
+      "params": {
+        "expires_at": "2027-01-25T04:49:33Z",
+        "version": "cv_68c9c196d7e43cf2f61fe1fe0df78348"
+      },
+      "severity": "info"
+    }
+  ]
+}

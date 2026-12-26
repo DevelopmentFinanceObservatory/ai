@@ -1,0 +1,572 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-26",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "set": {
+                    "unit": {
+                      "currency": "USD",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "set": {
+                    "unit": {
+                      "currency": "KES",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "KES",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, constant 2024 USD, donor prices",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, constant 2024 USD, donor prices",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "params": {
+                  "why": "all_providers"
+                },
+                "reason": "provider_not_offered",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_2884e23c7da7bef8c712d07d9f3a5e01",
+                  "id": "spec_2884e23c7da7bef8c712d07d9f3a5e01"
+                },
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_8decc420819f99d399bf8e62d77a974f",
+                  "id": "spec_8decc420819f99d399bf8e62d77a974f"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every provider"
+              }
+            ],
+            "coverage": {
+              "from": 2020,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 8582,
+              "rows_exact": true,
+              "series": 3290,
+              "to": 2024,
+              "years_with_data": {
+                "from": 1973,
+                "gap_years": [],
+                "to": 2025
+              }
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+              "id": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7"
+            },
+            "entity_axes": [
+              {
+                "members": 85,
+                "role": "provider"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 956,
+              "digest": "ae83e171d60a4b843dd2a5716ee4079eaf2e670821a9e5219938048c2d9188bc",
+              "exact": true,
+              "served": 3798
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "origin": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "origin": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "85 providers",
+                "origin": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2020 to 2024",
+                "origin": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Constant 2024 US dollars, donor prices",
+                "node": "CurrencyUSD",
+                "origin": "asked"
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsPurpose",
+                "distinct": 210,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 11,
+                    "value": "CRSPurposeCode16010"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode41010"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode12110"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode11420"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode43010"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode15110"
+                  },
+                  {
+                    "count": 10,
+                    "value": "CRSPurposeCode15170"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode31110"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode15130"
+                  },
+                  {
+                    "count": 9,
+                    "value": "CRSPurposeCode99810"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 8,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 765,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 162,
+                    "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 13,
+                    "value": "CRSTypeOfFinance210"
+                  },
+                  {
+                    "count": 11,
+                    "value": "CRSTypeOfFinance510"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSTypeOfFinance520"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSTypeOfFinance610"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSTypeOfFinance621"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSTypeOfFinance422"
+                  }
+                ]
+              },
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 17,
+                "summable": true,
+                "unstated": 5,
+                "values": [
+                  {
+                    "count": 329,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 134,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 111,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 97,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 95,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 60,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 46,
+                    "value": "CRSCooperationModalityE01"
+                  },
+                  {
+                    "count": 21,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 20,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 15,
+                    "value": "CRSCooperationModalityB033"
+                  }
+                ]
+              }
+            ],
+            "question": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+            "sentence": "Gross ODA disbursements to Kenya from 85 providers, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/KEN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Kenya"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "85 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2020 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Constant 2024 US dollars, donor prices"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every provider."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers every provider with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+        "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+        "sentence": "Gross ODA disbursements to Kenya from 85 providers, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to Kenya from 85 providers, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider.",
+      "spec_id": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7",
+      "status": "definite"
+    },
+    "text": "spec_5e422c9370f1e1fe61cbcc51cbb9bba7: Gross ODA disbursements to Kenya from 85 providers, 2020 to 2024. Constant 2024 US dollars, donor prices \u00b7 OECD Creditor Reporting System (CRS). Assumed: every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_c6e4632306cdc0695d016521de4407e1\"}"
+}

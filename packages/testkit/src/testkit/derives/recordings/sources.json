@@ -86,18 +86,6 @@
           "as_input": {
             "columns": [
               {
-                "name": "crsPurpose",
-                "state": "summed"
-              },
-              {
-                "name": "financeType",
-                "state": "summed"
-              },
-              {
-                "name": "flowType",
-                "state": "summed"
-              },
-              {
                 "name": "provider",
                 "state": "key"
               },
@@ -112,16 +100,18 @@
             "values": "figures",
             "depth": 0
           },
+          "variables": 1,
           "latest_version": {
             "id": "cv_28cc52b1b7d8bf8210e901ef24bb241b",
-            "built_at": "2026-12-24T08:59:43Z",
-            "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+            "built_at": "2026-12-26T05:02:00Z",
+            "data_built_at": "2026-12-26T05:02:00Z",
+            "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
             "stale": false,
             "retention": "temporary",
-            "expires_at": "2027-01-23T08:34:42Z",
+            "expires_at": "2027-01-25T04:37:00Z",
             "href": "/v2/datasets/spec_9bfd7eb76f66bbc9260b607d7ad6aa00/versions/cv_28cc52b1b7d8bf8210e901ef24bb241b"
           },
-          "checked_at": "2026-12-24T08:59:41Z",
+          "checked_at": "2026-12-26T05:01:59Z",
           "links": {
             "versions": "/v2/datasets/spec_9bfd7eb76f66bbc9260b607d7ad6aa00/versions"
           }
@@ -170,16 +160,18 @@
             "values": "figures",
             "depth": 1
           },
+          "variables": 1,
           "latest_version": {
             "id": "cv_36bc24c5622755ff6154087cdd6e6a4a",
-            "built_at": "2026-12-24T11:26:16Z",
-            "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+            "built_at": "2026-12-26T05:03:08Z",
+            "data_built_at": "2026-12-26T05:02:00Z",
+            "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
             "stale": false,
             "retention": "temporary",
-            "expires_at": "2027-01-23T11:01:15Z",
+            "expires_at": "2027-01-25T04:38:07Z",
             "href": "/v2/datasets/spec_dba335e395694bba7bb120151c1ee1ba/versions/cv_36bc24c5622755ff6154087cdd6e6a4a"
           },
-          "checked_at": "2026-12-24T11:26:15Z",
+          "checked_at": "2026-12-26T05:03:07Z",
           "links": {
             "versions": "/v2/datasets/spec_dba335e395694bba7bb120151c1ee1ba/versions"
           }
@@ -201,8 +193,13 @@
             "id": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
             "href": "/v2/datasets/spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
           },
-          "built_at": "2026-12-24T08:59:43Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:02:00Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
               "unit": "Current US dollars",
@@ -1950,14 +1947,13 @@
             }
           ],
           "rows_sha256": "6190ecb49a92cfe2fcc929618fa30d68c09a18e62c2617247ed2c71bcb6e61ef",
-          "facts_format": 1,
           "series_total": 64,
           "trace": {
-            "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+            "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
             "sources": [
               {
                 "source": "provenance/OECDDAC2A",
-                "revision": "sha256:5735ea912cfb7d441caaedc9bd7125a6140480dc38e9742c44e4ac33efb80e49",
+                "revision": "sha256:36b49009f1bc146f3d11803f6f2b32d7bdb60d115787e068032c43c7bacdedf1",
                 "known_by": "release"
               }
             ],
@@ -2029,7 +2025,7 @@
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T08:34:42Z",
+          "expires_at": "2027-01-25T04:37:00Z",
           "cite_as": "https://data.example/v/cv_28cc52b1b7d8bf8210e901ef24bb241b"
         }
       }
@@ -2049,8 +2045,13 @@
             "id": "spec_9bfd7eb76f66bbc9260b607d7ad6aa00",
             "href": "/v2/datasets/spec_9bfd7eb76f66bbc9260b607d7ad6aa00"
           },
-          "built_at": "2026-12-24T08:59:43Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:02:00Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
               "unit": "Current US dollars",
@@ -3798,14 +3799,13 @@
             }
           ],
           "rows_sha256": "6190ecb49a92cfe2fcc929618fa30d68c09a18e62c2617247ed2c71bcb6e61ef",
-          "facts_format": 1,
           "series_total": 64,
           "trace": {
-            "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+            "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
             "sources": [
               {
                 "source": "provenance/OECDDAC2A",
-                "revision": "sha256:5735ea912cfb7d441caaedc9bd7125a6140480dc38e9742c44e4ac33efb80e49",
+                "revision": "sha256:36b49009f1bc146f3d11803f6f2b32d7bdb60d115787e068032c43c7bacdedf1",
                 "known_by": "release"
               }
             ],
@@ -3877,7 +3877,7 @@
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T08:34:42Z",
+          "expires_at": "2027-01-25T04:37:00Z",
           "cite_as": "https://data.example/v/cv_28cc52b1b7d8bf8210e901ef24bb241b"
         }
       }
@@ -3897,11 +3897,16 @@
             "id": "spec_dba335e395694bba7bb120151c1ee1ba",
             "href": "/v2/datasets/spec_dba335e395694bba7bb120151c1ee1ba"
           },
-          "built_at": "2026-12-24T11:26:16Z",
-          "release": "8837eb865d7de1b908dc0a2cc8d436f18cc62dc9f780ea0179351e85545f33fd",
+          "built_at": "2026-12-26T05:03:08Z",
+          "data_built_at": "2026-12-26T05:02:00Z",
+          "release": "cf6be3e61d415d124f8491cb9b6b688bc546e93f683fa8de1bd0c4c9e72f4603",
+          "unit": {
+            "ref": "CurrencyUSD",
+            "label": "Current US dollars"
+          },
           "series": [
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 624421535.0,
                 "period": "2018"
@@ -3923,7 +3928,7 @@
               "change_value": -137763380.0
             },
             {
-              "unit": "US dollars",
+              "unit": "Current US dollars",
               "first": {
                 "value": 1537136638.0,
                 "period": "2018"
@@ -3997,12 +4002,20 @@
               "financingRecipient": "Kenya"
             }
           ],
+          "citation": [
+            {
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+              "source": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions"
+            }
+          ],
           "coverage": {
             "to": 2022,
             "from": 2018,
             "rows": 10,
             "series": 2
           },
+          "sentence": "Took the total of net disbursements for official development assistance for each period, skipping absent values.",
           "dimensions": [
             {
               "axis": "destination",
@@ -4014,8 +4027,8 @@
             }
           ],
           "rows_sha256": "b7c4d9f8cf75ff318439a1620504626d987ef9cdeb3a2f2f02a7b658cbb43c0a",
-          "facts_format": 1,
           "series_total": 2,
+          "party_totals_left_out": [],
           "inputs": {
             "in0": "cv_28cc52b1b7d8bf8210e901ef24bb241b"
           },
@@ -4026,8 +4039,8 @@
             },
             "csv": {
               "href": "/v2/datasets/spec_dba335e395694bba7bb120151c1ee1ba/versions/cv_36bc24c5622755ff6154087cdd6e6a4a/data?format=csv",
-              "bytes": 2916,
-              "sha256": "f0b5e04e6fe61cb11305360df368ac32e0f09980dca6a4e61afca90d225c47d8",
+              "bytes": 2996,
+              "sha256": "e6a484f5450d611425e114e056c74bf0e94efea6bea1502a99ba645c2c1f27bb",
               "state": "stored"
             },
             "frame": {
@@ -4038,8 +4051,8 @@
             },
             "parquet": {
               "href": "/v2/datasets/spec_dba335e395694bba7bb120151c1ee1ba/versions/cv_36bc24c5622755ff6154087cdd6e6a4a/data?format=parquet",
-              "bytes": 6233,
-              "sha256": "543f435b19528fcbf3f7af8af1974075bde3cc22c3e114297ab75f3c9c746d5a",
+              "bytes": 6273,
+              "sha256": "1d6c789a843113abd94e9c2a332e6930677523a070513d94e69995e33ea04644",
               "state": "stored"
             },
             "xlsx": {
@@ -4048,7 +4061,7 @@
             }
           },
           "retention": "temporary",
-          "expires_at": "2027-01-23T11:01:15Z",
+          "expires_at": "2027-01-25T04:38:07Z",
           "cite_as": "https://data.example/v/cv_36bc24c5622755ff6154087cdd6e6a4a"
         }
       }
@@ -4060,7 +4073,6 @@
       "reply": {
         "status": 302,
         "headers": {
-          "content-type": "text/html",
           "location": "https://files.example/cv_28cc52b1b7d8bf8210e901ef24bb241b.frame"
         },
         "body": null

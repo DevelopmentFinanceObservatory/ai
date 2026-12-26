@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
+      "spec_id": "spec_0e4d736c8149698854b1a6bdab00edde",
+      "status": "definite"
+    },
+    "text": "spec_0e4d736c8149698854b1a6bdab00edde: Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance, 2015 to 2025. Current US dollars \u00b7 OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_d7a6e66d5e7dd32834d13314c43a23de\"}"
+}

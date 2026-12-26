@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Japan's imputed multilateral ODA to Indonesia, 1975 to 2025. Current US dollars \u00b7 OECD DAC2a. These values are modelled estimates.",
+      "spec_id": "spec_84ba93247d542dbbe0f627c4d949f7c1",
+      "status": "definite"
+    },
+    "text": "spec_84ba93247d542dbbe0f627c4d949f7c1: Japan's imputed multilateral ODA to Indonesia, 1975 to 2025. Current US dollars \u00b7 OECD DAC2a. These values are modelled estimates."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_f1efe7edf9804f236d8194782e511455\"}"
+}

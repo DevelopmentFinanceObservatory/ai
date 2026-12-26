@@ -1,0 +1,12 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "sentence": "Gross ODA disbursements to 156 recipients and 23 unallocated amounts from 71 providers for population policy, programme, and reproductive health, 1984 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
+      "spec_id": "spec_8263543399848d14fb222795ecd0422f",
+      "status": "definite"
+    },
+    "text": "spec_8263543399848d14fb222795ecd0422f: Gross ODA disbursements to 156 recipients and 23 unallocated amounts from 71 providers for population policy, programme, and reproductive health, 1984 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_5862bf63e5899cf0fb0bcc1efc197349\"}"
+}

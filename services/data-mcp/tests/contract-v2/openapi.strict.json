@@ -827,7 +827,8 @@
   },
   "allowance_exhausted": {
    "status": 429,
-   "action": "retry"
+   "action": "retry",
+   "description": "A daily allowance of the caller is spent until 00:00 UTC. params.allowance says which."
   },
   "internal_error": {
    "status": 500,
@@ -3140,7 +3141,7 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. All items are checked before any is drawn or stored. A page refused for its items answers the problem of the first one at fault, whose pointer names it, and params.items lists that of every one. A fault found only while a new item is drawn, or a body that does not match its schema, names the first alone. A 410 names in the same way each item saved on the version that is gone. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. All items are checked, and the new ones drawn, before any is stored. A page refused for its items answers the problem of one of them, whose pointer names it, and params.items lists that of every one. It is the first in page order whose action is not retry, or the first of all where every action is. A body that does not match its schema names its first fault alone. A 410 names in the same way each item saved on the version that is gone. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
@@ -3465,7 +3466,7 @@
     "x-cache-class": [
      {
       "class": "no-store",
-      "when": "unpublished, an old alias, or read by the owner or a curator"
+      "when": "unpublished, an old alias, read by the owner or a curator, or a page with an item whose problem has the action retry"
      },
      {
       "class": "stored",
@@ -3478,7 +3479,7 @@
     ],
     "x-caller": "any with the id; owner when unpublished, and 404 not_found to anyone else",
     "x-metered": "read-heavy",
-    "x-edge": "A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.",
+    "x-edge": "A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read. Any other item stays an id, with the problem in problems that an anonymous read of it answers.",
     "x-reads-headers": [
      "Authorization",
      "If-None-Match"
@@ -3505,7 +3506,7 @@
      {
       "name": "expand",
       "in": "query",
-      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, unit_label, measurementMethod_label and provenance_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.",
+      "description": "With expand=items a page has its items drawn in place, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why, by the code that the item answers when it is read by itself. An unpublished item is given as one that does not exist. Each item is held to 2 MiB, as a component read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items. A store that does not answer is no problem of an item, and the page then answers 503 service_unavailable. The bound of an item leaves out its description, and the stat_var_label, unit_label, measurementMethod_label and provenance_label of its rows, as the bound of one component does in JSON or CSV, so a body can exceed 2 MiB by those members.",
       "schema": {
        "type": "string",
        "enum": [
@@ -4538,7 +4539,7 @@
      {
       "name": "expand",
       "in": "query",
-      "description": "With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.",
+      "description": "With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why, by the code that the item answers when it is read by itself. An unpublished item is given as one that does not exist. Each item is held to 2 MiB, as a component read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items. A store that does not answer is no problem of an item, and the page then answers 503 service_unavailable.",
       "schema": {
        "type": "string",
        "enum": [
@@ -6336,164 +6337,23 @@
       "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable; the reason of a derive_step_invalid; spend_share_spent or spend_in_flight under model_unavailable; and build_over_anonymous_cap under unauthenticated. x-problem-registry lists each code's causes, and a cause can be added to any code. A client that does not know a cause ignores it and reads the code."
      },
      "params": {
-      "type": "object",
-      "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others.",
+      "description": "The values the problem names, and on a page refused for its items the problem of each.",
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/ProblemParamsExtensible"
+       }
+      ],
       "properties": {
        "items": {
         "type": "array",
         "minItems": 1,
-        "description": "On a write of a page that its items refuse, the problem of each item at fault, in page order. The problem itself is that of the first.",
+        "description": "On a write of a page that its items refuse, the problem of each item at fault, in page order. The problem itself is that of the first whose action is not retry, or of the first where every action is.",
         "items": {
          "$ref": "#/components/schemas/ItemProblem"
         }
-       },
-       "rows_estimated": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "cap": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "requests_estimated": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "requests_cap": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "step": {
-        "type": "string",
-        "description": "The as of the step at fault. It is the last step where the build could not tell which."
-       },
-       "inputs": {
-        "type": "array",
-        "description": "The names of the inputs that have the series at fault.",
-        "items": {
-         "type": "string"
-        }
-       },
-       "members": {
-        "type": "array",
-        "description": "The series at fault. Of two that share amounts, the first includes the second where one does. Of a share, the first is the part and the second the total, which are one node twice where the two sides have the same series. Of an amount at one date there is one, or a second where one of the years is of a series inside it. Of one amount that two of the sums added to each other both have there is one. Each is a node of the graph under its own name, which can differ from what detail calls the amount and has no place or party, so a client uses members for ids and shows amounts or detail.",
-        "items": {
-         "$ref": "#/components/schemas/LabelledNode"
-        }
-       },
-       "amounts": {
-        "type": "array",
-        "minItems": 1,
-        "maxItems": 2,
-        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series.",
-        "items": {
-         "type": "string"
-        }
-       },
-       "base_years": {
-        "type": "array",
-        "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does, as for a dataset whose own years lack a rate.",
-        "items": {
-         "type": "object",
-         "required": [
-          "from",
-          "to"
-         ],
-         "properties": {
-          "from": {
-           "type": "integer"
-          },
-          "to": {
-           "type": "integer"
-          }
-         },
-         "additionalProperties": false
-        }
-       },
-       "period": {
-        "type": "string",
-        "description": "A period of the amounts at fault."
-       },
-       "periods": {
-        "type": "array",
-        "description": "Every period of one amount that two of the sums added to each other both have, or the first two of the years added of an amount at one date. Absent for a share and for two series.",
-        "items": {
-         "type": "string"
-        }
-       },
-       "dataset": {
-        "type": "string",
-        "description": "The id of the calculation with the fault, where that is an input or one under it. step, inputs and others are then those of its definition. pointer is the input of the posted definition that is, or reads, that calculation."
-       },
-       "others": {
-        "type": "array",
-        "description": "The first fault of each other kind in the same steps, since a build checks for two series that share amounts, for years added of an amount at one date, and for a share of a total without its part. A build after an edit can find another of a kind. Each has the cause, detail, pointer and params that a problem about it alone would have.",
-        "items": {
-         "type": "object",
-         "required": [
-          "cause",
-          "detail",
-          "params"
-         ],
-         "properties": {
-          "cause": {
-           "type": "string"
-          },
-          "detail": {
-           "type": "string"
-          },
-          "pointer": {
-           "type": "string"
-          },
-          "params": {
-           "type": "object",
-           "required": [
-            "step",
-            "inputs",
-            "members"
-           ],
-           "properties": {
-            "step": {
-             "type": "string"
-            },
-            "inputs": {
-             "type": "array",
-             "items": {
-              "type": "string"
-             }
-            },
-            "members": {
-             "type": "array",
-             "items": {
-              "$ref": "#/components/schemas/LabelledNode"
-             }
-            },
-            "amounts": {
-             "type": "array",
-             "minItems": 1,
-             "maxItems": 2,
-             "items": {
-              "type": "string"
-             }
-            },
-            "period": {
-             "type": "string"
-            },
-            "periods": {
-             "type": "array",
-             "items": {
-              "type": "string"
-             }
-            }
-           },
-           "additionalProperties": false
-          }
-         },
-         "additionalProperties": false
-        }
        }
       },
-      "additionalProperties": false
+      "unevaluatedProperties": false
      },
      "pointer": {
       "type": "string",
@@ -6533,6 +6393,179 @@
      "properties": {
       "status": {
        "const": 422
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "ProblemParams": {
+    "type": "object",
+    "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
+    "properties": {
+     "allowance": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "build",
+       "write",
+       "read-heavy",
+       "file_redirects",
+       "component_writes",
+       "cite"
+      ],
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+     },
+     "rows_estimated": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "cap": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "requests_estimated": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "requests_cap": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "step": {
+      "type": "string",
+      "description": "The as of the step at fault. It is the last step where the build could not tell which."
+     },
+     "inputs": {
+      "type": "array",
+      "description": "The names of the inputs that have the series at fault.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "members": {
+      "type": "array",
+      "description": "The series at fault. Of two that share amounts, the first includes the second where one does. Of a share, the first is the part and the second the total, which are one node twice where the two sides have the same series. Of an amount at one date there is one, or a second where one of the years is of a series inside it. Of one amount that two of the sums added to each other both have there is one. Each is a node of the graph under its own name, which can differ from what detail calls the amount and has no place or party, so a client uses members for ids and shows amounts or detail.",
+      "items": {
+       "$ref": "#/components/schemas/LabelledNode"
+      }
+     },
+     "amounts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "base_years": {
+      "type": "array",
+      "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does, as for a dataset whose own years lack a rate.",
+      "items": {
+       "type": "object",
+       "required": [
+        "from",
+        "to"
+       ],
+       "properties": {
+        "from": {
+         "type": "integer"
+        },
+        "to": {
+         "type": "integer"
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "period": {
+      "type": "string",
+      "description": "A period of the amounts at fault."
+     },
+     "from": {
+      "type": "string",
+      "description": "The first year of the period of the step at fault, as a build found it from the latest period of the inputs."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last year of the period of the step at fault."
+     },
+     "periods": {
+      "type": "array",
+      "description": "Every period of one amount that two of the sums added to each other both have, or the first two of the years added of an amount at one date. Absent for a share and for two series.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "dataset": {
+      "type": "string",
+      "description": "The id of the calculation with the fault, where that is an input or one under it. step, inputs and others are then those of its definition. pointer is the input of the posted definition that is, or reads, that calculation."
+     },
+     "others": {
+      "type": "array",
+      "description": "The first fault of each other kind in the same steps, since a build checks for two series that share amounts, for years added of an amount at one date, and for a share of a total without its part. A build after an edit can find another of a kind. Each has the cause, detail, pointer and params that a problem about it alone would have.",
+      "items": {
+       "type": "object",
+       "required": [
+        "cause",
+        "detail",
+        "params"
+       ],
+       "properties": {
+        "cause": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "pointer": {
+         "type": "string"
+        },
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "inputs",
+          "members"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "inputs": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "members": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "amounts": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "type": "string"
+           }
+          },
+          "period": {
+           "type": "string"
+          },
+          "periods": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "additionalProperties": false
       }
      }
     },
@@ -9986,10 +10019,9 @@
       "type": "string",
       "enum": [
        "points",
-       "span",
-       "ratio"
+       "span"
       ],
-      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. ratio: those of a share, whose values are ratios. A value that the client does not know reads as points."
+      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. A value that the client does not know reads as points."
      },
      "spans": {
       "type": "boolean",
@@ -10003,11 +10035,13 @@
       "type": "string",
       "enum": [
        "figures",
+       "shares",
        "rates",
+       "relative_changes",
        "positions",
        "position_changes"
       ],
-      "description": "What the values are to a step that adds them up. figures: amounts, counts and percentages. rates: one measure per another, such as aid per person, which have no sum. positions: places in a ranking. position_changes: differences of such places. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have."
+      "description": "What the values are, which says what a step may do with them. Every step may filter, join, subtract, or take the mean, the highest or the lowest of any of them. figures: amounts and counts, which a step may also add up, divide, rank, and take a relative change of. A percentage that a publisher states without a denominator reads as figures too, and a build refuses to add up its years. shares: parts of a whole, in per cent of it. A step may add them up over members within a year, and not over years. rates: one measure per another, such as aid per person, which a step may rank and take a relative change of, and not add up or divide. relative_changes: changes in proportion to the first value, which a step may do the same with, and add up over members. positions: places in a ranking, and position_changes: differences of such places, which a step may not add up, divide, rank or take a relative change of. A step that uses values as they may not be answers 422 derive_step_invalid when it is posted. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have, or because it joins values of two kinds."
      },
      "depth": {
       "type": "integer",
@@ -12574,7 +12608,6 @@
     "required": [
      "rows_sha256",
      "retention",
-     "facts_format",
      "cite_as"
     ],
     "properties": {
@@ -12597,7 +12630,7 @@
      },
      "changed": {
       "type": "array",
-      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision, build_rule or code_index. A name the client does not know still means that thing moved, and the client shows it as written.",
+      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. A name the client does not know still means that thing moved, and the client shows it as written.",
       "items": {
        "type": "string"
       }
@@ -12624,11 +12657,6 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef"
      },
-     "facts_format": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "The format of a version's facts. Every version the service serves has the same one."
-     },
      "cite_as": {
       "type": "string",
       "format": "uri",
@@ -12646,7 +12674,7 @@
      },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -12670,6 +12698,10 @@
       "$ref": "#/components/schemas/DescriptionUnit",
       "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      },
+     "amounts_unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The unit of part_value and whole_value, the two amounts that each row of a share was divided from. Present only on a derived version whose rows are those of a share among its own steps. The last step is the share, or a filter, or a rank that gives values of one period each, with only such filters and ranks between. Its preview and its files then have the two amounts as columns. Absent after any other step, after a rank by a value over several periods or one that gives positions, and where the share is a dataset that the version reads as an input. Null where the data declares no unit for them, or the two sides name theirs in other words."
+     },
      "next_page_token": {
       "type": "string",
       "description": "Present when the version has more series than the body lists. GET /v2/datasets/{id}/versions/{cv} with this page_token lists the next ones."
@@ -12684,7 +12716,7 @@
      },
      "citation": {
       "type": "array",
-      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, as its build read them. Absent where a version under it states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }
@@ -14576,7 +14608,7 @@
      ]
     }
    },
-   "Component": {
+   "ComponentBase": {
     "type": "object",
     "required": [
      "id",
@@ -14587,7 +14619,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "The members of a component that a read and the answer to a write both state.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -14618,21 +14650,6 @@
      "select": {
       "$ref": "#/components/schemas/ComponentSelect"
      },
-     "items": {
-      "type": "array",
-      "maxItems": 24,
-      "description": "The items of a page, as component ids, or with expand=items as the components drawn in place.",
-      "items": {
-       "oneOf": [
-        {
-         "$ref": "#/components/schemas/ComponentId"
-        },
-        {
-         "$ref": "#/components/schemas/Component"
-        }
-       ]
-      }
-     },
      "layout": {
       "type": "array",
       "maxItems": 24,
@@ -14644,106 +14661,6 @@
      "live": {
       "type": "boolean",
       "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
-     },
-     "drawn_on": {
-      "type": "object",
-      "description": "The current read's drawing, not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.",
-      "required": [
-       "version"
-      ],
-      "properties": {
-       "version": {
-        "$ref": "#/components/schemas/VersionId"
-       },
-       "retention": {
-        "$ref": "#/components/schemas/Retention"
-       },
-       "expires_at": {
-        "$ref": "#/components/schemas/RetentionExpiresAt"
-       },
-       "since": {
-        "type": "string",
-        "format": "date-time",
-        "description": "When the component started drawing that version."
-       },
-       "stale": {
-        "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
-       },
-       "stale_reason": {
-        "type": "string",
-        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
-        "enum": [
-         "series_counted_twice",
-         "stock_added_over_years",
-         "share_part_outside"
-        ]
-       },
-       "fallback": {
-        "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
-        "oneOf": [
-         {
-          "type": "null"
-         },
-         {
-          "type": "object",
-          "required": [
-           "wanted",
-           "reason"
-          ],
-          "properties": {
-           "wanted": {
-            "$ref": "#/components/schemas/VersionId"
-           },
-           "reason": {
-            "type": "string",
-            "description": "labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.",
-            "enum": [
-             "value_unmatched",
-             "limit_exceeded",
-             "version_incompatible",
-             "labels_unreadable"
-            ]
-           }
-          },
-          "additionalProperties": false
-         }
-        ]
-       }
-      },
-      "additionalProperties": false
-     },
-     "history": {
-      "type": "array",
-      "maxItems": 50,
-      "description": "What a live component drew, newest first, one entry for the first drawing and one per switch, and on a fixed item of a page read with expand=items the versions served alongside its saved drawing. The last 50. A version in the history may have expired, and then answers 410 version_expired with its rebuild.",
-      "items": {
-       "type": "object",
-       "required": [
-        "version",
-        "since",
-        "revision"
-       ],
-       "properties": {
-        "version": {
-         "$ref": "#/components/schemas/VersionId"
-        },
-        "since": {
-         "type": "string",
-         "format": "date-time"
-        },
-        "revision": {
-         "type": "integer",
-         "minimum": 1,
-         "description": "The revision current at the switch."
-        },
-        "withdrawn": {
-         "const": true,
-         "description": "Present exactly when the entry's version was withdrawn or replaced, and absent otherwise, on the history of any component, live or a fixed item of a page. The entry keeps its place in the history, and a read of the version answers 410, whose code, version_withdrawn or version_replaced, tells which. An expired version, which answers 410 version_expired and a rebuild brings back, is not marked."
-        }
-       },
-       "additionalProperties": false
-      }
      },
      "revisions": {
       "type": "array",
@@ -14778,6 +14695,200 @@
      "created_at": {
       "type": "string",
       "format": "date-time"
+     }
+    },
+    "if": {
+     "properties": {
+      "kind": {
+       "const": "page"
+      }
+     },
+     "required": [
+      "kind"
+     ]
+    },
+    "then": {
+     "required": [
+      "live",
+      "items"
+     ]
+    },
+    "else": {
+     "not": {
+      "required": [
+       "live"
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "ComponentDrawnOn": {
+    "type": "object",
+    "required": [
+     "version"
+    ],
+    "description": "The version the component draws, which is not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.",
+    "properties": {
+     "version": {
+      "$ref": "#/components/schemas/VersionId"
+     },
+     "since": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the component started drawing that version."
+     },
+     "fallback": {
+      "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "required": [
+         "wanted",
+         "reason"
+        ],
+        "properties": {
+         "wanted": {
+          "$ref": "#/components/schemas/VersionId"
+         },
+         "reason": {
+          "type": "string",
+          "description": "labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.",
+          "enum": [
+           "value_unmatched",
+           "limit_exceeded",
+           "version_incompatible",
+           "labels_unreadable"
+          ]
+         }
+        },
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "ComponentStored": {
+    "description": "The component as a write stored it, which every write answers. GET of the component adds payload, warnings, description, links, cite_as and history.",
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentBaseExtensible"
+     }
+    ],
+    "properties": {
+     "items": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "The items of a page, as component ids.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentId"
+      }
+     },
+     "drawn_on": {
+      "$ref": "#/components/schemas/ComponentDrawnOn"
+     },
+     "withdrawn": {
+      "const": true,
+      "description": "Present only in the answer to a DELETE. A read of a withdrawn component answers 410 component_withdrawn."
+     }
+    },
+    "unevaluatedProperties": false
+   },
+   "Component": {
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentBaseExtensible"
+     }
+    ],
+    "properties": {
+     "items": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "The items of a page, as component ids, or with expand=items as the components drawn in place.",
+      "items": {
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/Component"
+        }
+       ]
+      }
+     },
+     "problems": {
+      "type": "array",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
+      "items": {
+       "$ref": "#/components/schemas/ItemProblem"
+      }
+     },
+     "drawn_on": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/ComponentDrawnOnExtensible"
+       }
+      ],
+      "properties": {
+       "retention": {
+        "$ref": "#/components/schemas/Retention"
+       },
+       "expires_at": {
+        "$ref": "#/components/schemas/RetentionExpiresAt"
+       },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings."
+       },
+       "stale_reason": {
+        "type": "string",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), divides by a total that does not include the part (share_part_outside), puts amounts in different units, or in a unit the data does not state, into one figure (unlike_units), or adds several years of a percentage or another ratio (ratio_added_over_years). The value is for the first cause of that refusal where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "enum": [
+         "series_counted_twice",
+         "stock_added_over_years",
+         "share_part_outside",
+         "unlike_units",
+         "ratio_added_over_years"
+        ]
+       }
+      },
+      "unevaluatedProperties": false
+     },
+     "history": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "What a live component drew, newest first, one entry for the first drawing and one per switch, and on a fixed item of a page read with expand=items the versions served alongside its saved drawing. The last 50. A version in the history may have expired, and then answers 410 version_expired with its rebuild.",
+      "items": {
+       "type": "object",
+       "required": [
+        "version",
+        "since",
+        "revision"
+       ],
+       "properties": {
+        "version": {
+         "$ref": "#/components/schemas/VersionId"
+        },
+        "since": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "revision": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "The revision current at the switch."
+        },
+        "withdrawn": {
+         "const": true,
+         "description": "Present exactly when the entry's version was withdrawn or replaced, and absent otherwise, on the history of any component, live or a fixed item of a page. The entry keeps its place in the history, and a read of the version answers 410, whose code, version_withdrawn or version_replaced, tells which. An expired version, which answers 410 version_expired and a rebuild brings back, is not marked."
+        }
+       },
+       "additionalProperties": false
+      }
      },
      "warnings": {
       "type": "array",
@@ -14785,10 +14896,6 @@
        "$ref": "#/components/schemas/Warning"
       },
       "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
-     },
-     "withdrawn": {
-      "const": true,
-      "description": "Present only in the answer to a DELETE. A read of a withdrawn component answers 410 component_withdrawn."
      },
      "payload": {
       "type": "object",
@@ -14812,7 +14919,7 @@
      },
      "description": {
       "$ref": "#/components/schemas/Description",
-      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long."
+      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing, and on a note, a page, a source card or a citation, where none can be made. A component whose version stores no description can also be without one, where making it takes too long."
      },
      "cite_as": {
       "type": "string",
@@ -14841,30 +14948,7 @@
       "additionalProperties": false
      }
     },
-    "if": {
-     "properties": {
-      "kind": {
-       "const": "page"
-      }
-     },
-     "required": [
-      "kind"
-     ]
-    },
-    "then": {
-     "required": [
-      "live",
-      "items"
-     ]
-    },
-    "else": {
-     "not": {
-      "required": [
-       "live"
-      ]
-     }
-    },
-    "additionalProperties": false
+    "unevaluatedProperties": false
    },
    "Description": {
     "type": "object",
@@ -15775,13 +15859,43 @@
      }
     ]
    },
-   "ComponentStored": {
-    "description": "The component as a write stored it, which every write answers. items holds ids. payload, warnings, description, links, cite_as and history are absent, and GET of the component gives them.",
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/ComponentExtensible"
+   "ComponentTitle": {
+    "type": "string",
+    "description": "The title of a component as a request gives it.",
+    "minLength": 1,
+    "maxLength": 120
+   },
+   "ComponentText": {
+    "type": "string",
+    "description": "The text of a component as a request gives it.",
+    "maxLength": 1000
+   },
+   "ComponentRequestBase": {
+    "type": "object",
+    "description": "The members that a component has in a create, whether it is made by itself or as an item of a page.",
+    "properties": {
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
+     },
+     "title": {
+      "$ref": "#/components/schemas/ComponentTitle"
+     },
+     "text": {
+      "$ref": "#/components/schemas/ComponentText"
+     },
+     "source": {
+      "$ref": "#/components/schemas/ComponentSourceRequest"
+     },
+     "select": {
+      "$ref": "#/components/schemas/ComponentSelect"
+     },
+     "published": {
+      "type": "boolean",
+      "default": true,
+      "description": "true by default, which is also what makes the component readable by its id. An unpublished component is readable only by its owner. A citation takes no published member."
      }
-    ]
+    }
    },
    "ComponentShownRequest": {
     "type": "object",
@@ -15790,7 +15904,7 @@
      "from",
      "revision"
     ],
-    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs, or a note, makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
     "properties": {
      "from": {
       "$ref": "#/components/schemas/ComponentId"
@@ -15807,25 +15921,35 @@
      "title": {
       "type": "string",
       "minLength": 1,
-      "description": "Left out, the title is the component's. A title that differs from it has at most 120 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+      "description": "Left out, the title is the component's. A title that differs from it is a ComponentTitle. One equal to it can be longer, as a component mapped from a v1 card holds it."
      },
      "text": {
       "type": "string",
-      "description": "Left out, the text is the component's. A text that differs from it has at most 1000 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+      "description": "Stands in place of the component's text. Left out, the text is the component's. A text that differs from it is a ComponentText. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Words of the page's author, which stand after the component's text, one empty line between them, or alone where it has none. The two together are a ComponentText, and a note that makes them longer answers 400 request_invalid at /items/N/note, N the item's place from 0. An item has a text or a note. One with both answers 400 request_invalid at the item."
      },
      "view": {
       "$ref": "#/components/schemas/ComponentView",
       "description": "Left out, the view is the component's. The kind of a component without a view is the view it is shown by."
      }
+    },
+    "not": {
+     "required": [
+      "text",
+      "note"
+     ]
     }
    },
    "ComponentItemRequest": {
     "type": "object",
-    "additionalProperties": false,
+    "description": "A component created as an item of the page that states it. Its text is its own, so it takes no note.",
     "required": [
      "kind"
     ],
-    "description": "A component created as an item of the page that states it. Its members other than saved are those of ComponentCreateRequest, with the same defaults.",
     "properties": {
      "kind": {
       "type": "string",
@@ -15838,33 +15962,17 @@
        "source"
       ]
      },
-     "view": {
-      "$ref": "#/components/schemas/ComponentView"
-     },
-     "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120
-     },
-     "text": {
-      "type": "string",
-      "maxLength": 1000
-     },
-     "source": {
-      "$ref": "#/components/schemas/ComponentSourceRequest"
-     },
-     "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
-     },
-     "published": {
-      "type": "boolean",
-      "default": true
-     },
      "saved": {
       "const": true,
       "description": "Saves the item on the page as it is made, at its first revision and the version it draws. Without it the item follows the component."
      }
     },
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentRequestBase"
+     }
+    ],
+    "unevaluatedProperties": false,
     "if": {
      "properties": {
       "kind": {
@@ -15894,33 +16002,13 @@
    },
    "ComponentCreateRequest": {
     "type": "object",
-    "additionalProperties": false,
+    "description": "A revision's editing state. listed is set only by a first-party token.",
     "required": [
      "kind"
     ],
-    "description": "A revision's editing state. listed is set only by a first-party token.",
     "properties": {
      "kind": {
       "$ref": "#/components/schemas/ComponentKind"
-     },
-     "view": {
-      "$ref": "#/components/schemas/ComponentView",
-      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
-     },
-     "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 120
-     },
-     "text": {
-      "type": "string",
-      "maxLength": 1000
-     },
-     "source": {
-      "$ref": "#/components/schemas/ComponentSourceRequest"
-     },
-     "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
      },
      "items": {
       "type": "array",
@@ -15948,17 +16036,15 @@
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
       }
      },
-     "published": {
-      "type": "boolean",
-      "default": true,
-      "description": "true by default, which is also what makes the component readable by its id. An unpublished component is readable only by its owner. A citation takes no published member."
-     },
      "listed": {
       "type": "boolean",
       "description": "Puts a published component in the Library listing. Set and changed only by a first-party token. Another token that sends it answers 403 forbidden."
      }
     },
     "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentRequestBase"
+     },
      {
       "if": {
        "properties": {
@@ -16030,7 +16116,8 @@
        }
       }
      }
-    ]
+    ],
+    "unevaluatedProperties": false
    },
    "ComponentPatch": {
     "type": "object",
@@ -16053,20 +16140,26 @@
       ]
      },
      "title": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "minLength": 1,
-      "maxLength": 120,
-      "description": "The new title, or null to remove it. An empty title answers 400 request_invalid at /title."
+      "description": "The new title, or null to remove it. An empty title answers 400 request_invalid at /title.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentTitle"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "text": {
-      "type": [
-       "string",
-       "null"
-      ],
-      "maxLength": 1000
+      "description": "The new text, or null to remove it.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentText"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "source": {
       "$ref": "#/components/schemas/ComponentSourceRequest"
@@ -16179,7 +16272,7 @@
      "period",
      "value"
     ],
-    "description": "One row of a version's facts preview. Each role of the dataset is a member holding the entity's label, such as provider Germany. variable is the variable's label, present only when the rows hold two or more variables.",
+    "description": "One row of a version's facts preview. Each role of the dataset is a member holding the entity's label, such as provider Germany. variable is the variable's label, present only when the rows hold two or more variables. part_value and whole_value are the two amounts of a share and no role.",
     "properties": {
      "period": {
       "type": "string"
@@ -16192,6 +16285,20 @@
      },
      "variable": {
       "type": "string"
+     },
+     "part_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides, in amounts_unit. Present only where the version states amounts_unit. Null on a row that no division gave."
+     },
+     "whole_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides by, in amounts_unit. Present and null where part_value is."
      }
     },
     "additionalProperties": {
@@ -16231,6 +16338,20 @@
        "number",
        "null"
       ]
+     },
+     "part_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides, in the amounts_unit of the version. Present only on the rows of a version that states amounts_unit. Null on a row that no division gave. A component's rows and the frame file leave it out, a calculation cannot read it, and rows_sha256 does not cover it. It is no dimension of the row."
+     },
+     "whole_value": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "The amount that a share divides by. Present and null where part_value is."
      },
      "unit": {
       "type": [
@@ -16782,7 +16903,7 @@
      "code",
      "action"
     ],
-    "description": "Why one item of a page is refused in a write, or left as an id in a read of the page's drawings. In a read the code is the one the item answers when it is read by itself.",
+    "description": "Why one item of a page is refused in a write, or left as an id in a read of the page's drawings. The members are those of the Problem that the item alone would answer. In a read that is the problem of the item read by itself.",
     "properties": {
      "pointer": {
       "type": "string",
@@ -16797,6 +16918,19 @@
      "cause": {
       "type": "string",
       "description": "Narrows the code where x-problem-registry lists causes for it."
+     },
+     "detail": {
+      "type": "string"
+     },
+     "params": {
+      "$ref": "#/components/schemas/ProblemParams"
+     },
+     "next": {
+      "type": "array",
+      "description": "The requests that follow for this item, such as the rebuild of an expired version.",
+      "items": {
+       "$ref": "#/components/schemas/NextRequest"
+      }
      }
     },
     "additionalProperties": false
@@ -16820,13 +16954,6 @@
          "$ref": "#/components/schemas/ComponentDrawing"
         }
        ]
-      }
-     },
-     "problems": {
-      "type": "array",
-      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
-      "items": {
-       "$ref": "#/components/schemas/ItemProblem"
       }
      },
      "payload": {
@@ -17305,47 +17432,13 @@
     "unevaluatedProperties": false
    },
    "ComponentExtensible": {
-    "type": "object",
-    "required": [
-     "id",
-     "kind",
-     "revision",
-     "revisions",
-     "published",
-     "listed",
-     "created_at"
-    ],
     "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentBaseExtensible"
+     }
+    ],
     "properties": {
-     "id": {
-      "$ref": "#/components/schemas/ComponentId"
-     },
-     "kind": {
-      "$ref": "#/components/schemas/ComponentKind",
-      "description": "The component's kind. A kind the client does not know is a component it shows by its links.image, or by id alone."
-     },
-     "view": {
-      "$ref": "#/components/schemas/ComponentView",
-      "description": "How a line or bar component is shown. Absent when none is stored, and the component is then shown as its kind. A view the client does not know is shown as the kind too. The selection, the rows, the CSV and the drawing are those of the kind whatever the view, and so is the image, which draws the chart by its kind. A client that shows a chart as a table lays out the table itself."
-     },
-     "revision": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "title": {
-      "type": "string",
-      "description": "The title as stored. A create or patch takes 1 to 120 characters. A component mapped from a v1 card or share keeps that card's or share's title whole, which can be longer."
-     },
-     "text": {
-      "type": "string",
-      "description": "The text as stored. A create or patch takes at most 1000 characters. A component mapped from a v1 card keeps that card's text whole, which can be longer."
-     },
-     "source": {
-      "$ref": "#/components/schemas/ComponentSource"
-     },
-     "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
-     },
      "items": {
       "type": "array",
       "maxItems": 24,
@@ -17361,85 +17454,43 @@
        ]
       }
      },
-     "layout": {
+     "problems": {
       "type": "array",
-      "maxItems": 24,
-      "description": "How the author of a page laid out its cards, one entry per item, in item order. Absent when the revision has none, and on every other kind. The first card starts a line whatever its place. A line wider than the reader's screen wraps, and a narrow screen shows one column in item order. A withdrawn or unpublished item keeps its entry, so the cards around it keep their places and sizes. A client may ignore the layout and show the items in one column.",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
       "items": {
-       "$ref": "#/components/schemas/ComponentLayoutCard"
+       "$ref": "#/components/schemas/ItemProblem"
       }
      },
-     "live": {
-      "type": "boolean",
-      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
-     },
      "drawn_on": {
-      "type": "object",
-      "description": "The current read's drawing, not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.",
-      "required": [
-       "version"
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/ComponentDrawnOnExtensible"
+       }
       ],
       "properties": {
-       "version": {
-        "$ref": "#/components/schemas/VersionId"
-       },
        "retention": {
         "$ref": "#/components/schemas/Retention"
        },
        "expires_at": {
         "$ref": "#/components/schemas/RetentionExpiresAt"
        },
-       "since": {
-        "type": "string",
-        "format": "date-time",
-        "description": "When the component started drawing that version."
-       },
        "stale": {
         "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as GET /v2/datasets/{id} states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings."
        },
        "stale_reason": {
         "type": "string",
-        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), or divides by a total that does not include the part (share_part_outside). The value is the cause of that refusal, the first where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
+        "description": "Why the last build of the dataset's next version was refused, present only beside stale true. A step of the calculation surely counts the same amounts twice (series_counted_twice, stock_added_over_years), divides by a total that does not include the part (share_part_outside), puts amounts in different units, or in a unit the data does not state, into one figure (unlike_units), or adds several years of a percentage or another ratio (ratio_added_over_years). The value is for the first cause of that refusal where it has several. The drawing keeps its version until a build succeeds. The member is present while the refusal stands, and a version request for the dataset (POST /v2/datasets/{id}/versions) then answers the refusal whole. It is absent once a new build is due, for example after the data the calculation reads has changed, and stale alone then says that the drawing may not be the latest. A client reads a value it does not know as stale alone.",
         "enum": [
          "series_counted_twice",
          "stock_added_over_years",
-         "share_part_outside"
-        ]
-       },
-       "fallback": {
-        "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
-        "oneOf": [
-         {
-          "type": "null"
-         },
-         {
-          "type": "object",
-          "required": [
-           "wanted",
-           "reason"
-          ],
-          "properties": {
-           "wanted": {
-            "$ref": "#/components/schemas/VersionId"
-           },
-           "reason": {
-            "type": "string",
-            "description": "labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.",
-            "enum": [
-             "value_unmatched",
-             "limit_exceeded",
-             "version_incompatible",
-             "labels_unreadable"
-            ]
-           }
-          },
-          "additionalProperties": false
-         }
+         "share_part_outside",
+         "unlike_units",
+         "ratio_added_over_years"
         ]
        }
       },
-      "additionalProperties": false
+      "unevaluatedProperties": false
      },
      "history": {
       "type": "array",
@@ -17472,6 +17523,118 @@
        },
        "additionalProperties": false
       }
+     },
+     "warnings": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Warning"
+      },
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+     },
+     "payload": {
+      "type": "object",
+      "required": [
+       "rows"
+      ],
+      "properties": {
+       "rows": {
+        "type": "array",
+        "description": "The rows the component draws, in display order.",
+        "items": {
+         "$ref": "#/components/schemas/FrameRow"
+        }
+       },
+       "ordinal": {
+        "const": true,
+        "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
+       }
+      }
+     },
+     "description": {
+      "$ref": "#/components/schemas/Description",
+      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing, and on a note, a page, a source card or a citation, where none can be made. A component whose version stores no description can also be without one, where making it takes too long."
+     },
+     "cite_as": {
+      "type": "string",
+      "format": "uri",
+      "description": "On a citation, its version's cite_as link."
+     },
+     "links": {
+      "type": "object",
+      "properties": {
+       "version_data": {
+        "type": "string",
+        "description": "The data link of the version the component draws."
+       },
+       "version": {
+        "type": "string",
+        "description": "The permanent version URL of a citation."
+       },
+       "rows": {
+        "type": "string",
+        "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
+       },
+       "image": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   },
+   "ComponentBaseExtensible": {
+    "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "revision",
+     "revisions",
+     "published",
+     "listed",
+     "created_at"
+    ],
+    "description": "The members of a component that a read and the answer to a write both state.",
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/ComponentId"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ComponentKind",
+      "description": "The component's kind. A kind the client does not know is a component it shows by its links.image, or by id alone."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Absent when none is stored, and the component is then shown as its kind. A view the client does not know is shown as the kind too. The selection, the rows, the CSV and the drawing are those of the kind whatever the view, and so is the image, which draws the chart by its kind. A client that shows a chart as a table lays out the table itself."
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "title": {
+      "type": "string",
+      "description": "The title as stored. A create or patch takes 1 to 120 characters. A component mapped from a v1 card or share keeps that card's or share's title whole, which can be longer."
+     },
+     "text": {
+      "type": "string",
+      "description": "The text as stored. A create or patch takes at most 1000 characters. A component mapped from a v1 card keeps that card's text whole, which can be longer."
+     },
+     "source": {
+      "$ref": "#/components/schemas/ComponentSource"
+     },
+     "select": {
+      "$ref": "#/components/schemas/ComponentSelect"
+     },
+     "layout": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "How the author of a page laid out its cards, one entry per item, in item order. Absent when the revision has none, and on every other kind. The first card starts a line whatever its place. A line wider than the reader's screen wraps, and a narrow screen shows one column in item order. A withdrawn or unpublished item keeps its entry, so the cards around it keep their places and sizes. A client may ignore the layout and show the items in one column.",
+      "items": {
+       "$ref": "#/components/schemas/ComponentLayoutCard"
+      }
+     },
+     "live": {
+      "type": "boolean",
+      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
      },
      "revisions": {
       "type": "array",
@@ -17506,66 +17669,6 @@
      "created_at": {
       "type": "string",
       "format": "date-time"
-     },
-     "warnings": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/Warning"
-      },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
-     },
-     "withdrawn": {
-      "const": true,
-      "description": "Present only in the answer to a DELETE. A read of a withdrawn component answers 410 component_withdrawn."
-     },
-     "payload": {
-      "type": "object",
-      "required": [
-       "rows"
-      ],
-      "properties": {
-       "rows": {
-        "type": "array",
-        "description": "The rows the component draws, in display order.",
-        "items": {
-         "$ref": "#/components/schemas/FrameRow"
-        }
-       },
-       "ordinal": {
-        "const": true,
-        "description": "The values are ranks, 1 being first. A line chart has rank 1 at the top. A bar chart with no order of its own has rank 1 first. Absent where the values are not ranks, where only some of them are, and where the steps that made them cannot be read."
-       }
-      }
-     },
-     "description": {
-      "$ref": "#/components/schemas/Description",
-      "description": "What the component shows and how its figures were made, down to the sources. Stated by the JSON read of one component and on the drawn items of a page read with expand=items, for a component whose select has an intent. Absent in a listing or a write response, on a note, a page, a source card or a citation, where none can be made, and on the last items of a page whose response would otherwise be too large. A component whose version stores no description can also be without one, where making it takes too long."
-     },
-     "cite_as": {
-      "type": "string",
-      "format": "uri",
-      "description": "On a citation, its version's cite_as link."
-     },
-     "links": {
-      "type": "object",
-      "properties": {
-       "version_data": {
-        "type": "string",
-        "description": "The data link of the version the component draws."
-       },
-       "version": {
-        "type": "string",
-        "description": "The permanent version URL of a citation."
-       },
-       "rows": {
-        "type": "string",
-        "description": "The shown rows as CSV from GET /v2/components/{id} with format=csv."
-       },
-       "image": {
-        "type": "string"
-       }
-      },
-      "additionalProperties": false
      }
     },
     "if": {
@@ -17588,6 +17691,54 @@
      "not": {
       "required": [
        "live"
+      ]
+     }
+    }
+   },
+   "ComponentDrawnOnExtensible": {
+    "type": "object",
+    "required": [
+     "version"
+    ],
+    "description": "The version the component draws, which is not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.",
+    "properties": {
+     "version": {
+      "$ref": "#/components/schemas/VersionId"
+     },
+     "since": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the component started drawing that version."
+     },
+     "fallback": {
+      "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "required": [
+         "wanted",
+         "reason"
+        ],
+        "properties": {
+         "wanted": {
+          "$ref": "#/components/schemas/VersionId"
+         },
+         "reason": {
+          "type": "string",
+          "description": "labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.",
+          "enum": [
+           "value_unmatched",
+           "limit_exceeded",
+           "version_incompatible",
+           "labels_unreadable"
+          ]
+         }
+        },
+        "additionalProperties": false
+       }
       ]
      }
     }
@@ -17645,6 +17796,178 @@
      }
     }
    },
+   "ProblemParamsExtensible": {
+    "type": "object",
+    "description": "The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap where the build is over the rows an anonymous caller may build, and requests_estimated and requests_cap where it is over the source requests. derive_step_invalid with cause series_counted_twice, stock_added_over_years or share_part_outside carries step, inputs and members, amounts, period and periods where it has them, and others. With cause period_ends_before_it_starts it carries step, from and to.",
+    "properties": {
+     "allowance": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "build",
+       "write",
+       "read-heavy",
+       "file_redirects",
+       "component_writes",
+       "cite"
+      ],
+      "description": "On allowance_exhausted, the daily allowance that is spent, by its name in the limits of GET /v2. answer counts the parts of answers. build counts the builds that version requests start. write counts the datasets sent to POST /v2/datasets. read-heavy counts the reads that search or draw, such as the options of a dataset and the reads of components. file_redirects counts the links to files. component_writes counts the components made, changed and fixed. cite counts the citations made."
+     },
+     "rows_estimated": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "cap": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "requests_estimated": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "requests_cap": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "step": {
+      "type": "string",
+      "description": "The as of the step at fault. It is the last step where the build could not tell which."
+     },
+     "inputs": {
+      "type": "array",
+      "description": "The names of the inputs that have the series at fault.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "members": {
+      "type": "array",
+      "description": "The series at fault. Of two that share amounts, the first includes the second where one does. Of a share, the first is the part and the second the total, which are one node twice where the two sides have the same series. Of an amount at one date there is one, or a second where one of the years is of a series inside it. Of one amount that two of the sums added to each other both have there is one. Each is a node of the graph under its own name, which can differ from what detail calls the amount and has no place or party, so a client uses members for ids and shows amounts or detail.",
+      "items": {
+       "$ref": "#/components/schemas/LabelledNode"
+      }
+     },
+     "amounts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "base_years": {
+      "type": "array",
+      "description": "With rate_coverage_gap at constant prices, every base year at which the same rows convert, as ascending spans of first and last year, as a refusal's params state it. Empty where none does, as for a dataset whose own years lack a rate.",
+      "items": {
+       "type": "object",
+       "required": [
+        "from",
+        "to"
+       ],
+       "properties": {
+        "from": {
+         "type": "integer"
+        },
+        "to": {
+         "type": "integer"
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "period": {
+      "type": "string",
+      "description": "A period of the amounts at fault."
+     },
+     "from": {
+      "type": "string",
+      "description": "The first year of the period of the step at fault, as a build found it from the latest period of the inputs."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last year of the period of the step at fault."
+     },
+     "periods": {
+      "type": "array",
+      "description": "Every period of one amount that two of the sums added to each other both have, or the first two of the years added of an amount at one date. Absent for a share and for two series.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "dataset": {
+      "type": "string",
+      "description": "The id of the calculation with the fault, where that is an input or one under it. step, inputs and others are then those of its definition. pointer is the input of the posted definition that is, or reads, that calculation."
+     },
+     "others": {
+      "type": "array",
+      "description": "The first fault of each other kind in the same steps, since a build checks for two series that share amounts, for years added of an amount at one date, and for a share of a total without its part. A build after an edit can find another of a kind. Each has the cause, detail, pointer and params that a problem about it alone would have.",
+      "items": {
+       "type": "object",
+       "required": [
+        "cause",
+        "detail",
+        "params"
+       ],
+       "properties": {
+        "cause": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "pointer": {
+         "type": "string"
+        },
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "inputs",
+          "members"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "inputs": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "members": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "amounts": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 2,
+           "items": {
+            "type": "string"
+           }
+          },
+          "period": {
+           "type": "string"
+          },
+          "periods": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    }
+   },
    "RetentionRuleExtensible": {
     "if": {
      "properties": {
@@ -17682,7 +18005,6 @@
     "required": [
      "rows_sha256",
      "retention",
-     "facts_format",
      "cite_as"
     ],
     "properties": {
@@ -17705,7 +18027,7 @@
      },
      "changed": {
       "type": "array",
-      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision, build_rule or code_index. A name the client does not know still means that thing moved, and the client shows it as written.",
+      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. A name the client does not know still means that thing moved, and the client shows it as written.",
       "items": {
        "type": "string"
       }
@@ -17731,11 +18053,6 @@
      "dataset": {
       "$ref": "#/components/schemas/DatasetRef"
      },
-     "facts_format": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "The format of a version's facts. Every version the service serves has the same one."
-     },
      "cite_as": {
       "type": "string",
       "format": "uri",
@@ -17753,7 +18070,7 @@
      },
      "sentence": {
       "type": "string",
-      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The build of a derived version writes it once, and every read of the version gives the same. Absent where the build could not write it."
      },
      "rows_sha256": {
       "type": "string",
@@ -17777,6 +18094,10 @@
       "$ref": "#/components/schemas/DescriptionUnit",
       "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      },
+     "amounts_unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The unit of part_value and whole_value, the two amounts that each row of a share was divided from. Present only on a derived version whose rows are those of a share among its own steps. The last step is the share, or a filter, or a rank that gives values of one period each, with only such filters and ranks between. Its preview and its files then have the two amounts as columns. Absent after any other step, after a rank by a value over several periods or one that gives positions, and where the share is a dataset that the version reads as an input. Null where the data declares no unit for them, or the two sides name theirs in other words."
+     },
      "next_page_token": {
       "type": "string",
       "description": "Present when the version has more series than the body lists. GET /v2/datasets/{id}/versions/{cv} with this page_token lists the next ones."
@@ -17791,7 +18112,7 @@
      },
      "citation": {
       "type": "array",
-      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, as its build read them. Absent where a version under it states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }

@@ -88,7 +88,6 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "id": _CV,
         "dataset": _ref(_DATASET),
         "built_at": "2026-12-14T10:00:00Z",
-        "facts_format": 1,
         "cite_as": f"https://data.example/v/{_CV}",
         "sentence": "Aid to Kenya and Uganda in 2023.",
         "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
