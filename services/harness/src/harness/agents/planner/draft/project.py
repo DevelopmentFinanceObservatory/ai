@@ -764,7 +764,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             if "breakdown" in group_by:
                 by = SECTOR
             elif "entity" in group_by:
-                by = _role_word(by_id, ref(requirement["input_id"]))
+                by = _group_side(by_id, step_id) or _role_word(by_id, ref(requirement["input_id"]))
             elif "period" not in group_by and _adds_named(by_id, step_id):
                 by = NO_PARTY
             return Step(
@@ -983,6 +983,30 @@ def _step_over(requirement: Mapping[str, Any]) -> str | None:
     if len(over) > 1:
         raise InexpressibleError(f"{requirement['id']}: totals across {len(over)} parties")
     return over[0] if over else NO_PARTY
+
+
+def _group_side(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str | None:
+    """The side whose group read by member the total `step_id` splits: the `axis` of a share
+    that reads it, itself or through filters and totals, where a read under it names such a
+    group there. Lowering splits a group only by a total stated by its side."""
+
+    def under(ref: str) -> list[str]:
+        requirement = by_id.get(ref, {})
+        if requirement.get("kind") in ("filter", "aggregate"):
+            return [ref, *under(requirement["input_id"])]
+        return [ref]
+
+    for share in by_id.values():
+        if share["kind"] != "share_of" or share.get("axis") is None:
+            continue
+        for side in ("numerator", "denominator"):
+            path = under(str(share[side].get("input_id")))
+            if step_id in path and any(
+                entity.get("members") and (entity.get("role") or "country") == share["axis"]
+                for entity in by_id.get(path[-1], {}).get("entities") or ()
+            ):
+                return str(share["axis"])
+    return None
 
 
 def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:

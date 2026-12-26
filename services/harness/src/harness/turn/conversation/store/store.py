@@ -704,6 +704,7 @@ class StudioStore:
             entry.held = None
         if entry.state.turn_index and not entry.state.turn.recorded:
             entry.state.turn.specs = {}
+            entry.state.turn.planned_specs = ()
         return entry.state
 
     async def _convert(

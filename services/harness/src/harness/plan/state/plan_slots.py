@@ -107,6 +107,16 @@ PICKS_WARNED_ONE_TOTAL_SLOT: Final[Slot[Sequence[str] | None, Sequence[str]]] = 
     PICKS_WARNED_ONE_TOTAL_STATE_KEY
 )
 
+# The spec ids of the series the turn plans with, in the order first named
+# (`harness.agents.planner.run`): an entry adds those the orchestrator's brief names,
+# each program sent adds its reads', and one that compiles leaves its own alone. A turn's record keeps their blocks
+# (`harness.turn.conversation.state.ConversationState.close_turn`), so a later turn can
+# plan with them when no program compiled.
+PLANNED_SPECS_STATE_KEY = "planner:planned_specs"
+PLANNED_SPECS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    PLANNED_SPECS_STATE_KEY, load=tuple_of_list, dump=list
+)
+
 # The session-state slot holding the option the user picked for a planner
 # decision on the plan card, as a `DecisionPick` dump, when the planner's
 # current entry replans to hold that pick. `harness.agents.host.adapter.PlannerAdapter`

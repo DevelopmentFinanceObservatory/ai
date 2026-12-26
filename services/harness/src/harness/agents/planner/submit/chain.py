@@ -1379,7 +1379,7 @@ def _with_sides_read_whole(
         if ask in exc.dropped or ask in whole
     }
     together = {ask: listed[ask] for ask in dropped if len(listed[ask]) > 1}
-    return AskRoleDroppedError(asks=asks, dropped=dropped, together=together)
+    return AskRoleDroppedError(asks=asks, dropped=dropped, together=together, lost_at=exc.lost_at)
 
 
 def _role_dropped_cause(exc: ValueError) -> AskRoleDroppedError | None:
@@ -1401,7 +1401,8 @@ def _ask_role_dropped(
     drops, with every party one output has to keep as `together` for an
     ask that breaks down by several, and as `held` those a read under the answer can keep
     (`harness.agents.planner.submit.pins.sides_held`), which no decline of the breakdown
-    covers; an ask with none may decline it. A dropped `country` is kept by places
+    covers; an ask with none may decline it. The requirement that loses a party is
+    `requirement_id` and what it loses `lost`, where a step under the answer keeps it. A dropped `country` is kept by places
     named with no role, since no entity's `role` takes that word.
     """
     words = {word for roles in exc.dropped.values() for word in roles}
@@ -1432,6 +1433,11 @@ def _ask_role_dropped(
                 {"ask": number, "by": list(roles)}
                 | ({"together": list(exc.together[number])} if number in exc.together else {})
                 | ({"held": list(held[number])} if held.get(number) else {})
+                | (
+                    {"requirement_id": lost.requirement_id, "lost": list(lost.by)}
+                    if (lost := exc.lost_at.get(number)) is not None
+                    else {}
+                )
                 for number, roles in exc.dropped.items()
             ]
         },
