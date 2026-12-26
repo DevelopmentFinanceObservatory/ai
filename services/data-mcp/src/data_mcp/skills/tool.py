@@ -27,6 +27,7 @@ a paged read logs once, at offset 0.
 
 from __future__ import annotations
 
+from importlib.resources import files
 from typing import Annotated
 
 from fastmcp.tools import ToolResult
@@ -99,6 +100,13 @@ def _render(skill: Skill) -> str:
     if skill.other_files:
         rendered = with_closing_line(rendered, _files_block(skill))
     return rendered
+
+
+def read_bundled_dfo_faq() -> str:
+    """The body of the FAQ bundled for Studio's `explain_dfo`."""
+    faq = files("data_mcp.skills").joinpath("guides", "_internal", "dfo-faq", SKILL_MAIN_FILE)
+    text = faq.read_text(encoding="utf-8-sig")
+    return _from_body(text, text, offset=0)
 
 
 async def get_skill(

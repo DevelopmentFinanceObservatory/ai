@@ -292,4 +292,5 @@ records the exact source revision and file digests.
 Update them offline from an official local checkout with
 `python3 services/data-mcp/scripts/sync_guides.py /path/to/skills <commit>`.
 Pass `--check` to verify the committed copy against that revision. Only
-public guide Markdown and the license are packaged.
+public guide Markdown, the license, and the FAQ for Studio's `explain_dfo`
+tool are packaged. The FAQ sits outside the public guide catalogue.

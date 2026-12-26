@@ -15,6 +15,7 @@ def test_bundle_matches_public_provenance() -> None:
     assert provenance["source"] == "https://github.com/DevelopmentFinanceObservatory/skills.git"
     assert provenance["revision"] == "93d116d571fc3ba18eebf3ebfdbd79a5a9be1a42"
     assert "oda-concepts/SKILL.md" in provenance["files"]
+    assert "_internal/dfo-faq/SKILL.md" in provenance["files"]
     assert "LICENSE" in provenance["files"]
     for path, digest in provenance["files"].items():
         assert path.endswith(".md") or path == "LICENSE"
@@ -38,7 +39,9 @@ async def test_local_guides_list_and_read_without_a_skills_upstream(
     skill = await client.fetch_skill("oda-concepts")
     file = await client.fetch_skill_file("oda-concepts", "references/core-oda.md")
 
-    assert "oda-concepts" in {entry.id for entry in catalogue.value.skills}
+    listed = {entry.id for entry in catalogue.value.skills}
+    assert "oda-concepts" in listed
+    assert "dfo-faq" not in listed
     assert skill.value.resources[0].path == "SKILL.md"
     assert file.digest == next(
         resource.digest for resource in skill.value.resources if resource.path == file.path
@@ -53,6 +56,9 @@ async def test_local_guides_list_and_read_without_a_skills_upstream(
     with pytest.raises(client.SkillReadRefused) as private:
         await client.fetch_skill("dfo-faq")
     assert private.value.upstream_code == "skill_not_found"
+    with pytest.raises(client.SkillReadRefused) as private_file:
+        await client.fetch_skill_file("dfo-faq", "SKILL.md")
+    assert private_file.value.upstream_code == "skill_not_found"
 
     with pytest.raises(client.SkillReadRefused):
         await client.fetch_skill_file("oda-concepts", "../LICENSE")
