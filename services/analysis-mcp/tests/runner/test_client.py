@@ -62,6 +62,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 from starlette.requests import Request
+from testkit.identity_v2 import made
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import check_body, dataset, problem_response, version_facts
 
@@ -144,7 +145,7 @@ class _Runner:
             if self.v2_answer is not None:
                 return self.v2_answer
             if dataset_id in self.v2_datasets:
-                return httpx2.Response(200, json=dataset(dataset_id))
+                return httpx2.Response(200, json=dataset(dataset_id, definition=made()))
             return problem_response("dataset_unknown")
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
@@ -2998,10 +2999,44 @@ async def test_a_bare_spec_id_route_6_places_outside_v2_goes_to_the_runner(
     assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
 
+async def test_bare_spec_ids_are_placed_at_once_and_the_first_refusal_is_given(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The first id is refused last."""
+    second_read = asyncio.Event()
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == _V2_DATASETS + _SPEC:
+            async with asyncio.timeout(2.0):
+                await second_read.wait()
+            return problem_response("identity_quarantined")
+        second_read.set()
+        return problem_response("rate_limited")
+
+    runner_holder.set(
+        RunnerClient(
+            base_url="http://runner.test",
+            timeout_s=5.0,
+            read_timeout_s=5.0,
+            caller_principal=None,
+            auth=_no_token,
+            transport=StubTransport(answer, apis="http://runner.test"),
+        )
+    )
+
+    result = await verbs.share_of(
+        frame_ref={"spec_id": _SPEC},
+        denominator_frame_ref={"spec_id": _OTHER_SPEC},
+        numerator_by=["donor"],
+    )
+
+    assert _structured(result)["upstream_code"] == "identity_quarantined"
+
+
 async def test_a_bare_spec_id_is_one_path_segment_of_the_route_6_read() -> None:
     runner = _install(_reading_spec)
 
-    assert await runner_tree._is_v2_dataset("spec_a/../b") is False
+    assert await runner_tree._v2_definition("spec_a/../b") is None
 
     assert runner.v2_reads == [_V2_DATASETS + "spec_a%2F..%2Fb"]
 

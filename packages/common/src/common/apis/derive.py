@@ -64,8 +64,6 @@ DATASETS_ROUTE = "/v2/datasets"
 
 # The warning of a step that left members out of its rows.
 MEMBERS_LEFT_OUT = "members_left_out"
-# The warning of a value that adds up the rows of several reporting organisations.
-REPORTERS_SUMMED = "reporters_summed"
 # The warning of a result calculated from a later version of its data than the caller read. It
 # holds for one call, so a version's own warnings never state it.
 DATASET_MOVED = "dataset_moved"
@@ -73,9 +71,6 @@ DATASET_MOVED = "dataset_moved"
 # The member of a derived version's facts that names the group totals its inputs were read
 # without, empty where they held none.
 PARTY_TOTALS_LEFT_OUT = "party_totals_left_out"
-
-_IATI = "dataset/InternationalAidTransparencyInitiative"
-_IATI_PUBLISHER = "provenance/IATI"
 
 # How close to its deadline a call ends for want of time. A timer may fire a clock tick early.
 _CLOCK_SLACK_S = 0.05
@@ -206,26 +201,6 @@ class PostedDerive:
     dataset_id: str
     inputs: Mapping[str, str]
     steps: tuple[Mapping[str, Any], ...] = ()
-
-
-def reporters_summed(definition: Mapping[str, Any]) -> list[dict[str, str]]:
-    """The warning, as version facts state one, that a total over the base dataset of
-    `definition` can count money twice: the International Aid Transparency Initiative's holds
-    the accounts of every reporting organisation. Empty for any other dataset, and for the
-    accounts of one organisation.
-
-    TODO: delete with its callers when a derived version states `reporters_summed`.
-    """
-    family = str(definition.get("family") or "").partition("@")[0]
-    source = (definition.get("facets") or {}).get("provenance")
-    one_publisher = isinstance(source, str) and source.startswith(_IATI_PUBLISHER)
-    if one_publisher or _IATI not in (family, source):
-        return []
-    detail = (
-        "This figure can add up transactions that several reporting organisations each report "
-        "in their own accounts. Money one of them passes to another can then be counted twice."
-    )
-    return [{"code": REPORTERS_SUMMED, "severity": "warn", "detail": detail}]
 
 
 def reads_parties_alone(facts: Mapping[str, Any]) -> bool:

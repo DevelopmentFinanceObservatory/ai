@@ -153,6 +153,7 @@ from harness.agents.planner.pydantic_run import (
     run_planner,
 )
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
+from harness.agents.planner.reads.source_reads import run_together
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
@@ -1307,24 +1308,25 @@ class _Run:
             if ask not in tried or (gap == YEARS_APART_REASON and ask in declined)
         }
         READ_GAPS_SLOT.write(self.state, gaps)
-        for step in draft.steps:
+        parts: dict[int, Mapping[str, Any]] = {}
+        refused: dict[int, list[dict[str, Any]]] = {}
+        for index, step in enumerate(draft.steps):
             if not takes_searched_years(step):
-                steps.append(step)
                 continue
             try:
-                part = search_part(step)
+                parts[index] = search_part(step)
             except ValidationError as exc:
-                problems += requirement_problems(exc, step.id)
-                steps.append(step)
-                continue
-            window = await self._searched_window(part)
+                refused[index] = requirement_problems(exc, step.id)
+        windows = await run_together(self._searched_window(part) for part in parts.values())
+        found = dict(zip(parts, windows, strict=True))
+        for index, step in enumerate(draft.steps):
+            problems += refused.get(index, ())
+            window = found.get(index)
             if isinstance(window, Gap):
                 code = "no_data_found" if window is Gap.NO_DATA else window.value
                 problems.append(problem(step.id, "measure", code, no_series_words(window)))
                 self._note_gap(step.id, window.value)
-                steps.append(step)
-                continue
-            steps.append(with_window(step, window))
+            steps.append(with_window(step, window) if isinstance(window, tuple) else step)
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | Gap:

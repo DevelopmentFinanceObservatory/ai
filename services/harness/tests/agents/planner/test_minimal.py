@@ -1465,6 +1465,31 @@ async def test_a_search_that_times_out_once_shows_the_planner_no_problem() -> No
     assert [problem["code"] for problem in answered["problems"]] == ["no_data_found"]
 
 
+async def test_the_years_of_several_reads_are_searched_at_once() -> None:
+    """The problems of the reads Search gives none for stand in the order of the plan."""
+    places = ["Malawi", "Kenya", "Ghana", "Togo"]
+    reads = [
+        {"id": place.lower(), "op": "read", "measure": "aid", "who": [{"name": place}], "ask": [0]}
+        for place in places
+    ]
+    empty = {"parts": [{"index": 0, "status": "no_data", "refusal": {"code": "no_observations"}}]}
+    all_asked = asyncio.Barrier(len(places))
+
+    class Surface(_search_answering(empty)):
+        async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None) -> Any:
+            if op == "search":
+                async with asyncio.timeout(2.0):
+                    await all_asked.wait()
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+
+    _, model = await run_minimal([[("plan", {"steps": reads})]], tools=Surface)
+
+    (answered,) = _answers(model.requests[1])
+    assert [(problem["step"], problem["code"]) for problem in answered["problems"]] == [
+        (read["id"], "no_data_found") for read in reads
+    ]
+
+
 @pytest.mark.parametrize(
     ("window", "years", "period"),
     [
