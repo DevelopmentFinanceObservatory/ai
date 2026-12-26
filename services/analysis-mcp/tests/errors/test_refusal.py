@@ -250,7 +250,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         {"spec_id": _SPEC, "content_version": _CV, "retry_after_s": 5.0},
     ),
     "calculation_too_long": ("filter", {"detail": "too long", "reason": "too_many_steps"}),
-    "allowance_exhausted": ("aggregate", {"builds": True, "wait_s": 76_523.0}),
+    "allowance_exhausted": ("aggregate", {"allowance": "build", "wait_s": 76_523.0}),
     "analysis_pending": ("aggregate", {"retry_after_s": 2.0, "operations": ["op_1"]}),
     "rendering_not_recorded": (
         "aggregate",

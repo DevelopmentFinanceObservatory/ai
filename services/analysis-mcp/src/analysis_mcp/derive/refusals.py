@@ -24,7 +24,7 @@ from common.apis.versions import (
     VersionUnread,
 )
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.allowance import ALLOWANCE_EXHAUSTED
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED, allowance_named
 from common.mcp.refusal import (
     BUILD_OVER_ANONYMOUS_CAP,
     RetryMode,
@@ -197,7 +197,9 @@ def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRe
         **({"amounts": amounts} if amounts else {}),
     }
     if problem.code == ALLOWANCE_EXHAUSTED:
-        return ToolRefusal.allowance_exhausted(builds=True, wait_s=problem.retry_after_s)
+        return ToolRefusal.allowance_exhausted(
+            allowance=allowance_named(problem.params), wait_s=problem.retry_after_s
+        )
     if problem.action == "fix" and problem.cause in _CODES:
         return _step_refusal(problem, argument=argument, fix=fix, words=words)
     if words is None:

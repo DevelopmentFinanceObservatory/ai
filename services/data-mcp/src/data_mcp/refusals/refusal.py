@@ -43,7 +43,7 @@ from typing import Any, Self
 
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.v2_problem import Action
-from common.mcp.allowance import allowance_spent
+from common.mcp.allowance import allowance_named, allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     BUILD_OVER_ANONYMOUS_CAP,
@@ -510,14 +510,14 @@ class ToolRefusal:
     def allowance_exhausted(
         cls,
         *,
-        tool: str,
+        allowance: str | None,
         wait_s: float | None,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        """The caller's allowance for the day is used up (`allowance_spent`), and starts
-        again in `wait_s`. `get_data` alone asks for builds."""
-        message, fix = allowance_spent(builds=tool == "get_data", wait_s=wait_s)
+        """The caller's `allowance` for the day is used up (`allowance_spent`), and starts
+        again in `wait_s`."""
+        message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
         return cls(
             code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
             message=message,
@@ -1346,7 +1346,7 @@ def _map_known_upstream_code(
             capability_version=exc.capability_version,
         ),
         ToolErrorCode.ALLOWANCE_EXHAUSTED: lambda: ToolRefusal.allowance_exhausted(
-            tool=tool,
+            allowance=allowance_named(exc.extensions.get("params")),
             wait_s=exc.retry_after_s,
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,

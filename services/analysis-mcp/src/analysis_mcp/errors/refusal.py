@@ -883,11 +883,10 @@ class ToolRefusal:
         )
 
     @classmethod
-    def allowance_exhausted(cls, *, builds: bool, wait_s: float | None) -> Self:
-        """The caller's allowance for the day is used up, of calculations and builds or
-        (`builds` false) of reads, and starts again in `wait_s`
+    def allowance_exhausted(cls, *, allowance: str | None, wait_s: float | None) -> Self:
+        """The caller's `allowance` for the day is used up, and starts again in `wait_s`
         (`common.mcp.allowance.allowance_spent`)."""
-        message, fix = allowance_spent(builds=builds, wait_s=wait_s)
+        message, fix = allowance_spent(allowance=allowance, wait_s=wait_s)
         return cls(code=ToolErrorCode.ALLOWANCE_EXHAUSTED, message=message, fix=fix)
 
     @classmethod
