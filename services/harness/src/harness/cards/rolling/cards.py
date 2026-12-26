@@ -88,7 +88,6 @@ repeat, for a store or dfo-apis that could not be read or a read past
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -476,11 +475,18 @@ class WindowUnread(CardWithheld):
     down. `frame` is the frame pair whose read failed, when the reader had it. The
     `message` is the log's; each surface words the refusal its own way."""
 
-    def __init__(self, code: str, detail: str, *, frame: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        detail: str,
+        *,
+        frame: Mapping[str, Any] | None = None,
+        refusal: dict[str, Any] | None = None,
+    ) -> None:
         retryable = code == _UNAVAILABLE
         mode = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.CORRECT_AND_RETRY
         super().__init__(
-            harness_refusal(code=code, message=detail, retry_mode=mode),
+            refusal or harness_refusal(code=code, message=detail, retry_mode=mode),
             held_for_s=WINDOW_RETRY_S if retryable else 0.0,
         )
         self.code = code
@@ -511,6 +517,10 @@ class _Fixed:
     recipe: Mapping[str, Any]
 
 
+class _MissingAnchor(CardWithheld):
+    """The stored recipe rolls but has no anchor for a fresh drawing."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Withheld:
     """A kept `CardWithheld`, as data, so no raised exception and the frames its
@@ -520,9 +530,11 @@ class _Withheld:
     # The recipe the refusal was found in, which a window read of the frame uses.
     recipe: Mapping[str, Any] | None = None
 
+    missing_anchor: bool = False
+
     def raised(self) -> CardWithheld:
         """A new `CardWithheld` carrying this refusal."""
-        return CardWithheld(self.refusal)
+        return _MissingAnchor(self.refusal) if self.missing_anchor else CardWithheld(self.refusal)
 
 
 def _walk_withheld(exc: Exception) -> CardWithheld:
@@ -661,8 +673,16 @@ _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
 
 
-# The codes dfo-apis' dataset route refuses an id with that it holds no dataset under.
-_DATASET_UNHELD = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
+# A generic 404 cannot distinguish an absent dataset from an unavailable route.
+_DATASET_UNHELD = frozenset(
+    {
+        (HTTPStatus.NOT_FOUND, "dataset_unknown"),
+        (HTTPStatus.GONE, "dataset_not_carried_over"),
+    }
+)
+
+
+_MISSING_FRAME = _DATASET_UNHELD | {(HTTPStatus.NOT_FOUND, "version_unknown")}
 
 
 def _unread_code(exc: LiveApisError, what: str) -> str:
@@ -722,7 +742,7 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     try:
         definition = await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
-        if exc.code in _DATASET_UNHELD:
+        if (exc.status, exc.code) in _DATASET_UNHELD:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
@@ -756,18 +776,24 @@ async def _moving_periods(
     Raises:
         LiveApisError: dfo-apis did not serve the dataset or the version.
     """
-    definition = await client.read_dataset_definition(dataset_id=dataset_id)
-    if not (steps := definition.get("steps")):
+    definition = await client.read_rolling_definition(dataset_id=dataset_id)
+    if definition is None or not (steps := definition.get("steps")):
         return None
     facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
     built = facts.get("inputs") or {}
-    read = await asyncio.gather(
-        *(
-            _moving_periods(client, str(source), str(built[name]))
-            for name, source in definition["inputs"].items()
-            if name in built
+    try:
+        read = await asyncio.gather(
+            *(
+                _moving_periods(client, str(source), str(built[name]))
+                for name, source in definition["inputs"].items()
+                if name in built
+            )
         )
-    )
+    except LiveApisError as exc:
+        # A missing input says nothing about whether the calculation itself rolls.
+        if (exc.status, exc.code) in _MISSING_FRAME:
+            raise _refused_frame() from exc
+        raise
     moving = [periods for periods in read if periods is not None]
     offsets = relative_offsets(steps)
     if not offsets and not moving:
@@ -888,11 +914,11 @@ class RollingCards:
         try:
             periods = await _moving_periods(client, frame.spec_id, frame.content_version)
         except LiveApisError as exc:
-            if exc.status == HTTPStatus.NOT_FOUND:
+            if (exc.status, exc.code) in _MISSING_FRAME:
                 return None
             if _unread_code(exc, f"the calculation of {frame.spec_id}") == _UNAVAILABLE:
                 raise recipe_pending(frame.spec_id) from exc
-            return None
+            raise _refused_frame() from exc
         found = None if periods is None else RollingFrame(ref=frame, periods=periods)
         self._keep(key, found)
         return found
@@ -913,6 +939,27 @@ class RollingCards:
                 # The same read may succeed shortly, so whether the frame rolls is
                 # unknown, and a card written now would be fixed or refused wrongly.
                 raise recipe_pending(frame.spec_id) from exc
+            # A missing or expired stored frame has no live recipe to replay. Its
+            # explicit years remain usable, but relative years require a window.
+            if exc.code not in {
+                _RECIPE_NOT_FOUND,
+                "snapshot_not_found",
+                "spec_not_found",
+                "artifact_expired",
+            }:
+                # Keep the upstream reason for window readers. Only recognised codes
+                # can be passed through directly to a writer.
+                code = _UNAVAILABLE if exc.code == "upstream_error" else exc.code
+                raise WindowUnread(
+                    code,
+                    f"dfo-apis did not serve {frame.spec_id}: {exc.code}",
+                    frame=frame.model_dump(),
+                    refusal=(
+                        None
+                        if code in _VERSION_UNHELD or code in {_UNAVAILABLE, "recipe_frozen"}
+                        else _refused_frame().refusal
+                    ),
+                ) from exc
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             # An empty recipe records that dfo-apis holds none (`recipe_not_found`), so the
@@ -933,7 +980,9 @@ class RollingCards:
                 )
             elif populations:
                 logger.warning("the rolling recipe of %s has no anchor", frame.spec_id)
-                found = _Withheld(refusal=_refused_frame().refusal, recipe=recipe)
+                found = _Withheld(
+                    refusal=_refused_frame().refusal, recipe=recipe, missing_anchor=True
+                )
         except Exception as exc:
             # Broad on purpose: the tree is stored JSON that any member of can be unreadable.
             found = _Withheld(refusal=_walk_withheld(exc).refusal, recipe=recipe)
@@ -1045,18 +1094,21 @@ class RollingCards:
         # is read here: a rolling one, or one no card has asked about.
         recipe = self.fixed_recipe(ref)
         if recipe is None:
-            with contextlib.suppress(CardWithheld):
+            try:
                 if (rolling := await self.frame(ref)) is not None and rolling.recipe is not None:
                     return self._roots(spec_id, rolling.recipe)
+            except WindowUnread:
+                raise
+            except CardWithheld:
+                # A withheld drawing may still have readable roots.
+                pass
             recipe = self.fixed_recipe(ref)
         if recipe is None:
             raise WindowUnread(_UNAVAILABLE, f"no recipe of {spec_id} was read")
         if not recipe:
             raise WindowUnread(_RECIPE_NOT_FOUND, f"dfo-apis holds no recipe of {spec_id}")
         if unread := recipe.get("unread"):
-            # `upstream_error` is a fault of the deployment, which a repeat may mend.
-            code = _UNAVAILABLE if unread == "upstream_error" else str(unread)
-            raise WindowUnread(code, f"dfo-apis did not serve {spec_id}: {unread}")
+            raise WindowUnread(str(unread), f"dfo-apis did not serve {spec_id}: {unread}")
         return self._roots(spec_id, recipe)
 
     @staticmethod
@@ -1367,14 +1419,9 @@ class RollingCards:
         ref = merged.get("frame_ref")
         try:
             frame = await self.frame(ref) if isinstance(ref, Mapping) else None
-        except CardWithheld as withheld:
-            # A revise of the title alone draws the stored card on the periods it
-            # holds, so a frame refused for its null anchor is judged as one that
-            # does not roll. Any other revise, or refusal, stands.
-            if not (
-                set(patch) <= {"title"}
-                and withheld.refusal.get("code") == HarnessCode.ROLLING_REPLAY_REFUSED
-            ):
+        except _MissingAnchor:
+            # A title-only edit keeps the stored drawing and its periods.
+            if set(patch) != {"title"}:
                 raise
             frame = None
         if frame is None:

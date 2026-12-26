@@ -57,7 +57,7 @@ from harness.cards.rolling.cards import (
 from harness.pipeline.contracts import HarnessCode
 from testkit import identity_v2
 from testkit.derives import recording
-from testkit.stub_transport import StubTransport
+from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import dataset as dataset_document
 from testkit.v2_contract import problem_response, version_facts
 
@@ -230,6 +230,8 @@ class _Datasets:
 
     def __init__(self, held: Mapping[str, _Dataset]) -> None:
         self.held = held
+        self.definition_refusal: str | None = None
+        self.version_refusal: str | None = None
         self.failing = False
         self.asked: list[str] = []
 
@@ -245,6 +247,10 @@ class _Datasets:
         if self.failing:
             return problem_response("service_unavailable")
         _, _, _, dataset, *version = request.url.path.split("/")
+        if version and self.version_refusal:
+            return problem_response(self.version_refusal)
+        if not version and self.definition_refusal:
+            return problem_response(self.definition_refusal)
         if dataset not in self.held:
             return problem_response("dataset_unknown")
         definition, facts = self.held[dataset]
@@ -346,6 +352,81 @@ async def test_a_derived_dataset_rolls_by_its_definition_and_that_of_its_inputs(
         await cards.frame({"spec_id": _RANKED, "content_version": _CV})
         assert datasets.asked == asked
         assert await cards.frame({"spec_id": _AID, "content_version": _CV}) is None
+
+
+@pytest.mark.parametrize("code", ["not_found", "identity_quarantined"])
+async def test_an_unreadable_definition_does_not_make_a_rolling_card_fixed(code: str) -> None:
+    held = {_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}
+    async with _served(held) as datasets:
+        cards = RollingCards()
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        datasets.definition_refusal = code
+        with pytest.raises(CardWithheld) as withheld:
+            await cards.frame(ref)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        assert f"/v2/datasets/{_GROWTH}" in datasets.asked
+        datasets.definition_refusal = None
+        assert await cards.frame(ref) is not None
+
+
+async def test_a_title_edit_needs_the_rolling_definition() -> None:
+    async with _served({}) as datasets:
+        datasets.definition_refusal = "not_found"
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        platform = Platform({"cmp_1": {"stored_intent": _card(ref)}})
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(
+                RollingCards(), {"title": "Growth in 2022"}, platform=platform, component_id="cmp_1"
+            )
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+
+async def test_a_missing_input_cannot_make_a_known_calculation_fixed() -> None:
+    async with _served({_GROWTH: _derived(_GROW, latest="2022")}) as datasets:
+        with pytest.raises(CardWithheld) as withheld:
+            await RollingCards().frame({"spec_id": _GROWTH, "content_version": _CV})
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        assert datasets.asked[-1] == f"/v2/datasets/{_AID}"
+
+
+@pytest.mark.parametrize(
+    "code", ["version_unknown", "not_found", "version_expired", "version_withdrawn"]
+)
+async def test_only_a_known_absent_version_allows_a_fixed_card(code: str) -> None:
+    async with _served({_GROWTH: _derived(_GROW, latest="2022")}) as datasets:
+        datasets.version_refusal = code
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        if code == "version_unknown":
+            assert await RollingCards().frame(ref) is None
+        else:
+            with pytest.raises(CardWithheld) as withheld:
+                await RollingCards().frame(ref)
+            assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        assert datasets.asked[-1] == f"/v2/datasets/{_GROWTH}/versions/{_CV}"
+
+
+async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route() -> None:
+    async with _served({}) as datasets:
+        set_definition_store(WindowDefinitions(None, held=False))
+        try:
+            datasets.definition_refusal = "not_found"
+            with pytest.raises(WindowUnread) as refused:
+                await RollingCards().window({"spec_id": _GROWTH})
+            assert refused.value.refusal["code"] == "frame_unavailable"
+            datasets.definition_refusal = "dataset_unknown"
+            assert await RollingCards().window({"spec_id": _GROWTH}) is None
+            assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
+        finally:
+            set_definition_store(None)
+
+
+@pytest.mark.parametrize("code", ["dataset_unknown", "dataset_not_carried_over"])
+async def test_a_definition_known_to_be_absent_has_no_rolling_frame(code: str) -> None:
+    async with _served({}) as datasets:
+        datasets.definition_refusal = code
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        assert await RollingCards().frame(ref) is None
+        assert f"/v2/datasets/{_GROWTH}" in datasets.asked
 
 
 async def test_a_derived_dataset_that_cannot_be_read_leaves_its_card_pending() -> None:
@@ -1248,3 +1329,108 @@ async def test_a_dataset_frame_does_not_roll_once_the_gate_shuts() -> None:
     LIFECYCLE.shut()
 
     assert await RollingCards().frame(_DATASET_FRAME.model_dump()) is None
+
+
+@pytest.mark.parametrize("has_version", [False, True])
+async def test_registered_v1_base_without_definition_is_fixed_after_trace_ages_out(
+    monkeypatch: pytest.MonkeyPatch, has_version: bool
+) -> None:
+    original = _Datasets._answer
+
+    def registered(self: _Datasets, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == f"/v2/datasets/{_AID}":
+            self.asked.append(request.url.path)
+            latest = (
+                {
+                    "id": _CV,
+                    "retention": "kept",
+                    "built_at": version_facts(_AID, _CV)["built_at"],
+                    "href": f"/v2/datasets/{_AID}/versions/{_CV}",
+                }
+                if has_version
+                else None
+            )
+            return httpx2.Response(200, json=dataset_document(_AID, latest_version=latest))
+        return original(self, request)
+
+    monkeypatch.setattr(_Datasets, "_answer", registered)
+    async with _served({}) as datasets:
+        ref = {"spec_id": _AID, "content_version": _CV}
+        assert await RollingCards().frame(ref) is None
+        assert datasets.asked == [f"/v2/datasets/{_AID}"]
+
+
+@pytest.mark.parametrize("code", ["not_found", "forbidden", "response_invalid"])
+async def test_a_permanently_unreadable_recipe_never_makes_the_card_fixed(
+    monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    async def unread(ref: FrameRef) -> None:
+        raise DerivedUnread(code=code, retryable=False, detail="cannot read recipe")
+
+    monkeypatch.setattr(rolling_cards, "derived_recipe", unread)
+    with pytest.raises(CardWithheld) as withheld:
+        await RollingCards().frame(_DERIVED)
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+    with pytest.raises(WindowUnread) as window:
+        await RollingCards().window(_DERIVED)
+    assert window.value.code == code
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"id": _AID, "kind": "base"},
+        {
+            "id": _AID,
+            "kind": "base",
+            "latest_version": None,
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+            "as_input": "bad",
+        },
+        {
+            "id": _AID,
+            "kind": "base",
+            "latest_version": None,
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+            "other": True,
+        },
+        {"id": _AID, "kind": "base", "latest_version": None, "links": {}},
+        {
+            "id": _AID,
+            "kind": "base",
+            "latest_version": {},
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+        },
+        {
+            "id": _AID,
+            "kind": "derived",
+            "latest_version": None,
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+        },
+        {
+            "id": _AID,
+            "kind": "base",
+            "definition": None,
+            "latest_version": None,
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+        },
+        {
+            "id": "spec_" + "f" * 32,
+            "kind": "base",
+            "latest_version": None,
+            "links": {"versions": f"/v2/datasets/{_AID}/versions"},
+        },
+    ],
+)
+async def test_malformed_or_wrong_dataset_answer_does_not_make_a_card_fixed(
+    monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]
+) -> None:
+    def malformed(self: _Datasets, request: httpx2.Request) -> httpx2.Response:
+        return off_contract(httpx2.Response(200, json=body), reason="invalid dataset response")
+
+    monkeypatch.setattr(_Datasets, "_answer", malformed)
+    async with _served({}):
+        with pytest.raises(CardWithheld) as withheld:
+            await RollingCards().frame({"spec_id": _AID, "content_version": _CV})
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
