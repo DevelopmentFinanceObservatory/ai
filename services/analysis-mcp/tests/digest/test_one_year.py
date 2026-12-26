@@ -137,11 +137,24 @@ def test_members_of_the_end_year_alone_lack_the_start_year_and_the_rest_are_coun
 @pytest.mark.parametrize(
     ("group", "unit", "text"),
     [
-        # 15.36 less 1.53 is 13.83, where the exact remainder rounds to 13.82.
+        # Three figures give -4.46 and -27.7%, where a card of the change prints -4.45.
+        pytest.param(
+            _group(16.1263e9, 11.672993e9, start_only={"a": 1.5237e9}),
+            "USDollar",
+            "is -US$4.453 billion (-27.6%), from US$16.126 billion to US$11.673 billion, with",
+            id="change-as-a-card-prints-it",
+        ),
+        pytest.param(
+            _group(16.1263e9, 11.672993e9, start_only={"a": 1.5237e9}),
+            "USDollar",
+            "is -US$2.93 billion (-20.1%), from US$14.60 billion to US$11.67 billion.",
+            id="set-aside-at-one-precision",
+        ),
+        # The totals widen until 15.355 less 1.534 reads as the remainder, 13.821.
         pytest.param(
             _group(15.355e9, 10.287e9, start_only={"a": 1.534e9}),
             "USDollar",
-            "from US$13.83 billion to US$10.29 billion.",
+            "from US$15.355 billion to US$10.287 billion, with",
             id="figures-subtract",
         ),
         pytest.param(

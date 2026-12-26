@@ -226,7 +226,8 @@ class Chart(BaseModel):
         description=(
             "what the chart shows, with no period or year: 'Aid to Kenya by donor'. "
             "make_charts adds the period the card shows, and refuses a title naming a "
-            "year the frame covers. It adds who a total leaves out too, so do not name them"
+            "year the frame covers. Where the frame has `title_adds`, make_charts adds those "
+            "words after yours: do not say what they say, in any wording"
         )
     )
     latest_periods: int | None = Field(

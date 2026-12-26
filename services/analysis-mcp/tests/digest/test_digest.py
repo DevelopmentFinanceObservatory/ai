@@ -549,11 +549,13 @@ def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
 @pytest.mark.parametrize(
     ("resolved_unit", "value_start", "value_end", "line"),
     [
-        # The rate of the printed endpoints, -11.76%; the exact ones' rate reads -11.7%.
+        # At four figures the endpoints' rate reads -11.8%, where the exact one is -11.7%.
         pytest.param(
-            "Percent", 19.555, 17.264, "  dcid:USA: -11.8%, from 19.56% to 17.26%", id="per-cent"
+            "Percent", 19.555, 17.264, "  dcid:USA: -11.7%, from 19.555% to 17.264%", id="per-cent"
         ),
-        pytest.param(None, 4.9684, 4.8655, "  dcid:USA: -2.05%, from 4.968 to 4.866", id="no-unit"),
+        pytest.param(
+            None, 4.9684, 4.8655, "  dcid:USA: -2.07%, from 4.9684 to 4.8655", id="no-unit"
+        ),
         pytest.param(
             "CurrencyUSD",
             -5.0,

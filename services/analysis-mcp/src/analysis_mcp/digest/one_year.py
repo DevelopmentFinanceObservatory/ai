@@ -15,6 +15,7 @@ is not a one-year member, and no statement covers it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
@@ -23,12 +24,15 @@ from common.mcp.echoed_text import truncate_value
 from common.mcp.warning_audience import ONE_YEAR_MEMBERS
 from common.reading.breakdown_labels import Cell, entity_role_columns
 from common.reading.figures import (
+    MAX_WIDENING,
+    Operands,
     Printed,
+    UnitReading,
+    adds_up,
     change_reading,
     difference,
-    printed_operands,
+    printed_change,
     relative_change,
-    total,
 )
 from common.reading.one_year import (
     OneYearChange,
@@ -136,8 +140,11 @@ def _change(roles: Sequence[_Passing], *, role_keys: Sequence[str] | None) -> On
         and all(_all_counted(entry) for entry, _ in roles)
         and (entity is not None or not group.key)
     )
+    widening = _widening([(entry, groups[0]) for entry, groups in roles]) if single else 0
     stated = [
-        _one_total(entry, groups[0]) if single else _several(entry, groups, role_keys=role_keys)
+        _one_total(entry, groups[0], widening=widening)
+        if single
+        else _several(entry, groups, role_keys=role_keys)
         for entry, groups in roles
     ]
     return OneYearChange(
@@ -145,7 +152,7 @@ def _change(roles: Sequence[_Passing], *, role_keys: Sequence[str] | None) -> On
         window_start=first.window_start,
         window_end=first.window_end,
         entity=entity if single else None,
-        change=_change_text(*_totals(first, group)) if single else None,
+        change=_change_text(*_totals(first, group, widening=widening).operands) if single else None,
         roles=tuple(stated),
         unpublished=first.end_is_latest
         and any(
@@ -156,25 +163,49 @@ def _change(roles: Sequence[_Passing], *, role_keys: Sequence[str] | None) -> On
     )
 
 
-def _one_total(entry: OneYearMembers, group: OneYearGroup) -> OneYearRole:
-    """The one-year members of one role behind one change, and the change without them.
+def _widening(roles: Sequence[tuple[OneYearMembers, OneYearGroup]]) -> int:
+    """The least widening of a change's totals at which each role's members, set aside in
+    both years, leave the totals its change without them reads from, as a reader who
+    subtracts the figures printed finds. 0 when none within `MAX_WIDENING` does."""
+    for widening in range(MAX_WIDENING + 1):
+        if all(_leaves(entry, group, widening=widening) for entry, group in roles):
+            return widening
+    return 0
 
-    Every amount prints beside the totals it is part of, and the change without them
-    comes from the figures printed, so a reader who subtracts gets the same."""
+
+def _leaves(entry: OneYearMembers, group: OneYearGroup, *, widening: int) -> bool:
+    aside = [-group.start_only.amount, -group.end_only.amount]
+    totals, less = _totals(entry, group, beside=aside, widening=widening)
+    left = _printed(*_left(group), entry=entry).operands
+    return all(adds_up(parts, rest) for *parts, rest in zip(totals, less, left, strict=True))
+
+
+def _left(group: OneYearGroup) -> tuple[float, float]:
+    """The totals of the two years with the one-year members set aside, zero where they
+    are the whole total but for float noise."""
+    start, end = (
+        0.0 if math.isclose(whole, less, rel_tol=1e-9) else whole - less
+        for whole, less in (
+            (group.value_start, group.start_only.amount),
+            (group.value_end, group.end_only.amount),
+        )
+    )
+    return start, end
+
+
+def _one_total(entry: OneYearMembers, group: OneYearGroup, *, widening: int) -> OneYearRole:
+    """The one-year members of one role behind one change, whose totals print at
+    `widening` (`_widening`), and the change without them. Every amount prints beside the
+    totals it is part of."""
     missing: list[OneYearMissing] = []
-    left: list[Printed] = []
-    for lacked, figures, whole in (
-        (entry.window_end, group.start_only, 0),
-        (entry.window_start, group.end_only, 1),
+    for lacked, figures in (
+        (entry.window_end, group.start_only),
+        (entry.window_start, group.end_only),
     ):
         named = [(name, one) for one in figures.largest if (name := _name(entry.role, one.member))]
-        operands, (less, *amounts) = printed_operands(
-            [group.value_start, group.value_end],
-            unit=unit_of(entry.unit),
-            toward="difference",
-            beside=[-figures.amount, *(one.amount for _, one in named)],
-        )
-        left.append(total([operands[whole], less]))
+        amounts = _totals(
+            entry, group, beside=[one.amount for _, one in named], widening=widening
+        ).beside
         if figures.count:
             missing.append(
                 OneYearMissing(
@@ -190,7 +221,7 @@ def _one_total(entry: OneYearMembers, group: OneYearGroup) -> OneYearRole:
         role=entry.role,
         nouns=column_nouns(entry.role),
         missing=tuple(missing),
-        set_aside=_change_text(*left),
+        set_aside=_change_text(*_printed(*_left(group), entry=entry).operands),
     )
 
 
@@ -272,16 +303,43 @@ def _name(column: str, value: str) -> str | None:
     return truncate_value(value if label is None else label)
 
 
-def _totals(entry: OneYearMembers, group: OneYearGroup) -> tuple[Printed, ...]:
-    return printed_operands(
-        [group.value_start, group.value_end], unit=unit_of(entry.unit), toward="difference"
-    ).operands
+def _totals(
+    entry: OneYearMembers, group: OneYearGroup, *, beside: Sequence[float] = (), widening: int
+) -> Operands:
+    return _printed(
+        group.value_start, group.value_end, entry=entry, beside=beside, widening=widening
+    )
+
+
+def _printed(
+    first: float,
+    latest: float,
+    *,
+    entry: OneYearMembers,
+    beside: Sequence[float] = (),
+    widening: int = 0,
+) -> Operands:
+    """The endpoints of a change printed as `_change_text` states them (`printed_change`)."""
+    unit = unit_of(entry.unit)
+    return printed_change(
+        first,
+        latest,
+        unit=unit,
+        relative=first * latest > 0 and _rated(unit),
+        beside=beside,
+        widening=widening,
+    )
+
+
+def _rated(unit: UnitReading) -> bool:
+    """Whether a change in `unit` has a rate: a per-cent unit moves in points alone."""
+    return change_reading(unit)[0] == unit
 
 
 def _change_text(first: Printed, latest: Printed) -> str:
     """The change from `first` to `latest`, with its rate where a `growth` gives one:
     `-US$5.07 billion (-33.0%), from US$15.36 billion to US$10.29 billion`. Endpoints of
-    differing sign or at zero have none, and a per-cent unit moves in points alone."""
-    rated = first.sign and first.sign == latest.sign and change_reading(first.unit)[0] == first.unit
+    differing sign or at zero have none."""
+    rated = first.sign and first.sign == latest.sign and _rated(first.unit)
     rate = f" ({relative_change(first, latest).signed})" if rated else ""
     return f"{difference(first, latest).signed}{rate}, from {first.text} to {latest.text}"

@@ -4446,14 +4446,15 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
 async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
     monkeypatch: pytest.MonkeyPatch, title: str, drawn: str
 ) -> None:
-    """The title states the plan's clause once, whole, and the drawn card is remembered
-    with it."""
+    """The frame is listed with the clause its card's title gains, the title states it
+    once, whole, and the drawn card is remembered with it."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
     tools, ctx = _tools(executor=executor)
     hand_back = HandBack(executor)
     await hand_back.describe(WIDE_REF, tool="aggregate", store_ref=None, left_out="without France")
-    hand_back.listing(ctx.state, None)
+    (listed,) = hand_back.listing(ctx.state, None)["frames"]
+    assert listed["title_adds"] == "without France"
 
     await tools["make_charts"]([_wide_chart(title=title)], ctx)
 

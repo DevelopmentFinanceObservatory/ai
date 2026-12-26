@@ -75,7 +75,8 @@ def register_frames(
     which `make_charts` states in the card's title. `left_out` maps the id of a
     frame whose values leave members out to who they leave out
     (`harness.cards.plan_card.populations.left_out_clauses`), kept as the entry's
-    `left_out`, which the title states too. `changes` maps the id of a
+    `left_out`, which the title states too, and returned as `title_adds`, so the model
+    writes a title that leaves it unsaid. `changes` maps the id of a
     frame holding the change of another frame to that frame's id
     (`harness.cards.plan_card.display.change_inputs`), kept as the entry's `change_of`: a
     stat card `make_charts` draws on that other frame then states no change of
@@ -113,7 +114,10 @@ def register_frames(
         if plan_steps and frame_id in plan_steps:
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
-        entries.append({"frame": frame_id, "view": view})
+        entry = {"frame": frame_id, "view": view}
+        if left_out and frame_id in left_out:
+            entry["title_adds"] = left_out[frame_id]
+        entries.append(entry)
     ORCHESTRATOR_FRAMES_SLOT.write(state, frames)
     calls = ORCHESTRATOR_CALLS_SLOT.read(state)
     if added and calls.get("make_charts_failed"):
