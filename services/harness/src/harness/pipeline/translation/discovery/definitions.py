@@ -39,7 +39,7 @@ from harness.plan.terms.records import (
     EntityKey,
     LeftOut,
 )
-from harness.plan.terms.workflow import LeftOutNode, SelectedSource
+from harness.plan.terms.workflow import LeftOutNode, SelectedSource, nodes_held
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +224,8 @@ async def resolve_left_out(
     does not resolve is the one the source reads by that name. The nodes go on the source's
     `left_out_nodes`; one with no ref holds the names the graph has that are close, and
     compile reports it. A name that fits several nodes, with no `dcid` for the user's pick,
-    is in the record's `ambiguous_entities` (`_readings`). A read that fails
+    is in the record's `ambiguous_entities` (`_readings`), as is one the source holds
+    several nodes for from an earlier pick. A read that fails
     records the attempt as `transport_failed`, which `propose_operations`
     answers `surface_unavailable`. Like `resolve_entity_refs`, this returns
     pairs for `apply_definitions` to apply.
@@ -238,7 +239,9 @@ async def resolve_left_out(
             names := [
                 one
                 for one in stated
-                if (node := left_out_node(one, source)) is None or node.ref is None
+                if (node := left_out_node(one, source)) is None
+                or node.ref is None
+                or (node.label is None and _picked_together(one, stated))
             ]
         )
     ]
@@ -250,22 +253,28 @@ async def resolve_left_out(
         scope.setdefault(_resolve_key(one), {})[one.name] = None
     failure: str | None = None
     outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]] = {}
-    readings: Mapping[LeftOut, AmbiguousEntityReading | None] = {}
+    readings: Mapping[LeftOut, AmbiguousEntityReading] = {}
+    labels: Mapping[LeftOut, str] = {}
     try:
         outcomes = await resolve_entities({key: list(names) for key, names in scope.items()})
         readings = await _readings(asked, outcomes, describe_nodes or graph_describe)
+        named = {one for stated in left_out.values() for one in stated}
+        labels = await _picked_labels(named, outcomes, describe_nodes or graph_describe)
     except (UpstreamError, KeyError, TypeError, ValueError) as exc:
         failure = f"{type(exc).__name__}: {exc}"
         logger.warning("the names steps leave out or keep, %s, are unresolved: %s", scope, failure)
     pairs: list[DescribedPair] = []
     for requirement_id, key, source, names in pending:
-        nodes = {(node.name, node.role): node for node in source.left_out_nodes}
+        nodes = source.left_out_nodes
         if failure is None:
-            nodes |= {
-                (one.name, one.role): _left_out_node(one, _outcome(one, outcomes), source)
-                for one in names
-                if readings.get(one) is None
-            }
+            settled = [one for one in names if one not in readings]
+            found = (
+                _left_out_node(one, _outcome(one, outcomes), source, label=labels.get(one))
+                for one in settled
+            )
+            # A name stated with no `dcid` means the node found now, whatever it meant before.
+            anew = {(one.name, one.role) for one in settled if one.dcid is None}
+            nodes = nodes_held((n for n in nodes if (n.name, n.role) not in anew), found)
         record = DiscoveryRecord(
             revision=revision,
             tool="left_out",
@@ -278,7 +287,7 @@ async def resolve_left_out(
             ),
             transport_failed=failure is not None,
         )
-        updated = source.model_copy(update={"left_out_nodes": tuple(nodes.values())})
+        updated = source.model_copy(update={"left_out_nodes": nodes})
         pairs.append((record, (updated,) if updated != source else ()))
     return tuple(pairs)
 
@@ -295,10 +304,15 @@ _KIND_WORDS: Mapping[str, str] = {
 
 
 def _left_out_node(
-    left_out: LeftOut, outcome: resolution.ResolutionOutcome | None, source: SelectedSource
+    left_out: LeftOut,
+    outcome: resolution.ResolutionOutcome | None,
+    source: SelectedSource,
+    *,
+    label: str | None = None,
 ) -> LeftOutNode:
     """The node `outcome`, the graph's answer for the name of `left_out`, gives it: the one
-    the user picked, the one it resolved to, or the group `source` reads by that name."""
+    the user picked, the one it resolved to, or the group `source` reads by that name.
+    `label` is the graph's name for it (`_picked_labels`)."""
 
     def node(ref: str, kind: str | None = None, members: Iterable[str] = ()) -> LeftOutNode:
         return LeftOutNode(
@@ -307,6 +321,7 @@ def _left_out_node(
             ref=ref,
             group=kind in _GROUP_KINDS,
             members=tuple(members),
+            label=label,
         )
 
     match outcome:
@@ -333,10 +348,9 @@ async def _readings(
     asked: Iterable[LeftOut],
     outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
     describe_nodes: DescribeNodes,
-) -> dict[LeftOut, AmbiguousEntityReading | None]:
+) -> dict[LeftOut, AmbiguousEntityReading]:
     """The candidates of each name of `asked` the graph found ambiguous and the user has
-    picked no node for, each under a label of its own (`_labels`); `None` for a name whose
-    candidates nothing tells apart."""
+    picked no node for, each under a label of its own (`_labels`)."""
     ambiguous = {
         one: outcome.candidates
         for one in asked
@@ -344,30 +358,54 @@ async def _readings(
         and isinstance(outcome := _outcome(one, outcomes), resolution.Ambiguous)
         and outcome.candidates
     }
-    found: dict[LeftOut, AmbiguousEntityReading | None] = {}
+    found: dict[LeftOut, AmbiguousEntityReading] = {}
     for one, candidates in ambiguous.items():
         labels = await _labels(candidates, describe_nodes)
-        found[one] = (
-            None
-            if labels is None
-            else AmbiguousEntityReading(
-                text=one.name,
-                entity=EntityKey(name=one.name, role=one.role),
-                candidates=tuple(
-                    EntityCandidate(ref=candidate.dcid, label=label)
-                    for candidate, label in zip(candidates, labels, strict=True)
-                ),
-            )
+        found[one] = AmbiguousEntityReading(
+            text=one.name,
+            entity=EntityKey(name=one.name, role=one.role),
+            member=True,
+            candidates=tuple(
+                EntityCandidate(ref=candidate.dcid, label=label)
+                for candidate, label in zip(candidates, labels, strict=True)
+            ),
         )
+    return found
+
+
+def _picked_together(one: LeftOut, stated: Iterable[LeftOut]) -> bool:
+    """Whether `one` is among several nodes of `stated` the user picked for its name."""
+    nodes = {e.dcid for e in stated if (e.name, e.role) == (one.name, one.role) and e.dcid}
+    return one.dcid in nodes and len(nodes) > 1
+
+
+async def _picked_labels(
+    named: Collection[LeftOut],
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]],
+    describe_nodes: DescribeNodes,
+) -> dict[LeftOut, str]:
+    """The label of each node of `named` the user picked together with others its name fits,
+    as the ask offered it (`_labels`)."""
+    picked = Counter((one.name, one.role) for one in named if one.dcid is not None)
+    found: dict[LeftOut, str] = {}
+    for name, role in (key for key, number in picked.items() if number > 1):
+        outcome = _outcome(LeftOut(name=name, role=role), outcomes)
+        if not isinstance(outcome, resolution.Ambiguous):
+            continue
+        labels = await _labels(outcome.candidates, describe_nodes)
+        found |= {
+            LeftOut(name=name, role=role, dcid=candidate.dcid): label
+            for candidate, label in zip(outcome.candidates, labels, strict=True)
+        }
     return found
 
 
 async def _labels(
     candidates: Sequence[resolution.AmbiguousCandidate], describe_nodes: DescribeNodes
-) -> list[str] | None:
+) -> list[str]:
     """A label for each of `candidates` that no other has: its name, with its kind where
-    two share the name, and with the place or code it is in where they share both. `None`
-    where two are still alike."""
+    two share the name, with the place or code it is in where they share both, and with its
+    graph id where the graph holds nothing else to tell them apart by."""
     names = [candidate.name for candidate in candidates]
     if _differ(names):
         return names
@@ -382,10 +420,18 @@ async def _labels(
         return by_kind
     nodes = await describe_nodes([candidate.dcid for candidate in candidates])
     by_place = [
-        name if one or not (place := _holder(nodes.get(c.dcid))) else f"{name} ({kind} in {place})"
-        for name, kind, one, c in zip(names, kinds, alone, candidates, strict=True)
+        f"{name} ({kind} in {place})"
+        if not one and (place := _holder(nodes.get(candidate.dcid)))
+        else label
+        for name, kind, one, label, candidate in zip(
+            names, kinds, alone, by_kind, candidates, strict=True
+        )
     ]
-    return by_place if _differ(by_place) else None
+    alike = Counter(label.casefold() for label in by_place)
+    return [
+        label if alike[label.casefold()] == 1 else f"{label}, {candidate.dcid}"
+        for label, candidate in zip(by_place, candidates, strict=True)
+    ]
 
 
 def _differ(labels: Sequence[str]) -> bool:

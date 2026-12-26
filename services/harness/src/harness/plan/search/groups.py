@@ -13,7 +13,7 @@ from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, PartyCl
 from pydantic import JsonValue
 
 from harness.plan.terms.parties import Party, flow_side, role_party
-from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource
+from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource, nodes_held
 
 logger = logging.getLogger(__name__)
 
@@ -311,13 +311,11 @@ def named_by_part(
         and held.intersection(row.refs)
     )
     refs = {name: ref for name, ref in part.entity_refs.items() if ref in held}
-    left_out = {(node.name, node.role): node for node in part.left_out_nodes}
-    left_out |= {(node.name, node.role): node for node in whole.left_out_nodes}
     return whole.model_copy(
         update={
             "bound_refs": tuple(rows),
             "entity_refs": {**refs, **whole.entity_refs},
-            "left_out_nodes": tuple(left_out.values()),
+            "left_out_nodes": nodes_held(part.left_out_nodes, whole.left_out_nodes),
         }
     )
 

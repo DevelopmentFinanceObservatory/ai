@@ -10,6 +10,12 @@ from typing import Any
 from common.reading.lists import joined
 from common.reading.periods import span_words
 
+from harness.cards.charts.cuts import (
+    PERIOD_TAIL,
+    naming_left_out,
+    shortened_subject,
+    without_left_out,
+)
 from harness.cards.units.card import UnitCard, drawn_places
 from harness.cards.units.changes import card_unit_change, place_labels
 from harness.cards.units.moves import ChangeMove, unit_pattern
@@ -17,13 +23,6 @@ from harness.cards.units.offer import served_unit
 from harness.plan.search.part_reads import served_measure
 from harness.wire.units import WindowChange
 
-# The period `harness.tools.charts._card_title` ends a title on: ", 2015 to 2023",
-# ", 2023", ", 2015/16", ", latest year", ", last 5 years", and the dashed
-# range a model writes, ", 1960-2024" or with an en dash.
-_PERIOD_TAIL = re.compile(
-    r",\s+(?:\d{4}(?:/\d{2,4})?(?:(?:\s+to\s+|\s*[-\u2013]\s*)\d{4}(?:/\d{2,4})?)?"
-    r"|latest \w+|last \d+ \w+)$"
-)
 _ANY_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 # The longest title `harness.tools.charts._card_title` writes.
 _TITLE_CHARS = 120
@@ -54,16 +53,8 @@ def _title_subject(title: str, unit: str | None = None) -> str | None:
     when it ends on none. `None` when what is left still names a year outside
     the unit's words (`unit`, `unit_said`), such as a cut's suffix or a
     period the title words in its own way."""
-    subject = _PERIOD_TAIL.sub("", title, count=1)
+    subject = PERIOD_TAIL.sub("", title, count=1)
     return None if _names_a_year(subject, unit) else subject
-
-
-def _cut_words(text: str, room: int) -> str:
-    """`text` cut at a word boundary to at most `room` characters."""
-    if len(text) <= room:
-        return text
-    cut = text[: max(room, 0) + 1].rsplit(" ", 1)[0].rstrip(" ,")
-    return cut if len(cut) <= room else text[: max(room, 0)]
 
 
 def changed_title(title: Any, move: ChangeMove) -> str:
@@ -72,11 +63,10 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     text = title if isinstance(title, str) else ""
     if move.card.left_out is None:
         return _changed_title(text, move, room=_TITLE_CHARS)
-    clause = f", {move.card.left_out}"
-    changed = _changed_title(text.replace(clause, "", 1), move, room=_TITLE_CHARS - len(clause))
-    tail = _PERIOD_TAIL.search(changed)
-    at = len(changed) if tail is None else tail.start()
-    return f"{changed[:at]}{clause}{changed[at:]}"
+    left_out = move.card.left_out
+    room = _TITLE_CHARS - len(f", {left_out}")
+    changed = _changed_title(without_left_out(text, left_out), move, room=room)
+    return naming_left_out(changed, left_out)
 
 
 def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
@@ -101,12 +91,12 @@ def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
         period = span_words(move.change.start_year, move.change.end_year)
         subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
-            return f"{_cut_words(subject, room - len(period) - 2)}, {period}"
+            return f"{shortened_subject(subject, room - len(period) - 2)}, {period}"
         return _composed_title(move.block, card, period, most=room)
     renamed = None if summed else _renamed_places(text, move, room=room)
     if renamed is not None:
         return renamed
-    tail = _PERIOD_TAIL.search(text)
+    tail = PERIOD_TAIL.search(text)
     window = move.offer.window
     if tail is not None:
         period = tail.group(0).removeprefix(",").strip()
@@ -124,7 +114,7 @@ def _counts_members(title: str, move: ChangeMove) -> bool:
     words (`unit_said`, so "constant 2023 US dollars" counts nothing), holds
     a number other than a year the card's offer spans: a count ("32 donors",
     "8 largest of 36") that another sum may not share."""
-    subject = _PERIOD_TAIL.sub("", title)
+    subject = PERIOD_TAIL.sub("", title)
     if (unit := unit_said(move)) is not None:
         subject = re.sub(unit, " ", subject, flags=re.IGNORECASE)
     window = move.offer.window
@@ -188,7 +178,7 @@ def _composed_title(
     tail = f", {period}" if period else ""
     room = most - len(tail)
     places = _places_words(card, block, room=room - len(subject) - 2)
-    head = f"{subject}, {places}" if places else _cut_words(subject, room) or subject[:room]
+    head = f"{subject}, {places}" if places else shortened_subject(subject, room) or subject[:room]
     return head + tail
 
 

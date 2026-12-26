@@ -346,7 +346,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "Binding": _fields("from_step output"),
         "ElectedMeasure": _fields("label", alternatives="[MeasureAlternative]"),
         "ResolvedEntity": _fields("role ref label"),
-        "LeftOutNode": _fields("name role ref group members near"),
+        "LeftOutNode": _fields("name role ref group members near label"),
         "ResolvedGroup": _fields(
             "role label ref group_id total whole_of side_classes members outside inside left_out sum_differs holds_multilaterals"
         ),
@@ -461,10 +461,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("Entity", "members"): False,
         ("Entity", "dcid"): None,
         ("LeftOut", "dcid"): None,
-        ("LeftOutNode", "ref"): None,
-        ("LeftOutNode", "group"): False,
-        ("LeftOutNode", "members"): [],
-        ("LeftOutNode", "near"): [],
+        ("LeftOutNode", "label"): None,
         ("PeriodThreshold", "rolling"): None,
         ("PlaceLevel", "role"): None,
         ("PlaceLevel", "strict"): False,

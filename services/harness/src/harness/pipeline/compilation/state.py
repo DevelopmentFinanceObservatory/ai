@@ -396,7 +396,14 @@ class BuildBase:
         as the API reads it when the sum runs. A filter matches the rows of the refs it is
         given, so the two would not add up to the whole."""
         found = self._member_nodes(operation, predicate.members, cannot="keep", report=report)
-        groups = [node.name for nodes in (found or {}).values() for node in nodes if node.group]
+        groups = list(
+            dict.fromkeys(
+                node.label or node.name
+                for nodes in (found or {}).values()
+                for node in nodes
+                if node.group
+            )
+        )
         if not groups:
             return found
         if report:

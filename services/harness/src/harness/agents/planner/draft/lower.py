@@ -11,9 +11,11 @@ from harness.agents.planner.draft.lower_ops import (
     Site,
     add,
     add_pooled_share,
+    bodies_totalled,
     by_sector,
     default_decision,
     derived_breakdown,
+    feeds,
     free_id,
     holds_rates,
     input_id,
@@ -44,7 +46,6 @@ from harness.agents.planner.draft.lower_reads import (
     change_asks,
     collapses_years,
     divides_money,
-    feeds,
     keeps_years,
     lower_read,
     newest_years,
@@ -838,7 +839,10 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
 def _lower_compare(state: Lowering, step: Step) -> None:
     assert step.of is not None and step.with_ is not None
     left_id, right_id = same_years(
-        state, step, input_id(state, step.of), input_id(state, step.with_)
+        state,
+        step,
+        bodies_totalled(state, input_id(state, step.of)),
+        bodies_totalled(state, input_id(state, step.with_)),
     )
     left_sides, right_sides = _member_sides(state, left_id), _member_sides(state, right_id)
     # Two sides holding the same places member by member cannot be paired member by
@@ -1167,7 +1171,10 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         add_pooled_share(state, step, *sides, axis=SECTOR, over=share_over(step))
         return
     numerator, denominator = same_years(
-        state, step, input_id(state, step.of), input_id(state, step.per)
+        state,
+        step,
+        bodies_totalled(state, input_id(state, step.of)),
+        bodies_totalled(state, input_id(state, step.per)),
     )
     if _pools_years(state, step, numerator, denominator):
         # Parties both sides hold one by one keep a total each, for a share of their own.

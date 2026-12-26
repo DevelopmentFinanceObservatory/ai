@@ -102,6 +102,7 @@ from harness.plan.model.requirements import (
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, block_source, outcome_from_answer
 from harness.plan.search.breakdowns import breakdown_level
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources, load_plan
 from harness.plan.state.plan_slots import (
@@ -3737,16 +3738,19 @@ async def test_two_groups_left_out_of_one_side_each_stand_for_their_own_members(
             (("a", "Punjab", "state"), ("b", "Punjab", "state"), ("c", "Punjabi", "state")),
             ["Punjab (state in India)", "Punjab (state in Pakistan)", "Punjabi"],
         ),
-        ((("x", "Punjab", "state"), ("y", "Punjab", "state")), []),
+        (
+            (("x", "Punjab", "state"), ("y", "Punjab", "state"), ("z", "Punjabi", "state")),
+            ["Punjab (state), x", "Punjab (state), y", "Punjabi"],
+        ),
     ],
     ids=["apart", "one-candidate", "by-kind", "by-place", "alike"],
 )
 async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users_pick(
     candidates: tuple[tuple[str, str, str], ...], labels: list[str] | None
 ) -> None:
-    """Each candidate is offered under a name of its own that holds no graph id, and the
-    node the user picked settles the name with no more to ask. Candidates nothing tells
-    apart are no choice, so the name is one the graph does not settle."""
+    """Each candidate is offered under a name of its own, which holds its graph id only where
+    the graph holds nothing else to tell it apart by, and the node the user picked settles the
+    name with no more to ask."""
     nodes = [
         resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type=kind)
         for dcid, name, kind in candidates
@@ -3778,22 +3782,18 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
             if dcid in held
         }
 
-    async def resolved(name: LeftOut) -> Any:
+    async def resolved(*names: LeftOut, held: SelectedSource | None = None) -> Any:
         ((record, sources),) = await resolve_left_out(
             revision="rev",
-            left_out={"oda": (name,)},
+            left_out={"oda": names},
             requirement_keys={"oda": "key"},
-            sources={"oda": _g7_members_source()},
+            sources={"oda": held or _g7_members_source()},
             resolve_entities=entities,
             describe_nodes=describe_nodes,
         )
         return record, sources
 
     record, sources = await resolved(LeftOut(name="it", role="donor"))
-    if labels == []:
-        assert not record.ambiguous_entities
-        assert sources[0].left_out_nodes == (LeftOutNode(name="it", role="donor"),)
-        return
     (reading,) = record.ambiguous_entities
     assert sources == ()
     assert [candidate.label for candidate in reading.candidates] == (
@@ -3807,6 +3807,29 @@ async def test_a_left_out_name_the_graph_finds_ambiguous_is_settled_by_the_users
     node = left_out_node(picked, updated)
     assert node is not None
     assert (node.ref, node.group) == (candidates[-1][0], candidates[-1][2] == "group")
+
+    if len(candidates) == 1:
+        return
+    # Every node picked together is held, under the label it was offered by.
+    names = tuple(LeftOut(name="it", role="donor", dcid=dcid) for dcid, _, _ in candidates)
+    _, (together,) = await resolved(*names)
+    held = [left_out_node(name, together) for name in names]
+    assert [(one.ref, one.label) for one in held if one is not None] == [
+        (candidate.ref, candidate.label) for candidate in reading.candidates
+    ]
+    # So is one the user first picked alone.
+    _, (joined_later,) = await resolved(*names, held=updated)
+    assert {(one.ref, one.label) for one in joined_later.left_out_nodes} == {
+        (one.ref, one.label) for one in together.left_out_nodes
+    }
+    # The name stated afresh over the nodes held is put to the user again.
+    unpicked = LeftOut(name="it", role="donor")
+    assert left_out_node(unpicked, together) is None
+    asked_again, _ = await resolved(unpicked, held=together)
+    assert asked_again.ambiguous_entities == record.ambiguous_entities
+    # A whole viewed with its part's names holds each of them too.
+    whole = named_by_part(_g7_members_source(), together, opened=None)
+    assert whole.left_out_nodes == together.left_out_nodes
 
 
 async def test_a_name_pinned_to_its_node_is_not_resolved_again(

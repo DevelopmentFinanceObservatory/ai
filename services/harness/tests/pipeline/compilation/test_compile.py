@@ -10326,7 +10326,7 @@ def test_a_donor_is_no_share_of_a_total_leaving_it_out(
     assert _codes(result) == ([Code.SHARE_PART_OUTSIDE_WHOLE] if without else [])
 
 
-_G7 = LeftOutNode(
+_G7_NODE = LeftOutNode(
     name="G7", role="donor", ref="groups/G7", group=True, members=("country/USA", "country/FRA")
 )
 _DONOR_REFS = {
@@ -10479,7 +10479,7 @@ def test_a_share_leaves_the_same_members_out_of_both_sides(
     ("kept", "left", "code"),
     [
         ((_US_NODE,), (), None),
-        ((_G7,), (), Code.UNKNOWN_ENTITY),
+        ((_G7_NODE,), (), Code.UNKNOWN_ENTITY),
         ((LeftOutNode(name="Atlantis", role="donor", ref=None),), (), Code.UNKNOWN_ENTITY),
         ((_US_NODE, _FRANCE_NODE), (), Code.ENTITY_REQUIRED),
         ((_US_NODE,), (_US_NODE,), Code.SHARE_PART_OUTSIDE_WHOLE),
@@ -10565,7 +10565,7 @@ def test_a_filter_keeps_members_of_an_open_side(
     assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
-@pytest.mark.parametrize("node", [_US_NODE, _G7], ids=["by-name", "in-a-group"])
+@pytest.mark.parametrize("node", [_US_NODE, _G7_NODE], ids=["by-name", "in-a-group"])
 @pytest.mark.parametrize("again", ["keep", "leave-out"])
 def test_a_member_a_list_left_out_is_named_in_no_step_after_it(
     build: Any,
@@ -10625,12 +10625,12 @@ def test_a_member_a_list_left_out_is_named_in_no_step_after_it(
 @pytest.mark.parametrize(
     ("part", "kept", "gone", "left", "held", "summable"),
     [
-        (("France",), (), (), _G7, "France", False),
-        (_THREE, ("Norway",), (), _G7, None, False),
-        (_THREE, (), (), _G7, "France, United States", True),
-        (_THREE, (), (_G7,), _US_NODE, None, True),
-        ((), (), (_US_NODE,), _G7, "every donor", True),
-        (("Norway",), (), (), _G7.model_copy(update={"members": ()}), "Norway", True),
+        (("France",), (), (), _G7_NODE, "France", False),
+        (_THREE, ("Norway",), (), _G7_NODE, None, False),
+        (_THREE, (), (), _G7_NODE, "France, United States", True),
+        (_THREE, (), (_G7_NODE,), _US_NODE, None, True),
+        ((), (), (_US_NODE,), _G7_NODE, "every donor", True),
+        (("Norway",), (), (), _G7_NODE.model_copy(update={"members": ()}), "Norway", True),
     ],
     ids=[
         "a-member-of-the-group",

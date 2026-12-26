@@ -60,7 +60,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.state.standing import held_sources, standing_block
 from harness.plan.terms.operations import OperationKind
-from harness.plan.terms.records import EvidenceIssueCode, Severity
+from harness.plan.terms.records import EntityKey, EvidenceIssueCode, Severity, picked_entity
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.node import NodeCtx
 from harness.turn.slots.asks import resume_answers
@@ -357,20 +357,37 @@ def reply(answer: Mapping[str, Any]) -> Mapping[str, Any]:
     return reply if isinstance(reply, Mapping) else {"kind": "skipped"}
 
 
-def said(asked: AcceptedAsk, reply: Mapping[str, Any]) -> str:
+def said(state: Mapping[str, Any], asked: AcceptedAsk, reply: Mapping[str, Any]) -> str:
     """What the user answered, as the brief shows it: the label of the option or
-    candidate they picked, the words they typed, or that they left it."""
+    candidate they picked, the words they typed, or that they left it. A pick of who a
+    name means says what it settles (`_name_kept`)."""
     if reply.get("kind") == "option":
         picked = str(reply.get("spec_id"))
         offered = [*(asked.args.get("candidates") or ()), *(asked.args.get("options") or ())]
         for option in offered:
             if isinstance(option, Mapping) and picked in (option.get("spec_id"), option.get("id")):
-                return str(option.get("label") or picked)
+                return f"{option.get('label') or picked}{_name_kept(state, picked)}"
         return picked
     text = reply.get("text") if reply.get("kind") == "text" else None
     if isinstance(text, str) and text.strip():
         return text
     return "They left the question unanswered."
+
+
+def _name_kept(state: Mapping[str, Any], pick: str) -> str:
+    """The sentence that has a draft keep the user's name for who `pick` says it means, where
+    that name is one a step leaves out or keeps (`note_name_referral`): the server writes the
+    nodes on it (`harness.agents.planner.draft.model.Readings.nodes`). Empty for any other
+    pick, a read's party among them, which a draft names anew."""
+    picked = picked_entity(pick)
+    if picked is None or not any(
+        EntityKey.model_validate(member) == picked.entity
+        for step in session_steps(state)
+        for member in step.body.get("members") or ()
+    ):
+        return ""
+    name = quoted_value(picked.entity.name, cap=False)
+    return f". The server now reads {name} as that, so still name it {name} in the program."
 
 
 def refusal_problem(refusal: Mapping[str, Any]) -> dict[str, Any]:

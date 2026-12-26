@@ -11,9 +11,10 @@ import pytest
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.upstream import resolution
 from evals.planner_entry import entry, recordings
+from harness.agents.host.answers import said
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.call import Step as SessionStep
-from harness.agents.planner.draft.model import Draft, note_step
+from harness.agents.planner.draft.model import Draft, note_name_referral, note_step
 from harness.agents.planner.offer import (
     GO_ON,
     OFFER_SLOT,
@@ -23,7 +24,9 @@ from harness.agents.planner.offer import (
 )
 from harness.agents.planner.prompt.choices import choice_question, unasked, with_picks
 from harness.agents.planner.run import note_answer
+from harness.agents.planner.tools import AcceptedAsk
 from harness.cards.plan_card.sentence_tables import referral_reason
+from harness.cards.plan_card.steps import step_rows
 from harness.graph.nodes.plan_done import plan_done_node
 from harness.graph.nodes.planning import plan_start
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -410,8 +413,25 @@ def _without_named() -> dict[str, Any]:
     return program
 
 
+def _left_out_refs(plan: Plan) -> tuple[list[tuple[str, str | None]], list[Any]]:
+    """The name and node of each member the sum of `plan` leaves out, and the refs its
+    compiled step sends."""
+    assert plan.workflow is not None
+    [total] = [step for step in plan.evidence_requirements if step.id == "total"]
+    assert isinstance(total, AggregateRequirement)
+    [sent] = [step.args["leave_out"] for step in plan.workflow.steps if "leave_out" in step.args]
+    return [(one.name, one.dcid) for one in total.without], sent
+
+
 @pytest.mark.usefixtures("_several_northlands")
-async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_the_plan() -> None:
+@pytest.mark.parametrize(
+    ("picked", "refs"),
+    [(1, ["country/GBR"]), (2, ["country/FRA", "country/GBR"])],
+    ids=["one", "all"],
+)
+async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_the_plan(
+    picked: int, refs: list[str]
+) -> None:
     asks = [_WITHOUT, _GAP, _CHANGE]
     programs = [_without_named()] * minimal_agent.MAX_PLAN_CALLS
     turn = await _turn(*programs, asks=asks)
@@ -422,12 +442,21 @@ async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_t
     asked = planner_question(first.payload)
     assert _NAMED in asked.question and "cannot be planned" not in asked.question
     picks = [option.id for option in asked.options or ()]
-    assert [str(pick).split("|")[-1] for pick in picks] == ["country/FRA", "country/GBR"]
+    assert [str(pick).split("|")[3:] for pick in picks] == [
+        ["country/FRA"],
+        ["country/GBR"],
+        ["country/FRA", "country/GBR"],
+    ]
+    assert [option.label for option in asked.options or ()][
+        2
+    ] == "Both: North Land and Northern Land"
 
     await turn.script([[("plan", program)] for program in programs])
-    second = await turn.resume({}, _pick(str(picks[1])))
+    second = await turn.resume({}, _pick(str(picks[picked])))
 
     assert isinstance(second, Pause)
+    # The model drafts the name it was asked about, whose nodes the server writes.
+    assert f'name it "{_NAMED}" in the program' in turn.brief()
     offered = planner_question(second.payload)
     assert [option.id for option in offered.options or ()] == [GO_ON, STOP]
     assert offered.question.endswith(f'Go on with "{_WITHOUT}" and "{_CHANGE}" only?')
@@ -437,35 +466,78 @@ async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_t
     assert isinstance(done, Next) and done.label == "ok"
     assert len(turn.model.requests) == minimal_agent.MAX_PLAN_CALLS
     plan = Plan.model_validate_json(turn.state["plan"])
-    [left_out] = [
-        one
-        for step in plan.evidence_requirements
-        if isinstance(step, AggregateRequirement)
-        for one in step.without
+    settled = ([(_NAMED, ref) for ref in refs], [{"column": "origin", "values": refs}])
+    assert _left_out_refs(plan) == settled
+    # The name is the user's own wherever the sum is named, and its step says who it is.
+    rows = {row["id"]: row for row in step_rows(plan)}
+    assert rows["total"]["label"].count(_NAMED) == 1
+    assert ("North Land and Northern Land" in rows["total"]["description"]) is (len(refs) > 1)
+
+    # A change of the plan states the name alone again, and the pick stands.
+    program = _without_named()
+    program["steps"] = [
+        step | ({"ask": [1]} if step["id"] == "change" else {})
+        for step in program["steps"]
+        if step["id"] in ("oda", "total", "change")
     ]
-    assert (left_out.name, left_out.dcid) == (_NAMED, "country/GBR")
+    await turn.script([[("plan", program)]])
+    amended = await turn.run(
+        {"plan": json.loads(turn.state["plan"]), "answer": {"amendment": "Start it in 2018."}}
+    )
+    assert isinstance(amended, Next) and amended.label == "ok"
+    assert _left_out_refs(Plan.model_validate_json(turn.state["plan"])) == settled
 
 
 @pytest.mark.usefixtures("_several_northlands")
-async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft() -> None:
+@pytest.mark.parametrize("kept", [False, True], ids=["left-out", "kept-by-a-filter-too"])
+async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft(kept: bool) -> None:
     """The planner asks which donor is meant itself, and its next draft, which states the
-    name alone, compiles on the pick."""
+    name alone, compiles on the pick. The user is offered all of them at once, whatever the
+    planner's options are, unless a filter keeps the name, which is one donor there."""
     program = _without_named()
     program["steps"] = [step for step in program["steps"] if step["id"] in ("oda", "total")]
+    if kept:
+        program["steps"].append(
+            {"id": "alone", "op": "filter", "of": "oda", "keep": [_NAMED], "ask": [0]}
+        )
     turn = await _turn(program, asks=[_WITHOUT])
     options = [
         {"spec_id": f"total|donor|{_NAMED}|{ref}", "label": ref}
         for ref in ("country/FRA", "country/GBR")
     ]
-    question = {"questions": [{"question": "Which one?", "options": options}]}
-    await turn.script([[("plan", program)], [("ask_user", question)]])
-    assert isinstance(await turn.run(), Pause)
+    question = {"question": "Which one?", "options": options, "multi_select": True}
+    await turn.script([[("plan", program)], [("ask_user", {"questions": [question]})]])
+    paused = await turn.run()
+    assert isinstance(paused, Pause)
+    offered = [str(option.id) for option in planner_question(paused.payload).options or ()]
+    both = f"total|donor|{_NAMED}|country/FRA|country/GBR"
+    assert offered == [each["spec_id"] for each in options] + ([] if kept else [both])
 
     await turn.script([[("plan", program)]])
-    done = await turn.resume({}, _pick(options[1]["spec_id"]))
+    done = await turn.resume({}, _pick(offered[-1]))
 
     assert isinstance(done, Next) and done.label == "ok"
-    assert '"country/GBR"' in turn.state["plan"]
+    refs = ["country/GBR"] if kept else ["country/FRA", "country/GBR"]
+    named, sent = _left_out_refs(Plan.model_validate_json(turn.state["plan"]))
+    assert named == [(_NAMED, ref) for ref in refs]
+    assert sent == [{"column": "origin", "values": refs}]
+
+
+def test_a_reads_party_picked_is_named_anew() -> None:
+    """A read states the party picked for it itself, so its answer says no name to keep."""
+    pick = f"oda|donor|{_NAMED}|country/FRA"
+    reading = {"entity": {"name": _NAMED, "role": "donor"}, "candidates": []}
+    state: dict[str, Any] = {}
+    note_name_referral(
+        state,
+        {
+            "kind": "entity_name_ambiguous",
+            "requirement_id": "oda",
+            "ambiguous_entities": [reading],
+        },
+    )
+    asked = AcceptedAsk("a", {"candidates": [{"spec_id": pick, "label": "France"}]})
+    assert said(state, asked, {"kind": "option", "spec_id": pick}) == "France"
 
 
 @pytest.mark.usefixtures("_several_northlands")

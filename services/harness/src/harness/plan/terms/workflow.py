@@ -15,6 +15,7 @@ plan's revision, so approving a plan approves these exact calls and caveats.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Annotated, Literal
 
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
@@ -75,7 +76,8 @@ class LeftOutNode(StrictModel):
 
     `ref` is `None` where the graph ties the name to no one node, and `near` then lists the
     names it holds that are close. A `group` stands for its current `members`, empty where
-    the graph lists none.
+    the graph lists none. `label` is the graph's own name for the node, held where `name`
+    stands for several nodes.
     """
 
     name: str
@@ -84,11 +86,26 @@ class LeftOutNode(StrictModel):
     group: bool = False
     members: tuple[str, ...] = ()
     near: tuple[str, ...] = ()
+    label: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda label: label is None
+    )
 
     @property
     def parties(self) -> frozenset[str]:
         """The node and, for a group, its members."""
         return frozenset({*self.members, *([] if self.ref is None else [self.ref])})
+
+
+def nodes_held(*held: Iterable[LeftOutNode]) -> tuple[LeftOutNode, ...]:
+    """The nodes of each of `held`, one for each node a name has, the later where two have
+    it. One with no ref stands only for a name with no other."""
+    nodes = {(node.name, node.role, node.ref): node for each in held for node in each}
+    settled = {(name, role) for name, role, ref in nodes if ref is not None}
+    return tuple(
+        node
+        for (name, role, ref), node in nodes.items()
+        if ref is not None or (name, role) not in settled
+    )
 
 
 class ResolvedGroup(StrictModel):

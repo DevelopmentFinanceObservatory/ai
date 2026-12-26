@@ -1144,6 +1144,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             plan showed it in; `ask` where the entry keeps none."""
             entry = kept[str(number)]
             show_money(ctx.state, items_money(entry.get("money") or ()))
+
+            def of_its_plan(step_id: str | None) -> str | None:
+                """`step_id` told apart from the same id in another plan."""
+                return None if step_id is None else f"{entry.get('plan_revision')}/{step_id}"
+
             hand_back.summaries.extend(
                 StepSummary.of(step) for step in entry["steps"] if step["digest"]
             )
@@ -1159,6 +1164,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                             step["frame_ref"],
                             tool=step["tool"],
                             store_ref=step.get("store_ref"),
+                            # An ask kept with none of these states none.
+                            whole=step.get("whole"),
+                            left_out=step.get("left_out"),
+                            step_id=of_its_plan(step.get("step_id")),
+                            change_of=of_its_plan(step.get("change_of")),
                             # The plan the earlier run executed, which the
                             # step id names a step of.
                             plan_step=_named_plan_step(

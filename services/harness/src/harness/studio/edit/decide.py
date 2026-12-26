@@ -25,6 +25,8 @@ from harness.cards.charts.cuts import (
     RankedMembers,
     Ranking,
     cut_title,
+    fitted_title,
+    naming_left_out,
 )
 from harness.cards.charts.facts import (
     UNORDERED,
@@ -640,6 +642,19 @@ def _recut_title(
     return replace(recut, clause=recut.clause.removesuffix(shown) + now)
 
 
+def titled_draft(draft: Mapping[str, Any], record: CardRecord) -> dict[str, Any]:
+    """`draft`, an intent or a patch, its title, where it has one, stating what the card
+    `record` is kept for must say: the cut `record` holds, unless the title carries its
+    words, and who the values leave out (`harness.cards.charts.cuts.naming_left_out`)."""
+    title = draft.get("title")
+    if not isinstance(title, str) or not title:
+        return dict(draft)
+    cut = record.title.cut if record.title is not None else None
+    if cut is not None and cut.words.strip() not in title:
+        title = fitted_title(title, cut.words)
+    return {**draft, "title": naming_left_out(title, record.left_out, cut=cut)}
+
+
 def _written_edit(
     card: ChartIntent,
     *,
@@ -669,18 +684,21 @@ def _written_edit(
     recreate all write the same card. The title of an edit that cuts the card states
     that cut, and the periods the card shows, in place of those it stated
     (`_recut_title`). An edit that draws other members with no cut takes the words of the
-    cut the card's `record` keeps off the title."""
+    cut the card's `record` keeps off the title. Every title says who the card's values
+    leave out (`CardRecord.left_out`)."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
     after = edited_record(record, edit)
     if card.cut is not None:
         after = replace(after, title=None)
         if title := carried.get("title"):
             recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
+            recut = recut.naming(record.left_out)
             after, carried["title"] = replace(after, title=recut), recut.text
     elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
         after = replace(after, title=None)
         if parts := record.title.parts(carried.get("title") or ""):
             carried["title"] = "".join(parts)
+    carried = titled_draft(carried, after)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,

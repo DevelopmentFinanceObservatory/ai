@@ -29,9 +29,9 @@ from common.reading.figures import (
     Printed,
     UnitReading,
     adds_up,
+    change_operands,
     change_reading,
     difference,
-    printed_change,
     relative_change,
 )
 from common.reading.one_year import (
@@ -325,9 +325,9 @@ def _printed(
     beside: Sequence[float] = (),
     widening: int = 0,
 ) -> Operands:
-    """The endpoints of a change printed as `_change_text` states them (`printed_change`)."""
+    """The endpoints of a change printed as `_change_text` states them (`change_operands`)."""
     unit = unit_of(entry.unit)
-    return printed_change(
+    return change_operands(
         first,
         latest,
         unit=unit,

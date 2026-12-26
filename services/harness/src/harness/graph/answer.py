@@ -943,8 +943,8 @@ def _short_series_sentences(
     (`_short_series_note` words the notes).
 
     A series that lacks one year of its window alone is not stated where a `headline:`
-    line of these answer frames says members of its role have no figure for that year in the
-    same retrieval (`_stated_years`), so a reader is told of it once.
+    line of these answer frames names or counts its member as having no figure for that year
+    in the same retrieval (`_stated_years`), so a reader is told of it once.
     """
     written = {
         requirement.id: requirement
@@ -1022,44 +1022,82 @@ def _short_series_sentences(
     ]
 
 
+class _StatedYear(NamedTuple):
+    """The members a `headline:` line says have no figure for `year`, on the role column
+    `role`: those in `names`, None for every one. Where `of` is given, the line speaks of
+    their figures with one of those entities alone."""
+
+    role: str
+    year: int | None
+    names: frozenset[str] | None
+    of: frozenset[str] | None
+
+    def covers(self, entities: Sequence[SeriesEntity], *, lacked: int) -> bool:
+        """Whether the line names or counts the member of `entities`, whose series lacks
+        the year `lacked` alone."""
+        if lacked != self.year:
+            return False
+        return any(
+            entity.role == self.role
+            and (self.names is None or entity.label in self.names)
+            and (
+                self.of is None
+                or any(other.label in self.of for other in entities if other is not entity)
+            )
+            for entity in entities
+        )
+
+
 def _is_stated(
     reach: Period,
     window: Period,
     entities: Sequence[SeriesEntity],
-    stated: Iterable[tuple[str, int | None]],
+    stated: Iterable[_StatedYear],
 ) -> bool:
     """Whether a series of `entities` that reaches `reach` lacks one year of `window` alone,
-    and a `headline:` line states that year for a role it has a member of: `stated` holds
-    each such role column with the year."""
-    lacked = {
+    and a `headline:` line says so of a member it is of (`_StatedYear.covers`)."""
+    lacked = [
         year for year in range(window.start, window.end + 1) if not reach.start <= year <= reach.end
-    }
-    roles = {entity.role for entity in entities}
-    return len(lacked) == 1 and any(role in roles and year in lacked for role, year in stated)
+    ]
+    return len(lacked) == 1 and any(one.covers(entities, lacked=lacked[0]) for one in stated)
 
 
 def _stated_years(
     outcome: RunOutcome, *, plan: PlannerPlan, terminals: Collection[str] | None
-) -> dict[str, set[tuple[str, int | None]]]:
-    """The role columns whose members the `headline:` lines say lack a year, each with that
-    year, by the step id of every retrieval the change's totals read."""
+) -> dict[str, set[_StatedYear]]:
+    """The members the `headline:` lines say lack a year, by the step id of every retrieval
+    the change's totals read."""
     workflow = plan.workflow
     if workflow is None:
         return {}
     steps_by_id = {step.id: step for step in workflow.steps}
     retrieval_step_ids = frozenset(binding.step_id for binding in workflow.evidence_bindings)
     memo: dict[str, frozenset[str]] = {}
-    years: dict[str, set[tuple[str, int | None]]] = {}
+    years: dict[str, set[_StatedYear]] = {}
     for step, change in _stated_changes(outcome, terminals)[:MAX_STATED]:
+        said = _years_said(change)
         for retrieval_id in _upstream_retrievals(
             step, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids, memo=memo
         ):
-            years.setdefault(retrieval_id, set()).update(
-                (role.role, period_year(missing.year))
-                for role in change.roles
-                for missing in role.missing
-            )
+            years.setdefault(retrieval_id, set()).update(said)
     return years
+
+
+def _years_said(change: OneYearChange) -> list[_StatedYear]:
+    """The members the words for `change` name or count (`one_year_lines`). A role stated
+    over several entities names its chief members and counts none. One stated for one change
+    covers every member that has a figure in one year alone where it counts others."""
+    said: list[_StatedYear] = []
+    for role in change.roles:
+        if role.entities is not None:
+            of = frozenset(role.entities.names) or None
+        else:
+            of = None if change.entity is None else frozenset({change.entity})
+        for missing in role.missing:
+            counts_all = role.entities is None and missing.others > 0
+            names = None if counts_all else frozenset(one.name for one in missing.members)
+            said.append(_StatedYear(role.role, period_year(missing.year), names, of))
+    return said
 
 
 def _bare(stat_var: str) -> str:

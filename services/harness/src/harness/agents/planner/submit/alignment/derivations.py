@@ -617,7 +617,9 @@ def _canonical(requirement: EvidenceRequirement) -> dict[str, JsonValue]:
         if requirement.without:
             fields["without"] = [
                 one.model_dump(mode="json")
-                for one in sorted(requirement.without, key=lambda one: (one.role, one.name))
+                for one in sorted(
+                    requirement.without, key=lambda one: (one.role, one.name, one.dcid or "")
+                )
             ]
     return fields
 

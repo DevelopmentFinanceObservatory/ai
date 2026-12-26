@@ -1219,41 +1219,50 @@ def _kept_entities(
     return {(e.name, e.role, e.dcid) for e in old.entities}
 
 
-def stated_nodes(plan: Plan | None) -> dict[EntityKey, str]:
-    """The graph node `plan` states for each name a sum of it leaves out, where it states one."""
+def stated_nodes(plan: Plan | None) -> dict[EntityKey, tuple[str, ...]]:
+    """The graph nodes `plan` states for each name a sum of it leaves out or a filter keeps,
+    where it states any."""
     names = _left_out_names(plan) if plan is not None else ()
-    return {key: dcid for key, dcid in names if dcid is not None}
+    return {key: nodes for _, key, nodes in names if nodes}
 
 
-def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, str]:
-    """The graph node the user last picked for each name a sum leaves out, read off the ids
-    their answers name (`harness.plan.terms.records.entity_pick`), so an answer about one name
-    stands while they are asked about the next. A pick for a party a read of `plan` is about
-    is not one of them."""
+def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, tuple[str, ...]]:
+    """The graph nodes the user last picked for each name a sum leaves out or a filter keeps,
+    read off the ids their answers name (`harness.plan.terms.records.entity_pick`), so an answer
+    about one name stands while they are asked about the next. A pick settles its name for every
+    step, whichever step it was asked for. A pick for a party a read of `plan` is about is not
+    one of them."""
     reads = {
         step.id
         for step in (plan.evidence_requirements if plan is not None else ())
         if isinstance(step, DatasetRequirement)
     }
     picked = map(picked_entity, view.answers_since_referral().picked_ever)
-    return {one.entity: one.choice for one in picked if one and one.requirement_id not in reads}
+    return {one.entity: one.choices for one in picked if one and one.requirement_id not in reads}
 
 
 def _left_out_dcid_unpicked(
     plan: Plan, view: SessionView, previous: Plan | None
 ) -> dict[str, object] | None:
-    """The node a sum's left-out name means is the one the user picked for it, or the one the
-    previous plan states. A name the user picked no node for states none, and the resolve
-    of it refers it to them (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+    """The nodes a name means, in each sum that leaves it out and each filter that keeps it,
+    are those the user picked for it, or those the previous plan states, and one plan states
+    the same nodes for it in every step. A name the user picked no node for states none, and
+    the resolve of it refers it to them
+    (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
     """
     picks = left_out_picks(view, plan)
     kept = stated_nodes(previous)
-    for key, dcid in _left_out_names(plan):
-        allowed = (picks[key],) if key in picks else (None, kept.get(key))
-        if dcid not in allowed:
+    first: dict[EntityKey, tuple[str, ...]] = {}
+    for _, key, nodes in _left_out_names(plan):
+        picked = picks.get(key)
+        allowed = ((), kept.get(key, ())) if picked is None else (picked,)
+        same = set(nodes) == set(first.setdefault(key, nodes))
+        if not same or set(nodes) not in [set(each) for each in allowed]:
+            stated = ", ".join(map(repr, nodes)) or "no node"
             return invalid_plan(
-                f"The user has not picked {dcid!r} for {key.name!r} (role {key.role!r}), which a "
-                "step leaves out or keeps. State its dcid only as the user picked it."
+                f"The user has not picked {stated} for {key.name!r} (role {key.role!r}), which a "
+                "step leaves out or keeps. State its dcid only as the user picked it, and the "
+                "same in every step that names it."
             )
     return None
 
@@ -1271,12 +1280,18 @@ def left_out_unasked(existing: Plan, referral: Referral, view: SessionView) -> b
     )
 
 
-def _left_out_names(plan: Plan) -> Iterator[tuple[EntityKey, str | None]]:
+def _left_out_names(
+    plan: Plan,
+) -> Iterator[tuple[EvidenceRequirement, EntityKey, tuple[str, ...]]]:
     """Each name a sum of `plan` leaves out or a filter keeps of an open side
-    (`members_named`), with the node it states."""
+    (`members_named`), with its step and the nodes the step states for it."""
     for step in plan.evidence_requirements:
+        nodes: dict[EntityKey, tuple[str, ...]] = {}
         for one in members_named(step):
-            yield EntityKey(name=one.name, role=one.role), one.dcid
+            key = EntityKey(name=one.name, role=one.role)
+            nodes[key] = (*nodes.get(key, ()), *([] if one.dcid is None else [one.dcid]))
+        for key, stated in nodes.items():
+            yield step, key, stated
 
 
 def _entity_dcid_unoffered(

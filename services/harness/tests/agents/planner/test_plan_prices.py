@@ -57,7 +57,7 @@ from harness.pipeline.surface.context import current_earlier_words, current_user
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
-from harness.pipeline.translation.discovery.pins import PartFault
+from harness.pipeline.translation.discovery.pins import PartFault, resolved_spec
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from harness.plan.model.asks import ServedYears
 from harness.plan.model.decisions import ResolvedBy
@@ -97,6 +97,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
+from harness.plan.terms.workflow import LeftOutNode
 from harness.tools.call import OrchestratorCall
 from harness.turn import price_gate
 from harness.turn.budget import TurnBudget, current_turn_budget
@@ -114,6 +115,7 @@ from harness.turn.price_gate import (
     hold_edited_unit,
     lacked_prices,
     moved_prices,
+    moved_source,
     plan_money,
     prices_asked,
     serve_part,
@@ -3342,7 +3344,8 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     publisher code; its series in constant 2024 US dollars, resolved over
     other years, serves one StatVar and states no code. The plan's retrieval
     reads the series as Search states it: no exact code, and no StatVar
-    reading for the rule to set."""
+    reading for the rule to set. A source moved to a series keeps the nodes of
+    the members a step leaves out."""
     family = _family(_US)
     assert source_of_answer(family.part).exact_codes == ("ODA_TOTAL",)
     conversation = await _conversation(family, fetches={family.id: _TREND})
@@ -3355,6 +3358,9 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     assert workflow is not None
     (source,) = [source for source in workflow.sources if source.spec_id == retrieved]
     assert (source.exact_codes, source.stat_var_reading_set_by) == ((), None)
+    without = (LeftOutNode(name="France", role="recipient", ref="country/FRA"),)
+    searched = source.model_copy(update={"left_out_nodes": without})
+    assert (await moved_source(searched, resolved_spec(family.part))).left_out_nodes == without
 
 
 async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit() -> None:

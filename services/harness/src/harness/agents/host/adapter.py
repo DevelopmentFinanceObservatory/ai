@@ -584,7 +584,7 @@ class PlannerAdapter:
             accept_stated_drops(state, entry.asked.call_id, planner_reply)
             answered = (
                 str(entry.asked.args.get("message") or ""),
-                said(entry.asked, planner_reply),
+                said(ctx.state, entry.asked, planner_reply),
             )
         run = await run_minimal_planner(
             ctx.state,

@@ -445,10 +445,17 @@ def note_name_referral(state: dict[str, Any], translation: Mapping[str, Any]) ->
     """Note the response whose `translation` refers a name that fits several nodes to the
     user, where it does. A pick answers a referral the session's steps hold
     (`harness.agents.planner.call.answers_since_referral`), so the user's pick of a node is
-    read against this one."""
+    read against this one. `members` are the names in it that a step leaves out or keeps,
+    which a draft states alike once their nodes are picked."""
     if translation.get("kind") == ReferralKind.ENTITY_NAME_AMBIGUOUS:
         named = {key: translation.get(key) for key in ("kind", "requirement_id")}
-        note_step(state, SessionStep(kind="response", body={"translation": named}))
+        members = [
+            reading["entity"]
+            for reading in translation.get("ambiguous_entities") or ()
+            if reading.get("member")
+        ]
+        body = {"translation": named, "members": members}
+        note_step(state, SessionStep(kind="response", body=body))
 
 
 @dataclass(frozen=True)
@@ -531,9 +538,11 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     return units
 
 
-def left_out_nodes(state: Mapping[str, Any], plan: Plan | None = None) -> dict[EntityKey, str]:
-    """The graph node the user picked for each name a sum leaves out: those the plan `state`
-    holds, else `plan`, states, and over them the user's picks, as admission reads both
+def left_out_nodes(
+    state: Mapping[str, Any], plan: Plan | None = None
+) -> dict[EntityKey, tuple[str, ...]]:
+    """The graph nodes the user picked for each name a sum leaves out or a filter keeps: those
+    the plan `state` holds, else `plan`, states, and over them the user's picks, as admission reads both
     (`harness.agents.planner.submit.pins.left_out_picks`)."""
     session = cast(Any, state)
     view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
@@ -592,9 +601,9 @@ class Readings:
     # beside that plan (`DECLINE_REASONS_SLOT`).
     declines: Mapping[int, UnsupportedOperation] = field(default_factory=dict)
     decline_reasons: Mapping[int, str] = field(default_factory=dict)
-    # The graph node the user picked for a name a sum leaves out, by the name and its side
-    # (`left_out_nodes`), which the server writes on it.
-    nodes: Mapping[EntityKey, str] = field(default_factory=dict)
+    # The graph nodes the user picked for a name a step leaves out or keeps, by the name and
+    # its side (`left_out_nodes`), which the server writes on it.
+    nodes: Mapping[EntityKey, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_state(

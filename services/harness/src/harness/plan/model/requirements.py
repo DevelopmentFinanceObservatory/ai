@@ -581,7 +581,10 @@ class AggregateRequirement(TaggedModel):
             raise ValueError(
                 f"`without` leaves members out of a sum, and this step takes the {self.reduction.value}"
             )
-        reject_repeats([f"{one.role} {one.name}" for one in self.without], what="`without` member")
+        reject_repeats(
+            [f"{one.role} {one.name} {one.dcid or ''}".rstrip() for one in self.without],
+            what="`without` member",
+        )
         return self
 
     @model_validator(mode="after")
@@ -982,7 +985,7 @@ def predicate_key(predicate: Predicate) -> str:
     if isinstance(predicate, EntityIn):
         predicate = predicate.model_copy(update={"names": tuple(sorted(set(predicate.names)))})
     elif isinstance(predicate, MemberIn):
-        members = tuple(sorted(predicate.members, key=lambda one: one.name))
+        members = tuple(sorted(predicate.members, key=lambda one: (one.name, one.dcid or "")))
         predicate = predicate.model_copy(update={"members": members})
     return predicate.model_dump_json()
 

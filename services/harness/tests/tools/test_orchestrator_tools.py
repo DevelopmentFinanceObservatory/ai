@@ -4911,8 +4911,16 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
             "Aid to Kenya, without France, 2023 to 2025",
         ),
         ("A" * 110, f"{'A' * 90}, without France, 2023 to 2025"),
+        (
+            f"{'Disbursements ' * 8}to Kenya",
+            f"{('Disbursements ' * 6).strip()}, without France, 2023 to 2025",
+        ),
+        (
+            "Change in aid to education by donor (excluding the World Bank (IBRD) and every one of its bodies)",
+            "Change in aid to education by donor, without France, 2023 to 2025",
+        ),
     ],
-    ids=["unsaid", "copied", "long"],
+    ids=["unsaid", "copied", "long", "cut-at-a-word", "cut-in-a-bracket"],
 )
 async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
     monkeypatch: pytest.MonkeyPatch, title: str, drawn: str
@@ -4932,6 +4940,25 @@ async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
     (intent,) = _intents(executor)
     assert intent["title"] == drawn
     assert list(left_out_cards(ctx.state).values()) == ["without France"]
+
+
+def test_a_title_keeps_its_subject_beside_a_long_list_of_who_is_left_out() -> None:
+    """Fiscal years and a cut's words leave a long clause no room, so the title says only
+    that members are left out."""
+    cut = Cut(drawn=24, ranking=Ranking.LOWEST, holding=53, period="2024/2025")
+
+    title, _, _ = charts_._card_title(
+        "Health aid to Africa by recipient",
+        left_out="without International Development Association",
+        whole=None,
+        period="2015/2016 to 2024/2025",
+        cut=cut,
+    )
+
+    assert title == (
+        "Health aid to Africa by recipient, some members left out, 2015/2016 to 2024/2025 "
+        "(24 lowest of 53 in 2024/2025)"
+    )
 
 
 class _NoCalls:
@@ -4992,18 +5019,37 @@ async def test_a_cut_card_of_a_total_without_a_member_says_so_once_through_studi
         drawn, record = studio.written, studio.record
         return drawn["title"]
 
+    # An edit of the title alone is written as drafted.
+    assert [
+        decide.titled_draft({"title": renamed}, record)["title"]
+        for renamed in ("Aid", "Aid, 2023 to 2025", title)
+    ] == [
+        "Aid, without France (2 largest of 10 in 2023)",
+        "Aid, without France, 2023 to 2025 (2 largest of 10 in 2023)",
+        title,
+    ]
+
     every = {"stat_var": "dcid:aid", "financingRecipient": "country/KEN"}
+    two = {"select": every | {"financingProvider": ["C", "D"]}}
     lowest = {"order": {"by": "value", "direction": "ascending"}}
     said = "Aid to Kenya, without France"
     assert [
         await edited({"select": every, "window": {"start": "2023", "end": "2024"}}),
         await edited({"select": every, **lowest}),
         await edited({"type": "bar_chart", "select": every, "window": None}),
-        await edited({"select": every | {"financingProvider": ["C", "D"]}}),
+        await edited({"select": every, "title": "Aid"}),
+        await edited({"select": every, "title": "Aid without France"}),
+        await edited({"select": every, "title": "Aid by donor " * 9}),
+        await edited(two | {"title": "Aid, 2023 to 2024"}),
+        await edited(two | {"title": "Aid to Kenya, without France"}),
     ] == [
         f"{said}, 2023 to 2024 (2 largest of 10 in 2023)",
         f"{said}, 2023 to 2024 (2 smallest of 10 in 2023)",
         f"{said} (2 smallest of 10 in 2023)",
+        "Aid, without France (2 smallest of 10 in 2023)",
+        "Aid without France (2 smallest of 10 in 2023)",
+        f"{('Aid by donor ' * 6).strip()}, without France (2 smallest of 10 in 2023)",
+        "Aid, without France, 2023 to 2024",
         said,
     ]
 

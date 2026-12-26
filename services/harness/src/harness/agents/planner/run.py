@@ -148,7 +148,7 @@ from harness.agents.planner.draft.paired_years import (
 from harness.agents.planner.draft.program import load_program, store_program
 from harness.agents.planner.entry_ends import closing_refusal, failed_tool_answer, referral_of
 from harness.agents.planner.prompt.brief import Brief, render_brief
-from harness.agents.planner.prompt.choices import choices, hold_sources
+from harness.agents.planner.prompt.choices import choice_question, choices, hold_sources
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME, declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.prompt.refusals import (
@@ -1591,6 +1591,16 @@ class _Run:
             if option.spec_id
         ]
         labels = [option.label for option in question.options if not option.spec_id]
+        named = {each["spec_id"] for each in candidates}
+        parties = [
+            choice
+            for choice in choices(self.record.translation or {})
+            if choice.name is not None and named & choice.options.keys()
+        ]
+        if len(parties) == 1 and named <= parties[0].options.keys():
+            # The nodes a name fits are offered as the server offers them, all of them and,
+            # for a name a sum leaves out, all at once.
+            candidates, labels = choice_question(parties[0])["candidates"], []
         answer = planner_tools.ask_user(
             call,
             lambda: self._asked(question.question),
