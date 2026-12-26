@@ -42,6 +42,8 @@ from common.service.caller import (
 )
 from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.settings import Settings as DataSettings
+from data_mcp.upstream.client import UpstreamClient
 from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_frame_grammar import Frame
 from harness.cards.rolling import cards as rolling_cards
@@ -1248,3 +1250,176 @@ async def test_a_dataset_frame_does_not_roll_once_the_gate_shuts() -> None:
     LIFECYCLE.shut()
 
     assert await RollingCards().frame(_DATASET_FRAME.model_dump()) is None
+
+
+@pytest.mark.parametrize("answer", ["ok", "version_unknown", "service_unavailable"])
+async def test_saved_rolling_frame_uses_certified_exact_version_with_refresh_grant(
+    answer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    path = f"/internal/presentation/datasets/{old.spec_id}/versions/{old.content_version}/reference"
+    requests: list[str] = []
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        assert request.url.path == path
+        assert request.headers["x-dfo-principal"] == "refresh-grant"
+        if answer == "ok":
+            return httpx2.Response(200, json={"dataset": _GROWTH, "version": _CV})
+        return problem_response(answer)
+
+    settings = DataSettings(
+        dfo_apis_url="http://apis.test",
+        live_refresh_principal="refresh-grant",
+        v2_graph_enabled=True,
+    )
+    client = UpstreamClient(
+        settings=settings, transport=StubTransport(reply, apis="http://apis.test")
+    )
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client, raising=False)
+    try:
+        async with _served({_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}) as datasets:
+            if answer == "ok":
+
+                async def unexpected_trace(frame: FrameRef) -> bool:
+                    pytest.fail(f"unnecessary local trace read for {frame.spec_id}")
+
+                monkeypatch.setattr(rolling_cards, "_held_as_derived", unexpected_trace)
+                cards = RollingCards()
+                frame = await cards.frame(old.model_dump())
+                assert frame is not None
+                assert (frame.ref, frame.periods) == (old, {"2019", "2022"})
+                assert f"/v2/datasets/{_GROWTH}/versions/{_CV}" in datasets.asked
+                set_definition_store(WindowDefinitions(None, held=False))
+                try:
+                    assert await cards.window(old.model_dump()) == {
+                        "kind": "range",
+                        "start_year": 2018,
+                        "end_year": 2022,
+                    }
+                finally:
+                    set_definition_store(None)
+                assert all(path.startswith("/v2/datasets/") for path in datasets.asked)
+            else:
+                with pytest.raises(CardWithheld) as withheld:
+                    await RollingCards().frame(old.model_dump())
+                expected = (
+                    HarnessCode.ROLLING_REPLAY_REFUSED
+                    if answer == "version_unknown"
+                    else HarnessCode.ROLLING_REPLAY_PENDING
+                )
+                assert withheld.value.refusal["code"] == expected
+                assert datasets.asked == []
+    finally:
+        await client.aclose()
+    assert requests == [path] * (2 if answer == "ok" else 1)
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing-version", "wrong-version", "missing-input", "missing-base", "withdrawn-base"]
+)
+async def test_saved_rolling_frame_refuses_unverified_version_or_input(
+    fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    settings = DataSettings(
+        dfo_apis_url="http://apis.test",
+        live_refresh_principal="refresh-grant",
+        v2_graph_enabled=True,
+    )
+    client = UpstreamClient(
+        settings=settings,
+        transport=StubTransport(
+            lambda _: httpx2.Response(200, json={"dataset": _GROWTH, "version": _CV}),
+            apis="http://apis.test",
+        ),
+    )
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client)
+    answer = _Datasets._answer
+
+    def modified(self: _Datasets, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        growth_version = f"/v2/datasets/{_GROWTH}/versions/{_CV}"
+        base_version = f"/v2/datasets/{_AID}/versions/{_CV}"
+        if path == growth_version and fault == "missing-version":
+            return problem_response("version_unknown")
+        if path == base_version and fault == "withdrawn-base":
+            return problem_response("version_withdrawn")
+        if path == base_version and fault == "missing-base":
+            return problem_response("version_unknown")
+        if path == growth_version and fault == "wrong-version":
+            return httpx2.Response(200, json=version_facts(_GROWTH, "cv_" + "f" * 32))
+        if path == growth_version and fault == "missing-input":
+            return httpx2.Response(200, json=version_facts(_GROWTH, _CV, inputs={}))
+        return answer(self, request)
+
+    monkeypatch.setattr(_Datasets, "_answer", modified)
+    try:
+        async with _served({_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}):
+            with pytest.raises(CardWithheld) as withheld:
+                await RollingCards().frame(old.model_dump())
+            assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    finally:
+        await client.aclose()
+
+
+async def test_saved_frame_uses_legacy_recipe_reader_when_v2_is_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = DataSettings(dfo_apis_url="http://apis.test", v2_graph_enabled=False)
+    client = UpstreamClient(settings=settings)
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client)
+    old = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "2" * 32)
+    seen: list[FrameRef] = []
+
+    async def recipe(_self: RollingCards, frame: FrameRef) -> None:
+        seen.append(frame)
+
+    monkeypatch.setattr(RollingCards, "_recipe_frame", recipe)
+    try:
+        assert await RollingCards().frame(old.model_dump()) is None
+        assert seen == [old]
+    finally:
+        await client.aclose()
+
+
+async def test_redirected_saved_spec_uses_certified_pair_not_redirect_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "2" * 32)
+    asked: list[str] = []
+
+    def certify(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        assert request.headers["x-dfo-principal"] == "refresh-grant"
+        return httpx2.Response(200, json={"dataset": _GROWTH, "version": _CV})
+
+    settings = DataSettings(
+        dfo_apis_url="http://apis.test",
+        live_refresh_principal="refresh-grant",
+        v2_graph_enabled=True,
+    )
+    client = UpstreamClient(
+        settings=settings, transport=StubTransport(certify, apis="http://apis.test")
+    )
+    monkeypatch.setattr(rolling_cards, "data_client", lambda: client)
+    answer = _Datasets._answer
+
+    def redirected(self: _Datasets, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == f"/v2/datasets/{old.spec_id}":
+            self.asked.append(request.url.path)
+            return httpx2.Response(308, headers={"location": f"/v2/datasets/{_AID}"})
+        return answer(self, request)
+
+    monkeypatch.setattr(_Datasets, "_answer", redirected)
+    try:
+        async with _served({_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}) as datasets:
+            frame = await RollingCards().frame(old.model_dump())
+            assert frame is not None
+            assert (frame.ref, frame.periods) == (old, {"2019", "2022"})
+            assert f"/v2/datasets/{_GROWTH}/versions/{_CV}" in datasets.asked
+            assert asked == [
+                f"/internal/presentation/datasets/{old.spec_id}/versions/{old.content_version}/reference"
+            ]
+    finally:
+        await client.aclose()

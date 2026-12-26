@@ -101,8 +101,10 @@ from typing import Any, Final, Literal
 
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.client import LiveApisClient
-from common.apis.errors import LiveApisError, LiveApisTransportError
+from common.apis.errors import ApisCallError, LiveApisError, LiveApisTransportError
+from common.apis.frame_reference import read_saved_frame
 from common.apis.identity_view import identity_window as stated_window
+from common.apis.parsers import dataset_ref_id
 from common.apis.recipe import recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
@@ -117,6 +119,7 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
+from data_mcp.upstream.holder import get_client as data_client
 from dfo_analysis_engine.spec.rolling import canonical_populations, flat_populations
 from dfo_frame_grammar.grammar import parse_time_period
 from pydantic import ValidationError
@@ -665,7 +668,7 @@ _SERVER_ERROR = 500
 _DATASET_UNHELD = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
 
 
-def _unread_code(exc: LiveApisError, what: str) -> str:
+def _unread_code(exc: ApisCallError, what: str) -> str:
     """The code a card refuses with when dfo-apis failed the read of `what` and no other
     stored object states the window, classed as the record lookup classes a failed
     dfo-apis read (`common.materialisation.records.record_lookup`): `service_unavailable`
@@ -747,34 +750,56 @@ async def _held_as_derived(frame: FrameRef) -> bool | None:
 
 
 async def _moving_periods(
-    client: LiveApisClient, dataset_id: str, version_id: str
+    client: LiveApisClient, dataset_id: str, version_id: str, *, exact: bool = False
 ) -> frozenset[str] | None:
-    """The periods the relative years of the derived dataset version resolved to, its rolling
-    inputs' own included. `None` for a base dataset, and for a calculation that names no
-    relative year and reads no such one.
-
-    Raises:
-        LiveApisError: dfo-apis did not serve the dataset or the version.
-    """
-    definition = await client.read_dataset_definition(dataset_id=dataset_id)
-    if not (steps := definition.get("steps")):
+    """Read the periods resolved by a stored version and its pinned inputs."""
+    dataset = await client.read_dataset(dataset_id=dataset_id, follow_redirects=not exact)
+    definition = dataset["definition"]
+    if not exact and not definition.get("steps"):
         return None
     facts = await client.read_dataset_version(dataset_id=dataset_id, content_version=version_id)
+    if exact and (dataset_ref_id(facts.get("dataset")), facts.get("id")) != (
+        dataset_id,
+        version_id,
+    ):
+        raise _refused_frame()
+    if not (steps := definition.get("steps")):
+        return None
     built = facts.get("inputs") or {}
-    read = await asyncio.gather(
-        *(
-            _moving_periods(client, str(source), str(built[name]))
-            for name, source in definition["inputs"].items()
-            if name in built
+    inputs = definition["inputs"]
+    if exact and built.keys() != inputs.keys():
+        raise _refused_frame()
+    try:
+        read = await asyncio.gather(
+            *(
+                _moving_periods(client, str(source), str(built[name]), exact=exact)
+                for name, source in inputs.items()
+                if name in built
+            )
         )
-    )
+    except LiveApisError as exc:
+        if exact and exc.status in (HTTPStatus.NOT_FOUND, HTTPStatus.GONE):
+            raise _refused_frame() from exc
+        raise
     moving = [periods for periods in read if periods is not None]
     offsets = relative_offsets(steps)
     if not offsets and not moving:
         return None
     latest = str((facts.get("resolved_periods") or {}).get("period") or "")
+    if exact and offsets and not latest.isdecimal():
+        raise recipe_pending(dataset_id)
     own = {str(int(latest) + offset) for offset in offsets} if latest.isdecimal() else set()
     return frozenset(own).union(*moving)
+
+
+async def _saved_pair(frame: FrameRef) -> FrameRef:
+    """Certify an exact saved pair using the refresh-granted internal route."""
+    try:
+        return await read_saved_frame(data_client(), frame)
+    except ApisCallError as exc:
+        if _unread_code(exc, f"the saved frame {frame.spec_id}") == _UNAVAILABLE:
+            raise recipe_pending(frame.spec_id) from exc
+        raise _refused_frame() from exc
 
 
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
@@ -869,32 +894,49 @@ class RollingCards:
                 raise held.raised()
             return None if isinstance(held, _Fixed) else held
         if frame.spec_id.startswith(_DERIVED_PREFIX):
+            if data_client().v2_graph_enabled:
+                pinned = await _saved_pair(frame)
+                return await self._version_frame(pinned, exact=True, original=frame)
             return await self._recipe_frame(frame)
         return await self._version_frame(frame)
 
-    async def _version_frame(self, frame: FrameRef) -> RollingFrame | None:
+    async def _version_frame(
+        self, frame: FrameRef, *, exact: bool = False, original: FrameRef | None = None
+    ) -> RollingFrame | None:
         """`frame` of a `spec_` pair, from its dataset's definition and its version's facts.
-        A frame the store holds as a base dataset's is known from its trace, with no read of
-        dfo-apis. One it holds nothing of is asked about only where the process serves a
-        durable frame store (`frame_lookup_client`), as its mint record is."""
-        derived = await _held_as_derived(frame)
-        client = frame_lookup_client() if derived is None else record_lookup_client()
+        Exact reads always check the version upstream, including for held base datasets.
+        The older path can identify a fixed dataset from a stored trace alone."""
+        native = data_client().v2_graph_enabled
+        certified = original is not None
+        exact = exact or native
+        derived = None if exact else await _held_as_derived(frame)
+        client = record_lookup_client() if exact or derived is not None else frame_lookup_client()
         if client is None:
+            if exact:
+                raise recipe_pending(frame.spec_id)
             return None
         key = (frame.spec_id, frame.content_version)
         if derived is False:
             self._keep(key, None)
             return None
         try:
-            periods = await _moving_periods(client, frame.spec_id, frame.content_version)
+            periods = await _moving_periods(
+                client, frame.spec_id, frame.content_version, exact=exact
+            )
         except LiveApisError as exc:
-            if exc.status == HTTPStatus.NOT_FOUND:
+            if native and not certified and exc.status == HTTPStatus.PERMANENT_REDIRECT:
+                pinned = await _saved_pair(frame)
+                return await self._version_frame(pinned, exact=True, original=frame)
+            if not exact and exc.status == HTTPStatus.NOT_FOUND:
                 return None
             if _unread_code(exc, f"the calculation of {frame.spec_id}") == _UNAVAILABLE:
                 raise recipe_pending(frame.spec_id) from exc
+            if exact:
+                raise _refused_frame() from exc
             return None
-        found = None if periods is None else RollingFrame(ref=frame, periods=periods)
-        self._keep(key, found)
+        found = None if periods is None else RollingFrame(ref=original or frame, periods=periods)
+        if not exact:
+            self._keep(key, found)
         return found
 
     def _keep(self, key: _FrameKey, found: RollingFrame | _Withheld | _Fixed | None) -> None:
@@ -1101,6 +1143,26 @@ class RollingCards:
         kept."""
         if isinstance(drawn, str):
             return await self._bare_window(drawn)
+        if data_client().v2_graph_enabled:
+            try:
+                pinned = await _saved_pair(drawn)
+                await self._version_frame(pinned, exact=True, original=drawn)
+            except CardWithheld as exc:
+                code = (
+                    _UNAVAILABLE
+                    if exc.refusal.get("code") == HarnessCode.ROLLING_REPLAY_PENDING
+                    else _FRAME_UNAVAILABLE
+                )
+                raise WindowUnread(
+                    code, f"the saved frame {drawn.spec_id} could not be read"
+                ) from exc
+            stated = await self._dataset_window(pinned.spec_id)
+            if isinstance(stated, _Stated):
+                return stated.window
+            raise WindowUnread(
+                stated if isinstance(stated, str) else _FRAME_UNAVAILABLE,
+                f"no stored object states the window of {drawn.spec_id}",
+            )
         ref = drawn.model_dump()
         spec_id = drawn.spec_id
         found = await self.retrievals(ref)
