@@ -351,7 +351,16 @@
         "rows": 784,
         "rows_exact": true,
         "series": 213,
-        "to": 2025
+        "to": 2025,
+        "years_with_data": {
+          "from": 2000,
+          "gap_years": [
+            2003,
+            2004,
+            2005
+          ],
+          "to": 2024
+        }
       },
       "dataset": {
         "href": "/v2/datasets/spec_41366b4b5bcbd927500b92eabe59e911",
@@ -415,7 +424,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -561,7 +570,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },
@@ -1005,7 +1014,12 @@
         "rows": 925,
         "rows_exact": true,
         "series": 261,
-        "to": 2024
+        "to": 2024,
+        "years_with_data": {
+          "from": 2000,
+          "gap_years": [],
+          "to": 2024
+        }
       },
       "dataset": {
         "href": "/v2/datasets/spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
@@ -1085,7 +1099,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -1230,7 +1244,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },
@@ -1593,7 +1607,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -1678,7 +1692,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

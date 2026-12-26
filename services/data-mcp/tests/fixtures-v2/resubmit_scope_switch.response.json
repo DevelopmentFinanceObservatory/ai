@@ -78,7 +78,7 @@
           "about": "when:",
           "kind": "period",
           "label": "1960 to 2026",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "place",
@@ -118,7 +118,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "1960 to 2026"
         },

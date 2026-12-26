@@ -276,7 +276,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "source:",
@@ -368,7 +368,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },
@@ -469,7 +469,12 @@
         "rows": 10230,
         "rows_exact": true,
         "series": 249,
-        "to": 2024
+        "to": 2024,
+        "years_with_data": {
+          "from": 1975,
+          "gap_years": [],
+          "to": 2024
+        }
       },
       "dataset": {
         "href": "/v2/datasets/spec_f0029c472f70963f60589effd8d2ad94",
@@ -551,7 +556,7 @@
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "source:",
@@ -635,7 +640,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

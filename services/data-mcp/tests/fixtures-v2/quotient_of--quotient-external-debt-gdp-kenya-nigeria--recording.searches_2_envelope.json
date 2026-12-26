@@ -65,7 +65,7 @@
           "about": "when:",
           "kind": "period",
           "label": "1993 to 2025",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -131,7 +131,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "1993 to 2025"
         },
@@ -242,14 +242,14 @@
           "about": "when:",
           "kind": "period",
           "label": "1970 to 2024",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -313,7 +313,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "1970 to 2024"
         },
@@ -331,7 +331,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },

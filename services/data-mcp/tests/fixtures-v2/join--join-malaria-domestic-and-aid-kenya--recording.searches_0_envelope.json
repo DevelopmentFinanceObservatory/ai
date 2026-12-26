@@ -253,14 +253,14 @@
           "about": "when:",
           "kind": "period",
           "label": "1990 to 2024",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "Current US dollars",
           "node": "CurrencyUSD",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -400,7 +400,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "1990 to 2024"
         },
@@ -418,7 +418,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "CurrencyUSD",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "Current US dollars"
         },
@@ -508,14 +508,14 @@
           "about": "when:",
           "kind": "period",
           "label": "2015 to 2024",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "about": "unit:",
           "kind": "unit",
           "label": "US dollars",
           "node": "undata/UNIT_MEASURE-CR_USD_K",
-          "origin": "asked"
+          "origin": "assumed"
         },
         {
           "kind": "source",
@@ -561,7 +561,7 @@
         {
           "about": "when:",
           "kind": "period",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "2015 to 2024"
         },
@@ -579,7 +579,7 @@
           "about": "unit:",
           "kind": "unit",
           "node": "undata/UNIT_MEASURE-CR_USD_K",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "byline",
           "text": "US dollars"
         },
