@@ -1,0 +1,28 @@
+{
+  "answer": {
+    "is_error": true,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/refusal": {
+        "code": "allowance_exhausted",
+        "fix": {
+          "resets_in": "about 19 hours"
+        },
+        "retry_mode": "do_not_retry"
+      }
+    },
+    "structured_content": {
+      "code": "allowance_exhausted",
+      "fix": {
+        "resets_in": "about 19 hours"
+      },
+      "message": "Today's allowance for such requests is used up, and starts again at 00:00 UTC, in about 19 hours. No service failed. Asking for the same thing again, by this tool or another, is refused until then: tell the user, and answer from data already fetched.",
+      "retry_mode": "do_not_retry"
+    },
+    "text": "Today's allowance for such requests is used up, and starts again at 00:00 UTC, in about 19 hours. No service failed. Asking for the same thing again, by this tool or another, is refused until then: tell the user, and answer from data already fetched."
+  },
+  "call": "resolve_definition {\"set\":{\"unit\":{\"base_year\":2024,\"currency\":\"USD\",\"prices\":\"constant\"}},\"spec_id\":\"spec_7a4235e8d1a88df77453a08f48852c18\"}"
+}

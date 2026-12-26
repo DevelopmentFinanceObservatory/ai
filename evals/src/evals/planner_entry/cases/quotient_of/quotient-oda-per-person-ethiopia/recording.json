@@ -8914,12 +8914,6 @@
     "answers": [
       "8d0f94c2c01dd53c"
     ],
-    "resolved": {
-      "official donors (DAC)": {
-        "dcid": "DACOfficialDonors",
-        "entity_type": "aggregate",
-        "name": "official donors (DAC)"
-      }
-    }
+    "resolved": {}
   }
 }

@@ -171,7 +171,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_0759531712ed00fb62ea513f090c483d",
     "stat_vars": null
@@ -187,6 +188,7 @@
      "aggregation": "sum",
      "group_by": [
       "destination",
+      "origin",
       "time_period"
      ]
     },
@@ -200,7 +202,8 @@
     "arguments": {
      "aggregation": "mean",
      "group_by": [
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "average",
@@ -258,7 +261,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_cfa3b64fc93182b9508828782d0ab726",
     "stat_vars": null
@@ -372,6 +376,79 @@
     "id": "cumulative",
     "reads": {
      "frame_ref": "net_flows"
+    },
+    "verb": "aggregate"
+   }
+  ]
+ },
+ {
+  "datasets": {
+   "spec_e7f6d149a02ab356dbb9557d11865fa0": {
+    "definition": {
+     "facets": {
+      "provenance": "provenance/ONEDAC2aBilateral"
+     },
+     "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+     "identity_version": 2,
+     "roles": {
+      "provider": [
+       "GroupOfSeven"
+      ],
+      "recipient": [
+       "DACAfrica"
+      ]
+     },
+     "shape": {
+      "measure": "amount",
+      "measurement_qualifier": "Nominal",
+      "population_type": "FinancialFlow",
+      "slots": {
+       "dac2aAidType": "DAC2aAidType206",
+       "financialFlowType": "Disbursement",
+       "nettingBasis": "Gross"
+      },
+      "stat_type": "measuredValue"
+     },
+     "unit": {
+      "base_year": 2024,
+      "currency": "USD",
+      "prices": "constant"
+     },
+     "window": {
+      "from": 1965,
+      "kind": "range"
+     }
+    },
+    "unit": "CurrencyUSD"
+   }
+  },
+  "frames": {
+   "oda": {
+    "breakdown": null,
+    "columns": [
+     "destination",
+     "origin"
+    ],
+    "dataset": "spec_e7f6d149a02ab356dbb9557d11865fa0",
+    "stat_vars": null
+   }
+  },
+  "plan": "aggregate-cumulative-oda-g7-africa",
+  "results": [
+   "cumulative"
+  ],
+  "steps": [
+   {
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "origin",
+      "destination"
+     ]
+    },
+    "id": "cumulative",
+    "reads": {
+     "frame_ref": "oda"
     },
     "verb": "aggregate"
    }
@@ -852,7 +929,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_cedbe50642ee5fc117b9475659ff3ee0",
     "stat_vars": null
@@ -867,7 +945,8 @@
     "arguments": {
      "aggregation": "max",
      "group_by": [
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "peak",
@@ -924,7 +1003,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_cedbe50642ee5fc117b9475659ff3ee0",
     "stat_vars": null
@@ -939,7 +1019,8 @@
     "arguments": {
      "aggregation": "sum",
      "group_by": [
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "total",
@@ -1207,7 +1288,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_0759531712ed00fb62ea513f090c483d",
     "stat_vars": null
@@ -1222,7 +1304,8 @@
     "arguments": {
      "aggregation": "sum",
      "group_by": [
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "total",
@@ -2240,7 +2323,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_cfa3b64fc93182b9508828782d0ab726",
     "stat_vars": null
@@ -2256,6 +2340,7 @@
      "aggregation": "sum",
      "group_by": [
       "destination",
+      "origin",
       "time_period"
      ]
     },
@@ -2821,7 +2906,8 @@
    "net_oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_10ab0d9d1297cb5fd8e856702688781d",
     "stat_vars": null
@@ -2837,6 +2923,7 @@
      "aggregation": "sum",
      "group_by": [
       "destination",
+      "origin",
       "time_period"
      ]
     },
@@ -2969,7 +3056,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_ddb6cc498ac820f87a01dc594b5b8671",
     "stat_vars": null
@@ -2999,6 +3087,7 @@
      "aggregation": "sum",
      "group_by": [
       "destination",
+      "origin",
       "time_period"
      ]
     },
@@ -3104,7 +3193,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_031b34b908ec4cfdba6d7c8b2aca15c6",
     "stat_vars": null
@@ -3112,7 +3202,8 @@
    "oof": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_47f5ed29752a1a31653869f94effc620",
     "stat_vars": null
@@ -3381,7 +3472,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_2cfe7c8ed067244a84837c9b4829a3cd",
     "stat_vars": null
@@ -5293,7 +5385,8 @@
    "official_oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_6c67b76b48de078cf6189790ad444ca2",
     "stat_vars": null
@@ -5486,7 +5579,8 @@
    "g7_africa_aid": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_4d89942e3e35343097b50f3755491fbf",
     "stat_vars": "sum"
@@ -5494,7 +5588,8 @@
    "g7_developing_by_recipient": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_9ad9795719ef3bb50896be009cc2e139",
     "stat_vars": "sum"
@@ -5603,13 +5698,19 @@
   "frames": {
    "g7_africa_aid": {
     "breakdown": null,
-    "columns": [],
+    "columns": [
+     "destination",
+     "origin"
+    ],
     "dataset": "spec_8a57ca144a63e31d30765eb8690f0317",
     "stat_vars": null
    },
    "g7_total_aid": {
     "breakdown": null,
-    "columns": [],
+    "columns": [
+     "destination",
+     "origin"
+    ],
     "dataset": "spec_c3d637cf07ca8433e51d02cc5a90808b",
     "stat_vars": null
    }
@@ -5812,7 +5913,8 @@
    "all_oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_1b23846f59f79eafbcafd77097ca082f",
     "stat_vars": null
@@ -7285,7 +7387,8 @@
    "official_oda_nigeria": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_d5b1fdc4c1931849ff86a7f7878a28b7",
     "stat_vars": null
@@ -7310,7 +7413,8 @@
      "aggregation": "sum",
      "group_by": [
       "time_period",
-      "destination"
+      "destination",
+      "origin"
      ]
     },
     "id": "official_oda_nigeria_sum",
@@ -7935,7 +8039,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_031b34b908ec4cfdba6d7c8b2aca15c6",
     "stat_vars": null
@@ -8037,7 +8142,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_02dd58f575b58d7c114410f95daf0fe2",
     "stat_vars": null
@@ -8601,7 +8707,8 @@
    "oda": {
     "breakdown": null,
     "columns": [
-     "destination"
+     "destination",
+     "origin"
     ],
     "dataset": "spec_2a318bc80a59e8c520f5a7e210cb9910",
     "stat_vars": null
@@ -8617,6 +8724,7 @@
      "aggregation": "sum",
      "group_by": [
       "destination",
+      "origin",
       "time_period"
      ]
     },

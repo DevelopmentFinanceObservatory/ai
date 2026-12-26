@@ -2043,20 +2043,21 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
 
 
 _FRANCE_GIVES = ResolvedEntity(role="origin", ref="country/FRA", label="France")
+_DAC_GIVES = ResolvedEntity(role="origin", ref="DAC", label="DAC countries, total")
 _SAUDI_ARABIA_GIVES = ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia")
 
 
 @pytest.mark.parametrize(
     ("entities", "total", "parties"),
     [
-        ((), "DAC", [Party(name="DAC countries", role="donor")]),
+        ((_DAC_GIVES,), "DAC", [Party(name="DAC countries", role="donor")]),
         (
-            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"), _DAC_GIVES),
             "DAC",
             [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
         ),
         (
-            (_FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
+            (_DAC_GIVES, _FRANCE_GIVES, _SAUDI_ARABIA_GIVES),
             "DAC",
             [
                 Party(name="DAC countries", role="donor"),
@@ -2085,9 +2086,7 @@ def test_a_named_set_is_a_party_of_its_reading_and_so_is_each_party_beside_it(
     total: str | None,
     parties: list[Party],
 ) -> None:
-    """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
-    the source binds the set's total and no entity on its column. The reading names
-    the set once, by its total or for its members, and every party that is none of its
+    """The reading names the set once, by its total or for its members, and every party that is none of its
     members, so a read of the whole dataset names all it holds."""
     dac = ResolvedGroup(
         role="origin", label="DAC countries", ref="DAC", total=total, members=("country/FRA",)

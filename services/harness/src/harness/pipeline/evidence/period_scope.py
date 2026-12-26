@@ -7,7 +7,12 @@ from collections.abc import Mapping
 from common.apis.identity_view import engine_view, identity_window, is_version_2
 from pydantic import JsonValue
 
-from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
+from harness.pipeline.evidence.entities import (
+    RetrievalEvidence,
+    coverage_severity,
+    held_as,
+    named_members,
+)
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.groups import identity_side
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Period, Severity
@@ -222,20 +227,19 @@ def _set_parties(ref: str, axis: str, evidence: RetrievalEvidence) -> set[str]:
     party its dataset publishes as the set's total (`ResolvedGroup.ref`, `group_id`,
     `total`), so a definition binding Africa by `africa` or by `DACAfrica` names one set.
     A set read as its published total is the party on its role column that any of those
-    names; a set read as its members is every party on its column, since no row says
-    which set's members it is. Empty where `ref` names no such set or the source
-    resolves no party for it."""
+    names; a set read as its members is every party on its column but another set's
+    total (`held_as`), since no row says which set's members it is. Empty where `ref`
+    names no such set or the source resolves no party for it."""
     groups = [
         group
         for group in evidence.groups
         if ref in _set_names(group) and identity_side(group.role) == axis
     ]
-    totals = {group.role: _set_names(group) for group in groups if group.total is not None}
     return {
         one.ref
-        for one in evidence.entities
-        if (one.role in totals and one.ref in totals[one.role])
-        or (one.role not in totals and any(group.role == one.role for group in groups))
+        for group in groups
+        for one in held_as(group, evidence)
+        if group.total is None or one.ref in _set_names(group)
     }
 
 

@@ -278,7 +278,6 @@
         "series": 9
       },
       "rows_sha256": "2e18a469e092e76572382b9a545d46d3e423ebeefadb5df3e8f14c950afdf799",
-      "facts_format": 1,
       "series_total": 9,
       "party_totals_left_out": [],
       "inputs": {

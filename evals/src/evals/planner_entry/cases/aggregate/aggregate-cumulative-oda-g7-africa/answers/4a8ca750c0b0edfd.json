@@ -1,0 +1,15 @@
+{
+  "answer": {
+    "is_error": true,
+    "structured_content": {
+      "code": "allowance_exhausted",
+      "fix": {
+        "resets_in": "about 19 hours"
+      },
+      "message": "Today's allowance for such requests is used up, and starts again at 00:00 UTC, in about 19 hours. No service failed. Asking for the same thing again, by this tool or another, is refused until then: tell the user, and answer from data already fetched.",
+      "retry_mode": "do_not_retry"
+    },
+    "text": "Today's allowance for such requests is used up, and starts again at 00:00 UTC, in about 19 hours. No service failed. Asking for the same thing again, by this tool or another, is refused until then: tell the user, and answer from data already fetched."
+  },
+  "call": "resolve_definition {\"set\":{\"window\":{\"kind\":\"all\"}},\"spec_id\":\"spec_e7f6d149a02ab356dbb9557d11865fa0\"}"
+}

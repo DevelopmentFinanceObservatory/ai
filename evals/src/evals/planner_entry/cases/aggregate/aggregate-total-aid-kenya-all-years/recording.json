@@ -10154,12 +10154,6 @@
       "2fca128de098a290",
       "f19a0d6d0a135cc1"
     ],
-    "resolved": {
-      "official donors (DAC)": {
-        "dcid": "DACOfficialDonors",
-        "entity_type": "aggregate",
-        "name": "official donors (DAC)"
-      }
-    }
+    "resolved": {}
   }
 }

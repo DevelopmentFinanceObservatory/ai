@@ -85,7 +85,7 @@ from harness.plan.model.requirements import (
     WholeOf,
     with_whole_sums,
 )
-from harness.plan.search.answer import outcome_from_answer
+from harness.plan.search.answer import outcome_from_answer, source_of_answer
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.roles import pooling_remedy
@@ -1276,7 +1276,7 @@ _AFRICA_BY_MEMBER_AND_INDIA: dict[str, Any] = {
     ),
 }
 _AFRICA_AS_TOTAL_AND_INDIA: dict[str, Any] = {
-    "entities": (_to("country/IND", "India"),),
+    "entities": (_to("DACAfrica", "Africa (DAC)"), _to("country/IND", "India")),
     "groups": (
         ResolvedGroup(role="destination", label="Africa (DAC)", ref="africa", total="DACAfrica"),
     ),
@@ -1290,7 +1290,14 @@ _AFRICA_AS_TOTAL_WITH_ITS_MEMBERS = ResolvedGroup(
     members=("country/KEN", "country/NGA"),
 )
 _DONOR_TOTALS_AND_SAUDI_ARABIA: dict[str, Any] = {
-    "entities": (ResolvedEntity(role="origin", ref="country/SAU", label="Saudi Arabia"),),
+    "entities": tuple(
+        ResolvedEntity(role="origin", ref=ref, label=label)
+        for label, ref in (
+            ("official donors (DAC)", "DACOfficialDonors"),
+            ("private donors (DAC)", "DACPrivateDonors"),
+            ("Saudi Arabia", "country/SAU"),
+        )
+    ),
     "groups": tuple(
         ResolvedGroup(role="origin", label=label, ref=ref, total=ref)
         for label, ref in (
@@ -1382,7 +1389,7 @@ def _reads_names(names: Sequence[str], role: str) -> DatasetRequirement:
         ),
         pytest.param(
             {
-                "entities": (_to("country/KEN", "Kenya"),),
+                "entities": (_to("DACAfrica", "Africa"), _to("country/KEN", "Kenya")),
                 "groups": (_AFRICA_AS_TOTAL_WITH_ITS_MEMBERS,),
             },
             ("Africa", "Kenya"),
@@ -1488,7 +1495,7 @@ _THREE_DONORS = ("official donors", "private donors", "Saudi Arabia")
             "donor",
             "official donors",
             {"origin": "DACOfficialDonors"},
-            {},
+            {"share": "from official donors, private donors and Saudi Arabia"},
             id="official-donors",
         ),
         pytest.param(
@@ -1513,7 +1520,7 @@ def test_a_share_of_sets_beside_a_party_divides_the_party_it_names(
     wholes: dict[str, str],
 ) -> None:
     """One party's share of the sum over every party of one read, the set's published total
-    or the party beside it. The card names the whole by every party, where it names one."""
+    or the party beside it. The card names the whole by every party."""
     share = ShareOfRequirement(
         id="share",
         numerator=RequirementSide(input_id="aid", entity=named),
@@ -1559,6 +1566,54 @@ def test_a_sum_over_a_set_and_another_party_names_both_and_reads_both(
 
     alone = _compile_total(build, _reads_names(("Africa",), "recipient"), source(**fields))
     assert _codes(alone) == [Code.SOURCE_WIDER_THAN_REQUIREMENT]
+
+
+def test_a_sum_by_entity_groups_two_published_totals_by_their_columns(
+    build: Callable[..., CompileResult], source: SourceFactory
+) -> None:
+    """Aid from the G7 to Africa, each read as the total its table publishes, is one series
+    under a donor column and a recipient column, and a sum by entity groups by both."""
+    names = [
+        {
+            "kind": kind,
+            "about": about,
+            "node": node,
+            "label": label,
+            "origin": "asked",
+            "total_of": node,
+        }
+        for kind, about, node, label in (
+            ("provider", "origin:", "GroupOfSeven", "Group of Seven"),
+            ("recipient", "where:", "DACAfrica", "Africa (DAC)"),
+        )
+    ]
+    answered = source_of_answer({"dataset": {"id": SPEC_KENYA}, "names": names})
+    held = source(entities=answered.entities, groups=answered.groups)
+    read = _reads_names(("Group of Seven",), "donor").model_copy(
+        update={
+            "entities": (
+                Entity(name="Group of Seven", role="donor"),
+                Entity(name="Africa (DAC)", role="recipient"),
+            )
+        }
+    )
+    plan = _total_over(read)
+    aid, total = plan.evidence_requirements
+    plan = plan.model_copy(
+        update={
+            "evidence_requirements": (
+                aid,
+                total.model_copy(update={"group_by": (GroupBy.ENTITY,)}),
+            )
+        }
+    )
+
+    result = build(plan, build_translation(plan, {"aid": SPEC_KENYA}), discovered={"aid": held})
+
+    assert result.workflow is not None, result.issues
+    fetch, summed = result.workflow.steps
+    assert sorted(fetch.expected_role_keys) == ["destination", "origin"]
+    assert sorted(summed.args["group_by"]) == ["destination", "origin"]
 
 
 def test_a_filter_naming_a_group_keeps_its_members(
