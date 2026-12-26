@@ -5807,6 +5807,134 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     ]
 
 
+_RANKED_REF = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
+
+
+@pytest.mark.parametrize(
+    ("providers", "drawn", "titles"),
+    [
+        pytest.param(
+            30,
+            range(24),
+            (
+                "Change (24 lowest of 30 in 2024)",
+                "Change (24 of 30 in 2024, ranked by another measure)",
+                "Change (24 highest of 30 in 2024)",
+            ),
+            id="over-the-cap",
+        ),
+        pytest.param(10, None, ("Change, 2024",) * 3, id="under-the-cap"),
+    ],
+)
+async def test_charts_of_a_ranked_frame_keep_and_order_its_members_by_the_ranking(
+    monkeypatch: pytest.MonkeyPatch,
+    providers: int,
+    drawn: range | None,
+    titles: tuple[str, str, str],
+) -> None:
+    """A plan ranks providers by the change of their aid, lowest first, and joins the
+    percent change beside it. Provider 00 fell the most and has the highest percent
+    change. A chart of either value keeps the members the ranking puts first and draws
+    them lowest first; the one of the other value says another measure ranked them. A
+    chart asked for largest first keeps the highest, and only its card records an order
+    its user chose. A title copied from a cut card
+    loses its cut."""
+    members = [f"donor/{number:02d}" for number in range(providers)]
+    values = {
+        "USDollar": lambda number: float(number - 15),
+        "Percent": lambda number: float(20 - number),
+    }
+
+    def rows(*units: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "stat_var": "dcid:aid",
+                "financingProvider": member,
+                "financingProvider_party_kind": "party",
+                "time_period": "2024",
+                "value": values[unit](number),
+                "unit": unit,
+            }
+            for unit in units
+            for number, member in enumerate(members)
+        ]
+
+    ranked = {
+        "frame": _RANKED_REF,
+        "op_spec": {
+            "verb": "rank",
+            "parameters": {"rank_by": ["financingProvider"], "ascending": True},
+        },
+        "inputs": {"frame_ref": {"root": 0}},
+    }
+    joined = {
+        "frame": _DERIVED_REF,
+        "op_spec": {"verb": "join", "parameters": {"join_keys": ["financingProvider"]}},
+        "inputs": {"frame_ref": ranked, "right_frame_ref": {"root": 0}},
+    }
+    served = {
+        _RANKED_REF["spec_id"]: (ranked, _runner_file(rows("USDollar"))),
+        _DERIVED_REF["spec_id"]: (joined, _runner_file(rows("USDollar", "Percent"))),
+    }
+
+    async def manifest(ref: FrameRef) -> dict[str, Any]:
+        return {"recipe": {"tree": served[ref.spec_id][0]}}
+
+    async def file(ref: FrameRef) -> bytes:
+        return served[ref.spec_id][1].data
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
+    monkeypatch.setattr(derived_frames, "read_derived_file", file)
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
+            {
+                "name": "financingProvider",
+                "values": members,
+                "plural": True,
+                "total_count": providers,
+            },
+            {"name": "unit", "values": list(values), "plural": True, "total_count": 2},
+        ],
+        "period_grain": "year",
+        "coverage": ["2024", "2024"],
+    }
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    register_frames(ctx.state, [(_DERIVED_REF, view, None)])
+    chart = {"frame": frame_id_for(_DERIVED_REF), "type": "bar_chart", "title": "Change"}
+    asked = [
+        {"select_json": json.dumps({"unit": "USDollar"})},
+        {
+            "select_json": json.dumps({"unit": "Percent"}),
+            "title": titles[0] if drawn else "Change",
+        },
+        {"select_json": json.dumps({"unit": "USDollar"}), "order_by_value": True},
+    ]
+
+    result = await tools["make_charts"]([chart | one for one in asked], ctx)
+
+    lowest, other, largest = intents = _intents(executor)
+    assert [intent["title"] for intent in intents] == list(titles), result
+    assert [intent["order"]["direction"] for intent in intents] == [
+        "ascending",
+        "ascending",
+        "descending",
+    ]
+    records = charts_.card_records(ctx.state)
+    assert [record.chosen_order for record in records.values()] == ["descending"]
+    if drawn is None:
+        return
+    first = [members[number] for number in drawn]
+    assert lowest["select"]["financingProvider"] == first
+    assert other["select"]["financingProvider"] == first
+    assert largest["select"]["financingProvider"] == members[:5:-1]
+    notes = [one["note"] for one in result["charts"]]
+    assert "24 lowest" in notes[0]
+    assert "ranks another value than this card shows, lowest first" in notes[1]
+    assert "24 highest" in notes[2]
+
+
 class _RecordOf(WideFrameExecutor):
     """`WideFrameExecutor`, whose frames' mint record is `record`: none, or one minted
     with options no `get_data` call sends."""

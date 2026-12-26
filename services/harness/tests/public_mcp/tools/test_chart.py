@@ -92,6 +92,7 @@ from harness.cards.charts.binding import (
     frame_latest_shared_period,
     window_periods,
 )
+from harness.cards.charts.cuts import NO_RECORD, CardRecord
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -103,7 +104,7 @@ from harness.cards.charts.facts import (
     previous_period,
 )
 from harness.cards.charts.rows import PlacementQuery
-from harness.cards.frames.derived import DerivedFile
+from harness.cards.frames.derived import DerivedFile, PlanRanking
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -1030,15 +1031,23 @@ _MEMBERS = [f"country/C{n:02d}" for n in range(30)]
 
 
 def _serve_derived(
-    monkeypatch: pytest.MonkeyPatch, dimension: str, members: list[str], stat_var: str
+    monkeypatch: pytest.MonkeyPatch,
+    dimension: str,
+    members: list[str],
+    stat_var: str,
+    *,
+    kinds: bool = False,
+    ranking: PlanRanking | None = None,
 ) -> None:
     """Serve every derived frame's file as dfo-apis' analysis runner would, holding
     each of `members` of `dimension` from 2015 to 2022, its value its place in
-    `members`, so the chart's rows are counted."""
+    `members`, so the chart's rows are counted. With `kinds` each
+    row holds its member's kind, and the frame's plan holds the one `ranking`."""
     rows = [
         {
             "stat_var": stat_var,
             dimension: member,
+            **({f"{dimension}_party_kind": "party"} if kinds else {}),
             "time_period": str(year),
             "value": float(number + 1),
             "unit": "USDollar",
@@ -1048,7 +1057,9 @@ def _serve_derived(
     ]
     buffer = io.BytesIO()
     pq.write_table(pa.Table.from_pylist(rows), buffer)
-    served = DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
+    served = DerivedFile(
+        data=buffer.getvalue(), num_rows=len(rows), rank_positions=False, ranking=ranking
+    )
 
     async def derived(_: FrameRef) -> DerivedFile:
         return served
@@ -2481,6 +2492,93 @@ async def test_studio_and_mcp_revise_a_card_alike(
 
     assert isinstance(studio, decide.EditDecided), studio
     assert studio.patch == mcp_patch
+
+
+@pytest.mark.parametrize("count", [30, 5], ids=["over-the-cap", "under-the-cap"])
+@pytest.mark.parametrize("ranking", ["ascending", "descending", None])
+async def test_a_ranked_bar_and_studios_edits_of_it_follow_the_plans_ranking(
+    monkeypatch: pytest.MonkeyPatch, ranking: Any, count: int
+) -> None:
+    """A ranked bar names no order, so it keeps and orders the donors its frame's plan
+    ranks, lowest first for one that ranks the lowest first, and draws the largest first
+    with no ranking. Studio's change of its type keeps those donors in that order,
+    whichever order DFO stored on the card. An order the user picks wins, a later change
+    of type keeps it, and a card naming no donors is cut to the ones it puts first."""
+    ref = {"spec_id": "ops_" + "e" * 32, "content_version": "ocv_" + "e" * 32}
+    members = _MEMBERS[:count]
+    held = None
+    if ranking is not None:
+        held = PlanRanking(
+            column="financingProvider",
+            direction=ranking,
+            ranked_frame=FrameRef(**ref),
+            ranked_column="financingProvider",
+        )
+    _serve_derived(monkeypatch, "financingProvider", members, ODA, kinds=True, ranking=held)
+    raw = json.loads(_view(members, coverage=["2015", "2022"]).content[0].text)
+    kind = {"name": "financingProvider_party_kind", "values": ["party"], "total_count": 1}
+    raw["dimensions"].append(kind)
+    view = ToolResult(content=[TextContent(type="text", text=json.dumps(raw))])
+    view.structured_content = raw
+    executor = _Answers(describe_frame=[view], write_component=[_WROTE])
+
+    result = await run_chart({"frame_ref": ref, "recipe": "ranked_bar"}, executor)
+
+    assert result.ok, result.text
+    drawn = _write_of(executor)["intent"]
+    lowest_first = ranking == "ascending"
+    cap = CAPS["ranked_bar"]
+    kept = members[:cap] if lowest_first else members[-cap:]
+    first = ranking or "descending"
+    assert sorted(drawn["select"]["financingProvider"]) == kept
+    assert drawn["order"]["direction"] == first
+    if count > cap:
+        assert f"the {cap} {'smallest' if lowest_first else 'largest'} of the 30" in result.text
+
+    async def edited(
+        stored: dict[str, Any], change: dict[str, Any], record: CardRecord
+    ) -> tuple[dict[str, Any], CardRecord]:
+        retyped = "type" in change
+        draft = {**stored, **change} if retyped else change
+        studio = await decide.decided_edit(
+            _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+            component_id="cmp_1",
+            stored=stored,
+            edit=decide.drafted_edit(
+                stored,
+                patch=None if retyped else draft,
+                recreate=draft if retyped else None,
+                record=record,
+            ),
+            drafted=draft,
+            recreate=retyped,
+            viewed={"outcome": "ok", "view": raw},
+            write_deadline_s=60.0,
+            record=record,
+        )
+        assert isinstance(studio, decide.EditDecided), studio
+        return studio.written, studio.record
+
+    for stored_direction in ("ascending", "descending") if ranking else ("descending",):
+        stored = {**drawn, "order": {"by": "value", "direction": stored_direction}}
+        table, record = await edited(stored, {"type": "table"}, NO_RECORD)
+        assert sorted(table["select"]["financingProvider"]) == kept
+        assert (table["order"]["direction"], record) == (first, NO_RECORD)
+
+    other = "descending" if lowest_first else "ascending"
+    pick = {"order": {"by": "value", "direction": other}}
+    picked, record = await edited(drawn, pick, NO_RECORD)
+    assert (picked["order"]["direction"], record.chosen_order) == (other, other)
+    named = {key: value for key, value in drawn["select"].items() if key != "financingProvider"}
+    recut, _ = await edited(drawn, {"type": "table", "select": named, **pick}, NO_RECORD)
+    ends = members[-cap:] if lowest_first else members[:cap]
+    if count > cap:
+        assert sorted(recut["select"]["financingProvider"]) == ends
+    assert recut["order"]["direction"] == other
+    for change in ({"type": "table"}, {"window": {"start": "2018", "end": "2020"}}):
+        later, record = await edited(picked, change, record)
+        assert sorted(later["select"]["financingProvider"]) == kept
+        assert (later["order"]["direction"], record.chosen_order) == (other, other)
 
 
 @pytest.mark.parametrize(

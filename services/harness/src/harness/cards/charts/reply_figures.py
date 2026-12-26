@@ -39,7 +39,14 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 
-from harness.cards.charts.binding import FrameColumns, TopMembers, series_codes, series_key
+from harness.cards.charts.binding import (
+    ANOTHER_MEASURE,
+    FrameColumns,
+    TopMembers,
+    series_codes,
+    series_key,
+)
+from harness.cards.charts.cuts import Ranking
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
@@ -465,6 +472,26 @@ def card_result(
     return result
 
 
+def cut_counts(cut: TopMembers) -> dict[str, Any]:
+    """What a card cut to the members of a dimension that rank first states of them: which
+    it kept (`kept`, `lowest` or `ranked by another measure`, left out for the largest),
+    how many it draws, of how many members with a value at which period, and how many it
+    leaves out as group totals, unallocated amounts or members of another level
+    (`other_kinds`) and for having no value at that period (`unvalued`)."""
+    counts: dict[str, Any] = {
+        "drawn": len(cut.members),
+        "with_a_value": cut.holding,
+        "period": cut.period,
+        "other_kinds": cut.other_kinds,
+        "unvalued": len(cut.unvalued),
+    }
+    if not cut.by_own_value:
+        counts["kept"] = ANOTHER_MEASURE
+    elif cut.ranking is not Ranking.LARGEST:
+        counts["kept"] = cut.ranking.value
+    return counts
+
+
 def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) -> dict[str, Any]:
     """What a card covers, with no value in it: its series count, the first
     and last period any of its series holds a value at (ordered as
@@ -472,10 +499,8 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
     share, and its series labels in drawn order. Every count and relation is
     taken over every drawn series:
 
-    - `cut`, on a card cut to the largest members of a dimension: how many it
-      draws, of how many members with a value at which period, and how many
-      it leaves out as group totals, unallocated amounts or members of another
-      level (`other_kinds`) and for having no value at that period (`unvalued`).
+    - `cut`, on a card cut to the members of a dimension that rank first
+      (`cut_counts`).
     - `direction`, on a card of several series: how many of those holding
       more than one period end higher than, lower than or level with their
       own first value by period (`series_ends`), and among how many.
@@ -492,13 +517,7 @@ def card_holds(series: Sequence[DrawnSeries], *, cut: TopMembers | None = None) 
         holds["unit"] = unit
     holds["series"] = [one.label for one in series]
     if cut is not None:
-        holds["cut"] = {
-            "drawn": len(cut.members),
-            "with_a_value": cut.holding,
-            "period": cut.period,
-            "other_kinds": cut.other_kinds,
-            "unvalued": len(cut.unvalued),
-        }
+        holds["cut"] = cut_counts(cut)
     spans = [
         ends
         for one in series

@@ -18,6 +18,7 @@ from common.reading.role_nouns import role_nouns
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 
+from harness.cards.charts.binding import ANOTHER_MEASURE
 from harness.cards.charts.facts import ChangeDropped, ChartIntent, ChartRefusal, ChartRequest
 from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import PLACEMENT_FAULT
@@ -257,7 +258,8 @@ def note(
     window_named: bool,
 ) -> str:
     """How a chart's values were chosen, when that is not every value it was asked for:
-    a cut names how many of how many it drew, by the role noun of the dimension it cut
+    a cut names which members it kept (`harness.cards.charts.cuts.Ranking`), how many of
+    how many it drew, by the role noun of the dimension it cut
     (`common.reading.role_nouns.role_nouns`), and the period it ranked them at, and a
     headline whose change was dropped for a value that is not positive says so; any
     other dropped change is DFO's own default left out, as the caller asked for none. A
@@ -269,9 +271,11 @@ def note(
     if decided.cut is not None:
         cut = decided.cut
         plural = role_nouns(compare)[1]
+        among = f"of the {cut.holding} {plural} with a value in {cut.period}"
         lead = (
-            f"It shows the {len(cut.members)} largest of the {cut.holding} {plural} with a "
-            f"value in {cut.period}."
+            f"It shows the {len(cut.members)} {cut.ranking} {among}."
+            if cut.by_own_value
+            else f"It shows {len(cut.members)} {among}, {ANOTHER_MEASURE}."
         )
     elif decided.change_dropped == "not_positive":
         lead = (
@@ -361,7 +365,7 @@ def edit_of(
     """The `harness.cards.charts.revise.Edit` a revise's `arguments` name of the `stored` intent,
     read before any frame: a type only when `recipe`'s differs from the stored one, the
     call's compare and raw `show`, and its window (`_window_edit`). `/mcp` names no
-    order: a ranked bar drawn anew is ordered largest first (`_bound_edit`)."""
+    order: `_bound_edit` gives a chart drawn anew its own."""
     show = arguments.get("show")
     type_ = MEMBER[recipe]
     return Edit(

@@ -78,8 +78,9 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
+from harness.cards.charts.cuts import Direction, RankedMembers
 from harness.cards.frames.arguments import frame_arguments
-from harness.cards.frames.derived import DerivedFile, derived_file
+from harness.cards.frames.derived import DerivedFile, PlanRanking, derived_file
 
 logger = logging.getLogger(__name__)
 
@@ -117,10 +118,12 @@ class FrameUnread:
 class _Readable:
     """A frame found and not yet decoded: its row count, which a claim covers
     before `load` decodes it, and `load`, which gives its columns and whether
-    its values are rank positions."""
+    its values are rank positions. `ranking` is the one ranking of the plan behind a
+    derived frame, None for none."""
 
     num_rows: int
     load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
+    ranking: PlanRanking | None = None
 
 
 # The frame pairs one `frame_reads_once` block cannot read: a stored frame that
@@ -372,7 +375,7 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
     async def load() -> tuple[FrameColumns, bool]:
         return await _decoded(lambda: FrameColumns(derived.frame())), derived.rank_positions
 
-    return _Readable(num_rows=derived.num_rows, load=load)
+    return _Readable(num_rows=derived.num_rows, load=load, ranking=derived.ranking)
 
 
 def _undecoded(ref: Mapping[str, Any]) -> None:
@@ -463,7 +466,7 @@ class Unranked:
 class Narrowed:
     """A select with its one multiplying dimension listing members in rank
     order, and for a select cut to what its chart draws, the cut, which a card
-    draws largest first."""
+    draws in the direction of its ranking."""
 
     select: dict[str, Any]
     cut: TopMembers | None
@@ -501,9 +504,12 @@ def plan_cut(
     periods: int | None,
     within: Within | None = None,
     kept: Mapping[str, Any] | None = None,
+    ranked: RankedMembers | None = None,
+    direction: Direction | None = None,
 ) -> Narrowed | Unranked:
-    """`select` cut to the largest members of `dimension` a `type_` chart
-    draws under `limits` over the `periods` its window draws (`chart_draws`)
+    """`select` cut to the largest members of `dimension`, the smallest for an ascending
+    `direction`, or the first of the plan's ranking `ranked` when it ranks that dimension,
+    that a `type_` chart draws under `limits` over the `periods` its window draws (`chart_draws`)
     among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
     plan's rank positions, rows that give no ranking and members with no anchor
     period; and for a place or flow party dimension, `kinds_needed` when neither its
@@ -557,6 +563,8 @@ def plan_cut(
             dimension=dimension,
             limit=draws,
             cells=cells,
+            ranked=ranked if ranked is not None and ranked.column == dimension else None,
+            direction=direction,
         )
     except RollingError:
         return Unranked("not_ranked")
@@ -588,7 +596,7 @@ def _fitting(
     kept: Mapping[str, Any] | None,
     limits: ChartLimits,
 ) -> TopMembers:
-    """`top` with its members, largest first, as many as resolve to at most
+    """`top` with its members, in rank order, as many as resolve to at most
     `draws` series (`member_series`) and, with `kept`, keep at most a table's
     rows of points over that window (`kept_points`). The first member stays
     when none fits, and the chart's count then refuses it."""
@@ -647,7 +655,10 @@ class PlacementQuery:
     draws. `values` asks, beside each such period, for the values of the one
     series a stat card draws (`PlacementFacts.values`). `compare` is the
     chart's named compare, the dimension a cut lists (`cut_dimension_of`), None
-    for a select that names none. `limits`, given for a chart whose series are
+    for a select that names none. `follows_plan` asks for the members in the order of the
+    one ranking of the plan behind the frame, which a cut then keeps them by.
+    `direction` is the order by value the request states, by which a cut keeps its members,
+    None for a request that states none. `limits`, given for a chart whose series are
     counted, asks for the count of each select it may write uncut
     (`PlacementFacts.counts`), and a cut is planned only for a select over
     them; `table_periods` is the periods a table's window draws, by which its
@@ -675,6 +686,8 @@ class PlacementQuery:
     window: Within | None = None
     values: bool = False
     compare: str | None = None
+    follows_plan: bool = False
+    direction: Direction | None = None
     limits: ChartLimits | None = None
     table_periods: int | None = None
     kept_window: dict[str, Any] | None = None
@@ -701,7 +714,9 @@ class PlacementFacts:
     period every series of it holds (`drawn_period`), and
     `values`, when the query asks, the value of its one series at each period
     (`series_values`), and `units` the unit the valued rows of a stat card's
-    select hold (`series_unit_ref`), read with any rows.
+    select hold (`series_unit_ref`), read with any rows. `ranked` is the ranking of the
+    plan behind the frame when the query's `follows_plan` asks for it and it places
+    members the frame holds, else None.
     """
 
     select: dict[str, Any] | None
@@ -712,6 +727,7 @@ class PlacementFacts:
     units: Mapping[str, HeldUnit] = field(default_factory=dict)
     counts: Mapping[str, SeriesCount] = field(default_factory=dict)
     observed: frozenset[str] = frozenset()
+    ranked: RankedMembers | None = None
 
     def period_at(self, select: Mapping[str, Any]) -> str | None:
         """The period `periods` holds for `select`, None when it holds none."""
@@ -758,8 +774,49 @@ async def placement_facts(
     ref: Mapping[str, Any], query: PlacementQuery
 ) -> PlacementFacts | FrameUnread:
     """The `PlacementFacts` of `query` from one read of the frame `ref` names
-    (`read_frame`), or why its rows could not be read."""
-    return await read_frame(ref, functools.partial(_placement, query=query))
+    (`read_frame`), or why its rows could not be read. With `query.follows_plan`, the
+    frame the plan's ranking gave is read first (`_plan_order`), and a frame whose
+    ranking could not be read is unread, since a cut of it would keep other members."""
+    ranked = await _plan_order(ref) if query.follows_plan else None
+    if isinstance(ranked, FrameUnread):
+        return ranked
+    return await read_frame(ref, functools.partial(_placement, query=query, ranked=ranked))
+
+
+async def _plan_order(ref: Mapping[str, Any]) -> RankedMembers | FrameUnread | None:
+    """The members the plan behind the derived frame `ref` ranks, in the order of its one
+    ranking (`harness.cards.frames.derived.plan_ranking`), read from the frame that
+    ranking gave; None for a plan holding none, or why a frame could not be read."""
+    unread = _unread.get()
+    if unread is not None and _pair(ref) in unread:
+        return FrameUnread(reason="skipped")
+    found = await _open_derived(ref)
+    if isinstance(found, FrameUnread):
+        return found
+    if found.ranking is None:
+        return None
+    return await read_frame(
+        found.ranking.ranked_frame.model_dump(), functools.partial(_in_order, ranking=found.ranking)
+    )
+
+
+def _in_order(held: FrameRows, *, ranking: PlanRanking) -> RankedMembers:
+    """The members of `held`, the frame `ranking` gave, by value in its direction, a tie
+    by name."""
+    names = held.frame.texts(ranking.ranked_column)
+    sign = 1 if ranking.direction == "ascending" else -1
+    places = sorted(
+        (sign * value, str(names.cells[code]))
+        for code, value in zip(
+            names.codes.to_pylist(), held.frame.column(VALUE_COLUMN).to_pylist(), strict=True
+        )
+        if value is not None and names.cells[code] is not None
+    )
+    return RankedMembers(
+        column=ranking.column,
+        direction=ranking.direction,
+        members=tuple(dict.fromkeys(member for _, member in places)),
+    )
 
 
 def _counted(
@@ -810,7 +867,18 @@ def _recounted(
     return window_periods(window, query.view, observed=observed, anchor=anchor)
 
 
-def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
+def _placed_by(held: FrameRows, ranked: RankedMembers | None) -> RankedMembers | None:
+    """`ranked` when the rows hold a member it places, else None."""
+    if ranked is None or ranked.column not in held.frame.columns:
+        return None
+    members = held.frame.texts(ranked.column).cells
+    return None if set(members).isdisjoint(ranked.members) else ranked
+
+
+def _placement(
+    held: FrameRows, *, query: PlacementQuery, ranked: RankedMembers | None = None
+) -> PlacementFacts:
+    ranked = _placed_by(held, ranked)
     observed: frozenset[str] = frozenset()
     if query.recount is not None:
         observed = frozenset(str(cell) for cell in held.frame.periods().cells if cell is not None)
@@ -848,6 +916,8 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
                 periods=count.periods if query.recount is not None else query.table_periods,
                 within=window,
                 kept=query.kept_window,
+                ranked=ranked,
+                direction=query.direction,
             )
         if isinstance(cut, Narrowed):
             counts[_select_key(cut.select)] = _counted(
@@ -879,6 +949,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         units=units,
         counts=counts,
         observed=observed,
+        ranked=ranked,
     )
 
 
@@ -954,6 +1025,13 @@ def _views_kinds(view: Mapping[str, Any]) -> bool:
     )
 
 
+def follows_plan(ref: Mapping[str, Any]) -> bool:
+    """Whether the frame stored under the pair `ref` can hold a plan's ranking for its
+    charts to follow (`harness.cards.charts.facts.ChartFacts.follows_plan`): dfo-apis'
+    analysis runner computed it, so its manifest holds the plan."""
+    return str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX)
+
+
 def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
     """`reads_kinds` of the frame stored under the pair `ref`, which `view` describes,
     where it reads no mint record: True when the view lists each typed role's kind or
@@ -961,9 +1039,7 @@ def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
     none, and None for a dataset frame, whose answer its record gives."""
     if _views_kinds(view):
         return True
-    if str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX):
-        return False
-    return None
+    return False if follows_plan(ref) else None
 
 
 async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:

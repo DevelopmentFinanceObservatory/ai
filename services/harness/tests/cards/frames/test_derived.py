@@ -10,9 +10,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import rfc8785
+from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar import ComposedUnit, StatVarPart, unit_cell_to_json
 from harness.cards.charts import rows as frame_rows
-from harness.cards.frames.derived import DerivedFile, holds_rank_positions
+from harness.cards.frames.derived import (
+    DerivedFile,
+    PlanRanking,
+    holds_rank_positions,
+    plan_ranking,
+)
 
 _ROOT = {"root": 0}
 
@@ -36,6 +42,65 @@ def test_a_per_period_rank_with_no_limit_anywhere_in_the_tree_holds_positions(
     tree: dict[str, Any], positions: bool
 ) -> None:
     assert holds_rank_positions(tree) is positions
+
+
+def _framed(name: str, verb: str, *inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
+    """A step over `inputs`, whose result is stored under a pair of the hex digit `name`."""
+    slots = ("frame_ref", "denominator_frame_ref" if verb == "share_of" else "right_frame_ref")
+    return {
+        "frame": {"spec_id": f"ops_{name * 32}", "content_version": f"ocv_{name * 32}"},
+        "op_spec": {"verb": verb, "parameters": parameters},
+        "inputs": dict(zip(slots, inputs, strict=False)),
+    }
+
+
+_LOWEST = _framed("a", "rank", _ROOT, rank_by=["donor"], ascending=True)
+_OTHER = _framed("b", "rank", _ROOT, rank_by=["donor"])
+_BY_DONOR = {"join_keys": ["donor"]}
+
+
+@pytest.mark.parametrize(
+    ("tree", "column"),
+    [
+        pytest.param(_LOWEST, "donor", id="itself"),
+        pytest.param(_framed("c", "join", _LOWEST, _ROOT, **_BY_DONOR), "donor", id="joined"),
+        pytest.param(
+            _framed(
+                "c", "join", _ROOT, _LOWEST, join_keys=["place"], right_keys={"place": "donor"}
+            ),
+            "place",
+            id="joined-under-the-left-name",
+        ),
+        pytest.param(
+            _framed("c", "join", _LOWEST, _LOWEST, **_BY_DONOR), "donor", id="one-read-twice"
+        ),
+        pytest.param(_framed("c", "join", _LOWEST, _OTHER, **_BY_DONOR), None, id="two"),
+        pytest.param(_framed("c", "aggregate", _LOWEST, group_by=["year"]), None, id="dropped"),
+        pytest.param(_framed("c", "share_of", _ROOT, _LOWEST), None, id="pooled-denominator"),
+        pytest.param(
+            _framed("c", "rank", _ROOT, rank_by=["donor"], partition_by=["sector"]),
+            None,
+            id="partitioned",
+        ),
+        pytest.param(
+            _framed("c", "rank", _ROOT, rank_by=["donor"], per_period=True, limit=3),
+            None,
+            id="per-period",
+        ),
+        pytest.param(_framed("c", "growth", _ROOT, entity_by=["donor"]), None, id="none"),
+    ],
+)
+def test_a_frame_follows_the_one_ranking_whose_members_it_still_keys(
+    tree: dict[str, Any], column: str | None
+) -> None:
+    expected = column and PlanRanking(
+        column=column,
+        direction="ascending",
+        ranked_frame=FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "a" * 32),
+        ranked_column="donor",
+    )
+
+    assert plan_ranking(tree) == expected
 
 
 _PER_CAPITA = ComposedUnit(numerator="dcid:USDollar", denominator="dcid:Person")

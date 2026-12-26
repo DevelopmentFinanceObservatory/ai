@@ -13,6 +13,7 @@ from dfo_frame_grammar.grammar import TimeGrain
 from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
 from harness.cards.charts.binding import TopMembers, dimension_count, frame_span, held_period
+from harness.cards.charts.cuts import Direction
 from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
 
 logger = logging.getLogger(__name__)
@@ -23,10 +24,13 @@ type ChartType = Literal["line_chart", "bar_chart", "stat_card", "table"]
 @dataclass(frozen=True)
 class Order:
     """An order of a chart's members by value: its `direction`, and the `period` it
-    ranks at, None for the platform's own choice."""
+    ranks at, None for the platform's own choice. `chosen` is False for an order DFO
+    gave the chart, which a request keeps without stating it
+    (`ChartRequest.states_order`)."""
 
-    direction: Literal["ascending", "descending"]
+    direction: Direction
     period: str | None = None
+    chosen: bool = field(default=True, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,6 +87,13 @@ class ChartRequest:
             object.__setattr__(self, "select", select)
 
     @property
+    def states_order(self) -> bool:
+        """Whether the caller chose the chart's `order`. A chart that states none follows
+        the one ranking of its frame's plan (`ChartFacts.follows_plan`), and an order DFO
+        gave it is drawn only where the frame has no such ranking."""
+        return self.order is not None and self.order.chosen
+
+    @property
     def relative(self) -> bool:
         """Whether the chart counts its periods from the latest data: a
         `window` with an end counted from the latest."""
@@ -118,10 +129,14 @@ class ChartFacts:
     not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
     own retrieval cannot be minted again. None when that is known only from a read
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
-    frame's mint record."""
+    frame's mint record. `follows_plan` says a chart that states no order
+    (`ChartRequest.states_order`) keeps and orders its members by the one ranking of the
+    plan behind the frame (`harness.cards.frames.derived.plan_ranking`), which its rows'
+    read gives."""
 
     rolls: bool | None = None
     reads_kinds: bool | None = True
+    follows_plan: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -200,7 +215,7 @@ class ChartIntent:
 
 # Why a card draws the members it draws: every member of its dimension, the
 # select leaving it unbound or listing each (`ChartRequest.lists_every`); the
-# members its select lists as asked; or the largest, cut to what it draws.
+# members its select lists as asked; or those that rank first, cut to what it draws.
 type Members = Literal["every", "listed", "cut"]
 
 
@@ -289,13 +304,15 @@ class _KindsUnknown(Exception):  # noqa: N818 -- named for the state, as `_Rolls
 
 @dataclass(frozen=True, kw_only=True)
 class Known:
-    """What `decide` knows of the frame: whether its members' kinds can be read and
+    """What `decide` knows of the frame: whether its charts follow its plan's ranking
+    (`ChartFacts.follows_plan`), and whether its members' kinds can be read and
     whether it rolls, each as `ChartFacts` states it or else as a `ReadsKinds` or
     `ReadsRolls` read answered it (`Placement`). Reading either before it is known
     raises `_KindsUnknown` or `_RollsUnread`, so no rule acts on an unread value."""
 
     known_reads_kinds: bool | None
     known_rolls: bool | None
+    follows_plan: bool = False
 
     @property
     def reads_kinds(self) -> bool:
