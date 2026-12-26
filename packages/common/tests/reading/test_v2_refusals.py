@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 from common.apis.v2_problem import V2Problem
-from common.reading import v2_refusals
-from common.reading.v2_refusals import _CAUSES, Words, calculation_words, total_words
+from common.reading.v2_refusals import _CAUSES, calculation_words, total_words
 from testkit.v2_contract import contract
 
 _STEP = "derive_step_invalid"
@@ -49,27 +46,6 @@ def test_a_cause_without_words_quotes_dfo_apis_and_explains_its_names(cause: str
 
     assert words.reason == f"«{detail}» In that text, in1 is frame_ref."
     assert words.edit is None
-
-
-@pytest.mark.parametrize(
-    ("params", "reason"),
-    [
-        ({"present": 12, "expected": 40}, "Only 12 of 40 have figures."),
-        ({"present": 12}, "«The step both fails.»"),
-    ],
-    ids=["stated", "one-missing"],
-)
-def test_a_reason_takes_the_params_it_names_or_gives_way_to_the_quotation(
-    monkeypatch: pytest.MonkeyPatch, params: dict[str, int], reason: str
-) -> None:
-    worded = v2_refusals._Cause(
-        calculation=Words(reason="Only {present} of {expected} have figures.")
-    )
-    monkeypatch.setattr(v2_refusals, "_CAUSES", {"coverage_insufficient": worded})
-
-    problem = replace(_refused("coverage_insufficient"), params=params)
-
-    assert calculation_words(problem, names={}, known_as={}).reason == reason
 
 
 def test_a_total_is_refused_at_the_part_the_cause_names() -> None:

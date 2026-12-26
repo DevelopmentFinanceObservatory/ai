@@ -31,7 +31,7 @@ from common.mcp.refusal import (
     fenced_detail,
     relayed_problem,
 )
-from common.reading.v2_refusals import RANK_POSITIONS, calculation_words, quoted, search_again
+from common.reading.v2_refusals import calculation_words, cause_words, quoted, search_again
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
 
 from analysis_mcp.derive.compile import Derive, DeriveRefusal, Reason
@@ -185,66 +185,102 @@ def frame_arguments(op_spec: OpSpecVariant) -> dict[str, FrameRef]:
 
 
 def refusal_of_problem(problem: V2Problem, *, words: CallWords | None) -> ToolRefusal:
-    """The refusal of a `/v2` `problem`. A step it refuses takes the reason, its `cause`, as
-    the code where this service has it, since the runner refuses under the same codes. With
-    `words` it names the call's argument, and says what the names dfo-apis uses are in the call."""
+    """The refusal of a `/v2` `problem`. With `words` it names the call's argument, and says what
+    the names dfo-apis uses are in the call."""
     argument = None if words is None else words.argument(problem.pointer)
+    relayed = relayed_problem(problem)
     amounts = _amounts_named(problem)
-    known_as = {} if words is None else words.known_as
-    is_step = problem.action == "fix" and problem.cause in _CODES
-    told = calculation_words(problem, names=_NAMES, known_as=known_as)
-    detail = quoted(problem, known_as=known_as) if words is not None else None
-    problem = relayed_problem(problem)
-    if problem.code == ALLOWANCE_EXHAUSTED:
-        return ToolRefusal.allowance_exhausted(builds=True, wait_s=problem.retry_after_s)
-    if is_step and told.reason is not None:
-        detail = told.reason
-    elif detail is None:
-        detail = problem.detail or problem.title or problem.code
-    if words is not None and problem.code == "request_invalid":
-        # The compiler wrote the body, so dfo-apis has no form for what the call asks.
-        form = argument or "this combination of arguments"
-        detail = f"No calculation takes {form} as this call states it: {detail}"
-    elif argument is not None:
-        detail = f"{argument}: {detail}"
     fix = {
         **({"parameter": argument} if argument is not None else {}),
         **({"cause": problem.cause} if problem.cause is not None else {}),
-        **({"alternatives": list(problem.alternatives)} if problem.alternatives else {}),
+        **({"alternatives": list(relayed.alternatives)} if relayed.alternatives else {}),
         **({"amounts": amounts} if amounts else {}),
     }
-    if is_step:
-        code = ToolErrorCode(problem.cause)
-        return ToolRefusal(
-            code=code,
-            message=f"{detail} {_edit(code, told.edit, argument, words=words)}",
-            fix={"detail": detail, **fix},
-            runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
-        )
+    if problem.code == ALLOWANCE_EXHAUSTED:
+        return ToolRefusal.allowance_exhausted(builds=True, wait_s=problem.retry_after_s)
+    if problem.action == "fix" and problem.cause in _CODES:
+        return _step_refusal(problem, argument=argument, fix=fix, words=words)
+    if words is None:
+        detail = relayed.detail or relayed.title or relayed.code
+    else:
+        detail = quoted(problem, known_as=words.known_as)
+        if problem.code == "request_invalid":
+            return _form_refusal(relayed, detail, argument=argument, fix=fix)
+    detail = _at(argument, detail)
     if problem.code in _GONE:
-        # Under its own code, which says to a reader why the data is gone. The dataset can have
-        # another version.
-        return ToolRefusal(
-            code=ToolErrorCode(problem.code),
-            message=f"{detail.rstrip('.')}. {_READ_AGAIN}.",
-            fix={"detail": detail, "tool": "get_data", **fix},
-        )
+        return _gone_refusal(problem.code, detail, fix=fix)
     if problem.cause == BUILD_OVER_ANONYMOUS_CAP:
-        return ToolRefusal(
-            code=ToolErrorCode.FRAME_TOO_LARGE,
-            message=detail,
-            fix={"detail": detail, **fix, "kind": BUILD_OVER_ANONYMOUS_CAP},
-        )
-    if words is not None and problem.code == "request_invalid":
-        detail = f"{detail} Change {argument or 'the arguments named'}"
-    retry = problem.action == "retry"
+        return _over_cap_refusal(detail, fix=fix)
+    return _relayed_refusal(relayed, detail, fix=fix)
+
+
+def _at(argument: str | None, detail: str) -> str:
+    return detail if argument is None else f"{argument}: {detail}"
+
+
+def _step_refusal(
+    problem: V2Problem,
+    *,
+    argument: str | None,
+    fix: Mapping[str, Any],
+    words: CallWords | None,
+) -> ToolRefusal:
+    """A step dfo-apis refuses, under its `cause`, since the runner refuses under the same
+    codes."""
+    known_as = {} if words is None else words.known_as
+    told = calculation_words(problem, names=_NAMES, known_as=known_as)
+    detail = _at(argument, told.reason or "")
+    code = ToolErrorCode(problem.cause)
+    return ToolRefusal(
+        code=code,
+        message=f"{detail} {_edit(code, told.edit, argument, words=words)}",
+        fix={"detail": detail, **fix},
+        runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
+    )
+
+
+def _form_refusal(
+    relayed: V2Problem, detail: str, *, argument: str | None, fix: dict[str, Any]
+) -> ToolRefusal:
+    """A body dfo-apis does not take. The compiler wrote it, so dfo-apis has no form for what the
+    call asks."""
+    form = argument or "this combination of arguments"
+    detail = (
+        f"No calculation takes {form} as this call states it: {detail} "
+        f"Change {argument or 'the arguments named'}"
+    )
+    return _relayed_refusal(relayed, detail, fix=fix)
+
+
+def _gone_refusal(code: str, detail: str, *, fix: Mapping[str, Any]) -> ToolRefusal:
+    """A version dfo-apis no longer serves, under its own code, which says to a reader why the
+    data is gone. The dataset can have another version."""
+    return ToolRefusal(
+        code=ToolErrorCode(code),
+        message=f"{detail.rstrip('.')}. {_READ_AGAIN}.",
+        fix={"detail": detail, "tool": "get_data", **fix},
+    )
+
+
+def _over_cap_refusal(detail: str, *, fix: Mapping[str, Any]) -> ToolRefusal:
+    """A build over what dfo-apis makes for a caller who is not signed in."""
+    return ToolRefusal(
+        code=ToolErrorCode.FRAME_TOO_LARGE,
+        message=detail,
+        fix={"detail": detail, **fix, "kind": BUILD_OVER_ANONYMOUS_CAP},
+    )
+
+
+def _relayed_refusal(relayed: V2Problem, detail: str, *, fix: dict[str, Any]) -> ToolRefusal:
+    """Any other problem, as dfo-apis states it."""
+    retry = relayed.action == "retry"
     return ToolRefusal.upstream_error(
-        upstream_code=problem.cause or problem.code,
+        upstream_code=relayed.cause or relayed.code,
         detail=detail.rstrip("."),
-        retry_after_s=(problem.retry_after_s or RETRY_AFTER_S) if retry else None,
+        retry_after_s=(relayed.retry_after_s or RETRY_AFTER_S) if retry else None,
         service_failure=retry,
         fix=fix,
-        action=problem.action,
+        action=relayed.action,
     )
 
 
@@ -278,6 +314,7 @@ _LEVELLED = frozenset({Verb.AGGREGATE, Verb.RANK, Verb.SHARE_OF})
 # The argument of the tools that each part of an edit is (`common.reading.v2_refusals`).
 _NAMES: Mapping[str, str] = {
     "by": "on",
+    "share_by": "numerator_by and denominator_by",
     "denominator": "denominator_frame_ref",
     "start": "window_start",
     "end": "window_end",
@@ -378,16 +415,16 @@ def refusal_of_compile(
     unit it lacks: the dataset that states the role, else a search that opens it. `behind` is
     what `stated_by` reads of the dataset the refusal names."""
     columns = {**refused.called, **columns_of(sources.values())}
+    told = cause_words(refused.cause, names=_NAMES)
     if refused.reason is Reason.POSITIONS:
-        detail = RANK_POSITIONS
         return ToolRefusal(
             code=ToolErrorCode.DERIVED_INPUT_ORDINAL,
-            message=f"{detail} {_amounts_edit(op_spec.verb)}",
-            fix={"detail": detail, "reason": str(refused.reason)},
+            message=f"{told.reason} {_amounts_edit(op_spec.verb)}",
+            fix={"detail": told.reason, "reason": str(refused.reason)},
         )
     if refused.reason in _TOO_LONG:
         return ToolRefusal.calculation_too_long(detail=refused.detail, reason=str(refused.reason))
-    named = Template(refused.detail)
+    named = Template(refused.detail or f"{told.reason} {told.edit}")
     detail = named.safe_substitute(
         {word: columns.get(word, word) for word in named.get_identifiers()}
     )

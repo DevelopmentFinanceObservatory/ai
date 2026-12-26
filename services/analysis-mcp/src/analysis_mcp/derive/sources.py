@@ -1,7 +1,7 @@
 """The facts of the `/v2` frames a call reads, as `compile_derive` takes them (`SourceFrame`).
 
 `read_source` reads them from dfo-apis: what the dataset states of itself as an input, and the
-version's facts, which name its role columns and its unit. No row is read, so a call can start
+version's facts, which name its role columns (`dimensions`) and its unit. No row is read, so a call can start
 from a dataset of any size. Neither a version nor a definition changes, so each source is read
 once in a process (`DerivedApis`), and the one a call derives is kept when it is built.
 
@@ -225,19 +225,13 @@ async def opened(
 # The statuses of a refusal of the edit itself.
 _EDIT_REFUSED = frozenset({400, 409, 422})
 
-# The members of a preview row that are no role column.
-_PREVIEW_VALUES = frozenset({"period", "value", "variable"})
-
 
 def _role_columns(facts: Mapping[str, Any]) -> tuple[str, ...]:
-    """The role columns of a version's frame: every preview row states each of them, and
-    `dimensions` those of a version with no preview."""
-    preview, dimensions = facts.get("preview"), facts.get("dimensions")
-    if preview:
-        return tuple(name for name in preview[0] if name not in _PREVIEW_VALUES)
-    if preview is None and dimensions is None:
-        raise AnswerUnusable("the version states neither a preview nor its dimensions")
-    return tuple(entry["name"] for entry in dimensions or () if entry["name"] != "years")
+    """The role columns of a version's frame, which its `dimensions` name. A derived version with
+    no row states none. A row of its `preview` has members that are no column, such as the two
+    amounts of a share."""
+    stated = facts.get("dimensions") or ()
+    return tuple(entry["name"] for entry in stated if entry["name"] != "years")
 
 
 def _unit(stated: Mapping[str, Any] | None) -> UnitCell | None:

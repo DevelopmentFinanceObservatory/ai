@@ -143,8 +143,7 @@ class _Apis:
                     "state": "stored",
                 }
             },
-            **stated_rows(frame, roles=self.columns[dataset_id]),
-            **made,
+            **stated_rows(frame, roles=self.columns[dataset_id]) | made,
         )
 
     def _total(self, derive: Mapping[str, Any]) -> httpx2.Response:
