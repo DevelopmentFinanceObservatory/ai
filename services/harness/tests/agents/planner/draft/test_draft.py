@@ -1791,6 +1791,95 @@ async def test_the_total_by_an_open_side_keeps_that_side_alone() -> None:
     assert Plan.model_validate_json(plan.model_dump_json()) == plan
 
 
+async def _proposed(
+    task_id: str, steps: list[dict[str, Any]], ask: AskedOutput
+) -> tuple[dict[str, Any], dict[str, Any], tuple[Step, ...]]:
+    """Admission's answer to a draft of `steps` for `ask` over task `task_id`'s recording, with
+    the lowered arguments and the draft's steps. A read's `spec` is the start of its reading's
+    spec_id."""
+    entry.quiet_logs()
+    [task] = [task for task in TASKS if task.id == task_id]
+    recording = recordings.load_recording(task_id)
+    asked = task.model_copy(update={"asks": [ask]})
+    readings = Readings.from_state((await validate.served_state(asked, recording)).state)
+
+    def pinned(step: dict[str, Any]) -> dict[str, Any]:
+        if "spec" not in step:
+            return step
+        [spec_id] = [one for one in readings.readings if one.startswith(step["spec"])]
+        return step | {"spec": spec_id}
+
+    program = {"steps": [pinned(step) for step in steps]}
+    *_, draft = lower_settling(Draft.model_validate(program), readings)
+    body = arguments(lower(draft, readings))
+    payload = validate.Payload("draft", body, None, "none", asks=[ask])
+    run = await validate.accepted_run(task, recording, payload)
+    return run.calls[-1]["response"], body, draft.steps
+
+
+_KENYA_DONORS = "rank-donor-each-year-kenya"
+_KENYA_AID = {"id": "aid", "op": "read", "spec": "spec_d8a6cf4"}
+_EACH_DONOR = {"id": "each", "op": "aggregate", "of": "aid", "by": "donor"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "ask", "answered", "by"),
+    [
+        ([_EACH_DONOR | {"ask": [0]}], {"over": ["donor"]}, ["each"], None),
+        ([_EACH_DONOR | {"ask": [0]}], {"by": ["donor"]}, ["each"], "donor"),
+        (
+            [_EACH_DONOR | {"ask": [0]}, {"id": "all", "op": "aggregate", "of": "aid", "ask": [0]}],
+            {"over": ["donor"]},
+            ["each", "all"],
+            "donor",
+        ),
+        (
+            [
+                _EACH_DONOR,
+                {"id": "top", "op": "top_n", "of": "each", "by": "donor", "n": 3, "ask": [0]},
+            ],
+            {"over": ["donor"]},
+            ["top"],
+            "donor",
+        ),
+    ],
+    ids=["total-asked", "list-asked", "list-beside-its-total", "ranked"],
+)
+async def test_a_sum_by_a_side_its_ask_totals_across_is_one_total(
+    steps: list[dict[str, Any]], ask: dict[str, Any], answered: list[str], by: str | None
+) -> None:
+    """The server leaves out the `by` of a lone answer the ask wants totalled, and keeps the
+    list where the ask wants it, holds its total too, or has it ranked."""
+    taken, sent, drafted = await _proposed(
+        _KENYA_DONORS, [_KENYA_AID, *steps], AskedOutput(text="aid to Kenya", **ask)
+    )
+
+    assert taken["outcome"] == "ok", taken
+    assert {step.id: step.by for step in drafted}["each"] == by
+    assert sent["answered"] == [{"ask": 0, "outputs": answered}]
+
+
+async def test_a_change_of_a_list_its_ask_totals_across_is_refused_with_the_total() -> None:
+    """A step reads the list, so the server leaves it as drafted; the refusal gives the total
+    to compute from, and the change of that total is admitted."""
+    change = {"id": "change", "op": "change_over", "of": "each", "ask": [0]}
+    ask = AskedOutput(text="the change in aid", over=["donor"])
+    refused, arguments_, drafted = await _proposed(
+        _KENYA_DONORS, [_KENYA_AID, _EACH_DONOR, change], ask
+    )
+    assert refused["code"] == "result_scope_unstated"
+
+    ids = tuple(step.id for step in drafted)
+    [problem] = admission_problems(refused, arguments_, ids, drafted)
+    [total] = problem["fix"]
+    taken, *_ = await _proposed(
+        _KENYA_DONORS, [_KENYA_AID, total, change | {"of": total["id"]}], ask
+    )
+
+    assert problem["step"] == "change"
+    assert taken["outcome"] == "ok", taken
+
+
 @pytest.mark.parametrize("of", ["oda", "each"], ids=["the-read", "a-total-by-donor"])
 async def test_a_filter_keeps_a_member_of_an_open_side(of: str) -> None:
     """The United States' part of a drop: its row of a read naming no donor, or of the

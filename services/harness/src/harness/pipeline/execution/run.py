@@ -9,12 +9,13 @@ binding runs in one wave, and each further wave holds only the steps whose
 bindings all name a step an earlier wave already ran. A wave's steps run
 concurrently, bounded by `max_concurrent_steps` (`Run`'s semaphore, held
 for a step's own run including its retries), and the wave runs every one of
-its steps to completion before a stop native to any of them ends the run,
-so what a stop's outcome reports as `completed` names every step that
-finished by then, in the plan's own step order rather than the order they
-happened to finish in. A stop's own `also_stopped` names the wave's other
-stops, wave order, so a wave that surfaces two stale sources lets one
-replan fix both. Before the first call it re-reads
+its steps to completion. A step's stop ends the steps that rest on it
+(`Run._rests_on_a_stop`), and every other step still runs. A stop about the
+whole run ends it once its wave is over (`_ends_the_run`). A stopped run's
+outcome is the first stop met. Its `also_stopped` names the rest, so a run
+that surfaces two stale sources lets one replan fix both, and its `completed`
+names every step that finished, in the plan's own step order rather than the
+order they happened to finish in. Before the first call it re-reads
 the tool surface and refuses to run if any step's tool has changed since the plan was
 compiled -- its argument schema, its output schema, or its declared version.
 For each step it resolves the bindings from the frames earlier steps
@@ -156,7 +157,8 @@ load-bearing:
   `STEP_RESULT_UNUSABLE` when the tool declares an output schema but the
   call carried no row count -- the schema promises the field, so its absence
   is a broken contract, not an unknown. A run that stops carries the
-  finished terminal frames this check lets stand as its `answers`.
+  finished terminal frames this check lets stand as its `answers`, and one
+  stop for each terminal step whose frame it refuses.
 """
 
 from __future__ import annotations
@@ -256,6 +258,7 @@ from harness.pipeline.execution.records import (
     LabelRefs,
     LeftOutEntity,
     Runtime,
+    Stop,
     Stopped,
     Submission,
     current_step_deadline,
@@ -350,6 +353,24 @@ _ANCHOR_DETAIL_WORDING = {
 # rows start, and how far past the threshold the first year kept is.
 _YEARS_PAST_THRESHOLD = {"gte": 0, "eq": 0, "gt": 1}
 _WINDOW_START = "window_start"
+
+# The refusals about the run itself: the approval no longer covers its calls or
+# its data, or the tools are not the ones it was compiled against.
+_WHOLE_RUN_REFUSALS = frozenset(
+    {
+        RefusalKind.AUTHORISATION_EXPIRED,
+        RefusalKind.MANIFEST_OUTSIDE_AUTHORISATION,
+        RefusalKind.SURFACE_CHANGED,
+    }
+)
+
+
+def _ends_the_run(stop: Stop) -> bool:
+    """Whether `stop` ends the run once its wave is over: it names no step, or it is about the
+    run itself (`_WHOLE_RUN_REFUSALS`)."""
+    return stop.step_id is None or (
+        isinstance(stop, Refused) and stop.refusal in _WHOLE_RUN_REFUSALS
+    )
 
 
 def _first_year_kept(bound: RollingBound) -> int | None:
@@ -465,7 +486,7 @@ class Run:
         self.steps_by_id: dict[str, WorkflowStep] = {s.id: s for s in workflow.steps}
         # The entities each retrieval left out, by the role and ref its
         # approved source resolved them to, with their findings
-        # (`_check_left_out_narrowings`).
+        # (`_left_out_narrowing_stops`).
         self.left_out: dict[str, dict[tuple[str, str], EvidenceIssue]] = {}
         self.frames: dict[str, FrameRef] = {}
         self.row_counts: dict[str, int | None] = {}
@@ -484,6 +505,8 @@ class Run:
         # these back out in the plan's own step order regardless.
         self.records: dict[str, StepRecord] = {}
         self.evidence_by_step: dict[str, EvidenceRecord] = {}
+        # The stop of each step a stop names, by step id, in the order met.
+        self.stops: dict[str, Stop] = {}
         # The groups of rolling steps that each stand on one newest period,
         # none when no step rolls; each rolling step's group; and each group's
         # period once the run has resolved it, under every step of the group.
@@ -501,25 +524,45 @@ class Run:
         self.sealed = False
 
     async def execute(self) -> Accepted:
+        """Run every step that does not rest on a stopped one, wave by wave.
+
+        Raises:
+            Stopped: some step stopped, once every step that does not rest on
+                a stop has run, or after the wave that met a stop about the whole run
+                (`_ends_the_run`). It carries every stop, in the order met.
+        """
         schemas = await self._surface_as_compiled()
         for wave in dependency_waves(self.workflow):
+            runnable = self._runnable(wave)
             # Every retrieval reads no frame, so it runs in the first wave;
-            # the first wave holding a derived step seals what they read.
-            if not self.sealed and not all(self._retrieves(s) for s in wave):
-                await self._seal()
-                self._check_left_out_narrowings()
+            # the first wave with a derived step to run seals what they read.
+            # A derived step runs only over a retrieval that finished, so the
+            # seal is never empty.
+            if not self.sealed and not all(self._retrieves(s) for s in runnable):
+                try:
+                    await self._seal()
+                except Stopped as stopped:
+                    self._stop([stopped.outcome])
+                self._stop(self._left_out_narrowing_stops())
+                runnable = self._runnable(wave)
             # Every retrieval of a group is in a wave before the group's first
             # step (`dependency_waves`), and the wave's steps start only once these return.
-            for group, first in self._groups_starting(wave):
-                anchor = await self._resolve_group(group, first, schemas)
+            for group, first in self._groups_starting(runnable):
                 try:
+                    anchor = await self._resolve_group(group, first, schemas)
                     self._check_anchor_held(group, first, anchor)
                 except Stopped as stopped:
-                    raise Stopped(self._restamped(stopped.outcome)) from stopped
-            await self._run_wave(wave, schemas)
-        answers, refused = self._answers(self.workflow.terminal_steps)
-        if refused is not None:
-            raise Stopped(self._restamped(refused.outcome))
+                    self._stop([stopped.outcome])
+                    self._stop_group(group, stopped.outcome)
+            self._stop(await self._run_wave(self._runnable(runnable), schemas))
+        answers, refused = self._answers(
+            step_id
+            for step_id in self.workflow.terminal_steps
+            if not self._rests_on_a_stop(step_id)
+        )
+        self._stop(refused)
+        if self.stops:
+            raise self._stopped(self.stops.values())
         if not self.sealed:
             await self._seal()
         return Accepted(
@@ -531,6 +574,61 @@ class Run:
             anchors=self._anchors_so_far(),
         )
 
+    def _runnable(self, wave: Sequence[WorkflowStep]) -> tuple[WorkflowStep, ...]:
+        """The steps of `wave` that do not rest on a stopped one."""
+        return tuple(step for step in wave if not self._rests_on_a_stop(step.id))
+
+    def _rests_on_a_stop(self, step_id: str) -> bool:
+        """Whether step `step_id` stopped or reads, through its bindings, a step that did.
+
+        A terminal id the workflow holds no step for rests on nothing: it is refused as
+        a step that produced no frame (`_answer_refusal`).
+        """
+        step = self.steps_by_id.get(step_id)
+        return step_id in self.stops or (
+            step is not None
+            and any(self._rests_on_a_stop(binding.from_step) for binding in step.bindings.values())
+        )
+
+    def _stop(self, stops: Sequence[Stop]) -> None:
+        """Keep each of `stops` under its step, and stop each group of rolling
+        steps that stands on a stopped retrieval (`_stop_group`).
+
+        Raises:
+            Stopped: one of `stops` ends the run (`_ends_the_run`). It carries
+                every stop met, those naming no step last, with one for each
+                finished terminal step whose frame does not stand.
+        """
+        self.stops.update({stop.step_id: stop for stop in stops if stop.step_id is not None})
+        if any(_ends_the_run(stop) for stop in stops):
+            _, refused = self._answers(s for s in self.workflow.terminal_steps if s in self.records)
+            for stop in refused:
+                self.stops.setdefault(str(stop.step_id), stop)
+            raise self._stopped(
+                [*self.stops.values(), *(stop for stop in stops if stop.step_id is None)]
+            )
+        for group in self.anchor_groups:
+            root = next((root for root in group.roots if root in self.stops), None)
+            if root is not None:
+                self._stop_group(group, self.stops[root])
+
+    def _stop_group(self, group: AnchorGroup, stop: Stop) -> None:
+        """Stop every step of `group`, whose newest period `stop` leaves unresolved.
+
+        `stop` is restated on each step that does not already rest on a stop,
+        since a step may stand on the group's period and bind no frame of the
+        step that stopped.
+        """
+        for step in self.workflow.steps:
+            if step.id in group.steps and not self._rests_on_a_stop(step.id):
+                self.stops[step.id] = stop.model_copy(update={"step_id": step.id})
+
+    def _stopped(self, stops: Iterable[Stop]) -> Stopped:
+        """What the run raises for `stops`: the first, with the rest as its
+        siblings, each carrying what the run finished (`_restamped`)."""
+        first, *rest = (self._restamped(stop) for stop in stops)
+        return Stopped(first, siblings=tuple(rest))
+
     async def read_anchors(self, *, held: Mapping[str, HeldAnchor]) -> tuple[AnchorRead, ...]:
         """Run the retrievals the anchor groups rest on, seal them, and resolve each group.
 
@@ -541,7 +639,7 @@ class Run:
         that stops stops only the groups resting on it, which read as that
         stop, the first in step order. With no retrieval stopped, a step
         reading only entities they left out stops the whole read before any
-        group is resolved, as it stops the run (`_check_left_out_narrowings`).
+        group is resolved (`_left_out_narrowing_stops`).
         A group whose resolution stops reads as that stop too. Every other
         group is resolved.
 
@@ -574,19 +672,15 @@ class Run:
                         self.left_out[root] = {
                             (entity.role, entity.ref): entity.issue for entity in left_out
                         }
-        stops: dict[str, MethodChoiceNeeded | Refused | RediscoveryNeeded] = {}
-        try:
-            await self._run_wave(tuple(s for s in self.workflow.steps if s.id in roots), schemas)
-        except Stopped as stopped:
-            for outcome in (stopped.outcome, *stopped.siblings):
-                if outcome.step_id is None:
-                    raise
-                stops.setdefault(outcome.step_id, outcome)
+        met = await self._run_wave(tuple(s for s in self.workflow.steps if s.id in roots), schemas)
+        if any(stop.step_id is None for stop in met):
+            raise self._stopped(met)
+        stops = {stop.step_id: self._restamped(stop) for stop in met}
         await self._seal()
         # The run meets a retrieval's stop before this check, which it makes
         # once its retrievals return (`execute`).
-        if not stops:
-            self._check_left_out_narrowings()
+        if not stops and (narrowings := self._left_out_narrowing_stops()):
+            raise self._stopped(narrowings)
         read: list[AnchorRead] = []
         for wave in dependency_waves(self.workflow):
             for group, first in self._groups_starting(wave):
@@ -642,7 +736,7 @@ class Run:
 
     async def _resolved_or_stop(
         self, group: AnchorGroup, first: WorkflowStep, schemas: Mapping[str, ToolSchema]
-    ) -> AnchorResult | MethodChoiceNeeded | Refused | RediscoveryNeeded:
+    ) -> AnchorResult | Stop:
         """`_resolve_group`'s period for `group`, or the stop it raised."""
         try:
             return await self._resolve_group(group, first, schemas)
@@ -671,8 +765,9 @@ class Run:
 
     async def _run_wave(
         self, wave: Sequence[WorkflowStep], schemas: Mapping[str, ToolSchema]
-    ) -> None:
-        """Run every step of `wave` to completion, then raise the first stop among them."""
+    ) -> tuple[Stop, ...]:
+        """Run every step of `wave` to completion, and return the stops among
+        them, in the wave's own step order."""
         # Each step runs as its own task. `asyncio.gather` copies the
         # calling context per task, so `current_step_id`, set inside
         # `_run_step`, stays with its step among concurrent siblings.
@@ -689,17 +784,13 @@ class Run:
             *(self._attempt(step, schemas[step.tool.name]) for step in wave),
             return_exceptions=True,
         )
-        stopped: Stopped | None = None
-        other_stops: list[MethodChoiceNeeded | Refused | RediscoveryNeeded] = []
+        stops: list[Stop] = []
         for outcome in outcomes:
             # `_attempt` returns `Stopped`, an `Exception` subclass, and
             # never raises it, so it is read off first, before the general
             # `BaseException` check below that re-raises anything else.
             if isinstance(outcome, Stopped):
-                if stopped is None:
-                    stopped = outcome
-                else:
-                    other_stops.append(outcome.outcome)
+                stops.append(outcome.outcome)
                 continue
             if isinstance(outcome, BaseException):
                 # The first such exception in the wave's own step order,
@@ -710,19 +801,7 @@ class Run:
             self.records[record.step_id] = record
             if evidence is not None:
                 self.evidence_by_step[record.step_id] = evidence
-        if stopped is not None:
-            # The wave has already run every one of its steps to
-            # completion, so `_completed_so_far` names every step that
-            # finished in this wave and in every wave before it,
-            # `_evidence_so_far` the evidence they recorded, and
-            # `_answers` the finished terminal steps that stand as
-            # answers. Re-stamp the outcome, and every sibling stop,
-            # with those rather than whatever each saw at the moment it
-            # stopped.
-            raise Stopped(
-                self._restamped(stopped.outcome),
-                siblings=tuple(self._restamped(sibling) for sibling in other_stops),
-            )
+        return tuple(stops)
 
     async def _record(self, change: RunChange, *, step_id: str | None = None) -> None:
         """Record `change` to the run, refusing the run when the ledger says
@@ -747,9 +826,15 @@ class Run:
         )
 
     async def _seal(self) -> None:
-        """Seal the inputs the retrievals read, before any derived step runs."""
+        """Seal the inputs the finished retrievals read, before any derived step
+        runs. What a stopped retrieval read feeds no figure, so it is left out."""
         await self._record(
-            Seal(tuple(self.inputs.values()), retrievals=tuple(self.retrievals.values()))
+            Seal(
+                tuple(read for step, read in self.inputs.items() if step in self.records),
+                retrievals=tuple(
+                    result for step, result in self.retrievals.items() if step in self.records
+                ),
+            )
         )
         self.sealed = True
 
@@ -758,13 +843,13 @@ class Run:
     ) -> tuple[StepRecord, EvidenceRecord | None] | Stopped:
         """Run one step, returning its own `Stopped` rather than raising it.
 
-        Lets `execute` gather a whole wave to completion before any one
-        step's stop ends the run, so a wave's successes are recorded even
-        when a sibling in the same wave refuses. Holds `self.concurrency`
-        for the step's own run. Ends the step (`_end`): refused or cut off by
-        its stop, refused by the answer check for a terminal step whose frame
-        does not stand (`_answer_refusal`), which the run raises only once its
-        last wave is over (`_answers`), and finished otherwise.
+        Lets `execute` gather a whole wave to completion, so a wave's
+        successes are recorded even when a sibling in the same wave refuses.
+        Holds `self.concurrency` for the step's own run. Ends the step
+        (`_end`): refused or cut off by its stop, refused by the answer check
+        for a terminal step whose frame does not stand (`_answer_refusal`),
+        which the run reads once its last wave is over (`_answers`), and
+        finished otherwise.
         """
         async with self.concurrency:
             try:
@@ -794,7 +879,8 @@ class Run:
         """End each step a stop of `stopped`, its outcome and each sibling,
         names and that has no ending yet: a stop raised outside the step's own
         run (`_attempt`), before the step ran, as `_surface_as_compiled`,
-        `_check_anchor_held` and `_check_left_out_narrowings` raise. A step the
+        `_check_anchor_held` and `_left_out_narrowing_stops` give, and
+        `_stop_group` restates. A step the
         run already ended keeps its ending, as a terminal step the answer
         check refused (`_answers`) does."""
         for outcome in (stopped.outcome, *stopped.siblings):
@@ -821,9 +907,7 @@ class Run:
             result=last.result,
         )
 
-    def _stopped_ending(
-        self, step_id: str, stop: MethodChoiceNeeded | Refused | RediscoveryNeeded
-    ) -> StepEnding:
+    def _stopped_ending(self, step_id: str, stop: Stop) -> StepEnding:
         """Step `step_id`'s ending on `stop`, read off its own calls.
 
         A call the budget cut before it returned is `cut_off`, timed from
@@ -892,9 +976,7 @@ class Run:
         """Each newest period resolved so far, once, in the order it was resolved."""
         return tuple(anchored.result for anchored in self._resolutions.values())
 
-    def _restamped(
-        self, outcome: MethodChoiceNeeded | Refused | RediscoveryNeeded
-    ) -> MethodChoiceNeeded | Refused | RediscoveryNeeded:
+    def _restamped(self, outcome: Stop) -> Stop:
         """`outcome` carrying what the run finished: its steps, their evidence,
         the terminal frames that stand as answers (`_answers`) and the newest
         periods it resolved."""
@@ -909,20 +991,20 @@ class Run:
             }
         )
 
-    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], Stopped | None]:
+    def _answers(self, step_ids: Iterable[str]) -> tuple[dict[str, FrameRef], tuple[Stop, ...]]:
         """The frame of each of `step_ids` (terminal steps) that stands as an
         answer (`_answer_refusal`), by step id in the order given, and the
-        first refusal when one does not stand.
+        refusal of each that does not stand, in the same order.
         """
         answers: dict[str, FrameRef] = {}
-        refused: Stopped | None = None
+        refused: list[Stop] = []
         for step_id in step_ids:
             refusal = self._answer_refusal(step_id, self.records.get(step_id))
             if refusal is None:
                 answers[step_id] = self.frames[step_id]
-            elif refused is None:
-                refused = refusal
-        return answers, refused
+            else:
+                refused.append(refusal.outcome)
+        return answers, tuple(refused)
 
     def _answer_refusal(self, step_id: str, record: StepRecord | None) -> Stopped | None:
         """Why terminal step `step_id`'s frame does not stand as an answer: it
@@ -1256,10 +1338,11 @@ class Run:
                 ),
             )
 
-    def _check_left_out_narrowings(self) -> None:
-        """Refuse the run before its first derived step when a step narrows a
-        frame to named entities only, every one of which a retrieval under
-        that frame left out (`harness.pipeline.evidence.entities.left_out_entities`).
+    def _left_out_narrowing_stops(self) -> tuple[Stop, ...]:
+        """The stop of each step that narrows a frame to named entities only,
+        every one of which a retrieval under that frame left out
+        (`harness.pipeline.evidence.entities.left_out_entities`), in plan order.
+        The run reads them before its first derived step.
 
         Every figure such a step gives for the entity rests on the retrieval
         that lacks it. A side or filter over that retrieval's own rows keeps
@@ -1268,16 +1351,15 @@ class Run:
         denominator, and divides it by a total without the entity's own
         amounts when that retrieval is a denominator read whole. So the step
         is refused whichever side of the frame the left-out retrieval sits
-        on. It stops as
-        `REQUIREMENT_UNMET` naming the first such step in plan order, its
-        requirement the left-out entity's, carrying each left-out entity's
-        `ENTITY_NO_SERIES` finding as an error. A narrowing is read off the
-        step's compiled arguments (`harness.pipeline.surface.frame_columns.entity_narrowings`),
-        whose columns are the approved source's, as the left-out entities'
-        are.
+        on. It stops as `REQUIREMENT_UNMET`, its requirement the first left-out
+        entity's, carrying each left-out entity's `ENTITY_NO_SERIES` finding as
+        an error. A narrowing is read off the step's compiled arguments
+        (`harness.pipeline.surface.frame_columns.entity_narrowings`), whose
+        columns are the approved source's, as the left-out entities' are.
         """
-        refused: list[tuple[str, str, EvidenceIssue]] = []
+        stops: list[Stop] = []
         for step in self.workflow.steps:
+            refused: list[tuple[str, EvidenceIssue]] = []
             for narrowing in entity_narrowings(step.tool, step.args):
                 binding = step.bindings.get(narrowing.frame) or step.bindings.get(FRAME_PARAMETER)
                 if binding is None or not narrowing.refs:
@@ -1293,32 +1375,38 @@ class Run:
                     if (narrowing.column, ref) in left_out
                 ]
                 if len(missing) == len(narrowing.refs):
-                    refused.extend((step.id, retrieval, issue) for retrieval, issue in missing)
-        if not refused:
-            return
-        step_id, retrieval, first = refused[0]
-        spec_id = self.evidence_bindings[retrieval].spec_id
-        raise self._refused(
+                    refused.extend(missing)
+            if refused:
+                stops.append(self._left_out_narrowing_stop(step.id, refused))
+        return tuple(stops)
+
+    def _left_out_narrowing_stop(
+        self, step_id: str, refused: Sequence[tuple[str, EvidenceIssue]]
+    ) -> Stop:
+        """The stop of step `step_id`, which reads only the entities of `refused`,
+        each with the retrieval that left it out and its finding."""
+        retrieval, first = refused[0]
+        return self._refused(
             RefusalKind.REQUIREMENT_UNMET,
             "; ".join(
-                f"step {narrowing_step!r} reads {issue.required!r} alone, which the retrieval "
+                f"step {step_id!r} reads {issue.required!r} alone, which the retrieval "
                 "holds no series for"
-                for narrowing_step, _, issue in refused
+                for _, issue in refused
             ),
             step_id=step_id,
             requirement_id=first.requirement_id,
-            spec_id=spec_id,
+            spec_id=self.evidence_bindings[retrieval].spec_id,
             issues=tuple(
                 issue.model_copy(
                     update={
                         "severity": Severity.ERROR,
                         "detail": f"the retrieval holds no series for {issue.required!r}, "
-                        f"which step {narrowing_step!r} reads alone",
+                        f"which step {step_id!r} reads alone",
                     }
                 )
-                for narrowing_step, _, issue in refused
+                for _, issue in refused
             ),
-        )
+        ).outcome
 
     def _retrievals_under(self, step_id: str) -> frozenset[str]:
         """The retrieval steps `step_id` rests on, through its bindings."""

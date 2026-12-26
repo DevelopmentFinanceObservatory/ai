@@ -733,7 +733,7 @@ def run_would_stop(
     """The `RUN_WOULD_STOP` problem for a read of the newest year that stopped where the run would.
 
     `detail` holds the step the run's caller would be told it failed at
-    (`harness.pipeline.execution.outcomes.failed_step`, the stop of the wave that decides it):
+    (`harness.pipeline.execution.outcomes.failed_step`, the stop that decides its remedy):
     its `step_id`, the run's own `code` and `message`, and the requirement
     that step carries out. Its `action` refers the plan back with that code
     as `stop_code`, by whose stop it is (its `cause`,
@@ -746,7 +746,7 @@ def run_would_stop(
     """
     failed = failed_step(stop)
     code, step_id = str(failed["code"]), failed["step_id"]
-    # The stop of the wave that `failed_step` names.
+    # The stop that `failed_step` names.
     named = next((each for each in (stop, *stop.also_stopped) if each.step_id == step_id), stop)
     requirement_id = getattr(named, "requirement_id", None)
     if requirement_id is None and step_id is not None:

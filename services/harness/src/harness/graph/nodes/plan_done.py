@@ -423,11 +423,41 @@ def _card_label_of(plan: Plan | None, step_id: object) -> str | None:
     return next((str(row["label"]) for row in rows if row["id"] == step_id), None)
 
 
+class StoppedStep(NamedTuple):
+    """One step a stop stopped: the step the stop landed on (`_stop_causes`),
+    and the stop, as `execute` tells it alone."""
+
+    landed_at: str
+    stop: Mapping[str, Any]
+
+
+def _stops_of(node_input: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Each stop of the run `execute` hands over, the one that decides its
+    remedy (`failed_step`) first, then the others in the order met. Empty for a
+    run that did not stop."""
+    failed = node_input.get("failed_step")
+    if not failed:
+        return []
+    others = [
+        stop for stop in node_input.get("stops", ()) if stop["step_id"] != failed.get("step_id")
+    ]
+    return [failed, *others]
+
+
+def _stopped_steps(plan: Plan, stops: Sequence[Mapping[str, Any]]) -> dict[str, StoppedStep]:
+    """Each step of `plan` that `stops` stopped, a step resting on several told
+    by the first of them."""
+    stopped: dict[str, StoppedStep] = {}
+    for stop in stops:
+        for step, landed_at in _stop_causes(plan, stop.get("step_id")).items():
+            stopped.setdefault(step, StoppedStep(landed_at, stop))
+    return stopped
+
+
 def _ask_status(
     ask: PlanAsk,
     ran: Mapping[str, dict[str, Any]],
-    failed: Mapping[str, Any] | None,
-    stopped: Mapping[str, str],
+    stopped: Mapping[str, StoppedStep],
 ) -> dict[str, Any]:
     """One ask as `plan_done` reports it: removed by the user's amendment
     (`dropped`), declined, with the plain reason, or each step answering it
@@ -435,23 +465,21 @@ def _ask_status(
     with its reason. `ran` holds each final step that
     produced a frame. `data` and `empty` name the frame, and `empty` means it
     holds no series. `not_chartable` gives the reason no view was prepared.
-    A step outside `ran` is `failed` when it is in `stopped` (each step the
-    stop stopped, mapped to the step it landed on, `_stop_causes`), naming
-    that step (`failed_at`) and the refusal `code`, and `not_run`
-    otherwise: a step the run never reached, or a derived step whose frame
-    is withheld because it is not published (`presentable_steps`), as on a
-    stopped run or one whose publication is unfinished."""
+    A step outside `ran` is `failed` when it is in `stopped`
+    (`_stopped_steps`), naming the step its own stop landed on (`failed_at`)
+    and that stop's `code`, and `not_run` otherwise: a step the run never
+    reached, or a derived step whose frame is withheld because it is not
+    published (`presentable_steps`)."""
     if ask.dropped:
         return _dropped_status(ask.ask)
     if ask.declined is not None and not ask.outputs:
         return {"ask": ask.ask, "declined": DECLINE_REASONS[ask.declined]}
 
     def failure(step: str) -> dict[str, str]:
-        entry = {"status": "failed"}
-        if failed is not None:
-            entry["failed_at"] = stopped[step]
-            if failed.get("code"):
-                entry["code"] = str(failed["code"])
+        landed_at, stop = stopped[step]
+        entry = {"status": "failed", "failed_at": landed_at}
+        if stop.get("code"):
+            entry["code"] = str(stop["code"])
         return entry
 
     status: dict[str, Any] = {
@@ -498,12 +526,60 @@ def _computed(ask: Mapping[str, Any]) -> bool:
     return bool(entries) and not any(entry["status"] in _NOT_COMPUTED for entry in entries)
 
 
-def _partial_result(asks: list[dict[str, Any]] | None, *, frames: bool) -> str:
+def _quoted(asks: Sequence[str]) -> str:
+    """`asks`, each quoted, as one list."""
+    return "; ".join(json.dumps(ask) for ask in asks)
+
+
+def _what_stopped(
+    missing: Sequence[Mapping[str, Any]], stopped: Mapping[str, StoppedStep]
+) -> list[str]:
+    """What stopped each ask of `missing`, one sentence for the asks that share
+    a cause (`_user_cause`)."""
+    asks_by_cause: dict[str, list[str]] = {}
+    for ask in missing:
+        causes = [
+            _user_cause(stopped[entry["step"]].stop)
+            for entry in ask["answered_by"]
+            if entry["status"] == "failed" and entry["step"] in stopped
+        ]
+        for cause in dict.fromkeys(causes):
+            asks_by_cause.setdefault(cause, []).append(ask["ask"])
+    return [f"What stopped {_quoted(asks)}: {cause}" for cause, asks in asks_by_cause.items()]
+
+
+def _earlier_result(asks: Sequence[Mapping[str, Any]] | None) -> str:
+    """What the agent is told of the asks a run that did not stop leaves to an
+    earlier plan of the call. Empty when there is none."""
+    earlier = [ask["ask"] for ask in asks or () if ask.get("earlier_plan")]
+    if not earlier:
+        return ""
+    return (
+        f" An earlier plan that stopped computed {_quoted(earlier)}: the frames those asks name "
+        "are its results, which may be charted and quoted, and their steps are not in the plan "
+        "record."
+    )
+
+
+# What the agent does about the asks a stopped plan left, once some ask was computed.
+_REST_UNANSWERED = (
+    "Answer the asks computed from the frames listed. Fetch and chart nothing in place of an ask "
+    "that was not computed: say plainly which asks remain unanswered and why, each for its own "
+    "reason, in the user's terms."
+)
+
+
+def _partial_result(
+    asks: list[dict[str, Any]] | None,
+    *,
+    frames: bool,
+    stopped: Mapping[str, StoppedStep] | None = None,
+) -> str:
     """What a stopped plan computed, as `plan_done` states it: the asks whose
     every answering frame holds series (`data`) and can be charted, the asks
     computed with a frame that holds none or cannot be drawn, those an
     earlier plan computed, and the asks a failed or unrun step leaves not
-    computed. An ask computed in part is named with the part not computed
+    computed, each with what stopped it (`stopped`, `_what_stopped`). An ask computed in part is named with the part not computed
     and its reason. Without a computed ask, whether any frame is listed."""
     computed = [ask for ask in asks or () if _computed(ask)]
 
@@ -522,7 +598,7 @@ def _partial_result(asks: list[dict[str, Any]] | None, *, frames: bool) -> str:
     ]
     uncharted = [ask for ask in computed if ask not in charted]
     earlier = [ask["ask"] for ask in computed if ask.get("earlier_plan")]
-    missing = [ask["ask"] for ask in asks or () if ask.get("answered_by") and not _computed(ask)]
+    missing = [ask for ask in asks or () if ask.get("answered_by") and not _computed(ask)]
     sentences = []
     if charted:
         sentences.append(
@@ -538,13 +614,14 @@ def _partial_result(asks: list[dict[str, Any]] | None, *, frames: bool) -> str:
     if earlier:
         sentences.append(
             "Of these, an earlier plan that stopped computed "
-            + "; ".join(json.dumps(ask) for ask in earlier)
+            + _quoted(earlier)
             + "; their steps are not in the plan record."
         )
     if not computed and frames:
         sentences.append("The frames listed are the results computed before the stop.")
     if missing:
-        sentences.append("Not computed: " + "; ".join(json.dumps(ask) for ask in missing) + ".")
+        sentences.append(f"Not computed: {_quoted([ask['ask'] for ask in missing])}.")
+        sentences.extend(_what_stopped(missing, stopped or {}))
     return " ".join(sentences) or "Its result is not available."
 
 
@@ -843,7 +920,7 @@ class HandBack:
 
 
 def _missing_capability(failed: Mapping[str, Any] | None) -> bool:
-    """Whether `failed` (a run's `failed_step`) was refused `capability_unavailable`."""
+    """Whether `failed` (a stop of a run) was refused `capability_unavailable`."""
     return bool(failed and failed.get("code") == ToolErrorCode.CAPABILITY_UNAVAILABLE.value)
 
 
@@ -851,8 +928,7 @@ def record_plan(
     state: SessionState,
     plan: Plan,
     *,
-    failed: Mapping[str, Any] | None = None,
-    stopped: Mapping[str, str] | None = None,
+    stops: Sequence[Mapping[str, Any]] = (),
     run_id: str | None = None,
 ) -> PlanRecord:
     """Record `plan` as run this turn, and return its record.
@@ -862,13 +938,11 @@ def record_plan(
     turn, so the next turn can recall it and keep the spec blocks of the
     sources it used. Each step's StatVar reading joins
     `ORCHESTRATOR_READINGS_KEY`, so `fetch` reads such a spec the way the
-    plan did. `failed` is the run's `failed_step` as `execute` hands it,
-    naming the step that failed, a copy the split added included. Refused
-    with `capability_unavailable`, it marks that step's own spec_id
-    unavailable to `fetch` for the rest of the turn. `stopped` maps each step
-    the stop stopped to the step it landed on (`_stop_causes`, read off
-    `failed` when not given), and the record marks failed each step it
-    landed on. The record names every source
+    plan did. `stops` are the run's stops as `execute` tells them
+    (`_stops_of`), each naming the step that failed, a copy the split added
+    included. One refused with `capability_unavailable` marks that step's own
+    spec_id unavailable to `fetch` for the rest of the turn. The record marks
+    failed each step a stop landed on (`_stop_causes`). The record names every source
     by spec_id, so the agent can fetch a part a failure did not touch
     without searching again. `run_id` is the run the plan executed as, which
     a later turn reads the record's status from. The parts and series the
@@ -882,15 +956,13 @@ def record_plan(
         args = cast("dict[str, Any]", row["args"])
         if args.get("spec_id") and args.get("stat_vars"):
             readings[args["spec_id"]] = args["stat_vars"]
-    failed_step = failed.get("step_id") if failed is not None else None
-    if stopped is None:
-        stopped = _stop_causes(plan, failed_step)
-    if failed is not None and _missing_capability(failed) and plan.workflow is not None:
-        for step in plan.workflow.steps:
-            if step.id == failed_step and step.args.get("spec_id"):
-                unavailable[str(step.args["spec_id"])] = str(
-                    authored_report(failed, plan).get("message") or ""
-                )
+    steps = {step.id: step for step in plan.workflow.steps} if plan.workflow is not None else {}
+    for stop in filter(_missing_capability, stops):
+        step = steps.get(stop.get("step_id") or "")
+        if step is not None and step.args.get("spec_id"):
+            unavailable[str(step.args["spec_id"])] = str(
+                authored_report(stop, plan).get("message") or ""
+            )
     ORCHESTRATOR_READINGS_SLOT.write(state, readings)
     ORCHESTRATOR_UNAVAILABLE_SLOT.write(state, unavailable)
     plan_record = PlanRecord.from_plan(
@@ -901,7 +973,9 @@ def record_plan(
             *ORCHESTRATOR_SPECS_SLOT.read(state),
             *ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids", []),
         },
-        failed_steps=frozenset(stopped.values()),
+        failed_steps=frozenset(
+            landed for stop in stops for landed in _stop_causes(plan, stop.get("step_id")).values()
+        ),
         run_id=run_id,
         windowed_from={
             copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
@@ -963,13 +1037,15 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         """What the agent reads once its plan has run, or could not be made:
         the final-step frames, described and registered under ids it can
         chart (never an intermediate step's, nor a derived one that is not
-        published: on a stopped plan, or a run pending or failed at
+        published: on a stopped plan, each terminal step that finished and
+        whose derived frame was published; on a run pending or failed at
         publication, each retrieved terminal step that finished; none for a
         run whose progress could not be recorded; a run's standing `run`
         names and `_unfinished_run_lead` tells), the step summaries, the
         notes on how the figures were computed (`totals`, `answer_notes`), what failed, each cut, and
         each ask the brief listed with its outputs' status, its decline, or
-        its removal by the user's amendment (`_ask_status`), then the plan
+        its removal by the user's amendment (`_ask_status`), each ask with the
+        stop of its own steps (`_stopped_steps`), then the plan
         record (`harness.cards.records.plan.PlanRecord`), under `plan_record`. It is the
         result of the agent's `plan` call (`AgentHandBack`): a sentence that
         says what to do with it as the result's text, and the rest as its
@@ -990,10 +1066,15 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         the lead carries the user's sentence for the failure (`_user_sentence`)
         for the agent to relay, and a fault of the system is told as one.
 
-        When the plan call's last run stopped or did not complete, or the
-        planner refused after a run stopped, each ask that run did not
-        compute but an earlier run of the call did, and the user's amendment
-        did not remove, is listed from that
+        Once some ask was computed, the lead has the agent answer from the
+        frames listed and fetch nothing in place of the rest. Only when none
+        was does it offer the series the question rests on.
+
+        An ask the plan call's last run did not compute is listed from an
+        earlier run of the call that did, unless the user's amendment removed
+        it. That holds whether the last run stopped, did not complete or ran a
+        plan that declines the ask, and when the planner refused after a run
+        stopped. The ask is listed from that
         earlier run's kept frames (`ORCHESTRATOR_KEPT_ASKS_KEY`), marked
         `earlier_plan`, with their step summaries and those notes, and an
         ask that earlier run computed in part with the part not computed and
@@ -1101,6 +1182,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     else ""
                 )
             computed = ""
+            next_step = _refusal_step()
             listing: dict[str, Any] = {}
             # A run of this call stopped, and the stored plan is the one it
             # executed: a replan proposal written since is pending approval,
@@ -1129,6 +1211,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                         f"{_partial_result(listing['asks'], frames=bool(listing['frames']))} "
                         f"Every other ask {others}was not computed. "
                     )
+                    next_step = _REST_UNANSWERED
                 if removed:
                     computed += f"{_removed_asks([brief_asks[n] for n in sorted(removed)])} "
             listed_asks = ASKS_SLOT.read(ctx.state)
@@ -1138,7 +1221,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 # The refusal's code, which words the failed step the user sees.
                 failure={"code": node_input.get("code")},
                 text="The planner could not make a plan: "
-                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{_refusal_step()}"
+                f"{str(node_input['text'])[:_HAND_BACK_CAP]}\n{computed}{next_step}"
                 + after
                 + opening,
                 body={
@@ -1185,7 +1268,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         # frames, described below, do not.
         read = hand_back.read
         asks: list[dict[str, Any]] | None = None
+        stops = _stops_of(node_input)
         failed = node_input.get("failed_step")
+        stopped: dict[str, StoppedStep] = {}
         missing_capability = _missing_capability(failed)
         run = node_input.get("run")
         unfinished = run is not None and run.get("status") != "completed"
@@ -1196,20 +1281,16 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         record: dict[str, str] = {}
         removed: list[str] = []
         if plan is not None:
-            stopped = _stop_causes(plan, failed.get("step_id") if failed else None)
+            stopped = _stopped_steps(plan, stops)
             plan_record = record_plan(
-                ctx.state,
-                plan,
-                failed=failed,
-                stopped=stopped,
-                run_id=run.get("run_id") if run else None,
+                ctx.state, plan, stops=stops, run_id=run.get("run_id") if run else None
             )
-            failed = shown_failure(failed, plan, stopped)
+            failed = shown_stop(failed, plan) if failed else None
             record["plan_record"] = plan_record.render(budget=_PLAN_RECORD_CHARS)
             removed = [ask.ask for ask in plan_record.asks if ask.dropped]
             if plan_record.asks and not unrecorded:
-                asks = [_ask_status(ask, ran, failed, stopped) for ask in plan_record.asks]
-        if (failed or unfinished) and asks:
+                asks = [_ask_status(ask, ran, stopped) for ask in plan_record.asks]
+        if asks:
             asks = [
                 await earlier(number, status["ask"])
                 if str(number) in kept and not _computed(status) and "dropped" not in status
@@ -1221,11 +1302,12 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             result["run"] = {**run, **(delivery.standing if delivery is not None else {})}
         if unfinished:
             lead = _unfinished_run_lead(run)
-            if result["frames"]:
+            if any("frame" in status for status in ran.values()):
                 lead += (
                     " The frames listed hold retrieved data, which may be charted and quoted "
                     "as what it is, never as the derived result."
                 )
+            lead += _earlier_result(asks)
         elif failed:
             result["failed_step"] = {
                 key: str(failed[key])[:_HAND_BACK_CAP]
@@ -1240,7 +1322,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             # The failure's own remedy, only where the user is told to act on it.
             if not given_back and (advice := _user_remedy(failed)) is not None:
                 result["failed_step"]["remedy"] = advice
-            partial = _partial_result(result.get("asks"), frames=bool(result["frames"]))
+            partial = _partial_result(asks, frames=bool(result["frames"]), stopped=stopped)
             if missing_capability:
                 lead = (
                     "The approved plan stopped at the step marked failed: this deployment "
@@ -1248,6 +1330,11 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     "is unavailable. Its data fetched without the refused option, or a chart "
                     "of other data, does not answer it. Say that this part is unavailable "
                     f"and why, in the user's terms. {partial}"
+                )
+            elif any(_computed(ask) for ask in asks or ()):
+                lead = (
+                    "The approved plan stopped at each step marked failed and ran every step "
+                    f"that does not rest on one. {partial} {_REST_UNANSWERED}"
                 )
             else:
                 lead = (
@@ -1266,7 +1353,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                 "under frames can be charted."
             )
         else:
-            lead = "The approved plan ran. Chart its frames and answer."
+            lead = f"The approved plan ran. Chart its frames and answer.{_earlier_result(asks)}"
         if removed:
             lead += f" {_removed_asks(removed)}"
         ran_back = AgentHandBack(

@@ -810,6 +810,35 @@
               }
             ]
           }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ],
+            "declined": [
+              {
+                "ask": 1,
+                "why": "No dataset the search found ranks the East African countries by life expectancy."
+              }
+            ]
+          }
         }
       ],
       "orchestrator": [
