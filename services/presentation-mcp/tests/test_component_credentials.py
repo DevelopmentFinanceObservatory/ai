@@ -1433,17 +1433,17 @@ async def test_a_cards_description_rides_beside_the_card_and_in_no_text(
             # The revision before a revise is described too, by a text of its own.
             stated = given
             if call == "revise" and revision == 1 and carried:
-                stated = {"description": {"old": True}}
+                stated = {"description": {**_DESCRIBED, "title": "Before the revise"}}
             drawing = _drawing(revision=revision)
             drawing["payload"]["chart"]["resolved_payload"] = {
                 **resolved_revision("line_chart"),
                 "component_id": _COMPONENT,
                 "revision": revision,
             }
-            return off_contract(
-                httpx2.Response(200, json={**drawing, **stated}),
-                reason="the pinned contract states no description",
-            )
+            served = httpx2.Response(200, json={**drawing, **stated})
+            if isinstance(stated.get("description", {}), dict):
+                return served
+            return off_contract(served, reason="a description that is no object")
         if request.method == "POST":
             return _created()
         revision = 2 if request.method == "PATCH" else 1

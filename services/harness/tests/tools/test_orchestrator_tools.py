@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -244,7 +244,7 @@ from ..support.tools.orchestrator_tools import (
     fetch_edit as _edit,
 )
 from ..support.turn.version_1_scope import scope_search, v1_scoped_values
-from ..support.years_with_data import contract_with_years_with_data, with_years_held
+from ..support.years_with_data import with_years_held
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -11059,13 +11059,6 @@ class _RecordedEdits(_UnitSearch):
         return StubDataset(part=part, definition=definition, made_by=(dict(body),))
 
 
-@pytest.fixture
-def held_years_contract() -> Iterator[None]:
-    """The contract stating `years_with_data`, which the parts under test state."""
-    with contract_with_years_with_data():
-        yield
-
-
 _GHANA_YEARS = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
 _TO_KENYA = {"entities": {"recipient": ["country/KEN"]}}
 _BY_METHOD = {"facets": {"measurementMethod": {"ref": "dcAggregate/Sum"}}}
@@ -11108,7 +11101,6 @@ async def test_a_card_drawn_on_an_edited_fetch_offers_the_changes_of_the_data_it
     years: tuple[int, int],
     place: str,
     held: tuple[int, int] | None,
-    held_years_contract: None,
 ) -> None:
     """ODA to Ghana was found over 2022 alone in an earlier turn. A fetch under an edit
     reads route 5's copy, of the series in constant prices over several years. The card
