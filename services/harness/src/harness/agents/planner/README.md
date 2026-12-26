@@ -247,10 +247,18 @@ approval card releases every pick. An ask the tool refused offered
 nothing. An entity nobody asked about, or one
 the user answered in their own words, the planner settles.
 
-A name an aggregate step leaves out (`without`) can fit several nodes too. Its
-referral names that step, and the draft settles it by writing one of the
-offered labels in place of the name
-(`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+A name an aggregate step leaves out (`without`) or a filter keeps of an open side
+can fit several nodes too
+(`harness.pipeline.translation.discovery.definitions.resolve_left_out`). The
+referral holds each such name of the plan once, with every node it fits and all of
+them together as one more choice, and only the user settles it. The server writes
+the nodes they picked on the name in every step that states it, so it means the same
+bodies in a sum that leaves it out and in a filter that keeps it, and
+`propose_plan` refuses any other statement of it
+(`harness.agents.planner.submit.pins._left_out_dcid_unpicked`). A filter keeping
+several nodes for one name yields a row for each, so a share, a comparison, or a change
+that feeds one, reads their total per period, which the server adds
+(`harness.agents.planner.draft.lower_ops.bodies_totalled`).
 
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the

@@ -566,7 +566,7 @@ class ShareChecks(BuildBase):
         ]
         upstreams = dict(columns)
         several = [
-            (requirement, [one.name for one in members])
+            (requirement, list(dict.fromkeys(one.name for one in members)))
             for column, (_, requirement) in columns
             if len(members := self._kept_members(side.input, column) or ()) > 1
         ]

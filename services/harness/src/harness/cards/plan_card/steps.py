@@ -53,11 +53,13 @@ from harness.plan.model.requirements import (
     copy_origins,
     inputs_of,
     left_out_beneath,
+    members_named,
+    whole_side,
 )
 from harness.plan.model.text import authored_text
 from harness.plan.search.families import stat_var_count
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel
-from harness.plan.terms.parties import COUNTRY, across_party, flow_side, singular
+from harness.plan.terms.parties import COUNTRY, across_party, flow_side, role_party, singular
 from harness.plan.terms.records import (
     Breakdown,
     EntityIn,
@@ -501,7 +503,11 @@ def _kept_apart(role: RoleDimension, plan: Plan) -> bool:
     assert isinstance(dataset, DatasetRequirement)
     named = [entity for entity in covered(dataset, plan).entities if entity.role == role.role]
     if not named:
-        # A filter keeps members of a side no entity names (`MemberIn`).
+        # A whole reads the side it opens as one total. Any other side no entity names holds
+        # the members a filter keeps (`MemberIn`).
+        opened = whole_side(dataset.whole_of.axis) if dataset.whole_of is not None else None
+        if opened is not None and role.role is not None and role_party(role.role) == opened:
+            return False
         return not role.single
     return len(named) > 1 or any(entity.members for entity in named)
 
@@ -632,14 +638,28 @@ def _side_nouns(role: str) -> tuple[str, str]:
     return (role, pluralize(role)) if nouns == MEMBER_NOUNS else nouns
 
 
+# What a title says where the words for who is left out are too long for it.
+SOME_LEFT_OUT = "some members left out"
+
+# How a title names the two sides of a step, in the order `inputs_of` gives them.
+_TITLE_SIDES: Mapping[type, tuple[str, str]] = {
+    ShareOfRequirement: ("the part", "of a total"),
+    QuotientRequirement: ("the amount", "divided by a total"),
+    SumOfRequirement: ("the first part", "the second part"),
+    ComparisonRequirement: ("the first figure", "the second figure"),
+    JoinRequirement: ("the first figure", "the second figure"),
+}
+
+
 def left_out_clause(
     requirement: EvidenceRequirement, plan: Plan, *, stated: int | None = None
 ) -> str | None:
     """Who `requirement`'s value leaves out, as a clause of a title or a summary, or `None`
     where it leaves nobody out. The two sides of a step that leave out different members
     are told apart: "of a total without France" for a share whose whole does, and the
-    side's measure for any other, "ODA without France". `stated` is as `without_words`
-    takes it."""
+    side's measure for any other, "ODA without France". With `stated`, taken as
+    `without_words` takes it, the clause is a title's, and names a side in a few words
+    (`_TITLE_SIDES`): "the part without France"."""
     if isinstance(requirement, DatasetRequirement):
         return None
     reads = [plan.requirement(read) for read in inputs_of(requirement)]
@@ -650,9 +670,14 @@ def left_out_clause(
     first, second = clauses
     if first == second:
         return first
+    sides = (
+        [_measure_alone(read, plan) for read in reads]
+        if stated is None
+        else _TITLE_SIDES[type(requirement)]
+    )
     said = [
-        f"{_measure_alone(read, plan)} {clause}"
-        for read, clause in zip(reads, clauses, strict=True)
+        f"{side} {clause}"
+        for side, clause in zip(sides, clauses, strict=True)
         if clause is not None
     ]
     if isinstance(requirement, ShareOfRequirement) and second is not None:
@@ -669,10 +694,10 @@ def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
     return measure_of(requirement, plan)
 
 
-def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
-    """What a reader needs to know of the members `requirement` leaves out, as sentences: who
-    a name stands for where the user picked several parties for it, and that a group stands
-    for its members today in every year."""
+def _member_notes(requirement: AggregateRequirement | FilterRequirement, plan: Plan) -> str:
+    """What a reader needs to know of the members `requirement` leaves out or keeps, as
+    sentences: who a name stands for where the user picked several parties for it, and that a
+    group left out stands for its members today in every year."""
     sources = [
         source
         for dataset in datasets_of(requirement, plan)
@@ -680,7 +705,7 @@ def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
     ]
     several: dict[str, list[str]] = {}
     groups: list[str] = []
-    for one in requirement.without:
+    for one in members_named(requirement):
         nodes = [node for each in sources if (node := left_out_node(one, each)) is not None]
         label = next((node.label for node in nodes if node.label is not None), None)
         if label is not None:
@@ -698,6 +723,15 @@ def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
     )
 
 
+def _kept_clause(requirement: EvidenceRequirement) -> str:
+    """The members a filter keeps of a side no entity names (`MemberIn`), as the words after
+    the measure it reads: " for the World Bank"; empty for any other step."""
+    if not isinstance(requirement, FilterRequirement):
+        return ""
+    names = dict.fromkeys(one.name for one in members_named(requirement))
+    return for_clause(joined(list(names), oxford=False))
+
+
 def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     """The measure `requirement`'s value is ultimately a reading of, in words.
 
@@ -710,7 +744,8 @@ def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     if isinstance(
         requirement, (AggregateRequirement, GrowthRequirement, RankRequirement, FilterRequirement)
     ):
-        return measure_of(plan.requirement(requirement.input_id), plan) + without_words(requirement)
+        read = measure_of(plan.requirement(requirement.input_id), plan)
+        return f"{read}{without_words(requirement)}{_kept_clause(requirement)}"
     if isinstance(requirement, ComparisonRequirement):
         minuend = measure_of(plan.requirement(requirement.minuend.input_id), plan)
         subtrahend = measure_of(plan.requirement(requirement.subtrahend.input_id), plan)
@@ -1205,7 +1240,7 @@ def _reading_clause(source: SelectedSource) -> str | None:
 
 def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     sentence = _aggregate_wording(requirement, plan)
-    notes = _left_out_notes(requirement, plan)
+    notes = _member_notes(requirement, plan)
     # Aggregates the card labels alike are numbered in the order of those labels (`_label`).
     label = _builder_label(requirement, plan)
     namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
@@ -1381,7 +1416,8 @@ def _sentence_join(requirement: JoinRequirement, plan: Plan) -> str:
 
 
 def _sentence_filter(requirement: FilterRequirement, plan: Plan) -> str:
-    return f"Keeps rows where {_predicates_phrase(requirement.predicates)}."
+    notes = _member_notes(requirement, plan)
+    return f"Keeps rows where {_predicates_phrase(requirement.predicates)}.{notes}"
 
 
 # One builder per `EvidenceRequirement` union member, the same discipline

@@ -73,7 +73,6 @@ from harness.pipeline.translation.referral import (
 from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import (
     DatasetRequirement,
-    FilterRequirement,
     left_out_beneath,
     members_beneath,
     members_named,
@@ -629,19 +628,14 @@ def build_translator_core(
             elif matching:
                 ambiguous_entities = matching[-1].ambiguous_entities
         elif kind is ReferralKind.ENTITY_NAME_AMBIGUOUS and left_out:
-            # A sum's left-out names are resolved under the reads it adds up. The referral
-            # holds those of every sum, so the user is asked about them all at once.
+            # The names steps leave out or keep are resolved under the reads beneath them.
+            # The referral holds those of every step, each name once, so the user is asked
+            # about them all at once and a pick settles its name for the whole plan.
             revision = plan_revision(plan)
             names = {EntityKey(name=one.name, role=one.role) for one in left_out}
-            kept = {
-                EntityKey(name=one.name, role=one.role)
-                for step in plan.evidence_requirements
-                if isinstance(step, FilterRequirement)
-                for one in members_named(step)
-            }
             ambiguous_entities = tuple(
                 {
-                    reading.entity: reading if reading.entity in kept else reading.with_all()
+                    reading.entity: reading.with_all()
                     for record in load_log(state).records
                     if record.revision == revision and record.tool == "left_out"
                     for reading in record.ambiguous_entities

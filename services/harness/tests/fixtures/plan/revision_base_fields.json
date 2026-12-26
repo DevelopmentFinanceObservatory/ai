@@ -437,5 +437,9 @@
     "group",
     "members",
     "near"
+  ],
+  "MemberIn": [
+    "kind",
+    "members"
   ]
 }

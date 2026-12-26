@@ -258,19 +258,70 @@ def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
 
 
 def members_stated(state: Lowering, name: str, side: str) -> list[dict[str, Any]]:
-    """The member `name` of `side`, as a sum leaving it out states it: once for each node the
-    user picked for it (`Readings.nodes`)."""
+    """The member `name` of `side`, as a sum leaving it out or a filter keeping it states it:
+    once for each node the user picked for it (`Readings.nodes`), so it means the same bodies
+    in every step."""
     stated: dict[str, Any] = {"name": name, "role": side}
     nodes = state.readings.nodes.get(EntityKey(name=name, role=side), ())
     return [stated | {"dcid": node} for node in nodes] or [stated]
 
 
-def member_kept(state: Lowering, name: str, side: str) -> dict[str, Any]:
-    """The member `name` of `side`, as a filter keeping it states it: with the node the user
-    picked for it. A filter keeps one node a name, so where they picked several to leave out
-    it states none, and the user is asked."""
-    stated = members_stated(state, name, side)
-    return stated[0] if len(stated) == 1 else {"name": name, "role": side}
+def feeds(state: Lowering, step: Step, *ops: Op) -> bool:
+    """Whether a step of one of `ops` reads the result of `step`, directly or through
+    other steps."""
+    return any(
+        consumer.op in ops or feeds(state, consumer, *ops)
+        for consumer in state.consumers.get(step.id, ())
+    )
+
+
+def bodies_totalled(state: Lowering, requirement_id: str) -> str:
+    """What a step that takes one figure for each period reads in place of lowered requirement
+    `requirement_id`: its total per period where it is a filter keeping one name the user
+    picked several nodes for, whose rows hold each body apart, and those rows are amounts.
+    The requirement itself anywhere else. One total serves every step that takes it."""
+    lowered = {requirement["id"]: requirement for requirement in state.requirements}
+    kept: list[Mapping[str, Any]] = []
+    beneath = lowered.get(requirement_id)
+    while beneath is not None and beneath["kind"] == "filter":
+        for predicate in beneath["predicates"]:
+            kept += predicate.get("members") or ()
+        beneath = lowered.get(beneath["input_id"])
+    if (
+        len({one["name"] for one in kept}) != 1
+        or len({one.get("dcid") for one in kept}) < 2
+        or not _holds_amounts(lowered, beneath)
+    ):
+        return requirement_id
+    total = {"input_id": requirement_id, "reduction": "sum", "group_by": ["period"]}
+    held = {"kind": "aggregate", **total}
+    for requirement in state.requirements:
+        if {k: v for k, v in requirement.items() if k != "id"} == held:
+            return requirement["id"]
+    total_id = free_id(state, f"{requirement_id}_total")
+    state.requirements.append({"kind": "aggregate", "id": total_id, **total})
+    _hold_alike(state.periods, requirement_id, total_id)
+    _hold_alike(state.latest, requirement_id, total_id)
+    return total_id
+
+
+def _holds_amounts(
+    lowered: Mapping[str, Mapping[str, Any]], requirement: Mapping[str, Any] | None
+) -> bool:
+    """Whether the rows of `requirement` are the amounts of one read, their sums or absolute
+    changes in them, so its members add up."""
+    while requirement is not None and requirement["kind"] != "dataset":
+        match requirement["kind"]:
+            case "filter":
+                pass
+            case "aggregate" if requirement["reduction"] == "sum":
+                pass
+            case "growth" if requirement.get("change") == "absolute":
+                pass
+            case _:
+                return False
+        requirement = lowered.get(requirement["input_id"])
+    return requirement is not None
 
 
 def _where_apart(state: Lowering, step: Step, side: str) -> str:
@@ -584,8 +635,13 @@ def _rolling(start: str | None, end: str | None) -> dict[str, Any] | None:
 
 def lower_change_over(state: Lowering, step: Step) -> None:
     assert step.of is not None
-    span = state.periods.get(input_id(state, step.of))
-    latest = state.latest.get(input_id(state, step.of))
+    read = input_id(state, step.of)
+    if feeds(state, step, Op.SHARE_OF) or feeds(state, step, Op.COMPARE):
+        # Totalled before the change, a body with no figure in one of its years still counts
+        # in the other, as it does in the totals it is set against.
+        read = bodies_totalled(state, read)
+    span = state.periods.get(read)
+    latest = state.latest.get(read)
     start = span[0] if span is not None else None
     end = span[1] if span is not None else None
     if step.from_ is not None:
@@ -597,7 +653,7 @@ def lower_change_over(state: Lowering, step: Step) -> None:
         return
     body: dict[str, Any] = {
         "kind": "growth",
-        "input_id": input_id(state, step.of),
+        "input_id": read,
         "window_start": start,
         "window_end": end,
     }
@@ -828,7 +884,9 @@ def lower_filter(state: Lowering, step: Step) -> None:
         predicates.append(
             {
                 "kind": "member_in",
-                "members": [member_kept(state, name, open_side) for name in members],
+                "members": [
+                    one for name in members for one in members_stated(state, name, open_side)
+                ],
             }
         )
         names = [name for name in names if name not in members]

@@ -440,15 +440,17 @@ def _sibling_for(
 
 
 # What discovery adds to a source beyond its block: the entities and groups
-# its places were asked for as, the entity refs and bound refs it resolved,
-# and the code paths it climbed. A source moved to the series serving its part
-# in another unit keeps these, and takes everything else from the series' block.
+# its places were asked for as, the entity refs and bound refs it resolved, the
+# nodes of the members a step leaves out or keeps, and the code paths it climbed.
+# A source moved to the series serving its part in another unit keeps these, and
+# takes everything else from the series' block.
 _DISCOVERED_FIELDS = (
     "searched_as",
     "entities",
     "groups",
     "entity_refs",
     "bound_refs",
+    "left_out_nodes",
     "code_paths",
     "leaf_codes",
 )

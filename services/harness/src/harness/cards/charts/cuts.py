@@ -1,15 +1,17 @@
 """Which members a cut chart lists and in what order: the direction it ranks in, the words
-that name the members it kept, the title that states them, a plan's ranking of them, and
-the order a card's user chose."""
+that name the members it kept, the title that states them and who the card's values leave
+out, a plan's ranking of them, and the order a card's user chose."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
 from harness.cards.frames.derived import Direction
+from harness.cards.plan_card.steps import SOME_LEFT_OUT
 
 
 class Ranking(StrEnum):
@@ -34,6 +36,16 @@ ANOTHER_MEASURE = "ranked by another measure"
 
 # The longest title a card takes.
 TITLE_CHARS = 120
+# The room a title's subject keeps beside a clause naming who the values leave out.
+_SUBJECT_CHARS = 30
+
+# The period `harness.tools.charts._card_title` ends a title on: ", 2015 to 2023",
+# ", 2023", ", 2015/16", ", latest year", ", last 5 years", and the dashed
+# range a model writes, ", 1960-2024" or with an en dash.
+PERIOD_TAIL = re.compile(
+    r",\s+(?:\d{4}(?:/\d{2,4})?(?:(?:\s+to\s+|\s*[-\u2013]\s*)\d{4}(?:/\d{2,4})?)?"
+    r"|latest \w+|last \d+ \w+)$"
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,6 +95,54 @@ def fitted_title(subject: str, ending: str) -> str:
     return f"{shortened_subject(subject, TITLE_CHARS - len(ending))}{ending}"
 
 
+def left_out_clause(subject: str, left_out: str | None, *, ending: str) -> str:
+    """The clause between a title's `subject` and its `ending` that says who the card's
+    values leave out: `left_out` in its own words, or `SOME_LEFT_OUT` where those would cut
+    the subject below `_SUBJECT_CHARS`. Empty for a card leaving nobody out."""
+    if left_out is None:
+        return ""
+    room = TITLE_CHARS - len(f", {left_out}{ending}")
+    named = room >= min(len(subject), _SUBJECT_CHARS)
+    return f", {left_out if named else SOME_LEFT_OUT}"
+
+
+def without_left_out(title: str, left_out: str) -> str:
+    """`title` without the clause `left_out_clause` wrote in it."""
+    for words in (left_out, SOME_LEFT_OUT):
+        title = title.replace(f", {words}", "", 1)
+    return title
+
+
+def before_left_out(title: str, left_out: str) -> str:
+    """What `title` says before the clause `left_out_clause` wrote in it, the whole of a
+    title with none."""
+    for words in (left_out, SOME_LEFT_OUT):
+        title = title.partition(f", {words}")[0]
+    return title
+
+
+def _names_left_out(title: str, left_out: str) -> bool:
+    """Whether `title` says who is left out in the words of `left_out`, or that some are."""
+    return any(
+        re.search(rf"(?<!\w){re.escape(words)}(?!\w)", title, flags=re.IGNORECASE)
+        for words in (left_out, SOME_LEFT_OUT)
+    )
+
+
+def naming_left_out(title: str, left_out: str | None, *, cut: Cut | None = None) -> str:
+    """`title` saying who the card's values leave out, before the period and the words of
+    `cut` it ends in, in `TITLE_CHARS`. A title that says so already, an empty one, and one
+    of a card leaving nobody out stay as they are."""
+    if not title or left_out is None or _names_left_out(title, left_out):
+        return title
+    words = cut.words if cut is not None and title.endswith(cut.words) else ""
+    lead = title.removesuffix(words)
+    tail = PERIOD_TAIL.search(lead)
+    ending = ("" if tail is None else tail.group(0)) + words
+    subject = title.removesuffix(ending)
+    return fitted_title(subject, left_out_clause(subject, left_out, ending=ending) + ending)
+
+
 @dataclass(frozen=True, kw_only=True)
 class CutTitle:
     """The title of a card that states a `cut`, as data: the `subject`, then the
@@ -97,6 +157,16 @@ class CutTitle:
     def text(self) -> str:
         """The title, at most `TITLE_CHARS` long."""
         return fitted_title(self.subject, self.clause + self.cut.words)
+
+    def naming(self, left_out: str | None) -> CutTitle:
+        """This title saying who the card's values leave out, once (`left_out_clause`)."""
+        if left_out is None:
+            return self
+        bare = replace(self, clause=without_left_out(self.clause, left_out))
+        if _names_left_out(bare.text, left_out):
+            return bare
+        stated = left_out_clause(self.subject, left_out, ending=bare.clause + self.cut.words)
+        return replace(bare, clause=stated + bare.clause)
 
     def parts(self, title: str) -> tuple[str, str] | None:
         """The subject and the clause of `title`, one that ends in the words of this
@@ -145,12 +215,14 @@ type ChosenOrder = Literal["ascending", "descending", "unordered"]
 @dataclass(frozen=True, kw_only=True)
 class CardRecord:
     """What a card keeps of how it was drawn that its stored intent does not say: the
-    `title` stating its cut, None for a card whose title states none, and the order its
+    `title` stating its cut, None for a card whose title states none, the order its
     user chose (`chosen_order`), None where its user chose none and DFO or the plan behind
-    its frame orders it."""
+    its frame orders it, and who its values leave out (`left_out`), as its title says it,
+    None for a card leaving nobody out."""
 
     title: CutTitle | None = None
     chosen_order: ChosenOrder | None = None
+    left_out: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         stored: dict[str, Any] = {}
@@ -168,6 +240,8 @@ class CardRecord:
                 stored["title"]["by_own_value"] = False
         if self.chosen_order is not None:
             stored["chosen_order"] = self.chosen_order
+        if self.left_out is not None:
+            stored["left_out"] = self.left_out
         return stored
 
     @classmethod
@@ -192,6 +266,7 @@ class CardRecord:
         return cls(
             title=title,
             chosen_order=chosen if chosen in get_args(ChosenOrder.__value__) else None,
+            left_out=stored.get("left_out"),
         )
 
 

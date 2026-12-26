@@ -96,8 +96,8 @@ evals = { workspace = true }
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "b9709bf63b48c287ce2e26b133412830b7b9eb7f", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "47bfcf54cdd6e0247b86b2074007377d5108c730", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "47bfcf54cdd6e0247b86b2074007377d5108c730", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "5e791388385c128796eb6b9d5a6c92419c1246fb", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c82498a7f16782cd2972b97854971bc695c3861d", subdirectory = "python/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "c82498a7f16782cd2972b97854971bc695c3861d", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }
 testkit = { workspace = true }

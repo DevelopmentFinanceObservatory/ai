@@ -18,9 +18,9 @@ from common.reading.figures import (
     UnitReading,
     adds_up,
     annual_rate,
+    change_operands,
     difference,
     printed,
-    printed_change,
     printed_operands,
     relative_change,
     series_summary,
@@ -529,7 +529,7 @@ def test_a_change_beside_its_endpoints_rounds_to_the_exact_change(name: str) -> 
     for _ in range(500):
         first = 10 ** rng.uniform(0, 11 if unit is USD else 2)
         latest = first * rng.uniform(0.11, 9)
-        start, end = printed_change(first, latest, unit=unit, relative=True).operands
+        start, end = change_operands(first, latest, unit=unit, relative=True).operands
         change = difference(start, end)
         assert change.amount is not None and start.amount is not None and end.amount is not None
         assert start.exponent == end.exponent
@@ -546,10 +546,10 @@ def test_a_change_beside_its_endpoints_rounds_to_the_exact_change(name: str) -> 
 def test_a_change_no_widening_can_state_prints_unwidened() -> None:
     alike = (1_000_000_000.0, 1_000_000_015.0)
 
-    start, end = printed_change(*alike, unit=USD, relative=True).operands
+    start, end = change_operands(*alike, unit=USD, relative=True).operands
 
     assert (start.text, difference(start, end).text) == ("US$1.00 billion", "US$0")
-    finest = printed_change(*alike, unit=USD, relative=True, widening=MAX_WIDENING).operands
+    finest = change_operands(*alike, unit=USD, relative=True, widening=MAX_WIDENING).operands
     assert difference(*finest).signed == "+US$20"
 
 

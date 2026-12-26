@@ -50,7 +50,6 @@ from harness.plan.model.requirements import (
     Decline,
     Entity,
     EvidenceRequirement,
-    FilterRequirement,
     GrowthRequirement,
     OneYearRead,
     RankRequirement,
@@ -947,16 +946,18 @@ def _kept_entities(
 
 
 def stated_nodes(plan: Plan | None) -> dict[EntityKey, tuple[str, ...]]:
-    """The graph nodes `plan` states for each name a sum of it leaves out, where it states any."""
+    """The graph nodes `plan` states for each name a sum of it leaves out or a filter keeps,
+    where it states any."""
     names = _left_out_names(plan) if plan is not None else ()
     return {key: nodes for _, key, nodes in names if nodes}
 
 
 def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, tuple[str, ...]]:
-    """The graph nodes the user last picked for each name a sum leaves out, read off the ids
-    their answers name (`harness.plan.terms.records.entity_pick`), so an answer about one name
-    stands while they are asked about the next. A pick for a party a read of `plan` is about
-    is not one of them."""
+    """The graph nodes the user last picked for each name a sum leaves out or a filter keeps,
+    read off the ids their answers name (`harness.plan.terms.records.entity_pick`), so an answer
+    about one name stands while they are asked about the next. A pick settles its name for every
+    step, whichever step it was asked for. A pick for a party a read of `plan` is about is not
+    one of them."""
     reads = {
         step.id
         for step in (plan.evidence_requirements if plan is not None else ())
@@ -969,23 +970,25 @@ def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, tupl
 def _left_out_dcid_unpicked(
     plan: Plan, view: SessionView, previous: Plan | None
 ) -> dict[str, object] | None:
-    """The nodes a sum's left-out name means are those the user picked for it, or those the
-    previous plan states. A name the user picked no node for states none, and the resolve
-    of it refers it to them (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
-    So does one a filter keeps where they picked several nodes to leave out.
+    """The nodes a name means, in each sum that leaves it out and each filter that keeps it,
+    are those the user picked for it, or those the previous plan states, and one plan states
+    the same nodes for it in every step. A name the user picked no node for states none, and
+    the resolve of it refers it to them
+    (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
     """
     picks = left_out_picks(view, plan)
     kept = stated_nodes(previous)
-    for step, key, nodes in _left_out_names(plan):
+    first: dict[EntityKey, tuple[str, ...]] = {}
+    for _, key, nodes in _left_out_names(plan):
         picked = picks.get(key)
-        if picked is not None and len(picked) > 1 and isinstance(step, FilterRequirement):
-            picked = ()
         allowed = ((), kept.get(key, ())) if picked is None else (picked,)
-        if set(nodes) not in [set(each) for each in allowed]:
+        same = set(nodes) == set(first.setdefault(key, nodes))
+        if not same or set(nodes) not in [set(each) for each in allowed]:
             stated = ", ".join(map(repr, nodes)) or "no node"
             return invalid_plan(
                 f"The user has not picked {stated} for {key.name!r} (role {key.role!r}), which a "
-                "step leaves out or keeps. State its dcid only as the user picked it."
+                "step leaves out or keeps. State its dcid only as the user picked it, and the "
+                "same in every step that names it."
             )
     return None
 

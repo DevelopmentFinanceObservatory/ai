@@ -245,6 +245,7 @@ _OTHER_SPEC, _NAMED_SPEC = "spec_" + "0" * 32, "spec_" + "1" * 32
     [
         ("unparsed", "refused", (_NAMED_SPEC,)),
         ("refused", "refused", (_NAMED_SPEC, _OTHER_SPEC, MALAWI_SPEC)),
+        ("sound-part", "ok", (MALAWI_SPEC,)),
         ("compiled", "ok", (MALAWI_SPEC,)),
     ],
 )
@@ -252,15 +253,17 @@ async def test_an_entry_keeps_the_series_it_plans_with(
     last: str, label: str, kept: tuple[str, ...]
 ) -> None:
     """The turn's state names the series the orchestrator's brief names and every refused
-    program read, or, once a program compiles, what that one read."""
+    program read, or, once a program or the sound part of one compiles, what that one read."""
     turn = await _Turn.open(MALAWI)
     turn.state[ORCHESTRATOR_BRIEF_KEY] += f" The user chose this source ({_NAMED_SPEC})."
     unparsed: dict[str, Any] = {"steps": [{"id": "other", "op": "no_such_op"}]}
     refused = {"steps": [{"id": "other", "op": "read", "spec": _OTHER_SPEC}]}
     second = {"steps": [*refused["steps"], *MALAWI_PROGRAM["steps"]]}
+    unsound = {"steps": [*second["steps"][:-1], {**second["steps"][-1], "of": "no_such_step"}]}
     programs = {
         "unparsed": [unparsed] * 3,
-        "refused": [refused, second, refused],
+        "refused": [refused, unsound, refused],
+        "sound-part": [refused, second, refused],
         "compiled": [refused, second, MALAWI_PROGRAM],
     }
     await turn.script([[("plan", program)] for program in programs[last]])

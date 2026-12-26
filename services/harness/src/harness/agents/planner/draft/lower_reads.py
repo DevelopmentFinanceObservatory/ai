@@ -11,6 +11,7 @@ from harness.agents.planner.draft.lower_ops import (
     Lowering,
     add,
     derived_breakdown,
+    feeds,
     free_id,
     place_level,
     year_of,
@@ -334,15 +335,6 @@ def _nearest_to_marked(state: Lowering, step: Step) -> bool:
     after it that reduces rows itself: an aggregate, or a ranking, which sums each
     entity's years first."""
     return state.marked(state.asks_reached(step)) and not feeds(state, step, Op.AGGREGATE, Op.TOP_N)
-
-
-def feeds(state: Lowering, step: Step, *ops: Op) -> bool:
-    """Whether a step of one of `ops` reads the result of `step`, directly or through
-    other steps."""
-    return any(
-        consumer.op in ops or feeds(state, consumer, *ops)
-        for consumer in state.consumers.get(step.id, ())
-    )
 
 
 def change_asks(state: Lowering, step: Step) -> set[int]:

@@ -3,12 +3,12 @@
 A figure prints three significant figures with a scale word (`US$845.5 million`,
 `4.97%`), and a value prints one way wherever it appears, so two values that differ
 past their third figure can print alike. Exact values enter only through the printing
-layer (`printed`, `printed_operands`, `printed_change`), and a figure computed from
+layer (`printed`, `printed_operands`, `change_operands`), and a figure computed from
 others enters only through the derivation layer (`difference`, `total`,
 `relative_change`, `annual_rate`, `share`), which takes `Printed` figures and nothing
 else. So every derived figure is
 computed from the printed figures beside it, and may be one unit off the exact value in
-its last digit. A change over time agrees with it: `printed_change` widens the endpoints
+its last digit. A change over time agrees with it: `change_operands` widens the endpoints
 until their change, and any rate stated, round to what the exact ones print as alone. So
 a digest and a card that prints the exact change state one figure.
 A share below 100% that would round to 100% widens until it reads below it (99.994%
@@ -627,7 +627,7 @@ def printed_operands(
     return _operands(values, unit=unit, toward=toward, beside=beside, widening=widening)
 
 
-def printed_change(
+def change_operands(
     first: float,
     latest: float,
     *,
@@ -853,7 +853,7 @@ def series_summary(
     lowest -0.273% (2020), highest 7.590% (2021); change -0.108 percentage points".
 
     The endpoints print as the operands of their change and the extremes beside them
-    (`printed_change`), so the change is their `difference`. With `relative`, a
+    (`change_operands`), so the change is their `difference`. With `relative`, a
     money, count or rate unit whose first figure reads above zero adds their
     `relative_change` in brackets ("change +US$851 (+77.9%)"); a series of differences
     passes `relative=False`, since a change of a negative gap reads as a rise. A series
@@ -864,7 +864,7 @@ def series_summary(
     head = f"{label}: " if label else ""
     if first.period == latest.period:
         return f"{head}{printed(first.value, unit=unit).text} ({first.period})"
-    (start, end), (low, high) = printed_change(
+    (start, end), (low, high) = change_operands(
         first.value,
         latest.value,
         unit=unit,
