@@ -199,13 +199,19 @@ class RunEnd(NamedTuple):
     or neither, where an ask pending in the state pauses the entry and no ask ends it on the
     closed bound of the turn's budget, else on `not_ready`. `served` is an answer in
     the graph's own shape the run made with no model call (a pick the server
-    revised), returned as it is."""
+    revised), returned as it is. `asks` says what each ask of a run that planned
+    nothing came to (`asks_said`). `note` is what the card opens with, or, on a
+    refusal, what follows its sentence. `final` marks a refusal no later plan of the turn
+    may follow, whatever its code."""
 
     plan: Plan | None = None
     summary: Mapping[str, Any] | None = None
     refused: dict[str, Any] | None = None
     not_ready: dict[str, Any] | None = None
     served: dict[str, Any] | None = None
+    asks: Sequence[Mapping[str, Any]] = ()
+    note: str = ""
+    final: bool = False
 
 
 def open_entry(
@@ -386,7 +392,9 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
     `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
     call was refused on, when one was, however the run then ended
     (`MinimalRun.last_refusal`), and under `declined` each ask whose calculation stays refused
-    for its years (`MinimalRun.years_apart`), as `NOTHING_TO_PLAN` names a decline."""
+    for its years (`MinimalRun.years_apart`), as `NOTHING_TO_PLAN` names a decline. A run that
+    planned nothing says what each ask came to beside its refusal (`RunEnd.asks`,
+    `asks_said`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -403,8 +411,9 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         return RunEnd(
             refused={"code": StopCode.PLANNER_TOOL_FAILED, "detail": {"tool": run.failed_tool}}
         )
+    asks = asks_said(run)
     if run.closing is not None:
-        return RunEnd(refused=run.closing)
+        return RunEnd(refused=run.closing, asks=asks)
     if run.code == ProblemCode.USER_PICK_NOT_HELD:
         picks = _picks_in_words(run.plan, run.picks_not_held) if run.plan is not None else []
         return RunEnd(
@@ -424,7 +433,13 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
             }
             for ask in run.years_apart
         ]
-    return RunEnd(not_ready={"code": code, "detail": detail})
+    return RunEnd(not_ready={"code": code, "detail": detail}, asks=asks)
+
+
+def asks_said(run: MinimalRun) -> list[dict[str, Any]]:
+    """What each ask of `run` came to (`MinimalRun.ask_outcomes`), as the orchestrator reads
+    it (`harness.agents.planner.asks.AskOutcome.said`)."""
+    return [outcome.said() for outcome in run.ask_outcomes]
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

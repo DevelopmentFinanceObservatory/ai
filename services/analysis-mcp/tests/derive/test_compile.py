@@ -490,6 +490,28 @@ _BY_RECIPIENT: Call = (
         pytest.param(
             [
                 (
+                    "aggregate",
+                    {
+                        "frame_ref": _AID,
+                        "aggregation": "sum",
+                        "group_by": ["destination", "time_period"],
+                        "leave_out": [
+                            {"column": "origin", "values": ["country/USA", "country/JPN"]},
+                        ],
+                    },
+                )
+            ],
+            [
+                {
+                    **_aggregate("step0", "in0", "recipient"),
+                    "leave_out": [{"column": "provider", "values": ["country/JPN", "country/USA"]}],
+                }
+            ],
+            id="sum-without-two-donors",
+        ),
+        pytest.param(
+            [
+                (
                     "filter",
                     {
                         "frame_ref": _AID,

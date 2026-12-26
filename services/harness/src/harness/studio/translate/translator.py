@@ -51,7 +51,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, TypedDict
 
 from common.mcp.refusal import RetryMode
@@ -141,7 +141,7 @@ from harness.studio.translate.retries import (
     retry_key,
 )
 from harness.tools.call import HANDED_OFF
-from harness.tools.charts import card_records
+from harness.tools.charts import card_records, left_out_cards
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
@@ -353,6 +353,9 @@ class Translator:
         # The record of each card `make_charts` drew cut or in an order its call stated, by
         # id, as the latest answered tools' state holds them (`card_records`).
         self._records: Mapping[str, CardRecord] = {}
+        # Who the values of each card `make_charts` drew leave out, by id
+        # (`left_out_cards`).
+        self._left_out: dict[str, str] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -461,6 +464,7 @@ class Translator:
             case ToolsAnswered(answers=answers, state=state):
                 keep_turn_records(self._conversation, state)
                 self._records = card_records(state)
+                self._left_out = left_out_cards(state)
                 return await self._agent_answers(self._answered(answers), records)
             case NodeDone(node="orchestrate", label="answered", output=dict() as carried):
                 # A `full` turn's conversation as its run closed on the reply
@@ -1144,6 +1148,7 @@ class Translator:
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
+        card = replace(card, left_out=self._left_out.get(str(component.get("component_id"))))
         block = blocks.get(card.spec_id)
         card = encoded(
             card,

@@ -3,11 +3,14 @@
 A figure prints three significant figures with a scale word (`US$845.5 million`,
 `4.97%`), and a value prints one way wherever it appears, so two values that differ
 past their third figure can print alike. Exact values enter only through the printing
-layer (`printed`, `printed_operands`), and a figure computed from others enters only
-through the derivation layer (`difference`, `total`, `relative_change`, `annual_rate`,
-`share`), which takes `Printed` figures and nothing else. So every derived figure is
+layer (`printed`, `printed_operands`, `printed_change`), and a figure computed from
+others enters only through the derivation layer (`difference`, `total`,
+`relative_change`, `annual_rate`, `share`), which takes `Printed` figures and nothing
+else. So every derived figure is
 computed from the printed figures beside it, and may be one unit off the exact value in
-its last digit.
+its last digit. A change over time agrees with it: `printed_change` widens the endpoints
+until their change, and any rate stated, round to what the exact ones print as alone. So
+a digest and a card that prints the exact change state one figure.
 A share below 100% that would round to 100% widens until it reads below it (99.994%
 reads `99.99%`), so a part smaller than its whole never reads as all of it.
 
@@ -102,7 +105,7 @@ _SCALES: tuple[tuple[int, str], ...] = ((0, ""), (6, "million"), (9, "billion"),
 # Kinds whose values print with scale words.
 _WORDED_KINDS = frozenset({"money", "count", "other", "none"})
 # Kinds whose change states a relative change.
-_PERCENT_KINDS = frozenset({"money", "count", "rate"})
+RELATIVE_KINDS = frozenset({"money", "count", "rate"})
 # Kinds that print as a per cent, whose change reads in percentage points.
 _PER_CENT_KINDS = frozenset({"percent", "relative_change"})
 
@@ -472,11 +475,12 @@ def _lay_out(
     the shared exponent moves to the exact result's third figure, or to the finest at
     which the operands print exactly if that is coarser, when that is at most
     `MAX_WIDENING` digits finer; past the cap nothing widens. With `widening`, the
-    shared exponent is also at most `widening` digits above the unwidened one, and no
-    finer than the finest at which the operands print exactly. A value `beside` within
-    `_APART_RATIO` times of the anchor and at its word prints there, at the finer of
-    its own exponent and the shared one; any other prints at `_own`. Beside values
-    never move the operands.
+    shared exponent is also at least `widening` digits finer than the unwidened one, and
+    so is the exponent of an operand printed at `_own` unless it reads zero there, each no
+    finer than the finest at which its operands print exactly. A value `beside` within
+    `_APART_RATIO` times of the anchor and at its word prints there, at the finer of its
+    own exponent and the shared one; one further below the anchor prints as an operand
+    there does, and any other at `_own`. Beside values never move the operands.
     """
     magnitudes = [abs(value) for value in exact]
     anchor = max(magnitudes, default=Decimal(0))
@@ -503,9 +507,15 @@ def _lay_out(
                 shared = target
         if widening:
             shared = min(shared, max(unwidened - widening, exactly))
+
+    def apart(magnitude: Decimal) -> Place:
+        word, exponent = _own(magnitude, kind)
+        if toward is None or not widening or not _round_at(magnitude, exponent):
+            return word, exponent
+        return word, min(exponent, max(exponent - widening, _last_digit(magnitude)))
+
     operands = [
-        (anchor_word, shared) if banded(magnitude) else _own(magnitude, kind)
-        for magnitude in magnitudes
+        (anchor_word, shared) if banded(magnitude) else apart(magnitude) for magnitude in magnitudes
     ]
 
     def placed(value: Decimal) -> Place:
@@ -515,6 +525,8 @@ def _lay_out(
             return own_word, own_exponent
         if magnitude <= anchor and banded(magnitude):
             return anchor_word, min(at_anchor(magnitude), shared)
+        if magnitude <= anchor:
+            return apart(magnitude)
         if magnitude < anchor * _APART_RATIO and own_word == anchor_word:
             return anchor_word, min(own_exponent, shared)
         return own_word, own_exponent
@@ -615,7 +627,68 @@ def printed_operands(
     return _operands(values, unit=unit, toward=toward, beside=beside, widening=widening)
 
 
+def printed_change(
+    first: float,
+    latest: float,
+    *,
+    unit: UnitReading,
+    relative: bool,
+    beside: Sequence[float] = (),
+    widening: int = 0,
+) -> Operands:
+    """The endpoints of a change over time printed as the operands of their difference
+    (`printed_operands`), at the least widening from `widening` up for which their
+    `difference` rounds to the figure the exact change prints as (`printed`), and with
+    `relative` their `relative_change` is the exact rate as printed. So US$16.126
+    billion to US$11.673 billion, where three figures would give a change of US$4.46
+    billion beside a card's US$4.45 billion. Where no widening within `MAX_WIDENING`
+    does, they print at `widening`."""
+
+    def laid(digits: int) -> Operands:
+        return printed_operands(
+            [first, latest], unit=unit, toward="difference", beside=beside, widening=digits
+        )
+
+    if not (_finite(first) and _finite(latest)):
+        return laid(widening)
+    exact = _effective(first, unit), _effective(latest, unit)
+    for digits in range(widening, MAX_WIDENING + 1):
+        operands = laid(digits)
+        if _reads_as(*operands.operands, exact=exact, relative=relative):
+            return operands
+    return laid(widening)
+
+
+def _reads_as(
+    first: Printed, latest: Printed, *, exact: tuple[Decimal, Decimal], relative: bool
+) -> bool:
+    """Whether the change of two printed figures rounds to the `exact` one's own three
+    figures, and with `relative` their rate is the exact one's."""
+    start, end = exact
+    change = difference(first, latest)
+    assert change.amount is not None
+    _, place = _own(end - start, change.unit.kind)
+    if _round_at(change.amount, place) != _round_at(end - start, place):
+        return False
+    if not relative or not first.sign:
+        return True
+    rate = _ratio(_CONTEXT.divide((end - start) * 100, start))
+    return relative_change(first, latest).amount == rate.amount
+
+
 # The derivation layer.
+
+
+def adds_up(parts: Sequence[Printed], whole: Printed) -> bool:
+    """Whether the printed `parts` sum to the printed `whole` at its last digit, as a
+    reader adding them finds. False when any figure reads no value."""
+    _checked(*parts, whole)
+    _one_unit((*parts, whole))
+    amounts = [part.amount for part in parts]
+    if whole.amount is None or any(amount is None for amount in amounts):
+        return False
+    summed = sum((amount for amount in amounts if amount is not None), Decimal(0))
+    return _round_at(summed, whole.exponent) == whole.amount
 
 
 def _checked(*figures: object) -> None:
@@ -780,7 +853,7 @@ def series_summary(
     lowest -0.273% (2020), highest 7.590% (2021); change -0.108 percentage points".
 
     The endpoints print as the operands of their change and the extremes beside them
-    (`printed_operands`), so the change is their `difference`. With `relative`, a
+    (`printed_change`), so the change is their `difference`. With `relative`, a
     money, count or rate unit whose first figure reads above zero adds their
     `relative_change` in brackets ("change +US$851 (+77.9%)"); a series of differences
     passes `relative=False`, since a change of a negative gap reads as a rise. A series
@@ -791,10 +864,11 @@ def series_summary(
     head = f"{label}: " if label else ""
     if first.period == latest.period:
         return f"{head}{printed(first.value, unit=unit).text} ({first.period})"
-    (start, end), (low, high) = _operands(
-        [first.value, latest.value],
+    (start, end), (low, high) = printed_change(
+        first.value,
+        latest.value,
         unit=unit,
-        toward="difference",
+        relative=relative and unit.kind in RELATIVE_KINDS,
         beside=(lowest.value, highest.value),
     )
     parts = (
@@ -807,6 +881,6 @@ def series_summary(
     if change.amount is None:
         return f"{head}{', '.join(parts)}"
     moved = change.signed
-    if relative and unit.kind in _PERCENT_KINDS and start.amount is not None and start.amount > 0:
+    if relative and unit.kind in RELATIVE_KINDS and start.amount is not None and start.amount > 0:
         moved = f"{moved} ({relative_change(start, end).signed})"
     return f"{head}{', '.join(parts)}; change {moved}"

@@ -54,7 +54,7 @@ SCENARIOS: dict[str, list[Any]] = {
         reply(call_part("search", {"parts": [{"variable": "life expectancy"}]})),
         reply(
             thought_part("A ranking needs a plan."),
-            call_part("plan", {"brief": "rank Kenya", "asks": ["rank"]}),
+            call_part("plan", {"brief": "rank Kenya", "asks": ["rank"], "left_out": []}),
         ),
         reply(text_part("The plan could not be drafted.")),
     ],

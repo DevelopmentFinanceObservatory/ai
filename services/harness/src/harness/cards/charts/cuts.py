@@ -94,7 +94,8 @@ def fitted_title(subject: str, ending: str) -> str:
 @dataclass(frozen=True, kw_only=True)
 class CutTitle:
     """The title of a cut card: its `subject`, the `clause` between the subject and the
-    cut, such as the periods the card shows (", 2019 to 2023"), and the `cut`."""
+    cut, naming who its values leave out and the periods the card shows (", 2019 to 2023"),
+    empty for neither, and the `cut`."""
 
     subject: str
     cut: Cut

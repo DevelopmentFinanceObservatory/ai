@@ -21,7 +21,7 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.model import Step as DraftStep
 from harness.agents.planner.prompt.declaration import PLAN_NAME
-from harness.agents.planner.prompt.refusals import problem
+from harness.agents.planner.prompt.refusals import CAUSE, USER_WHY, problem
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.cards.plan_card import display as plan_display
@@ -177,7 +177,7 @@ def lower_settling(
         except DraftError as exc:
             settled = [p for p in exc.problems if _settled_alone(p, kind=kind)]
             if not settled or len(settled) < len(exc.problems):
-                return [_from_draft(p) for p in exc.problems], settled_all, draft
+                return [from_draft(p) for p in exc.problems], settled_all, draft
             fixes = {p.step: DraftStep.model_validate(p.fix[0]) for p in settled}
             draft = draft.model_copy(
                 update={"steps": tuple(fixes.get(s.id, s) for s in draft.steps)}
@@ -250,7 +250,7 @@ def lowered_draft(
         {"step": step_id, "field": "picked", "code": "pick_restored"} for step_id in restored
     ]
     if problems:
-        return [_from_draft(p) for p in problems], server_set, draft
+        return [from_draft(p) for p in problems], server_set, draft
     found, settled, draft = lower_settling(draft, readings, kind=kind)
     return found, server_set + settled, draft
 
@@ -450,11 +450,18 @@ def unknown_tool(name: str, tools: Sequence[str]) -> dict[str, Any]:
 
 
 def problems_answer(problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    return {"outcome": PROBLEMS, "problems": list(problems[:MAX_PROBLEMS])}
+    """The answer listing the first `MAX_PROBLEMS` of `problems`, less what is kept
+    for the record and the user (`CAUSE`, `USER_WHY`)."""
+    kept = {CAUSE, USER_WHY}
+    listed = [{k: v for k, v in each.items() if k not in kept} for each in problems[:MAX_PROBLEMS]]
+    return {"outcome": PROBLEMS, "problems": listed}
 
 
-def _from_draft(found: Problem) -> dict[str, Any]:
-    return problem(found.step, found.field, found.code, found.say, [dict(f) for f in found.fix])
+def from_draft(found: Problem) -> dict[str, Any]:
+    """A problem lowering found, as a `plan` call answers it: its text is what to
+    change, bounded as such (`REMEDY_CHARS`)."""
+    fix = [dict(f) for f in found.fix]
+    return problem(found.step, found.field, found.code, "", fix, remedy=found.say)
 
 
 # `get_skill`'s arguments as data-mcp takes them, so a call it would refuse, such as one

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from harness.agents.host.decision_pick import is_decision_choice
 from harness.agents.orchestrator.run import loads_as_history
+from harness.agents.planner.offer import OFFER_OPTION_PREFIX
 from harness.cards.records.chips import (
     CHIP_STALE_NOTE,
     is_count_choice,
@@ -778,7 +779,8 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
     names an option's label, which Search would read as scope the user
     stated, so it is no user's words, nor is the pick of an option of the
     question about a stated choice Search left out, whose label code wrote
-    (`harness.pipeline.translation.stated_drop`). An approval, a rejection and a skip add
+    (`harness.pipeline.translation.stated_drop`), or of the question whether to go on
+    with some asks (`harness.agents.planner.offer`). An approval, a rejection and a skip add
     none."""
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:
@@ -787,7 +789,7 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
         assert answers is not None  # `_elicitation_refusal` admits no answer without them
         user_words = not any(
             isinstance(answer, OptionAnswer)
-            and answer.option_id.startswith(STATED_DROP_OPTION_PREFIX)
+            and answer.option_id.startswith((STATED_DROP_OPTION_PREFIX, OFFER_OPTION_PREFIX))
             for answer in answers.values()
         )
         return [(line, user_words) for line in _answered_lines(pending, answers)]

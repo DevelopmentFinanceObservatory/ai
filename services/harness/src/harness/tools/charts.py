@@ -130,7 +130,8 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
 # some of its members, or drawn in an order its call stated, also holds "record", its
-# `CardRecord`, and a card the harness could not read back holds "unreadable": True and is not on the canvas.
+# `CardRecord`, one whose values leave members out who they leave out, as its title says
+# it, under "left_out", and a card the harness could not read back holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
 _DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of_dict)
@@ -149,6 +150,17 @@ def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, 
         for card in held["drawn"].values()
         if not card.get("unreadable") and card.get("component_id")
     )
+
+
+def left_out_cards(state: Mapping[str, Any]) -> dict[str, str]:
+    """Who the values of each card `make_charts` drew leave out, as its title says it, by
+    component id (`_DRAWN_CARDS_KEY`); no entry for a card leaving nobody out."""
+    held = _DRAWN_CARDS_SLOT.read(state)
+    return {
+        str(card["component_id"]): str(card["left_out"])
+        for card in (held.get("drawn") or {}).values()
+        if isinstance(card, Mapping) and card.get("left_out") and card.get("component_id")
+    }
 
 
 def card_records(state: Mapping[str, Any] | SessionState) -> dict[str, CardRecord]:
@@ -231,7 +243,8 @@ class Chart(BaseModel):
         description=(
             "what the chart shows, with no period or year: 'Aid to Kenya by donor'. "
             "make_charts adds the period the card shows, and refuses a title naming a "
-            "year the frame covers"
+            "year the frame covers. Where the frame has `title_adds`, make_charts adds those "
+            "words after yours: do not say what they say, in any wording"
         )
     )
     latest_periods: int | None = Field(
@@ -369,27 +382,40 @@ async def _member_cells(
 
 
 def _card_title(
-    subject: str, *, whole: str | None, period: str | None, cut: Cut | None
+    subject: str,
+    *,
+    left_out: str | None,
+    whole: str | None,
+    period: str | None,
+    cut: Cut | None,
 ) -> tuple[str, str | None, CutTitle | None]:
     """A card's title, the whole it leaves out, and the title as data on a cut card.
 
-    The title is the model's `subject`, then on a card of shares the whole
+    The title is the model's `subject`, then who the values leave out
+    (`harness.cards.plan_card.populations.left_out_clauses`), then on a card of shares the whole
     they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
     card shows, then on a cut card which members the cut keeps of how many
     and the period it ranked at, in `TITLE_CHARS`. A whole that fits
     only beside a shortened subject is left out of the title and returned,
     for the card's note (`_whole_note`); the subject is then shortened so
     the rest fits."""
-    clause = "" if period is None else f", {period}"
+    stated = "" if left_out is None else _left_out_clause(left_out)
+    dated = "" if period is None else f", {period}"
     words = "" if cut is None else cut.words
     if whole is not None:
-        stated = _whole_clause(whole) + clause
-        if len(subject + stated + words) <= TITLE_CHARS:
-            clause, whole = stated, None
+        divided = stated + _whole_clause(whole)
+        if len(subject + divided + dated + words) <= TITLE_CHARS:
+            stated, whole = divided, None
+    clause = stated + dated
     if cut is None:
         return fitted_title(subject, clause), whole, None
     title = CutTitle(subject=subject, clause=clause, cut=cut)
     return title.text, whole, title
+
+
+def _left_out_clause(left_out: str) -> str:
+    """The clause `_card_title` states who a card's values leave out in."""
+    return f", {left_out}"
 
 
 def _whole_clause(whole: str) -> str:
@@ -993,6 +1019,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             frame: Mapping[str, Any],
             *,
             subject: str,
+            left_out: str | None,
             whole: str | None,
             decided: ChartIntent,
             chosen: Direction | None,
@@ -1022,7 +1049,11 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             # A chart of the one period it names is of that period, read from the rows or not.
             period = decided.period or (chart.period if cut is None else None)
             title, untitled, stated = _card_title(
-                subject, whole=whole, period=period, cut=None if cut is None else cut.cut
+                subject,
+                left_out=left_out,
+                whole=whole,
+                period=period,
+                cut=None if cut is None else cut.cut,
             )
             intent: dict[str, Any] = {
                 "type": chart.type,
@@ -1191,6 +1222,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     "component_id": component["component_id"],
                     "revision": component["revision"],
                     **({} if record == NO_RECORD else {"record": record.as_json()}),
+                    **({"left_out": left_out} if left_out is not None else {}),
                 },
             )
             return entry, False
@@ -1221,12 +1253,14 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 )
                 frame = frame_as_held(frame)
                 # A title the model copied from a card already cut loses its
-                # period and cut, and one copied from a card of shares everything from
-                # the whole's clause on, its period included, so the card's own
-                # suffixes are the only ones.
+                # period and cut, and one copied from a card of shares, or of a total
+                # leaving someone out, everything from that clause on, its period
+                # included, so the card's own suffixes are the only ones.
                 subject = subject_of(chart.title, known_titles)
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
+                if (left_out := frame.get("left_out")) is not None:
+                    subject = subject.partition(_left_out_clause(left_out))[0]
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
                     continue
@@ -1263,6 +1297,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     chart,
                     frame,
                     subject=subject,
+                    left_out=left_out,
                     whole=whole,
                     decided=decided,
                     chosen=request.stated_direction,

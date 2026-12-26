@@ -3,15 +3,15 @@
 Runs in a dfo-apis checkout, from its root with `PYTHONPATH=.` so its `tests`
 package imports (`record.py` runs it so). Reads the accumulated requests
 (`record.py` writes them, each with the round it was first sent in) and writes
-the answers: each request runs through `datasets_api.analysis.run_analysis` or
-`run_anchor` over a root source holding the recorded frames, in round order and
+the answers: each request runs through `run_analysis` or `run_anchor`
+(`dfo_apis.datasets.analysis.runner`) over a root source holding the recorded frames, in round order and
 over one set of stores, so a derived root finds the recipe of the call that
 returned it. A refusal or a pending root is the analysis door's own body.
 
 A root's frame is recorded under its pair and full rendering, and a
 root read with columns, a groupby or the party-totals cut is the read
-`analysis_roots` makes: the recorded frame, and a mint record naming the frame
-pair those columns, that groupby and that cut give (`analysis_roots.frame_ref_for`,
+`dfo_apis.datasets.analysis.roots` makes: the recorded frame, and a mint record naming the frame
+pair those columns, that groupby and that cut give (`roots.frame_refs.frame_ref_for`,
 with no enrichment stamp). The
 recorded frame of a groupby root is the dataset version apis summed, which a
 mint record names as the root's dataset, so it is read as recorded. A root that
@@ -20,7 +20,7 @@ root source gives the roles its frame holds, the place type for a frame of no fl
 role (`default_enrichment.with_default_enrichment`).
 
 Each root carries the facts dfo-apis stores beside its rendering's file
-(`analysis_roots.carried_facts`) for a version whose judged record serves no partly
+(`roots.rendering.carried_facts`) for a version whose judged record serves no partly
 reported or projected year, as no recorded frame states one: complete through the last
 period the frame it reads holds (`calls.CarriedFacts.complete_through`), so a result
 states the calls its engine checked (`MoveFacts.calls`). Whether its values add up

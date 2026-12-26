@@ -508,8 +508,8 @@ def _link_key(link: Mapping[str, Any]) -> str:
 
 
 # What discovery adds to a source beyond its block: the entities and groups
-# its places were asked for as, the entity refs and bound refs it resolved,
-# and the code paths it climbed. A source moved to the series serving its part
+# its places were asked for as, the entity refs and bound refs it resolved, the
+# nodes of the members left out or kept, and the code paths it climbed. A source moved to the series serving its part
 # in another unit keeps these, and takes everything else from the series' block.
 _DISCOVERED_FIELDS = (
     "searched_as",
@@ -517,6 +517,7 @@ _DISCOVERED_FIELDS = (
     "groups",
     "entity_refs",
     "bound_refs",
+    "left_out_nodes",
     "code_paths",
     "leaf_codes",
 )

@@ -570,8 +570,9 @@ ignores it and a harness that predates it omits it.
   `cancelled` error frame. A switch
   that fails before it can re-offer the plan ends the turn as any failed
   stream does.
-- `plan.proposed.caveats` and `plan.approved.caveats`: the plan's
-  decisions that qualify the answer, such as a share whose two sides count
+- `plan.proposed.caveats` and `plan.approved.caveats`: the parts of the
+  question the plan leaves out, with why, then the plan's decisions that
+  qualify the answer, such as a share whose two sides count
   different providers or a total derived from its part's dataset, each one
   reader sentence; empty when there are none. The card carries them, so
   the user reads them before Approve, and `plan.approved` repeats the

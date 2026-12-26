@@ -305,8 +305,9 @@ class RefusingPlanner:
 
     It records each entry's question and readings, and the asks, their
     breakdowns and the asks across years the entry's state holds. Its refusal
-    names `last_refusal` when given, as a planner whose last draft was refused does, and `code`
-    and `because`."""
+    names `last_refusal` when given, as a planner whose last draft was refused does, `code`
+    and `because`, and says what each ask came to (`asks_planned`), as a planner that planned
+    nothing does."""
 
     def __init__(
         self,
@@ -315,6 +316,7 @@ class RefusingPlanner:
         last_refusal: str | None = None,
         code: str | None = None,
         because: str | None = None,
+        asks_planned: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
@@ -325,6 +327,7 @@ class RefusingPlanner:
         self.last_refusal = last_refusal
         self.because = because
         self.code = code
+        self.asks_planned = list(asks_planned)
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         state = kwargs["ctx"].state
@@ -337,6 +340,7 @@ class RefusingPlanner:
             "last_refusal": self.last_refusal,
             "code": self.code,
             "because": self.because,
+            "asks_planned": self.asks_planned or None,
         }
         return {
             "refused": {

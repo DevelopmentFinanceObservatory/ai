@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
+from common.reading.lists import listed_first
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, field_validator, model_validator
 
@@ -68,6 +69,8 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    LeftOut,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -79,9 +82,11 @@ from harness.plan.terms.records import (
     RankLimit,
     Reduction,
     RelativePeriod,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
     RollingWindow,
+    SideReadWholeError,
     SpecId,
     StatVarReading,
     StrictModel,
@@ -547,6 +552,21 @@ class AggregateRequirement(TaggedModel):
     group_by: tuple[GroupBy, ...] = Field(
         max_length=MAX_GROUP_BY,
     )
+    # The one side a group by `entity` keeps apart, open or named, every other summed. Unset, the
+    # group keeps each side the requirement names and sums the open ones. Left out of every dump
+    # while unset, so a requirement saved without it keeps its serialised form.
+    by: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_ENTITY_ROLE_CHARS,
+        exclude_if=lambda by: by is None,
+    )
+    # The members a sum leaves out of a side its input holds member by member, one it adds
+    # across or the one `by` keeps, whose others stay apart. Left out of every dump while empty,
+    # so a requirement saved without it keeps its serialised form.
+    without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
+        default=(), max_length=MAX_ENTITIES, exclude_if=lambda names: not names
+    )
 
     @field_validator("group_by")
     @classmethod
@@ -554,6 +574,21 @@ class AggregateRequirement(TaggedModel):
         """Reject a column named twice, which groups by nothing more than naming it once."""
         reject_repeats(group_by, what="`group_by` column")
         return group_by
+
+    @model_validator(mode="after")
+    def _only_a_sum_leaves_members_out(self) -> AggregateRequirement:
+        if self.without and self.reduction is not Reduction.SUM:
+            raise ValueError(
+                f"`without` leaves members out of a sum, and this step takes the {self.reduction.value}"
+            )
+        reject_repeats([f"{one.role} {one.name}" for one in self.without], what="`without` member")
+        return self
+
+    @model_validator(mode="after")
+    def _a_side_kept_is_grouped_by(self) -> AggregateRequirement:
+        if self.by is not None and GroupBy.ENTITY not in self.group_by:
+            raise ValueError("`by` names the side a group by `entity` keeps apart")
+        return self
 
 
 def _years_disagree(requirement_id: str, fault: str) -> RollingPlanError:
@@ -946,6 +981,9 @@ def predicate_key(predicate: Predicate) -> str:
     """`predicate` in a form two statements of it share, its names in any order."""
     if isinstance(predicate, EntityIn):
         predicate = predicate.model_copy(update={"names": tuple(sorted(set(predicate.names)))})
+    elif isinstance(predicate, MemberIn):
+        members = tuple(sorted(predicate.members, key=lambda one: one.name))
+        predicate = predicate.model_copy(update={"members": members})
     return predicate.model_dump_json()
 
 
@@ -1073,24 +1111,20 @@ class UnsupportedOperation(TitlelessEnum):
 MAX_DECLINES = len(UnsupportedOperation) * (MAX_PLAN_ASKS + 1)
 
 
-class YearsApartError(ValueError):
+class YearsApartError(RequirementRefusedError):
     """A share or quotient sets sides over different years against each other.
 
-    `requirement_id` is the share or quotient, whose sides
+    `requirement_ids` holds the one share or quotient, whose sides
     `harness.plan.shapes.rules._rejects_years_apart` refuses. Typed so an ask declined after
     it keeps the reason (`harness.plan.state.plan_slots.YEARS_APART_REASON`).
     """
 
-    def __init__(self, requirement_id: str, reason: str) -> None:
-        super().__init__(f"{requirement_id!r}: {reason}")
-        self.requirement_id = requirement_id
 
-
-def _ratio_refused(requirement_id: str, reason: str) -> ValueError:
+def _ratio_refused(requirement_id: str, reason: str) -> RequirementRefusedError:
     """The error for a share or quotient whose sides a shape rule refuses for `reason`."""
-    if isinstance(reason, ShapeRefusal) and reason.rule == YEARS_APART_RULE:
-        return YearsApartError(requirement_id, reason)
-    return ValueError(f"{requirement_id!r}: {reason}")
+    years_apart = isinstance(reason, ShapeRefusal) and reason.rule == YEARS_APART_RULE
+    error = YearsApartError if years_apart else RequirementRefusedError
+    return error(f"{requirement_id!r}: {reason}", requirement_ids=[requirement_id])
 
 
 class UnsupportedPlanError(ValueError):
@@ -1099,11 +1133,15 @@ class UnsupportedPlanError(ValueError):
     Distinct from a malformed draft. No reshaping of the plan states the
     calculation, so `propose_plan` (`harness.agents.planner.tools.propose`) answers with the
     `unsupported` outcome and requires a `Decline` naming `operation`.
+    `requirement_ids` are the requirements that ask for it.
     """
 
-    def __init__(self, operation: UnsupportedOperation, message: str) -> None:
+    def __init__(
+        self, operation: UnsupportedOperation, message: str, *, requirement_ids: Sequence[str]
+    ) -> None:
         super().__init__(message)
         self.operation = operation
+        self.requirement_ids = tuple(requirement_ids)
 
 
 class Decline(StrictModel):
@@ -1408,7 +1446,7 @@ def check_wholes_name_their_parts(
         if isinstance(requirement, DatasetRequirement) and (
             fault := whole_of_fault(requirement, requirements_by_id)
         ):
-            raise ValueError(fault)
+            raise RequirementRefusedError(fault, requirement_ids=[requirement.id])
 
 
 def whole_of_fault(
@@ -2621,10 +2659,14 @@ def growth_shape(requirement: GrowthRequirement, input_shape: FrameShape) -> Fra
     window = Period(start=requirement.window_start, end=requirement.window_end)
     reason = shape_rejects(ShapeVerb.GROWTH, input_shape, change=requirement.change, window=window)
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     outside = window_outside(input_shape, window)
     if outside is not None:
-        raise ValueError(f"{requirement.id!r}'s {outside}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}'s {outside}", requirement_ids=[requirement.id]
+        )
     leaves = growth_endpoint_leaves(input_shape, window, requirement.rolling)
     if leaves is not None:
         raise RollingPlanError(
@@ -2671,22 +2713,26 @@ def rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameSh
         rolling=requirement.rolling,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     axis_role = _selected_role(input_shape.roles, requirement.axis)
     if requirement.among is None:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement.id!r} states no `among`, and axis {axis_role.role!r} admits only "
-            f"among={admitted_among(axis_role).value!r}; state it"
+            f"among={admitted_among(axis_role).value!r}; state it",
+            requirement_ids=[requirement.id],
         )
     if requirement.among is RankAmong.NAMED and not axis_role.narrowed:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement.id!r} states among='named', but axis {axis_role.role!r} carries no "
             "narrowing filter; a named rank needs a visible FilterRequirement with an EntityIn "
-            "on that role, or state among='population' instead"
+            "on that role, or state among='population' instead",
+            requirement_ids=[requirement.id],
         )
     reduction_reason = _rank_reduction_reason(requirement, input_shape)
     if reduction_reason is not None:
-        raise ValueError(reduction_reason)
+        raise RequirementRefusedError(reduction_reason, requirement_ids=[requirement.id])
     return ranked(
         input_shape,
         axis=requirement.axis,
@@ -2809,9 +2855,13 @@ def _check_side_entity_is_named(
     if side.entity is None:
         role = open_on_whole_side(side_shape.roles, keyed=keyed)
         if role is not None:
-            raise ValueError(
+            assert role.role is not None, "an open dimension is one `across` word"
+            raise SideReadWholeError(
                 f"{requirement_id!r} reads its {field} ({side.input_id!r}) whole, "
-                f"{open_whole_side_reason(role, one_figure=one_figure, keyable=keyable)}"
+                f"{open_whole_side_reason(role, one_figure=one_figure, keyable=keyable)}",
+                requirement_ids=[requirement_id],
+                party=role.role,
+                dataset_id=role.requirement_id,
             )
         return
     names: set[str] = set()
@@ -2820,15 +2870,17 @@ def _check_side_entity_is_named(
         assert isinstance(dataset, DatasetRequirement)
         names.update(entity.name for entity in dataset.entities)
     if not names:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement_id!r} narrows its {field} ({side.input_id!r}) to entity "
             f"{side.entity!r}, but that input carries no entity: it is a total, so the side "
-            "names none"
+            "names none",
+            requirement_ids=[requirement_id],
         )
     if side.entity not in names:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement_id!r} narrows its {field} ({side.input_id!r}) to entity "
-            f"{side.entity!r}, which is not one of {sorted(names)!r}"
+            f"{side.entity!r}, which is not one of {listed_first(sorted(names))}",
+            requirement_ids=[requirement_id],
         )
 
 
@@ -2852,6 +2904,9 @@ def _pools_one_member(
     members = [entity.name for entity in dataset.entities if entity.role == role.role]
     if requirement.numerator.entity in members:
         held = f"narrows to {requirement.numerator.entity!r} on {requirement.axis!r}"
+    elif not members and not role.single:
+        # A filter kept several members of a side no entity names (`MemberIn`).
+        return None
     elif len(members) < 2:
         held = f"names {members!r} alone on {requirement.axis!r}"
     else:
@@ -2898,7 +2953,7 @@ def share_of_shape(
     if requirement.pools_its_own_axis:
         reason = _pools_one_member(requirement, numerator_shape, requirements_by_id)
         if reason is not None:
-            raise ValueError(reason)
+            raise RequirementRefusedError(reason, requirement_ids=[requirement.id])
     # The denominator's own *in* rule (measures, time, not ordinal) is
     # checked with no axis: the numerator's side alone gives the output its
     # role lineage, so only the numerator's call states the real axis, with
@@ -2910,7 +2965,9 @@ def share_of_shape(
         entity=requirement.denominator.entity,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.SHARE_OF,
         numerator_shape,
@@ -2961,7 +3018,9 @@ def quotient_of_shape(
     # as `other` for the periods and for `denominator_axis`.
     reason = shape_rejects(ShapeVerb.QUOTIENT_OF, denominator_shape)
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.QUOTIENT_OF,
         numerator_shape,
@@ -2995,7 +3054,9 @@ def comparison_shape(
     for shape, other in ((minuend_shape, subtrahend_shape), (subtrahend_shape, minuend_shape)):
         reason = shape_rejects(ShapeVerb.COMPARE, shape, other=other)
         if reason is not None:
-            raise ValueError(f"{requirement.id!r}: {reason}")
+            raise RequirementRefusedError(
+                f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+            )
     return compared(minuend_shape, subtrahend_shape)
 
 
@@ -3015,7 +3076,9 @@ def sum_of_shape(
     for shape, other in ((left_shape, right_shape), (right_shape, left_shape)):
         reason = shape_rejects(ShapeVerb.SUM_OF, shape, other=other)
         if reason is not None:
-            raise ValueError(f"{requirement.id!r}: {reason}")
+            raise RequirementRefusedError(
+                f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+            )
     return summed_sides(left_shape, right_shape)
 
 
@@ -3335,8 +3398,9 @@ def operand_roles(
 
     A rank orders the dimension its `axis` selects, the lone one when it
     states none. A share_of or quotient_of states `axis` to give one figure
-    per member of the numerator's dimension it names. A filter narrows the
-    dimensions its `EntityIn` predicates name, and a predicate naming no
+    per member of the numerator's dimension it names. An aggregate keeps the
+    dimension its `by` names. A filter narrows the
+    dimensions its `EntityIn` and `MemberIn` predicates name, and a predicate naming no
     role counts only over an input with one dimension, since its names may
     sit in any of several. An `EntityIn` names only what the requirements
     state (`unknown_names`), so it reaches an open dimension only where a
@@ -3347,6 +3411,9 @@ def operand_roles(
     selected: list[RoleDimension] = []
     if isinstance(requirement, RankRequirement):
         selected.append(_selected_role(shapes_by_id[requirement.input_id].roles, requirement.axis))
+    elif isinstance(requirement, AggregateRequirement):
+        if requirement.by is not None:
+            selected.extend(roles_named(shapes_by_id[requirement.input_id].roles, requirement.by))
     elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
         if requirement.axis is not None:
             selected.extend(
@@ -3355,7 +3422,7 @@ def operand_roles(
     elif isinstance(requirement, FilterRequirement):
         roles = shapes_by_id[requirement.input_id].roles
         for predicate in requirement.predicates:
-            if isinstance(predicate, EntityIn):
+            if isinstance(predicate, EntityIn | MemberIn):
                 if predicate.role is not None:
                     selected.extend(roles_named(roles, predicate.role))
                 elif len(roles) == 1:
@@ -3449,6 +3516,61 @@ def requirement_roots(requirements: Sequence[EvidenceRequirement]) -> list[Evide
     """Each of `requirements` that no other of them reads (`inputs_of`): the figures they end in."""
     read = {input_id for requirement in requirements for input_id in inputs_of(requirement)}
     return [requirement for requirement in requirements if requirement.id not in read]
+
+
+def members_named(step: EvidenceRequirement) -> tuple[LeftOut, ...]:
+    """The members of a side read member by member that `step` names itself: those a sum
+    leaves out, and those a filter keeps (`MemberIn`)."""
+    if isinstance(step, AggregateRequirement):
+        return step.without
+    if isinstance(step, FilterRequirement):
+        kept = [one for one in step.predicates if isinstance(one, MemberIn)]
+        return tuple(member for one in kept for member in one.members)
+    return ()
+
+
+def _members_left_out(step: EvidenceRequirement) -> tuple[LeftOut, ...]:
+    return step.without if isinstance(step, AggregateRequirement) else ()
+
+
+def left_out_beneath(
+    requirements: Iterable[EvidenceRequirement],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members the sums of `requirements` leave out, by each dataset requirement a sum
+    reads, directly or through other steps."""
+    return _beneath(requirements, _members_left_out)
+
+
+def members_beneath(
+    requirements: Iterable[EvidenceRequirement],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members the steps of `requirements` name themselves (`members_named`), by each
+    dataset requirement such a step reads, directly or through other steps."""
+    return _beneath(requirements, members_named)
+
+
+def _beneath(
+    requirements: Iterable[EvidenceRequirement],
+    names: Callable[[EvidenceRequirement], tuple[LeftOut, ...]],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members `names` gives of each of `requirements`, by each dataset requirement it
+    reads, directly or through other steps."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: dict[Identifier, dict[LeftOut, None]] = {}
+    for step in by_id.values():
+        if not (named := names(step)):
+            continue
+        pending, seen = list(inputs_of(step)), set[str]()
+        while pending:
+            input_id = pending.pop()
+            if input_id in seen or (read := by_id.get(input_id)) is None:
+                continue
+            seen.add(input_id)
+            if isinstance(read, DatasetRequirement):
+                found.setdefault(input_id, {}).update(dict.fromkeys(named))
+            else:
+                pending.extend(inputs_of(read))
+    return {requirement_id: tuple(names) for requirement_id, names in found.items()}
 
 
 def requirement_digest(requirement: EvidenceRequirement, *, code_written: Collection[str]) -> str:

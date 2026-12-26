@@ -9,9 +9,10 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from types import MappingProxyType
 
 from common.mcp.echoed_text import quoted_value
+from common.reading.lists import joined
 
 from harness.cards.plan_card.sentence_tables import decline_reason
-from harness.pipeline.evidence.entities import open_axes_for
+from harness.pipeline.evidence.entities import left_out_codes, left_out_node, open_axes_for
 from harness.plan.model.decisions import Decision, ResolvedBy, is_scope_choice, is_search_pin
 from harness.plan.model.phrasing import (
     among_phrase,
@@ -49,6 +50,8 @@ from harness.plan.model.requirements import (
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
+    inputs_of,
+    left_out_beneath,
 )
 from harness.plan.model.text import authored_text
 from harness.plan.search.breakdowns import breakdown_level
@@ -61,6 +64,8 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     GroupBy,
     GrowthChange,
+    LeftOut,
+    MemberIn,
     PeriodIn,
     PeriodThreshold,
     PlaceLevel,
@@ -511,14 +516,22 @@ def _kept_apart(role: RoleDimension, plan: Plan) -> bool:
     dataset = plan.requirement(role.requirement_id)
     assert isinstance(dataset, DatasetRequirement)
     named = [entity for entity in covered(dataset, plan).entities if entity.role == role.role]
+    if not named:
+        # A filter keeps members of a side no entity names (`MemberIn`).
+        return not role.single
     return len(named) > 1 or any(entity.members for entity in named)
 
 
 def _group_by_phrase(
-    group_by: Sequence[GroupBy], *, breakdown: Breakdown | None = None, grouped: bool = False
+    group_by: Sequence[GroupBy],
+    *,
+    by: str | None = None,
+    breakdown: Breakdown | None = None,
+    grouped: bool = False,
 ) -> str:
     """`group_by` in words, after "grouped" when `grouped`. A group by breakdown names
-    the dimension of `breakdown`, the one the aggregate's input states. An empty group
+    the dimension of `breakdown`, the one the aggregate's input states, and one by
+    entity the side `by` where the aggregate states it. An empty group
     is one figure over whatever years and parties the input holds, and codes where it
     carries a breakdown, which a filter or a named side may narrow, so it names none
     of them."""
@@ -527,7 +540,7 @@ def _group_by_phrase(
         return f"as one figure over all the {read} read"
     words = {
         GroupBy.PERIOD: "year",
-        GroupBy.ENTITY: "entity",
+        GroupBy.ENTITY: "entity" if by is None else singular(by),
         GroupBy.BREAKDOWN: breakdown.dimension.value if breakdown is not None else "breakdown",
     }
     phrase = " and ".join(f"by {words[key]}" for key in GroupBy if key in group_by)
@@ -544,14 +557,18 @@ def breakdown_of(requirement: EvidenceRequirement, plan: Plan) -> Breakdown | No
     return breakdowns.pop() if len(breakdowns) == 1 else None
 
 
-def _breakdown_clause(breakdown: Breakdown, source: SelectedSource | None) -> str:
+def _breakdown_clause(
+    breakdown: Breakdown, source: SelectedSource | None, left_out: Sequence[LeftOut] = ()
+) -> str:
     """How a retrieval breaks its total down, in words, at the level it reads.
 
     With a selected source that is the level the codes it names set
     (`harness.plan.search.breakdowns.breakdown_level`); before compile, or with a named
     code's path unread, the plan's own.
     """
-    read = None if source is None else breakdown_level(breakdown, source)
+    read = None
+    if source is not None:
+        read = breakdown_level(breakdown, source, left_out=left_out_codes(source, left_out))
     depth = breakdown.level if read is None else read
     level = (
         "the top level of its hierarchy"
@@ -585,7 +602,7 @@ def listed_years(listed: PeriodIn, conjunction: str) -> str:
 
 
 def _predicate_phrase(predicate: Predicate) -> str:
-    if isinstance(predicate, EntityIn):
+    if isinstance(predicate, EntityIn | MemberIn):
         subject = predicate.role or "the entity"
         return f"{subject} is one of {', '.join(predicate.names)}"
     if isinstance(predicate, PeriodThreshold):
@@ -631,6 +648,79 @@ def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
     return " and ".join(_predicate_phrase(predicate) for predicate in predicates)
 
 
+def without_words(requirement: EvidenceRequirement, *, stated: int | None = None) -> str:
+    """Who `requirement`'s own sum leaves out, as the words after what it sums: " without
+    France and Germany"; empty for a step leaving nobody out. With `stated`, it names that
+    many of them and counts the rest: " without France, Germany and 4 others"."""
+    if not isinstance(requirement, AggregateRequirement) or not requirement.without:
+        return ""
+    names = [one.name for one in requirement.without]
+    if stated is not None and (rest := len(names) - stated) > 0:
+        noun = "other" if stated else "member"
+        names = [*names[:stated], f"{rest} {noun}{'s' if rest > 1 else ''}"]
+    return f" without {joined(names, oxford=False)}"
+
+
+def left_out_clause(
+    requirement: EvidenceRequirement, plan: Plan, *, stated: int | None = None
+) -> str | None:
+    """Who `requirement`'s value leaves out, as a clause of a title or a summary, or `None`
+    where it leaves nobody out. The two sides of a step that leave out different members
+    are told apart: "of a total without France" for a share whose whole does, and the
+    side's measure for any other, "ODA without France". `stated` is as `without_words`
+    takes it."""
+    if isinstance(requirement, DatasetRequirement):
+        return None
+    reads = [plan.requirement(read) for read in inputs_of(requirement)]
+    clauses = [left_out_clause(read, plan, stated=stated) for read in reads]
+    own = without_words(requirement, stated=stated).strip()
+    if len(clauses) == 1:
+        return " and ".join(filter(None, [clauses[0], own])) or None
+    first, second = clauses
+    if first == second:
+        return first
+    said = [
+        f"{_measure_alone(read, plan)} {clause}"
+        for read, clause in zip(reads, clauses, strict=True)
+        if clause is not None
+    ]
+    if isinstance(requirement, ShareOfRequirement) and second is not None:
+        said[-1] = f"of a total {second}"
+    return " and ".join(said)
+
+
+def _measure_alone(requirement: EvidenceRequirement, plan: Plan) -> str:
+    """The measure of `requirement` (`measure_of`), without who its sums leave out."""
+    while isinstance(
+        requirement, AggregateRequirement | GrowthRequirement | RankRequirement | FilterRequirement
+    ):
+        requirement = plan.requirement(requirement.input_id)
+    return measure_of(requirement, plan)
+
+
+def _left_out_notes(requirement: AggregateRequirement, plan: Plan) -> str:
+    """What a reader needs to know of the members `requirement` leaves out, as sentences: a
+    group stands for its members today in every year."""
+    sources = [
+        source
+        for dataset in datasets_of(requirement, plan)
+        if (source := selected_source(dataset.id, plan)) is not None
+    ]
+    groups = [
+        one.name
+        for one in requirement.without
+        if any(
+            (node := left_out_node(one, source)) is not None and node.group for source in sources
+        )
+    ]
+    if not groups:
+        return ""
+    return (
+        f" Today's members of {joined(groups, oxford=False)} are left out in every year, "
+        "whenever they joined."
+    )
+
+
 def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     """The measure `requirement`'s value is ultimately a reading of, in words.
 
@@ -643,7 +733,7 @@ def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     if isinstance(
         requirement, (AggregateRequirement, GrowthRequirement, RankRequirement, FilterRequirement)
     ):
-        return measure_of(plan.requirement(requirement.input_id), plan)
+        return measure_of(plan.requirement(requirement.input_id), plan) + without_words(requirement)
     if isinstance(requirement, ComparisonRequirement):
         minuend = measure_of(plan.requirement(requirement.minuend.input_id), plan)
         subtrahend = measure_of(plan.requirement(requirement.subtrahend.input_id), plan)
@@ -746,7 +836,8 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
             )
         ):
             upstream = f"each year's {upstream.removeprefix('the ')}"
-        return f"the {reduced_name(requirement.reduction, upstream, joined=' of ')}"
+        name = reduced_name(requirement.reduction, upstream, joined=" of ")
+        return f"the {name}{without_words(requirement)}"
     if isinstance(requirement, GrowthRequirement):
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         change = "percentage change" if requirement.change is GrowthChange.RELATIVE else "change"
@@ -863,8 +954,10 @@ def parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | N
 def _label_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     upstream = plan.requirement(requirement.input_id)
     name = reduced_name(requirement.reduction, measure_of(upstream, plan))
-    group = _group_by_phrase(requirement.group_by, breakdown=breakdown_of(requirement, plan))
-    return f"{name[0].upper()}{name[1:]} {group}"
+    group = _group_by_phrase(
+        requirement.group_by, by=requirement.by, breakdown=breakdown_of(requirement, plan)
+    )
+    return f"{name[0].upper()}{name[1:]}{without_words(requirement)} {group}"
 
 
 def _label_growth(requirement: GrowthRequirement, plan: Plan) -> str:
@@ -925,7 +1018,7 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
         {
             name
             for predicate in requirement.predicates
-            if isinstance(predicate, EntityIn)
+            if isinstance(predicate, EntityIn | MemberIn)
             for name in predicate.names
         }
     )
@@ -1020,7 +1113,13 @@ def _sentence_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
     source = selected_source(requirement.id, plan)
     clauses: list[str] = []
     if requirement.breakdown is not None:
-        clauses.append(_breakdown_clause(requirement.breakdown, source))
+        clauses.append(
+            _breakdown_clause(
+                requirement.breakdown,
+                source,
+                left_out_beneath(plan.evidence_requirements).get(requirement.id, ()),
+            )
+        )
     # A breakdown sums the family within each code, so no reading of its members applies.
     elif source is not None and (reading := _reading_clause(source)):
         clauses.append(reading)
@@ -1143,12 +1242,13 @@ def _reading_clause(source: SelectedSource) -> str | None:
 
 def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     sentence = _aggregate_wording(requirement, plan)
+    notes = _left_out_notes(requirement, plan)
     # Aggregates the card labels alike are numbered in the order of those labels (`_label`).
     label = _builder_label(requirement, plan)
     namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
     if len(namesakes) == 1:
-        return f"{sentence}."
-    return f"{sentence} ({namesakes.index(requirement.id) + 1})."
+        return f"{sentence}.{notes}"
+    return f"{sentence} ({namesakes.index(requirement.id) + 1}).{notes}"
 
 
 def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
@@ -1156,9 +1256,12 @@ def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
     measure = measure_of(plan.requirement(requirement.input_id), plan)
     name = reduced_name(requirement.reduction, measure, joined=" of ")
     group = _group_by_phrase(
-        requirement.group_by, breakdown=breakdown_of(requirement, plan), grouped=True
+        requirement.group_by,
+        by=requirement.by,
+        breakdown=breakdown_of(requirement, plan),
+        grouped=True,
     )
-    return f"The {name}, {group}"
+    return f"The {name}{without_words(requirement)}, {group}"
 
 
 def _sentence_growth(requirement: GrowthRequirement, plan: Plan) -> str:
@@ -1299,9 +1402,11 @@ def _share_words(requirement: ShareOfRequirement, plan: Plan) -> str:
             if (named := parties(dataset, plan, level=level))
         )
     )
+    divisor = _measure_alone(denominator, plan)
     whole = f"each year's total of {divisor}" if per_year else divisor
     held = f" ({party_words})" if party_words else ""
-    return f"Share of {measure} {shape}, divided by {whole}{held}."
+    left_out = f" {clause}" if (clause := left_out_clause(denominator, plan)) else ""
+    return f"Share of {measure} {shape}, divided by {whole}{held}{left_out}."
 
 
 def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:

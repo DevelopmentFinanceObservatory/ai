@@ -13,6 +13,7 @@ from evals.planner_entry import entry, live_surface, minimal_entry, recordings, 
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
+from harness.tools.asks import AskedOutput
 
 MALAWI = "rank-top-donors-malawi"
 MALAWI_SPEC = "spec_b16c3fbe185ba76021df55396f190946"
@@ -29,16 +30,19 @@ async def run_minimal(
     script: Sequence[Sequence[tuple[str, dict[str, Any]]]],
     *,
     task_id: str = MALAWI,
+    asks: Sequence[AskedOutput] | None = None,
     tools: Any = None,
     watched: bool = False,
     timeout_s: float | None = None,
 ) -> tuple[Any, Any]:
     """The `minimal` entry's run of `task_id` on `script`, and the scripted model.
-    `watched` serves translation through a fault watch (`live_surface.FaultWatch`),
+    `asks` stand in for the task's own. `watched` serves translation through a fault watch (`live_surface.FaultWatch`),
     as a run against dev does."""
     entry.quiet_logs()
     task = next(task for task in recordings.load_every_task() if task.id == task_id)
     recording = recordings.load_recording(task.recording_id)
+    if asks is not None:
+        task = task.model_copy(update={"asks": list(asks)})
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     if tools is not None:
         surface = run_types.EntrySurface(

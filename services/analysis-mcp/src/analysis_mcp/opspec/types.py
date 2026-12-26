@@ -59,6 +59,15 @@ ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION = (
     "for one purpose in a year and no row for it the next averages 100, not 50. "
     "Recipients, donors, years and stat_var still count every missing cell."
 )
+# What the `aggregate` tool tells a caller about `leave_out`.
+LEAVE_OUT_DESCRIPTION = (
+    "Members a sum adds up without: aid from every donor but the United States is "
+    '[{"column": "origin", "values": ["country/USA"]}]. Takes aggregation sum only, on a column '
+    "the frame holds member by member; where group_by names it too, every other member keeps "
+    "its own row. A donor takes its agencies with it, a sector its sub-sectors, and a group "
+    "its current members, in every year. "
+    "Use this, not a difference of two totals."
+)
 # The furthest a rolling period can sit behind the latest one, since the frame
 # grammar's years run from 0000 to 9999.
 MIN_ROLLING_OFFSET = -9999

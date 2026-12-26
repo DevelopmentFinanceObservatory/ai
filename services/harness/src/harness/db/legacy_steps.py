@@ -162,7 +162,9 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             breakdown="Breakdown",
             whole_of="WholeOf",
         ),
-        "AggregateRequirement": _fields("kind id decision_ids input_id reduction group_by"),
+        "AggregateRequirement": _fields(
+            "kind id decision_ids input_id reduction group_by by", without="[LeftOut]"
+        ),
         "GrowthRequirement": _fields(
             "kind id decision_ids input_id window_start window_end change", rolling="RollingWindow"
         ),
@@ -189,7 +191,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "JoinRequirement": _fields("kind id decision_ids left_id right_id"),
         "FilterRequirement": _fields(
             "kind id decision_ids input_id",
-            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|PlaceLevel]",
+            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|MemberIn|PlaceLevel]",
         ),
         "Decline": _fields("ask code ask_ref"),
         "AskAnswer": _fields("ask outputs"),
@@ -228,7 +230,20 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "PendingHold": _fields("code reason retry_after_s"),
         "RunFailure": _fields("code reason"),
         "SummedRead": _fields("spec_id content_version count"),
-        "AnalysisWarning": _fields("code severity message"),
+        "AnalysisWarning": _fields("code severity message", changes="[OneYearChange]"),
+        "OneYearChange": _fields(
+            "window_start window_end entity change unpublished",
+            frame="FrameRef",
+            roles="[OneYearRole]",
+        ),
+        "OneYearRole": _fields(
+            "role nouns set_aside", missing="[OneYearMissing]", entities="OneYearEntities"
+        ),
+        "OneYearMissing": _fields("year others", members="[OneYearMember]"),
+        "OneYearMember": _fields("name amount"),
+        "OneYearEntities": _fields(
+            "count at_least of nouns names in_result share_of_change share_of_start"
+        ),
         "EvidenceRecord": _fields(
             "requirement_id step_id spec_id stat_vars citation",
             frame_ref="FrameRef",
@@ -258,7 +273,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             period="Period",
             unit="Unit",
             entities="[Entity]",
-            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|PlaceLevel]",
+            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|MemberIn|PlaceLevel]",
         ),
         "DecisionScope": _fields("choice_id axis provenance line", options="[ScopeOptionState]"),
         "Entity": _fields("name role members dcid"),
@@ -274,9 +289,13 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "PeriodThreshold": _fields("kind op year", rolling="RelativePeriod"),
         "PeriodIn": _fields("kind years"),
         "EntityIn": _fields("kind names role"),
+        "MemberIn": _fields("kind", members="[LeftOut]"),
         "PlaceLevel": _fields("kind level role strict"),
+        "LeftOut": _fields("name role dcid"),
         "RetrieveOperation": _fields("kind id requirement_id spec_id"),
-        "AggregateOperation": _fields("kind id requirement_id input reduction group_by"),
+        "AggregateOperation": _fields(
+            "kind id requirement_id input reduction group_by by", without="[LeftOut]"
+        ),
         "GrowthOperation": _fields(
             "kind id requirement_id input window_start window_end change", rolling="RollingWindow"
         ),
@@ -295,7 +314,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "JoinOperation": _fields("kind id requirement_id left right"),
         "FilterOperation": _fields(
             "kind id requirement_id input",
-            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|PlaceLevel]",
+            predicates="[ValueThreshold|PeriodThreshold|PeriodIn|EntityIn|MemberIn|PlaceLevel]",
         ),
         "WorkflowStep": _fields(
             "id operation_id args implementation_version input_schema_hash output_schema_hash expected_role_keys",
@@ -307,6 +326,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             elected_measure="ElectedMeasure",
             entities="[ResolvedEntity]",
             groups="[ResolvedGroup]",
+            left_out_nodes="[LeftOutNode]",
             bound_refs="[BoundEntity]",
             open_entity_axes="[OpenEntityAxis]",
             resolved_sources="[ResolvedSourceMention]",
@@ -326,6 +346,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "Binding": _fields("from_step output"),
         "ElectedMeasure": _fields("label", alternatives="[MeasureAlternative]"),
         "ResolvedEntity": _fields("role ref label"),
+        "LeftOutNode": _fields("name role ref group members near"),
         "ResolvedGroup": _fields(
             "role label ref group_id total whole_of side_classes members outside inside left_out sum_differs holds_multilaterals"
         ),
@@ -368,6 +389,7 @@ _TAGS: Final[Mapping[str, Mapping[str, tuple[JsonValue, ...]]]] = MappingProxyTy
         },
         "PeriodIn": {"kind": ("period_in",)},
         "EntityIn": {"kind": ("entity_in",)},
+        "MemberIn": {"kind": ("member_in",)},
         "PlaceLevel": {"kind": ("place_level",)},
         "RetrieveOperation": {"kind": ("retrieve",)},
         "AggregateOperation": {"kind": ("aggregate",)},
@@ -432,8 +454,17 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("DecisionFixes", "prices"): None,
         ("DecisionScope", "provenance"): None,
         ("DecisionScope", "line"): False,
+        ("AggregateRequirement", "by"): None,
+        ("AggregateRequirement", "without"): [],
+        ("AggregateOperation", "by"): None,
+        ("AggregateOperation", "without"): [],
         ("Entity", "members"): False,
         ("Entity", "dcid"): None,
+        ("LeftOut", "dcid"): None,
+        ("LeftOutNode", "ref"): None,
+        ("LeftOutNode", "group"): False,
+        ("LeftOutNode", "members"): [],
+        ("LeftOutNode", "near"): [],
         ("PeriodThreshold", "rolling"): None,
         ("PlaceLevel", "role"): None,
         ("PlaceLevel", "strict"): False,
@@ -450,6 +481,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "splices_components"): None,
         ("SelectedSource", "groups"): [],
         ("SelectedSource", "entity_refs"): {},
+        ("SelectedSource", "left_out_nodes"): [],
         ("SelectedSource", "bound_refs"): [],
         ("SelectedSource", "code_paths"): {},
         ("SelectedSource", "leaf_codes"): [],

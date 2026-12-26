@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
+
+from common.reading.lists import listed_first
 
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
-from harness.pipeline.compilation.shapes import ResolvedRole
+from harness.pipeline.compilation.shapes import ResolvedRole, operation_inputs
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.entities import own_parties, parties_on
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import countries_apart
+from harness.plan.search.breakdowns import breakdown_system
+from harness.plan.search.families import UnreadSlotBindingError, bound_codes, countries_apart
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     WholeSide,
@@ -31,13 +34,21 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, PeriodIn, PeriodThreshold, Reduction
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.records import EntityIn, MemberIn, PeriodIn, PeriodThreshold, Reduction
+from harness.plan.terms.workflow import LeftOutNode, SelectedSource
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from harness.pipeline.compilation.compile import Build
+
+
+class _StillHeld(NamedTuple):
+    """What a numerator holds of a member its denominator leaves out: `named` says it in
+    words, and `others` is whether the numerator's side holds any other member."""
+
+    named: str
+    others: bool
 
 
 class ShareChecks(BuildBase):
@@ -83,6 +94,9 @@ class ShareChecks(BuildBase):
         denominator on, since a figure the plan chose to divide by makes a ratio,
         and `whole_of` for one found outside a column the denominator's sources
         hold whole, since they hold another population.
+
+        A member a sum in the denominator leaves out is checked apart, on every column
+        and whatever either side's parties are (`_check_left_out_of_both`).
         """
         part = self._side_parties(operation.id, operation.numerator)
         whole = self._side_parties(operation.id, operation.denominator)
@@ -196,6 +210,166 @@ class ShareChecks(BuildBase):
             operation_id=operation.id,
         )
 
+    def _check_left_out_of_both(self: Build, operation: ShareOfOperation) -> bool:
+        """Report `SHARE_PART_OUTSIDE_WHOLE` for a share whose denominator leaves out a member
+        its numerator may still hold, and return whether it did.
+
+        A share is a part over its whole, so whoever the whole leaves out the part leaves out
+        too, or is shown not to hold (`_still_held`). A member the denominator leaves out of
+        one term of a sum and keeps in another over the same dataset is in the whole.
+        """
+        whole = self._left_out_of(operation.denominator.input)
+        part = self._left_out_of(operation.numerator.input)
+        wholes = self._root_requirement_ids(operation.denominator.input)
+        faults: list[str] = []
+        summable = True
+        for requirement_id, column, node in sorted(whole, key=lambda one: (one[1], one[2].name)):
+            kept_by = {
+                source.spec_id
+                for other in wholes
+                if other != requirement_id
+                and (other, column, node) not in whole
+                and (source := self._source_of(other)) is not None
+            }
+            for root in self._root_requirement_ids(operation.numerator.input):
+                source = self._source_of(root)
+                if source is None or source.spec_id in kept_by:
+                    continue
+                gone = {
+                    ref
+                    for other, on, left in part
+                    if (other, on) == (root, column)
+                    for ref in left.parties
+                }
+                held = self._still_held(operation.numerator, root, column, node, gone=gone)
+                if held is None:
+                    continue
+                summable = summable and held.others and not self._keyed_on(operation, column)
+                fault = f"{node.name!r}, while its numerator holds {held.named}"
+                if fault not in faults:
+                    faults.append(fault)
+        if not faults:
+            return False
+        both = "; leave the same members out of both sides" if summable else ""
+        self._issue(
+            CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE,
+            f"operation {operation.id!r} divides by a total that leaves out "
+            f"{'; and '.join(faults)}, so it is no part of that whole{both}",
+            operation_id=operation.id,
+        )
+        return True
+
+    def _left_out_of(self: Build, op_id: str) -> frozenset[tuple[str, str, LeftOutNode]]:
+        """The members the sums `op_id` rests on leave out, each with the dataset requirement
+        and the column it is left out of."""
+        found: set[tuple[str, str, LeftOutNode]] = set()
+        pending, seen = [op_id], set[str]()
+        while pending:
+            current = pending.pop()
+            if current in seen or (operation := self.operations.get(current)) is None:
+                continue
+            seen.add(current)
+            pending += operation_inputs(operation)
+            if isinstance(operation, AggregateOperation) and operation.without:
+                found |= {
+                    (requirement_id, column, node)
+                    for column, nodes in (self._left_out_nodes(operation) or {}).items()
+                    for node in nodes
+                    for requirement_id in self._root_requirement_ids(operation.input)
+                }
+        return frozenset(found)
+
+    def _root_role(self: Build, requirement_id: str, column: str) -> ResolvedRole | None:
+        """The role the retrieval of `requirement_id` holds `column` under, if it has it."""
+        retrieved = self.shapes.get(self._retrieve_by_requirement.get(requirement_id, ""))
+        columns = retrieved.columns if retrieved is not None else ()
+        return next((role for role in columns if role.column == column), None)
+
+    def _keyed_on(self: Build, operation: ShareOfOperation, column: str) -> bool:
+        """Whether the numerator of `operation` keeps the members of `column` apart, so no
+        sum of its own can leave one out."""
+        frame = self.shapes.get(operation.numerator.input)
+        return frame is not None and any(role.column == column for role in frame.columns)
+
+    def _still_held(
+        self: Build,
+        side: Side,
+        requirement_id: str,
+        column: str,
+        node: LeftOutNode,
+        *,
+        gone: Collection[str],
+    ) -> _StillHeld | None:
+        """What `side` holds of the member `node` on `column` of the retrieval of
+        `requirement_id`, or `None` where it holds none of it. `gone` are the
+        parties its own sums leave out there.
+
+        A column nothing binds holds every member. A bound one holds what it names, a group
+        its members, and a code the codes above and below it. A party nothing shows to be
+        apart from `node`, as a region from a country or any party from a group the graph
+        lists no members of, may hold it.
+        """
+        source = self._source_of(requirement_id)
+        if source is None or node.ref in gone:
+            return None
+        if (system := breakdown_system(column)) is not None:
+            return self._code_still_held(source, system, node, gone=gone)
+        left = {ref for ref in node.members or (node.ref,) if ref is not None and ref not in gone}
+        every = _StillHeld(f"every {node.role}", others=True)
+        role = self._root_role(requirement_id, column)
+        named = source_whole_side(source, column)
+        labels = self._column_members(side.input, role, side=side) if role is not None else {}
+        bound = set(labels) or set(named.bound if named is not None else ())
+        if left and (not bound or (role is not None and role.open and not labels)):
+            return every
+        group = named.group if named is not None and named.group is not None else None
+        if group is not None and group.total not in bound:
+            group = None
+        found = [
+            labels.get(ref, ref)
+            for ref in sorted(bound.difference(gone))
+            if left
+            and (
+                ref == node.ref
+                or (node.group and not node.members)
+                or not _apart(left, WholeSide(bound=(ref,), group=group), column)
+            )
+        ]
+        if not found:
+            return None
+        return _StillHeld(", ".join(found), others=bool(bound - node.parties))
+
+    def _code_still_held(
+        self: Build,
+        source: SelectedSource,
+        system: str,
+        node: LeftOutNode,
+        *,
+        gone: Collection[str],
+    ) -> _StillHeld | None:
+        """`_still_held` on the column of the codes of `system`, by the paths above them."""
+        paths: dict[str, tuple[str, ...]] = {}
+        for each in self.sources.values():
+            paths |= each.code_paths
+        path = paths.get(node.ref or "", ())
+        if set(path) & set(gone):
+            return None
+        try:
+            codes = bound_codes(source, system)
+        except UnreadSlotBindingError:
+            codes = ()
+        if not codes:
+            return _StillHeld(f"every {node.role}", others=True)
+        found = [
+            code
+            for code in codes
+            if not path or code not in paths or code in path or node.ref in paths[code]
+        ]
+        if not found:
+            return None
+        below = all(node.ref in paths.get(code, (code,)) for code in codes)
+        return _StillHeld(f"{node.role} {', '.join(found)}", others=not below)
+
     def _side_parties(self: Build, op_id: str, side: Side) -> Parties | None:
         """The parties `side` of the two-sided operation `op_id` keeps: those of its
         input (`_parties_behind`), narrowed to the entity it names. `None` where they
@@ -235,7 +409,7 @@ class ShareChecks(BuildBase):
             case RetrieveOperation() as operation:
                 return self._retrieved_parties(operation)
             case FilterOperation(input=input_id, predicates=predicates) if all(
-                isinstance(predicate, EntityIn | PeriodIn | PeriodThreshold)
+                isinstance(predicate, EntityIn | MemberIn | PeriodIn | PeriodThreshold)
                 for predicate in predicates
             ):
                 parties = self._parties_behind(input_id)
@@ -280,7 +454,10 @@ class ShareChecks(BuildBase):
         kept = dict(parties.kept)
         for role in resolved.columns if resolved is not None else ():
             key = (role.requirement_id, role.column)
-            if key in kept:
+            if key in kept or (
+                role.column in WHOLE_COLUMNS.values()
+                and self._kept_members(op_id, role) is not None
+            ):
                 kept[key] = frozenset(self._column_members(op_id, role, side=side))
         return parties._replace(kept=kept)
 
@@ -359,7 +536,8 @@ class ShareChecks(BuildBase):
         or `quotient_of` result, which rests on two retrievals, is held to
         the rule on that result's key column. One surviving column makes the
         side ambiguous, checked in this order: a column on which several of
-        the entities its requirement names still reach the side, an open
+        the entities its requirement names still reach the side, one an
+        upstream filter keeps several members of (`_kept_members`), an open
         column, whose members nobody named (`harness.plan.shapes.roles.open_on_whole_side`,
         which the plan refuses on too), or a column on which several of
         the labels its source resolves still reach it.
@@ -391,6 +569,11 @@ class ShareChecks(BuildBase):
             if len(column_labels := _labels_on_column(source, column.column, kept)) > 1
         ]
         upstreams = dict(columns)
+        several = [
+            (requirement, [one.name for one in members])
+            for column, (_, requirement) in columns
+            if len(members := self._kept_members(side.input, column) or ()) > 1
+        ]
         # `columns` already leaves out the key and the breakdown.
         open_column = open_on_whole_side(list(upstreams), keyed=None)
         # Only an un-keyed share or quotient takes one figure on each side,
@@ -411,6 +594,15 @@ class ShareChecks(BuildBase):
                 operation_id=op_id,
                 requirement_id=pooled[0][0].id,
             )
+        elif several:
+            requirement, names = several[0]
+            self._issue(
+                CompileIssueCode.ENTITY_REQUIRED,
+                f"operation {op_id!r} takes a whole side from {side.input!r}, which keeps "
+                f"{listed_first(names)}; keep one of them, or {pool}",
+                operation_id=op_id,
+                requirement_id=requirement.id,
+            )
         elif open_column is not None:
             # A side can name only an entity its requirement names, so it has no
             # way to say which open members it reads.
@@ -428,7 +620,7 @@ class ShareChecks(BuildBase):
             self._issue(
                 CompileIssueCode.ENTITY_REQUIRED,
                 f"operation {op_id!r} takes a whole side from {side.input!r}, whose source "
-                f"{source.spec_id} resolves several entities {resolved_labels!r}; say which",
+                f"{source.spec_id} resolves several entities {listed_first(resolved_labels)}; say which",
                 operation_id=op_id,
                 requirement_id=requirement.id,
             )
@@ -468,6 +660,19 @@ def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> li
 def _resolved_refs(source: SelectedSource, column: str) -> frozenset[str]:
     """The refs of every entity `source` resolves on the role column `column`."""
     return frozenset(entity.ref for entity in parties_on(source, column))
+
+
+def _apart(parties: Collection[str], side: WholeSide, column: str) -> bool:
+    """Whether what `side` binds on `column` is shown to hold none of `parties`. A provider
+    holds itself alone unless it is a group's total, and a place may be a region that holds
+    others unless it is a country."""
+    found = parties_outside(
+        parties,
+        [side],
+        part_group=None,
+        bound_is_exact=column == WHOLE_COLUMNS["donor"] or countries_apart(parties, side.bound),
+    )
+    return len(found.outside) == len(set(parties))
 
 
 def _held_side(

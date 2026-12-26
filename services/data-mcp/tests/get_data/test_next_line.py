@@ -324,7 +324,7 @@ def _engine_facts(
     dimensionless: bool = False,
     additive: bool | None = True,
 ) -> dict[str, Any]:
-    """The move facts the pinned engine states over `frame` (`calls.move_facts`), as a
+    """The move facts the pinned engine states over `frame` (`checked_calls.move_facts`), as a
     mint manifest carries them, with `partial` the periods served partly reported or
     projected (`None` when the version states none, which leaves no period complete)."""
     facts = checked_calls.move_facts(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from harness.pipeline.compilation.issues import (
@@ -19,6 +20,7 @@ from harness.pipeline.compilation.shapes import (
 )
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import left_out_codes
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -349,6 +351,7 @@ class CoverageChecks(BuildBase):
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
+        left_out = left_out_codes(source, self.left_out.get(requirement.id, ()))
         issue = CompileIssueCode.SOURCE_UNUSABLE
         if (code := leaf_code(requirement.breakdown.dimension, source)) is not None:
             issue = CompileIssueCode.SECTOR_UNDIVIDED
@@ -367,8 +370,8 @@ class CoverageChecks(BuildBase):
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
             )
-        elif breakdown_level(requirement.breakdown, source) is None:
-            detail = _unknown_level(source, code_system)
+        elif breakdown_level(requirement.breakdown, source, left_out=left_out) is None:
+            detail = _unknown_level(source, code_system, left_out=left_out)
         else:
             return
         self._issue(
@@ -462,10 +465,10 @@ class CoverageChecks(BuildBase):
         return next((role for side in inputs if (role := self._givers_alone(side))), None)
 
 
-def _unknown_level(source: SelectedSource, code_system: str) -> str:
+def _unknown_level(source: SelectedSource, code_system: str, *, left_out: Sequence[str]) -> str:
     """Why no level of a breakdown of `source` by `code_system` is known: its
     definition binds a slot in a form no reader reads, or the hierarchy holds no path
-    to a code it names."""
+    to a code it names or to one of `left_out`, the codes a sum over it leaves out."""
     try:
         codes = bound_codes(source, code_system)
     except UnreadSlotBindingError as exc:
@@ -473,7 +476,7 @@ def _unknown_level(source: SelectedSource, code_system: str) -> str:
             f"its definition binds {', '.join(exc.properties)} in a form no reader reads, "
             "so no level of its breakdown is known"
         )
-    unread = [code for code in codes if not source.code_paths.get(code)]
+    unread = [code for code in (*codes, *left_out) if not source.code_paths.get(code)]
     return (
         f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
         "so no level of its breakdown is known"

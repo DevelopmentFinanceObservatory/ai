@@ -18,13 +18,13 @@ from harness.pipeline.compilation.shapes import (
     rolls,
 )
 from harness.pipeline.compilation.state import BuildBase
-from harness.pipeline.evidence.entities import own_parties
+from harness.pipeline.evidence.entities import left_out_codes, own_parties
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.breakdowns import breakdown_read
 from harness.plan.shapes.roles import level_roles
-from harness.plan.shapes.rules import join_key_pairs, role_named
+from harness.plan.shapes.rules import join_key_pairs, role_named, sides_kept
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -43,6 +43,7 @@ from harness.plan.terms.records import (
     EntityIn,
     GroupBy,
     GrowthChange,
+    MemberIn,
     PeriodIn,
     PeriodThreshold,
     PlaceLevel,
@@ -87,7 +88,9 @@ class ArgumentWriter(BuildBase):
 
         `place_types` is written for a retrieval a place-level filter reads
         (`_read_by_level_filter`): it adds the type column for the role that
-        filter keeps at one level. A flow rendering includes both parties'
+        filter keeps at one level. So it is for one a sum over it leaves a place out of
+        (`_places_left_out`), since dfo-apis tells a place from the regions whose figures
+        hold it by that column. A flow rendering includes both parties'
         type columns and their kinds. Rendering only, so it re-mints nothing
         either.
 
@@ -115,9 +118,10 @@ class ArgumentWriter(BuildBase):
             args["stat_vars"] = source.stat_var_reading.value
         requirement = self.requirements.get(operation.requirement_id)
         if isinstance(requirement, DatasetRequirement) and requirement.breakdown is not None:
-            code_system, level = breakdown_read(requirement.breakdown, source)
+            left_out = left_out_codes(source, self.left_out.get(requirement.id, ()))
+            code_system, level = breakdown_read(requirement.breakdown, source, left_out=left_out)
             args["breakdown"] = {"code_system": code_system, "level": level}
-        if self._read_by_level_filter(operation.id):
+        if self._read_by_level_filter(operation.id) or self._places_left_out(operation):
             args["place_types"] = True
         return args, {}
 
@@ -130,6 +134,17 @@ class ArgumentWriter(BuildBase):
             for operation in self.operations.values()
         )
 
+    def _places_left_out(self, retrieve: RetrieveOperation) -> bool:
+        """Whether a sum over `retrieve`, directly or through other steps, leaves out a
+        member of the places its measure is about."""
+        resolved = self.shapes.get(retrieve.id)
+        roles = [
+            role_named(resolved.columns, one.role)
+            for one in self.left_out.get(retrieve.requirement_id, ())
+            if resolved is not None
+        ]
+        return any(role is not None and role.place for role in roles)
+
     def _through_filters(self, op_id: str) -> str:
         """The operation `op_id` reads through filters alone: `op_id` itself when it is no filter."""
         seen = set[str]()
@@ -140,20 +155,31 @@ class ArgumentWriter(BuildBase):
 
     def _aggregate_arguments(self, operation: AggregateOperation) -> Arguments | None:
         """An aggregate's arguments: its `group_by` as literal columns (`_group_columns`),
-        each open column the aggregate summing a whole's open side keeps apart
-        (`harness.plan.model.requirements.HistorySplit.kept_open`) among them."""
+        the columns `harness.plan.shapes.rules.sides_kept` keeps apart among them, and its
+        `leave_out`, the refs of the members it leaves out by the column they sit on
+        (`_left_out_nodes`)."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
         group_by = _group_columns(
             operation.group_by,
             resolved.columns,
+            by=operation.by,
             kept_open=self.kept_open.get(operation.requirement_id, ()),
+            left_out_of=[one.role for one in operation.without],
         )
         args: dict[str, JsonValue] = {
             "aggregation": operation.reduction.value,
             "group_by": list(group_by),
         }
+        if operation.without:
+            left_out = self._left_out_nodes(operation)
+            if left_out is None:
+                return None
+            args["leave_out"] = [
+                {"column": column, "values": [node.ref for node in nodes]}
+                for column, nodes in left_out.items()
+            ]
         return args, {"frame_ref": _frame_from(operation.input)}
 
     def _growth_arguments(self, operation: GrowthOperation) -> Arguments | None:
@@ -426,6 +452,18 @@ class ArgumentWriter(BuildBase):
                         **({"strict": True} if predicate.strict else {}),
                     }
                 )
+            elif isinstance(predicate, MemberIn):
+                nodes = self._kept_nodes(operation, predicate)
+                if nodes is None:
+                    return None
+                predicates += [
+                    {
+                        "kind": "category_match",
+                        "column": column,
+                        "values": [node.ref for node in members],
+                    }
+                    for column, members in nodes.items()
+                ]
             else:
                 written = self._entity_in_argument(operation, predicate)
                 if written is None:
@@ -577,13 +615,16 @@ def _frame_from(op_id: str) -> Binding:
 
 
 def _group_columns(
-    group_by: Sequence[GroupBy], roles: Sequence[ResolvedRole], *, kept_open: Collection[str] = ()
+    group_by: Sequence[GroupBy],
+    roles: Sequence[ResolvedRole],
+    *,
+    by: str | None = None,
+    kept_open: Collection[str] = (),
+    left_out_of: Collection[str] = (),
 ) -> list[str]:
-    """`group_by` written as literal columns: every one of `roles` but the open ones for
+    """`group_by` written as literal columns: those of `roles` that `sides_kept` keeps for
     `ENTITY`, the breakdown's alone for `BREAKDOWN`, the frame's own period column for
-    `PERIOD`. An open column is left out of every group, so the aggregate sums it,
-    unless `kept_open` names its role, as the aggregate summing a whole's open side
-    keeps apart each party its part leaves open (`harness.plan.checks.references.WholeSum`)."""
+    `PERIOD`. The aggregate sums every column left out."""
     columns: list[str] = []
     for key in group_by:
         if key is GroupBy.PERIOD:
@@ -591,6 +632,7 @@ def _group_columns(
         elif key is GroupBy.BREAKDOWN:
             new = [role.column for role in roles if role.breakdown]
         else:
-            new = [role.column for role in roles if not role.open or role.role in kept_open]
+            kept = sides_kept(roles, by=by, kept_open=kept_open, left_out_of=left_out_of)
+            new = [role.column for role in kept]
         columns.extend(column for column in new if column not in columns)
     return columns

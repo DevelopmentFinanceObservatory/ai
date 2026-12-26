@@ -61,7 +61,12 @@ from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.display import card_questions, decision_option_id, switchable_decision
-from harness.cards.plan_card.sentence_tables import StopCode, refusal_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import (
+    StopCode,
+    referral_reason,
+    refusal_reason,
+    refusal_sentence,
+)
 from harness.cards.records.text import SearchReading, WindowReading
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import (
@@ -538,13 +543,13 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     if pending:
         assert done.label == "pending_refusal"
         assert done.output["version"] == prior.version
-        assert "last_refusal" not in done.output
+        assert "asks_planned" not in done.output
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY
-        # The code the last of the three drafts was refused on, so the
-        # orchestrator can say why.
-        assert done.output["last_refusal"] == "unknown_spec"
+        # What the ask came to, so the orchestrator can say why.
+        [said] = done.output["asks_planned"]
+        assert (said["could_be_planned"], said["code"]) == (False, "unknown_spec")
 
 
 async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:
@@ -2036,6 +2041,15 @@ async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None
         "text": refusal_sentence(closing),
         "final": True,
         "code": StopCode.TRANSLATION_REPEATED,
+        "asks_planned": [
+            {
+                "number": 0,
+                "could_be_planned": False,
+                "code": "requirement_needs_repair",
+                "reason": referral_reason("requirement_needs_repair", "period_unreadable"),
+                "for_next_brief": "top_donors cannot be computed: the period cannot be read.",
+            }
+        ],
     }
     assert len(referrals) == 2
 

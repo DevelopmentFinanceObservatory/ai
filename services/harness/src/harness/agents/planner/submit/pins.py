@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import functools
 import unicodedata
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, NamedTuple, cast
@@ -64,6 +64,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     dataset_roots,
     inputs_of,
+    members_named,
     unaligned_requirement,
 )
 from harness.plan.search.answer import block_source, pin_block_held_back
@@ -97,7 +98,13 @@ from harness.plan.terms.parties import (
     party_role,
     same_party,
 )
-from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey, GroupBy
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    EntityCandidate,
+    EntityKey,
+    GroupBy,
+    picked_entity,
+)
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.turn.conversation.store.convert import HistoryOnlyError, canonical_in
@@ -1212,6 +1219,66 @@ def _kept_entities(
     return {(e.name, e.role, e.dcid) for e in old.entities}
 
 
+def stated_nodes(plan: Plan | None) -> dict[EntityKey, str]:
+    """The graph node `plan` states for each name a sum of it leaves out, where it states one."""
+    names = _left_out_names(plan) if plan is not None else ()
+    return {key: dcid for key, dcid in names if dcid is not None}
+
+
+def left_out_picks(view: SessionView, plan: Plan | None) -> dict[EntityKey, str]:
+    """The graph node the user last picked for each name a sum leaves out, read off the ids
+    their answers name (`harness.plan.terms.records.entity_pick`), so an answer about one name
+    stands while they are asked about the next. A pick for a party a read of `plan` is about
+    is not one of them."""
+    reads = {
+        step.id
+        for step in (plan.evidence_requirements if plan is not None else ())
+        if isinstance(step, DatasetRequirement)
+    }
+    picked = map(picked_entity, view.answers_since_referral().picked_ever)
+    return {one.entity: one.choice for one in picked if one and one.requirement_id not in reads}
+
+
+def _left_out_dcid_unpicked(
+    plan: Plan, view: SessionView, previous: Plan | None
+) -> dict[str, object] | None:
+    """The node a sum's left-out name means is the one the user picked for it, or the one the
+    previous plan states. A name the user picked no node for states none, and the resolve
+    of it refers it to them (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+    """
+    picks = left_out_picks(view, plan)
+    kept = stated_nodes(previous)
+    for key, dcid in _left_out_names(plan):
+        allowed = (picks[key],) if key in picks else (None, kept.get(key))
+        if dcid not in allowed:
+            return invalid_plan(
+                f"The user has not picked {dcid!r} for {key.name!r} (role {key.role!r}), which a "
+                "step leaves out or keeps. State its dcid only as the user picked it."
+            )
+    return None
+
+
+def left_out_unasked(existing: Plan, referral: Referral, view: SessionView) -> bool:
+    """Whether `referral` asks which node a name that a step of `existing` leaves out or keeps
+    (`members_named`) means, and the user has said nothing since."""
+    return (
+        referral.kind is ReferralKind.ENTITY_NAME_AMBIGUOUS
+        and any(
+            bool(members_named(step)) and step.id == referral.requirement_id
+            for step in existing.evidence_requirements
+        )
+        and not view.user_spoke_since(existing.version)
+    )
+
+
+def _left_out_names(plan: Plan) -> Iterator[tuple[EntityKey, str | None]]:
+    """Each name a sum of `plan` leaves out or a filter keeps of an open side
+    (`members_named`), with the node it states."""
+    for step in plan.evidence_requirements:
+        for one in members_named(step):
+            yield EntityKey(name=one.name, role=one.role), one.dcid
+
+
 def _entity_dcid_unoffered(
     plan: Plan, referral: Referral | None, previous: Plan | None
 ) -> dict[str, object] | None:
@@ -1379,7 +1446,8 @@ def unrecordable(
     does not name, so the amended plan is checked whole for a source
     reference the user did not pick (`_source_ref_unpicked`), an entity
     node no referral offered (`_entity_dcid_unoffered`) or other than the one
-    the user picked for it (`_entity_dcid_unpicked`), each against
+    the user picked for it (`_entity_dcid_unpicked`), as for a name a sum leaves
+    out (`_left_out_dcid_unpicked`), each against
     `stated`, the plan before its split and `_window_pins`, and a pin a
     pending source choice did not offer (`_choice_not_offered`, against
     `statement`, since the planner states the pin and alignment moves it), with
@@ -1417,6 +1485,7 @@ def unrecordable(
         _source_ref_unpicked(stated, referral, view, previous)
         or _entity_dcid_unoffered(stated, referral, previous)
         or _entity_dcid_unpicked(stated, referral, view, previous)
+        or _left_out_dcid_unpicked(stated, view, previous)
         or _choice_not_offered(statement, referral, view)
         or _combination_unasked(statement, view, previous=previous, sources=sources)
         or _decline_unearned(plan, previous, view)
@@ -1486,11 +1555,11 @@ def _role_expansion(
 def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
     """Return the `RESULT_SCOPE_UNSTATED` refusal naming every result `plan` gives per member of a party nobody named, or `None`.
 
-    The rule is `unstated_result_scopes`'. For each such result
+    The rule is `unstated_result_scopes`'. For each such result and ask it answers
     the refusal names the result, the ask it answers, the party, and the two
     ways to settle it: sum the party away before the calculation, or state
     per-member results in a decision the dataset requirement cites.
-    `detail.gaps` holds one entry per result, in the order the rule finds them.
+    `detail.gaps` holds one entry for each, in the order the rule finds them.
     """
     gaps = unstated_result_scopes(plan)
     if not gaps:

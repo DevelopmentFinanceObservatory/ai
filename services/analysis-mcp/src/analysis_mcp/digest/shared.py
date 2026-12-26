@@ -50,7 +50,7 @@ from common.reading.figures import (
     unit_reading,
 )
 from common.reading.figures import printed as printed_figure
-from common.reading.lists import joined
+from common.reading.lists import joined, listed
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from dfo_analysis_engine.run.artifact import Exclusion, Interval, Time
 from dfo_analysis_engine.vocabulary.place_type import party_roles_on
@@ -234,15 +234,6 @@ def separated(texts: Sequence[str]) -> str:
     """`texts` joined by commas, or by semicolons when one of them holds a comma, so a
     label such as "Gavi, the Vaccine Alliance" reads as one."""
     return ("; " if any("," in text for text in texts) else ", ").join(texts)
-
-
-def listed(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
-    """`items` as an English list (`common.reading.lists.joined`), in their order, or,
-    when one of them holds a comma, separated by semicolons: "Gavi, the Vaccine
-    Alliance; International Development Association; or Germany"."""
-    if not any("," in item for item in items) or len(items) < 2:
-        return joined(items, conjunction=conjunction)
-    return f"{'; '.join(items[:-1])}; {conjunction} {items[-1]}"
 
 
 # The origin-axis party roles: CRS's `financingProvider` and IATI's `financingExtender`,

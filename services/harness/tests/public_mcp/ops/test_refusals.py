@@ -494,6 +494,10 @@ _DATA_SAMPLES: dict[str, Any] = {
     "url": "https://apis.example/v2/components/comp_01SAMPLECOMPONENT000000000",
     "write_token": "cmw_sampletokensampletoken",
     "end_year": 2019,
+    "member": "country/LUX",
+    "group": "groups/SampleGroup",
+    "held_by": ["country/BEL", "country/NLD"],
+    "held_by_count": 14,
 }
 
 
@@ -1910,6 +1914,19 @@ async def _op_children(catalogue: Catalogue) -> dict[str, set[str]]:
         await serve(executor, catalogue)
         children.setdefault(op, set()).update(executor.calls)
     return children
+
+
+async def test_a_verb_names_leave_out_only_where_it_takes_it(catalogue: Catalogue) -> None:
+    """A verb that reads a frame a sum with members left out made can meet that sum's
+    refusal, and its row names `leave_out` only where the verb takes it."""
+    takes = {verb for verb in VERBS if "leave_out" in catalogue.op_schema(verb)["properties"]}
+    names = {
+        verb
+        for (verb, _), row in PUBLIC_REFUSALS.items()
+        if "leave_out" in row.arguments or re.search(r"\bleave_out\b", row.template)
+    }
+
+    assert takes == names == {"aggregate"}
 
 
 async def test_an_op_answers_a_childs_refusal_naming_only_arguments_it_takes(

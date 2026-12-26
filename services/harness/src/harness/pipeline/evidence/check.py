@@ -54,6 +54,8 @@ records a check that passed and is worth showing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from harness.pipeline.evidence.entities import (
     RetrievalEvidence,
     coverage_severity,
@@ -66,7 +68,7 @@ from harness.pipeline.evidence.series import series_issues
 from harness.pipeline.evidence.source_checks import drift_issues
 from harness.pipeline.evidence.units import unit_issues
 from harness.plan.model.requirements import DatasetRequirement, Entity
-from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, Severity
+from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode, LeftOut, Severity
 from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 
 
@@ -75,6 +77,7 @@ def check_evidence(
     evidence: RetrievalEvidence,
     *,
     approved: SelectedSource | None = None,
+    left_out: Sequence[LeftOut] = (),
 ) -> list[EvidenceIssue]:
     """Compare `evidence` with `requirement`, reporting every finding.
 
@@ -85,6 +88,9 @@ def check_evidence(
             retrieval at run time; its identity is what the manifest's has to
             match, and its resolutions are how a manifest's bare refs are
             matched to the requirement's entity names.
+        left_out: The members the plan's sums over the retrieval leave out
+            (`harness.plan.model.requirements.left_out_beneath`), whose codes
+            set the level a breakdown reads.
 
     Returns:
         Every issue found, errors and warnings alike, so one pass reports
@@ -126,7 +132,7 @@ def check_evidence(
             )
         )
     if approved is not None:
-        issues.extend(drift_issues(requirement, evidence, approved))
+        issues.extend(drift_issues(requirement, evidence, approved, left_out=left_out))
     if not at_discovery:
         issues.extend(series_issues(requirement, evidence, approved))
     issues.extend(entity_issues(requirement, evidence, approved))
@@ -135,7 +141,7 @@ def check_evidence(
     if at_discovery or evidence.has_data is not False:
         # A retrieval with no rows says nothing about its source's unit.
         issues.extend(unit_issues(requirement, evidence))
-    issues.extend(source_issues(requirement, evidence, approved))
+    issues.extend(source_issues(requirement, evidence, approved, left_out=left_out))
     return issues
 
 

@@ -1,20 +1,21 @@
 """What a verb over `/v2` frames answers: its `VerbResult` and its digest, read from the
 version dfo-apis built and its rows.
 
-The version's facts state the years, the warnings, the members a step left out and the inputs
-it read; the rows state the keys, values and unit.
+The version's facts state the years, the warnings, the members a step left out, those with a
+figure in one of two years compared alone (`one_year_members`), and the inputs it read; the rows state the keys, values and unit.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import NamedTuple
+from dataclasses import dataclass, field, replace
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 from common.apis.derive import DATASET_MOVED, DerivedRows, DerivedVersion, reads_parties_alone
+from common.apis.versions import AnswerUnusable
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.warning_audience import for_model
+from common.mcp.warning_audience import ONE_YEAR_MEMBERS, for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.reading.figures import UnitReading
 from common.reading.share_amounts import AMOUNT_COLUMNS, Amounts, ShareAmounts, amounts_of
@@ -31,9 +32,11 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
     UnitCell,
 )
+from pydantic import ValidationError
 
 from analysis_mcp.derive.positions import Member
-from analysis_mcp.derive.refusals import SIDES, CallWords
+from analysis_mcp.derive.refusals import SIDES, CallWords, frame_arguments
+from analysis_mcp.digest.one_year import one_year_cells, one_year_warning
 from analysis_mcp.digest.shared import (
     cell_label,
     counted,
@@ -57,6 +60,7 @@ from analysis_mcp.opspec.models import (
     SumOfOpSpec,
 )
 from analysis_mcp.opspec.types import Verb
+from analysis_mcp.summary.one_year import OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning, VerbResult
 
 # The longest caution a digest prints. A warning that two members overlap names both of them
@@ -111,6 +115,9 @@ class DerivedAnswer:
     read: Mapping[str, str] = field(default_factory=dict)
     # The amounts behind each row of a share.
     amounts: ShareAmounts | None = None
+    # What the version states of the members behind each change with a figure in one of its two
+    # years alone, until `stating_one_year` words them.
+    one_year_members: tuple[OneYearMembers, ...] = ()
 
     @property
     def ref(self) -> FrameRef:
@@ -118,9 +125,11 @@ class DerivedAnswer:
 
     @property
     def cells(self) -> list[Cell]:
-        """The cells the digest names."""
+        """The cells the digest names, those of the one-year statement first, so that a cut in
+        how many labels are read leaves it named."""
         named = [cell for entity in _entities(self.op_spec) for cell in entity]
-        return [*named, *(cell for row in self.rows for cell in row.key)]
+        rows = (cell for row in self.rows for cell in row.key)
+        return [*one_year_cells(self.one_year_members), *named, *rows]
 
     @property
     def kept_by_limit(self) -> bool:
@@ -134,12 +143,32 @@ class DerivedAnswer:
             self.read.get(dataset_id),
         )
 
+    def stating_one_year(self, labels: CellLabels) -> DerivedAnswer:
+        """The answer with its `one_year_members` worded as the first of its warnings and
+        caveats (`one_year_warning`), each member by its label in `labels`, so that its result and
+        its digest state one text."""
+        token = cell_label.set(labels.label)
+        try:
+            own = one_year_warning(self.one_year_members, role_keys=self.result.role_keys)
+        finally:
+            cell_label.reset(token)
+        if own is None:
+            return replace(self, one_year_members=())
+        return replace(
+            self,
+            result=self.result.model_copy(update={"warnings": (own, *self.result.warnings)}),
+            caveats=(own.message, *self.caveats),
+            one_year_members=(),
+        )
+
     def digest(self, labels: CellLabels = NO_LABELS) -> str:
         """The answer as text, its cells read as `labels` names them."""
         return self.written(labels).text
 
     def written(self, labels: CellLabels = NO_LABELS) -> DerivedDigest:
         """The digest with where its list lines sit."""
+        if self.one_year_members:
+            return self.stating_one_year(labels).written(labels)
         token = cell_label.set(labels.label)
         try:
             lines = self._figure_lines()
@@ -148,7 +177,7 @@ class DerivedAnswer:
             note = None if self.amounts is None or not lines else self.amounts.unit_note
             sections = [*head, figures, note, self._latest()]
             if self.caveats:
-                sections.append(result_warnings_block(self.caveats, limit=_CAUTION_CHARS))
+                sections.append(result_warnings_block(self.caveats, limit=self._caution_chars))
         finally:
             cell_label.reset(token)
         if isinstance(cited := self.version.facts.get("cite_as"), str):
@@ -191,6 +220,13 @@ class DerivedAnswer:
             columns=self.result.role_keys or (),
             by_period=self._by_period,
         )
+
+    @property
+    def _caution_chars(self) -> int:
+        """The longest caution the digest prints. The one-year statement, which words at most
+        `common.reading.one_year.MAX_STATED` changes, prints whole."""
+        own = (len(each.message) for each in self.result.warnings if each.code == ONE_YEAR_MEMBERS)
+        return max(_CAUTION_CHARS, *own, 0)
 
     @property
     def _by_period(self) -> bool:
@@ -350,7 +386,46 @@ def answer_of(
             source.frame.dataset_id: source.frame.version_id for source in words.sources.values()
         },
         caveats=(*_unstated(version, words), *(each.message for each in for_model(warnings))),
+        one_year_members=_one_year_members(version, words),
     )
+
+
+def _one_year_members(version: DerivedVersion, words: CallWords) -> tuple[OneYearMembers, ...]:
+    """The `one_year_members` of `version`, each with the frame whose totals it compares. Empty
+    where dfo-apis states none, or does not know them.
+
+    Raises:
+        AnswerUnusable: The facts are outside the contract.
+    """
+    try:
+        return tuple(
+            OneYearMembers.model_validate({**entry, "frame": _compared(entry, version, words)})
+            for entry in version.facts.get("one_year_members") or ()
+        )
+    except (KeyError, TypeError, ValidationError) as exc:
+        raise AnswerUnusable("the version's one_year_members are outside the contract") from exc
+
+
+def _compared(entry: Mapping[str, Any], version: DerivedVersion, words: CallWords) -> FrameRef:
+    """The frame of the totals that `entry` compares, by the pair the call names it by. Totals
+    that are a step of the calculation have no frame of their own, so theirs is the first one
+    they add up. An input the build read at another version than the call is at that version,
+    which has the figures stated, and the result's own pair stands for a frame whose steps were
+    calculated again from later data."""
+    derive = words.derive
+    datasets = {**derive.inputs, **derive.within}
+    name = entry["step"] if entry["step"] in datasets else entry["inputs"][0]
+    built = next((each for each in version.inputs if each.name == name), None)
+    if built is not None and built.moved:
+        return FrameRef(spec_id=built.dataset_id, content_version=built.built)
+    if built is not None or not version.moved:
+        for argument, ref in frame_arguments(words.op_spec).items():
+            source = words.sources.get(argument)
+            if source is not None and source.frame.dataset_id == datasets.get(name):
+                return ref
+    if built is not None:
+        return FrameRef(spec_id=built.dataset_id, content_version=built.built)
+    return FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
 
 
 def _unstated(version: DerivedVersion, words: CallWords) -> list[str]:

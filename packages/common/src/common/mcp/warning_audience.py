@@ -34,6 +34,14 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# The code of the warning that a change between two years rests on members with a figure
+# in one of them alone (`analysis_mcp.digest.one_year`), stated beside the change.
+ONE_YEAR_MEMBERS = "one_year_members"
+
+# The code of the warning that says, for one sum that leaves members out, what its reader must
+# know. An answer has one for each such sum with something to say.
+LEAVE_OUT_NOTES = "leave_out_notes"
+
 
 class Audience(StrEnum):
     """Who reads a warning: the model, or only the harness and its logs."""
@@ -134,6 +142,8 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "deflator_projected",
             "withheld_by_registry",
             "un_system_unavailable",
+            ONE_YEAR_MEMBERS,
+            LEAVE_OUT_NOTES,
         ),
         # Why a dataset has no figures. A refused part can offer such a dataset as a near
         # match, so these show there too.

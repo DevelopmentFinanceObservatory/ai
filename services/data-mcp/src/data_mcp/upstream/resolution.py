@@ -19,9 +19,10 @@ imports it, and never catches `UpstreamError`.
 from __future__ import annotations
 
 import asyncio
+import functools
 import itertools
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from data_mcp.upstream.client import GRAPH_PREFIX, UpstreamClient
@@ -69,9 +70,10 @@ class ResolvedRegion:
     """Resolution status `resolved` for a group or a region the membership policy holds.
 
     `members` is what a caller can use as scope entities: the policy's countries that belong
-    to the United Nations today.
+    to the United Nations today. `dcid` is the group's or region's own node.
     """
 
+    dcid: str
     name: str
     entity_type: str
     members: list[RegionMember]
@@ -185,6 +187,7 @@ def _resolved(
     if isinstance(members, str) or len(members) != member_count:
         raise ValueError(f"{entity.ref!r} did not carry all its members inline")
     return ResolvedRegion(
+        dcid=entity.ref,
         name=entity.label,
         entity_type=entity.kind,
         members=[RegionMember(dcid=m.ref, name=m.label or m.ref) for m in members],
@@ -268,7 +271,7 @@ async def _v2_outcome(
             members = await _countries(client, node.id)
             if resolution is not None and len(members) != resolution.member_count:
                 raise ValueError(f"{node.id!r} did not carry all its members")
-            return ResolvedRegion(name=node.label, entity_type=kind, members=members)
+            return ResolvedRegion(dcid=node.id, name=node.label, entity_type=kind, members=members)
 
 
 async def _resolve_v2(
@@ -299,11 +302,19 @@ async def _resolve_batch(
 ) -> dict[str, ResolutionOutcome]:
     if client.v2_graph_enabled:
         return await _resolve_v2(client, chunk)
+    return await _post_batch(client, chunk, options={"expand": ["members"]})
+
+
+async def _post_batch(
+    client: UpstreamClient, chunk: tuple[str, ...], *, options: Mapping[str, object]
+) -> dict[str, ResolutionOutcome]:
+    """The outcome of each text of `chunk` from `POST /api/graph/resolve`, with the request's
+    `options` beside its `texts`."""
     response = await client.request(
         "POST",
         _RESOLVE_ROUTE,
         route=_RESOLVE_ROUTE,
-        json={"texts": list(chunk), "expand": ["members"]},
+        json={"texts": list(chunk), **options},
     )
     results = ResolveResponse.model_validate(response.json()).results
     return {name: _outcome_from_result(result) for name, result in zip(chunk, results, strict=True)}
@@ -334,6 +345,30 @@ async def resolve_entities(
             `UpstreamError` (`data_mcp.refusals.refusal.from_upstream_error`) and re-wrapping it
             here would just shadow that.
     """
+    return await _resolve(scope, _resolve_batch)
+
+
+async def resolve_codes(names: Sequence[str], *, code_system: str) -> dict[str, ResolutionOutcome]:
+    """Resolve each of `names` to a code of `code_system` (a graph id such as
+    `CRSPurposeCodeEnum`), such as "health" to `CRSPurposeCode120`. The typed name lookup
+    reads no codes, so they are posted to `POST /api/graph/resolve` with the v2 graph on too.
+
+    Raises:
+        UpstreamError: as `resolve_entities` raises it.
+    """
+    options = {"kinds": ["code"], "code_system": code_system}
+    outcomes = await _resolve({"codes": names}, functools.partial(_post_batch, options=options))
+    return outcomes["codes"]
+
+
+async def _resolve(
+    scope: Mapping[str, Sequence[str]],
+    resolve_batch: Callable[
+        [UpstreamClient, tuple[str, ...]], Awaitable[dict[str, ResolutionOutcome]]
+    ],
+) -> dict[str, dict[str, ResolutionOutcome]]:
+    """The outcome of every name in `scope`, keyed the way it arrived, each batch of distinct
+    names read by `resolve_batch`."""
     unique_stripped: dict[str, None] = {}
     for names in scope.values():
         for name in names:
@@ -353,7 +388,7 @@ async def resolve_entities(
         # here, so a failure in one chunk can't orphan a task or produce a "never
         # retrieved" warning while its siblings finish.
         responses = await asyncio.gather(
-            *(_resolve_batch(client, chunk) for chunk in chunks), return_exceptions=True
+            *(resolve_batch(client, chunk) for chunk in chunks), return_exceptions=True
         )
         for response in responses:
             if isinstance(response, BaseException):

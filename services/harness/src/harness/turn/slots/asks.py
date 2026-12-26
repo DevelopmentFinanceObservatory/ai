@@ -150,17 +150,27 @@ class PendingAsk(BaseModel):
     questions: list[AskQuestion]
 
 
+class LeftPart(BaseModel):
+    """A part of the user's question a `plan` call leaves out, in the call's words, and why, as
+    a clause the user reads."""
+
+    ask: str
+    reason: str
+
+
 class PendingPlan(BaseModel):
     """`plan` asked: the workflow runs the plan path on the brief, holding the
     plan to `asks`, the outputs the user asked for, to `ask_breakdowns`, the
     parties those asks break down by, and to `asks_across_years`, the numbers
-    of the asks put to one figure over several years."""
+    of the asks put to one figure over several years. `left_out` holds the parts of the
+    question the call says it does not plan, `None` where those an earlier call stated stand."""
 
     kind: Literal["plan"] = "plan"
     brief: str
     asks: list[str] = []
     ask_breakdowns: list[AskBreakdown] = []
     asks_across_years: list[int] = []
+    left_out: list[LeftPart] | None = None
 
 
 def prices_question(question: AskQuestion, parts: Collection[str]) -> AskQuestion:

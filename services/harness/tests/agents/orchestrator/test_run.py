@@ -395,7 +395,7 @@ async def test_a_plan_call_hands_off_and_the_hand_back_answers_it_after_storage(
         [
             reply(
                 thought_part("Plan it.", signature=b"sig-plan"),
-                call_part("plan", {"brief": "rank", "asks": ["rank"]}),
+                call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []}),
             ),
             reply(text_part("Kenya ranks 3rd.")),
         ]
@@ -474,7 +474,7 @@ async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_
     scripted = ScriptedGenai(
         [
             reply(_SEARCH),
-            reply(call_part("plan", {"brief": "rank", "asks": ["rank"]})),
+            reply(call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []})),
         ]
     )
     orchestrator = orchestrator_agent(
@@ -522,7 +522,11 @@ async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_it
         [
             reply(
                 thought_part("Plan it.", signature=b"sig-thought"),
-                call_part("plan", {"brief": "rank", "asks": ["rank"]}, signature=b"sig-call"),
+                call_part(
+                    "plan",
+                    {"brief": "rank", "asks": ["rank"], "left_out": []},
+                    signature=b"sig-call",
+                ),
             ),
             reply(text_part("Kenya ranks 3rd.")),
             reply(text_part("Kenya ranks 3rd.")),
@@ -574,7 +578,12 @@ async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_it
     def signed(signature: bytes) -> str:
         return base64.b64encode(signature).decode()
 
-    call = {"function_call": {"args": {"asks": ["rank"], "brief": "rank"}, "name": "plan"}}
+    call = {
+        "function_call": {
+            "args": {"asks": ["rank"], "left_out": [], "brief": "rank"},
+            "name": "plan",
+        }
+    }
     assert same_model[-2] == {
         "parts": [
             {"text": "Plan it.", "thought": True, "thought_signature": signed(b"sig-thought")},
@@ -608,7 +617,13 @@ async def test_a_run_that_switches_model_replays_each_response_with_its_own_sign
                 thought_part("Search again.", signature=b"sig-f-thought"),
                 call_part("search", life_expectancy, signature=b"sig-f-call"),
             ),
-            reply(call_part("plan", {"brief": "rank", "asks": ["rank"]}, signature=b"sig-f-plan")),
+            reply(
+                call_part(
+                    "plan",
+                    {"brief": "rank", "asks": ["rank"], "left_out": []},
+                    signature=b"sig-f-plan",
+                )
+            ),
             reply(text_part("Kenya ranks 3rd.")),
         ]
     )
@@ -700,7 +715,7 @@ async def test_a_second_hand_off_in_one_response_is_answered_refused() -> None:
         [
             reply(
                 call_part("ask_user", {"questions": questions}),
-                call_part("plan", {"brief": "rank", "asks": ["rank"]}),
+                call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []}),
             )
         ]
     )
@@ -725,7 +740,10 @@ async def test_a_resumed_run_names_the_conversation_its_caller_gives(
     """A stored history carries the conversation id its first run opened with;
     a resume given the turn's conversation id runs under that id."""
     scripted = ScriptedGenai(
-        [reply(call_part("plan", {"brief": "rank", "asks": ["rank"]})), reply(text_part("Done."))]
+        [
+            reply(call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []})),
+            reply(text_part("Done.")),
+        ]
     )
     orchestrator = orchestrator_agent(
         build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
@@ -894,7 +912,9 @@ async def test_a_resumed_run_with_no_answer_ends_answered_only_on_a_card_it_drew
 
 
 async def test_a_hand_back_for_a_call_that_does_not_wait_is_refused() -> None:
-    scripted = ScriptedGenai([reply(call_part("plan", {"brief": "rank", "asks": ["rank"]}))])
+    scripted = ScriptedGenai(
+        [reply(call_part("plan", {"brief": "rank", "asks": ["rank"], "left_out": []}))]
+    )
     orchestrator = orchestrator_agent(
         build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
     )

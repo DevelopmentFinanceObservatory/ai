@@ -3,7 +3,7 @@ the level its codes roll up to, and the column they sit in."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from harness.plan.search.families import (
     UnreadSlotBindingError,
@@ -25,6 +25,14 @@ BREAKDOWN_CODE_SYSTEMS: Mapping[BreakdownDimension, str] = {
 def breakdown_column(breakdown: Breakdown) -> str:
     """The frame column a retrieval broken down by `breakdown` names each row's code in."""
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
+
+
+def breakdown_system(column: str) -> str | None:
+    """The code system `column` holds codes of (`breakdown_column`), `None` for any other column."""
+    return next(
+        (system for system in BREAKDOWN_CODE_SYSTEMS.values() if column == f"stat_var_{system}"),
+        None,
+    )
 
 
 def leaf_code(dimension: BreakdownDimension, source: SelectedSource) -> str | None:
@@ -63,7 +71,9 @@ def unsplit_code(dimension: BreakdownDimension, source: SelectedSource) -> str |
     return code if source.code_paths.get(code) and code not in source.leaf_codes else None
 
 
-def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
+def breakdown_level(
+    breakdown: Breakdown, source: SelectedSource, *, left_out: Collection[str] = ()
+) -> int | None:
     """The level a retrieval of `source` broken down by `breakdown` reads.
 
     With no code of the breakdown's code system named in the source's
@@ -76,8 +86,11 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     its own level 2. Where one code holds all the others, or is alone, the
     floor is the level below it: health reads level 2, its subsectors. A level
     the plan states deeper than the floor is kept.
+    So is the level of the deepest of `left_out`, the codes a sum over the retrieval
+    leaves out, which need rows of their own: leaving health (120) out reads level 1,
+    where it stands apart from the rest of social infrastructure.
     `None` when the source names one code the graph holds nothing below (`leaf_code`),
-    when a named code has no path recorded, or when the source's definition binds a slot
+    when a named code, or one left out, has no path recorded, or when the source's definition binds a slot
     in a form no reader reads (`UnreadSlotBindingError`): no level is known to break its
     total down.
     """
@@ -85,8 +98,12 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
         codes = bound_codes(source, BREAKDOWN_CODE_SYSTEMS[breakdown.dimension])
     except UnreadSlotBindingError:
         return None
+    apart = [source.code_paths.get(code) for code in left_out]
+    if not all(apart):
+        return None
+    stated = max((breakdown.level, *(len(path) - 1 for path in apart if path)))
     if not codes:
-        return breakdown.level
+        return stated
     if leaf_code(breakdown.dimension, source) is not None:
         return None
     paths = [path for code in codes if (path := source.code_paths.get(code))]
@@ -94,14 +111,16 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
         return None
     tops = [path for path in paths if not set(path[:-1]) & set(codes)]
     floor = max(len(path) - 1 for path in tops)
-    return max(breakdown.level, floor + 1 if len(tops) == 1 else floor)
+    return max(stated, floor + 1 if len(tops) == 1 else floor)
 
 
-def breakdown_read(breakdown: Breakdown, source: SelectedSource) -> tuple[str, int]:
+def breakdown_read(
+    breakdown: Breakdown, source: SelectedSource, *, left_out: Collection[str] = ()
+) -> tuple[str, int]:
     """The code system and the level a retrieval of `source` asks `get_data` to break its
-    total down by for `breakdown`: the level `breakdown_level` sets, or the plan's own where
+    total down by for `breakdown` and the codes `left_out`: the level `breakdown_level` sets, or the plan's own where
     that is unknown, a source compile refuses."""
-    level = breakdown_level(breakdown, source)
+    level = breakdown_level(breakdown, source, left_out=left_out)
     return (
         BREAKDOWN_CODE_SYSTEMS[breakdown.dimension],
         breakdown.level if level is None else level,

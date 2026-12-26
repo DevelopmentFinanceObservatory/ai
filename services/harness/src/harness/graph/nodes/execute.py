@@ -651,6 +651,7 @@ def execute_node(
                     outcome,
                     workflow=workflow,
                     ledger=run_ledger,
+                    plan=finished,
                     published=published,
                 )
         except LedgerUnavailableError as exc:
@@ -713,7 +714,7 @@ def execute_node(
         # whose draft would ask the user to approve again.
         replannable = not _is_dead_end(outcome) and remedy(failed_step(outcome)) is Remedy.REPLAN
         answers = answer_frames(outcome)
-        link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow)
+        link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow, plan=finished)
         moved = _moved_prices(ctx.state, finished, answers)
         if finished.asks:
             ORCHESTRATOR_KEPT_ASKS_SLOT.write(

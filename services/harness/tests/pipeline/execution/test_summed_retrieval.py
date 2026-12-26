@@ -213,6 +213,12 @@ _REPORTERS_SUMMED = {
     "severity": "warning",
     "message": "The value adds the rows of reporting organisations whose accounts may overlap.",
 }
+_LEAVES_OUT_FRANCE = {
+    "code": "leave_out_notes",
+    "severity": "info",
+    "message": "The sum leaves out France.",
+}
+_LEAVES_OUT_ITALY = _LEAVES_OUT_FRANCE | {"message": "The sum leaves out Italy."}
 
 
 @pytest.mark.parametrize(
@@ -229,6 +235,40 @@ _REPORTERS_SUMMED = {
             ["reporters_summed", "a_code_this_harness_does_not_name", "reporters_summed"],
             id="raised",
         ),
+        pytest.param(
+            [
+                {
+                    "code": "one_year_members",
+                    "severity": "warn",
+                    "message": "m",
+                    "changes": [
+                        {
+                            "frame": {
+                                "spec_id": "ops_" + "1" * 32,
+                                "content_version": "ocv_" + "1" * 32,
+                            },
+                            "window_start": "2024",
+                            "window_end": "2025",
+                            "roles": [
+                                {
+                                    "role": "recipient",
+                                    "nouns": ["recipient", "recipients"],
+                                    "missing": [{"year": "2025", "others": 1}],
+                                }
+                            ],
+                            "unpublished": False,
+                        }
+                    ],
+                }
+            ],
+            ["one_year_members"],
+            id="holds-changes",
+        ),
+        pytest.param(
+            [_LEAVES_OUT_FRANCE, _LEAVES_OUT_ITALY, _LEAVES_OUT_FRANCE],
+            ["leave_out_notes", "leave_out_notes"],
+            id="one-for-each-sum",
+        ),
         pytest.param(None, [], id="none-raised"),
     ],
 )
@@ -239,8 +279,9 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     raised: list[dict[str, Any]] | None,
     codes: list[str],
 ) -> None:
-    """The `aggregate` answer's warnings reach its step, each code and message once, a code
-    the harness does not name kept and an entry it cannot read left out. The
+    """The `aggregate` answer's warnings reach its step, each code and message once, so the
+    note on each sum that leaves members out stays, a code the harness does not name kept and
+    an entry it cannot read left out. The
     ledger stores them beside the outcome, by step id, so the released harness
     still reads the stored run and its outcome, and the run driven again hands
     them back. An answer that raised none leaves the step and the record

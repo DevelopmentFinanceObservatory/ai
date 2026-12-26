@@ -7,16 +7,18 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
 from common.mcp.echoed_text import quoted_value
+from common.mcp.search_gap import Gap
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harness.cards.records.search import SETTLED_STATUSES
+from harness.cards.records.search import SETTLED_STATUSES, unmet, unmet_gap
 from harness.cards.records.text import SearchReading
 from harness.cards.units.price_decisions import part_key
 from harness.pipeline.contracts import HarnessCode, measure_choice
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
-from harness.plan.model.text import MAX_ASK_CHARS
+from harness.plan.model.text import MAX_ASK_CHARS, cut_user_text
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import (
     COUNTRY,
     BreakdownWord,
@@ -35,6 +37,7 @@ from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.recall import REMOVAL_KEYS, quoted_list
 from harness.turn.slots.asks import (
     AskQuestion,
+    LeftPart,
     PendingAsk,
     PendingPlan,
     UnitAsk,
@@ -85,7 +88,8 @@ class AskedOutput(BaseModel):
             'across several years: a total, an average, a peak or a low over them ("the '
             'total between 2015 and 2022", "in total, over all years", "the year aid '
             'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a figure for each year and for one year, and for a total or a "
+            "it false for a change, growth or drop between two years, even beside each year's "
+            "figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),
@@ -257,6 +261,62 @@ def _held_party_repair(role: str) -> str:
         "`by` of the ask whose answer lists each of them, or to the `over` of the ask whose "
         "answer totals across them"
     )
+
+
+class LeftOutPart(BaseModel):
+    """One part of the user's question the `plan` call does not plan."""
+
+    text: str = Field(description="the part in the user's words, one short line")
+    why: str = Field(description="why it is left out, as a short clause the user reads")
+    search: str = Field(
+        default="",
+        description="the variable a search sent for it, word for word; empty when none did",
+    )
+
+    @field_validator("text", "why")
+    @classmethod
+    def _stated(cls, value: str) -> str:
+        """The words as the card quotes them, cut to an ask's length. Blank ones are refused."""
+        if not (words := value.strip().rstrip(".")):
+            raise ValueError("say it in words")
+        return cut_user_text(words, MAX_ASK_CHARS)
+
+
+def parts_left_out(state: SessionState, parts: Sequence[LeftOutPart]) -> list[LeftPart]:
+    """Each of `parts` with why: what search answered for the variable it names, where the
+    turn's newest reading of those words found no data, else the call's own reason."""
+    newest = {
+        reading.text.strip().casefold(): reading
+        for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
+        if (reading := SearchReading.model_validate(stored)).text
+    }
+    return [
+        LeftPart(
+            ask=part.text,
+            reason=_search_reason(newest.get(part.search.strip().casefold())) or part.why,
+        )
+        for part in parts
+    ]
+
+
+def _search_reason(reading: SearchReading | None) -> str | None:
+    """Why `reading` has no series, `None` where it found one. A part Search could not read
+    (`category` `unresolved`) says nothing of what DFO holds."""
+    if reading is None or reading.status not in ("no_data", "unsupported"):
+        return None
+    if reading.category == "unresolved":
+        return f"search found no match for {reading.text}"
+    status, reason = reading.status, reading.refusal_code
+    warnings = [warning.code for warning in reading.warnings]
+    found = unmet(
+        str(reading.text),
+        status=status,
+        reason=reason,
+        warnings=warnings,
+        departures=[departure.code for departure in reading.departures],
+    )
+    gap = unmet_gap(status=status, reason=reason, warnings=warnings)
+    return f"search found {found}" if gap in (Gap.NO_DATA, Gap.NOT_SUPPORTED) else found
 
 
 def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:

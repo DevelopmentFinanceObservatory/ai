@@ -601,7 +601,7 @@
               "type": "string"
             },
             "title": {
-              "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers",
+              "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers. Where the frame has `title_adds`, make_charts adds those words after yours: do not say what they say, in any wording",
               "title": "Title",
               "type": "string"
             },
@@ -869,7 +869,7 @@
             },
             "across_years": {
               "default": false,
-              "description": "True for one figure across years the user named; false per year.",
+              "description": "True for one figure across years the user named; false per year or for a change.",
               "title": "Across Years",
               "type": "boolean"
             }
@@ -878,6 +878,33 @@
             "text"
           ],
           "title": "AskedOutput",
+          "type": "object"
+        },
+        "LeftOutPart": {
+          "description": "Each part of the user's question no ask covers, as with no data; else [].",
+          "properties": {
+            "text": {
+              "description": "The part in the user's words, one line.",
+              "title": "Text",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why, as a short clause the user reads.",
+              "title": "Why",
+              "type": "string"
+            },
+            "search": {
+              "default": "",
+              "description": "Variable a search sent for it, as sent.",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "why"
+          ],
+          "title": "LeftOutPart",
           "type": "object"
         }
       },
@@ -892,11 +919,19 @@
           },
           "title": "Asks",
           "type": "array"
+        },
+        "left_out": {
+          "items": {
+            "$ref": "#/$defs/LeftOutPart"
+          },
+          "title": "Left Out",
+          "type": "array"
         }
       },
       "required": [
         "brief",
-        "asks"
+        "asks",
+        "left_out"
       ],
       "title": "planParams",
       "type": "object"

@@ -11,13 +11,16 @@ from decimal import Context, Decimal
 
 import pytest
 from common.reading.figures import (
+    MAX_WIDENING,
     NO_VALUE,
     Printed,
     SeriesPoint,
     UnitReading,
+    adds_up,
     annual_rate,
     difference,
     printed,
+    printed_change,
     printed_operands,
     relative_change,
     series_summary,
@@ -515,6 +518,49 @@ def test_total_of_printed_parts(
     assert (tuple(part.text for part in shown), total(shown).text) == expected
 
 
+@pytest.mark.parametrize("name", ["money", "per-cent"])
+def test_a_change_beside_its_endpoints_rounds_to_the_exact_change(name: str) -> None:
+    """Over random endpoints a tenth to ten times apart, a change rounds to the text the
+    exact change prints as alone, which is what a card shows, and so does its rate; the
+    endpoints read at one precision and subtract to it."""
+    unit = {"money": USD, "per-cent": PERCENT}[name]
+    rng = random.Random(f"change-{name}")
+    widened = 0
+    for _ in range(500):
+        first = 10 ** rng.uniform(0, 11 if unit is USD else 2)
+        latest = first * rng.uniform(0.11, 9)
+        start, end = printed_change(first, latest, unit=unit, relative=True).operands
+        change = difference(start, end)
+        assert change.amount is not None and start.amount is not None and end.amount is not None
+        assert start.exponent == end.exponent
+        assert change.amount == end.amount - start.amount
+        shown = printed(latest - first, unit=unit).text.rstrip("%")
+        assert printed(float(change.amount), unit=unit).text.rstrip("%") == shown
+        rate = printed((latest - first) / first * 100, unit=PERCENT)
+        assert relative_change(start, end).text == rate.text
+        plain = printed_operands([first, latest], unit=unit, toward="difference").operands
+        widened += (start, end) != plain
+    assert widened > 50
+
+
+def test_a_change_no_widening_can_state_prints_unwidened() -> None:
+    alike = (1_000_000_000.0, 1_000_000_015.0)
+
+    start, end = printed_change(*alike, unit=USD, relative=True).operands
+
+    assert (start.text, difference(start, end).text) == ("US$1.00 billion", "US$0")
+    finest = printed_change(*alike, unit=USD, relative=True, widening=MAX_WIDENING).operands
+    assert difference(*finest).signed == "+US$20"
+
+
+def test_parts_add_up_at_the_last_digit_of_the_whole() -> None:
+    parts = printed(16.1e9, unit=USD), printed(-1.53e9, unit=USD)
+
+    assert adds_up(parts, printed(14.6e9, unit=USD)) is True
+    assert adds_up(parts, printed(14.7e9, unit=USD)) is False
+    assert adds_up((*parts, printed(math.nan, unit=USD)), parts[0]) is False
+
+
 def test_a_total_needs_a_part() -> None:
     with pytest.raises(ValueError, match="at least one part"):
         total([])
@@ -578,8 +624,8 @@ def test_series_summary_of_money_with_an_extreme_at_an_endpoint() -> None:
     )
 
     assert line == (
-        "Kenya: first US$1,092 (2010), latest US$1,943 (2023), lowest US$1,092 (2010), "
-        "highest US$2,110 (2022); change +US$851 (+77.9%)"
+        "Kenya: first US$1,091.5 (2010), latest US$1,942.6 (2023), lowest US$1,091.5 (2010), "
+        "highest US$2,109.6 (2022); change +US$851.1 (+78.0%)"
     )
 
 
@@ -606,8 +652,8 @@ def test_a_small_first_value_never_prints_as_zero(
         (
             [("2010", 1091.5187), ("2023", 1942.36), ("2010", 1091.5187), ("2022", 1942.4)],
             USD,
-            "first US$1,092 (2010), latest US$1,942 (2023), lowest US$1,092 (2010), "
-            "highest US$1,942 (2022); change +US$850 (+77.8%)",
+            "first US$1,091.5 (2010), latest US$1,942.4 (2023), lowest US$1,091.5 (2010), "
+            "highest US$1,942.4 (2022); change +US$850.9 (+78.0%)",
         ),
         (
             [("2010", 4.9712), ("2023", 5.2), ("2012", 4.9688), ("2023", 5.2)],
@@ -618,15 +664,15 @@ def test_a_small_first_value_never_prints_as_zero(
         (
             [("2015", 5.7182), ("2023", 5.6135), ("2020", 0.0123), ("2021", 7.5921)],
             PERCENT,
-            "first 5.718% (2015), latest 5.614% (2023), lowest 0.0123% (2020), "
-            "highest 7.592% (2021); change -0.104 percentage points",
+            "first 5.7182% (2015), latest 5.6135% (2023), lowest 0.0123% (2020), "
+            "highest 7.5921% (2021); change -0.1047 percentage points",
         ),
         (
             [("2010", 412.346e6), ("2023", 441.912e6), ("2016", -0.123e6), ("2017", 455.1e6)],
             USD,
-            "first US$412.3 million (2010), latest US$441.9 million (2023), "
-            "lowest -US$123,000 (2016), highest US$455.1 million (2017); "
-            "change +US$29.6 million (+7.18%)",
+            "first US$412.35 million (2010), latest US$441.91 million (2023), "
+            "lowest -US$123,000 (2016), highest US$455.10 million (2017); "
+            "change +US$29.56 million (+7.17%)",
         ),
         (
             [
@@ -643,15 +689,15 @@ def test_a_small_first_value_never_prints_as_zero(
         (
             [("2000", 0.347913e6), ("2023", 152.37e6), ("2001", 0.347913e6), ("2022", 159.9885e6)],
             USD,
-            "first US$347,913 (2000), latest US$152.4 million (2023), lowest US$347,913 (2001), "
-            "highest US$160.0 million (2022); change +US$152.1 million (+43,700%)",
+            "first US$347,913 (2000), latest US$152.37 million (2023), lowest US$347,913 (2001), "
+            "highest US$159.99 million (2022); change +US$152.0 million (+43,700%)",
         ),
         (
             [("2000", 0.023457e9), ("2023", 1.87654e9), ("2000", 0.023457e9), ("2023", 1.87654e9)],
             USD,
-            "first US$23.5 million (2000), latest US$1.88 billion (2023), "
-            "lowest US$23.5 million (2000), highest US$1.88 billion (2023); "
-            "change +US$1.86 billion (+7,900%)",
+            "first US$23.46 million (2000), latest US$1.877 billion (2023), "
+            "lowest US$23.46 million (2000), highest US$1.877 billion (2023); "
+            "change +US$1.85 billion (+7,900%)",
         ),
         (
             [("2000", 0.123456e6), ("2023", 45.6e6), ("2000", 0.123456e6), ("2023", 45.6e6)],

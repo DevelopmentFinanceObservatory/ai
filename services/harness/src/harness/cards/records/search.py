@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any
+
+from common.mcp.search_gap import Gap, gap_clause, part_gap
 
 from harness.cards.records.text import SearchReading
 from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
@@ -27,6 +29,31 @@ def newest_per_spec_id(readings: Sequence[SearchReading]) -> list[SearchReading]
         for index, reading in enumerate(readings)
         if reading.spec_id is None or last[reading.spec_id] == index
     ]
+
+
+def unmet(
+    variable: str,
+    *,
+    status: object,
+    reason: str | None,
+    warnings: Collection[str | None],
+    departures: Collection[str | None],
+) -> str:
+    """Why a search part for `variable` has no series, as a clause
+    (`common.mcp.search_gap.gap_clause`), `warnings` and `departures` being the codes of
+    each. A `year_unavailable` departure says the years asked are what a dataset with no
+    data lacks."""
+    gap = unmet_gap(status=status, reason=reason, warnings=warnings)
+    years = " in the years asked" if gap is Gap.NO_DATA and "year_unavailable" in departures else ""
+    return gap_clause(gap, variable) + years
+
+
+def unmet_gap(*, status: object, reason: str | None, warnings: Collection[str | None]) -> Gap:
+    """Why a search part has no series (`common.mcp.search_gap.part_gap`). An unsupported part
+    with no reason has no supported dataset."""
+    if reason is None and status == "unsupported":
+        return Gap.NOT_SUPPORTED
+    return part_gap(reason, warnings)
 
 
 def refusals_in_force(

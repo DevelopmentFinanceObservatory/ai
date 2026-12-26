@@ -68,7 +68,7 @@ from harness.agents.planner.prompt.refusals import (
     repairable_codes,
     translation_problems,
 )
-from harness.agents.planner.run import NO_CALL_NUDGE
+from harness.agents.planner.run import NO_CALL_NUDGE, MinimalRun
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate import core as translate_core
@@ -81,6 +81,7 @@ from harness.cards.plan_card.sentence_tables import (
     StopCode,
     decline_reason,
     declined_because,
+    referral_reason,
     refusal_sentence,
 )
 from harness.cards.records.text import SearchReading
@@ -88,7 +89,7 @@ from harness.pipeline.compilation.checks import coverage
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_user_message
-from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.referral import ReferralKind, UnitRefused
 from harness.plan import texts as plan_texts
 from harness.plan.model.plan import Plan
@@ -595,16 +596,16 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ends = _ends(monkeypatch)
-    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
+    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b", "ask": [0]}]}
     run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry names the code the third counted call was refused on, never the
-    # refusal of the extra call after it.
+    # The entry's ask fails on the code the third counted call was refused on, never on
+    # the refusal of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
-    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+    assert [said["code"] for said in ends[-1].asks] == [counted]
 
 
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
@@ -623,7 +624,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
-    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+    assert [said["code"] for said in ends[-1].asks] == [last]
 
 
 async def test_a_run_that_goes_silent_after_a_refused_draft_names_its_refusal(
@@ -1174,11 +1175,11 @@ def _recorded_answer() -> Mapping[str, Any]:
 
 
 def _search_answering(
-    answer: Mapping[str, Any] | None, *, then: Mapping[str, Any] | None = None
+    answer: Mapping[str, Any] | str, *, then: Mapping[str, Any] | None = None
 ) -> Any:
     """A tools surface over the recording's that answers `search` with the route 4
-    `answer`, or with a failed call when there is none, and each search after the first
-    with `then` when given."""
+    `answer`, or fails as `answer` names: "refused", "unreached" or "outage". Each search
+    after the first answers `then` when given."""
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -1197,8 +1198,12 @@ def _search_answering(
                 return await self.recorded.call_tool(op=op, arguments=arguments)
             self.searched.append(arguments)
             given = then if then is not None and len(self.searched) > 1 else answer
-            if given is None:
-                return ToolCallResult(is_error=True, text="no data")
+            if given == "outage":
+                raise ToolSurfaceUnavailableError("no answer", retryable=True)
+            if isinstance(given, str):
+                mode = "retry_after_delay" if given == "unreached" else "correct_and_retry"
+                refusal = {"retry_mode": mode}
+                return ToolCallResult(is_error=True, text="no", structured_content=refusal)
             return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: given})
 
     return Surface
@@ -1217,13 +1222,10 @@ def _search_answering(
             "unread",
         ),
         ({"refusal": {"code": "a_code_not_in_the_contract"}}, "unknown"),
-        (None, "unknown"),
     ],
-    ids=["read", "timed-out", "unread", "unknown-code", "failed-call"],
+    ids=["read", "timed-out", "unread", "unknown-code"],
 )
-async def test_a_read_search_gives_no_years_for_says_why(
-    part: dict[str, Any] | None, code: str
-) -> None:
+async def test_a_read_search_gives_no_years_for_says_why(part: dict[str, Any], code: str) -> None:
     program = {
         "steps": [
             {
@@ -1235,7 +1237,7 @@ async def test_a_read_search_gives_no_years_for_says_why(
             }
         ]
     }
-    answer = None if part is None else {"parts": [{"index": 0, "status": "no_data", **part}]}
+    answer = {"parts": [{"index": 0, "status": "no_data", **part}]}
 
     _, model = await run_minimal([[("plan", program)]], tools=_search_answering(answer))
 
@@ -1556,18 +1558,42 @@ async def test_the_years_of_several_reads_are_searched_at_once() -> None:
 
 
 @pytest.mark.parametrize(
-    ("window", "years", "period"),
+    ("found", "years", "expected"),
     [
-        (True, {}, {"start": 1960, "end": 2025}),
-        (True, {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2025}),
-        (True, {"last": 5}, {"start": 2021, "end": 2025}),
-        (False, {}, None),
+        ("found", {}, {"start": 1960, "end": 2025}),
+        ("found", {"from": "2015", "to": "latest"}, {"start": 2015, "end": 2025}),
+        ("found", {"last": 5}, {"start": 2021, "end": 2025}),
+        ("no_data", {}, "no_data_found"),
+        ("candidates", {}, "window_unknown"),
+        ("refused", {}, "search_refused"),
+        ("unreached", {}, "discovery_unavailable"),
+        ("outage", {}, "discovery_unavailable"),
     ],
-    ids=["found", "to-latest", "latest-years", "not_found"],
+    ids=[
+        "found",
+        "to-latest",
+        "latest-years",
+        "no-data",
+        "unsettled",
+        "refused",
+        "unreached",
+        "outage",
+    ],
 )
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
-    window: bool, years: dict[str, Any], period: dict[str, int] | None
+    monkeypatch: pytest.MonkeyPatch,
+    found: str,
+    years: dict[str, Any],
+    expected: dict[str, int] | str,
 ) -> None:
+    """An outage and an unsettled reading are told apart from data that does not exist, to the
+    model and to the user."""
+    empty = {"index": 0, "status": "no_data", "refusal": {"code": "no_observations"}}
+    answered = {
+        "found": _recorded_answer(),
+        "no_data": {"parts": [empty]},
+        "candidates": {"parts": [{"index": 0, "status": "candidates", "candidates": []}]},
+    }
     program: dict[str, Any] = {
         "steps": [
             {
@@ -1582,19 +1608,29 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
+    runs: list[MinimalRun] = []
+    ended = planner_adapter.ended
+    monkeypatch.setattr(planner_adapter, "ended", lambda ran: runs.append(ran) or ended(ran))
     run, model = await run_minimal(
-        [[("plan", program)]], tools=_search_answering(_recorded_answer() if window else None)
+        [[("plan", program)]], tools=_search_answering(answered.get(found, found))
     )
 
-    if window:
+    if found == "found":
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
-        assert read["period"] == period
+        assert read["period"] == expected
         # The question names no prices, so the plan settles them.
         assert (read.get("unit"), read["search_unit"]) == (None, program["steps"][0]["unit"])
     else:
         (answer,) = _answers(model.requests[1])
-        assert [p["code"] for p in answer["problems"]] == ["unknown"]
-        assert [p["code"] for p in run.fields["proposals"]] == ["unknown"]
+        [problem] = answer["problems"]
+        assert problem["code"] == expected and "user_why" not in problem
+        assert [p["code"] for p in run.fields["proposals"]] == [expected]
+        [outcome] = runs[0].ask_outcomes
+        assert outcome.code == expected
+        no_data = referral_reason(ReferralKind.NO_DATA, gap=Gap.NO_DATA)
+        assert (outcome.why == no_data) is (found == "no_data")
+        late = referral_reason(ReferralKind.DISCOVERY_UNAVAILABLE)
+        assert (outcome.why == late) is (expected == "discovery_unavailable")
 
 
 @pytest.mark.parametrize(
@@ -2043,6 +2079,7 @@ _REPAIRED = {
     "share_key_unknown",
     "share_part_outside_whole",
     "sum_sides_overlap",
+    "unknown_entity",
     "window_outside_period",
 }
 

@@ -292,7 +292,7 @@ from harness.pipeline.surface.tool_surface import (
     schema_matches_pin,
     step_budget,
 )
-from harness.plan.model.requirements import DatasetRequirement, reached
+from harness.plan.model.requirements import DatasetRequirement, left_out_beneath, reached
 from harness.plan.terms.records import EvidenceIssue, Severity
 from harness.plan.terms.workflow import (
     ArtifactKind,
@@ -2032,7 +2032,12 @@ class Run:
                 RefusalKind.STEP_RESULT_UNUSABLE, str(exc), step_id=step.id
             ) from exc
         approved = self.approved_source[step.id]
-        findings = check_evidence(requirement, evidence, approved=approved)
+        findings = check_evidence(
+            requirement,
+            evidence,
+            approved=approved,
+            left_out=left_out_beneath(self.requirements.values()).get(requirement_id, ()),
+        )
         failed = errors(findings)
         if failed:
             raise self._refused(

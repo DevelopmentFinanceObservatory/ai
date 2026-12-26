@@ -298,6 +298,11 @@ approval card releases every pick. An ask the tool refused offered
 nothing. An entity nobody asked about, or one
 the user answered in their own words, the planner settles.
 
+A name an aggregate step leaves out (`without`) can fit several nodes too. Its
+referral names that step, and the draft settles it by writing one of the
+offered labels in place of the name
+(`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the
 group's registered name. The candidate carries that name as `restate_as` and
@@ -643,7 +648,7 @@ stable across a JSON round trip and across approval, and changes whenever any
 reviewed content does.
 
 **A saved plan keeps its revision when a model gains a field.** A field added to
-any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.hashed_fields`) in its
+any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.spec.hashed_fields`) in its
 annotation and declares a default. `revision_content()`, which `plan_revision()`
 and `harness.pipeline.translation.discovery.describe.requirement_revision()` hash, leaves such a field out
 while it holds that default, so a plan saved without the field hashes as it did,

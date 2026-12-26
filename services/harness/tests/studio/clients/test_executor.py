@@ -1869,6 +1869,9 @@ _REPORTERS_SUMMED = {
     "severity": "warning",
     "message": "Values add the rows of two or more reporting organisations.",
 }
+_ONE_YEAR_MEMBERS = {"code": "one_year_members", "severity": "warn", "message": "One year alone."}
+_LEAVES_OUT_FRANCE = {"code": "leave_out_notes", "severity": "info", "message": "Not France."}
+_LEAVES_OUT_ITALY = {"code": "leave_out_notes", "severity": "info", "message": "Not Italy."}
 _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}
 
 
@@ -1908,6 +1911,20 @@ def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str,
             ["reporters_summed"],
             id="step-and-manifest-raise-the-code",
         ),
+        pytest.param(
+            [_COVERAGE_GAP],
+            [_REPORTERS_SUMMED, _ONE_YEAR_MEMBERS],
+            [],
+            ["one_year_members", "coverage_gap", "reporters_summed"],
+            id="one-year-members-first",
+        ),
+        pytest.param(
+            [],
+            [_LEAVES_OUT_FRANCE, _LEAVES_OUT_ITALY],
+            [_LEAVES_OUT_FRANCE],
+            ["leave_out_notes", "leave_out_notes"],
+            id="notes-on-two-sums",
+        ),
     ],
 )
 async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serves(
@@ -1921,7 +1938,8 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
     in the frame's derived manifest, then those the step that produced the
     frame raised, after its retrievals' own, each code and message once, reading the
-    manifest once. A failed read still renders the card, with its retrievals'
+    manifest once. That a change rests on one-year members comes before them all. A failed
+    read still renders the card, with its retrievals'
     warnings and the step's, and logs the frame."""
     retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}

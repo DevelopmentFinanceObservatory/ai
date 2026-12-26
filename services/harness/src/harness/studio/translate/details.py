@@ -7,7 +7,6 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
-from common.mcp.search_gap import Gap, gap_clause, part_gap
 from common.mcp.warning_audience import warning_code
 from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
@@ -18,6 +17,7 @@ from harness.cards.charts.cuts import ANOTHER_MEASURE
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentence_tables import MAX_SENTENCE_CHARS
+from harness.cards.records.search import unmet
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL
@@ -647,16 +647,14 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
 
 
 def _unmet(part: Mapping[str, Any], variable: str) -> str:
-    """Why a search part has no series (`common.mcp.search_gap.part_gap`). An unsupported
-    part with no reason has no supported dataset. A `year_unavailable` departure says the
-    years asked are what a dataset with no data lacks."""
-    reason = part.get("reason")
-    if reason is None and part.get("status") == "unsupported":
-        return gap_clause(Gap.NOT_SUPPORTED, variable)
-    gap = part_gap(reason, [warning_code(w) for w in part.get("warnings") or []])
-    codes = {departure.get("code") for departure in part.get("departures") or []}
-    years = " in the years asked" if gap is Gap.NO_DATA and "year_unavailable" in codes else ""
-    return gap_clause(gap, variable) + years
+    """Why the search part `part` has no series (`harness.cards.records.search.unmet`)."""
+    return unmet(
+        variable,
+        status=part.get("status"),
+        reason=part.get("reason"),
+        warnings=[warning_code(warning) for warning in part.get("warnings") or []],
+        departures=[departure.get("code") for departure in part.get("departures") or []],
+    )
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:

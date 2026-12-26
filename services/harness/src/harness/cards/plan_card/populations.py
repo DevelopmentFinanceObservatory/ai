@@ -6,7 +6,7 @@ import json
 import typing
 from collections.abc import Mapping
 
-from harness.cards.plan_card.steps import selected_source
+from harness.cards.plan_card.steps import left_out_clause, selected_source
 from harness.pipeline.evidence.entities import (
     open_axes_for,
     own_parties,
@@ -56,6 +56,43 @@ def share_wholes(plan: Plan) -> dict[str, str]:
         ):
             wholes[step.id] = whole
     return wholes
+
+
+# The longest clause of names left out a card's title states, and the room its names have
+# in one that is longer for the measures it names the sides by.
+_LEFT_OUT_CHARS = 60
+_LEFT_OUT_NAMES_CHARS = 40
+
+
+def left_out_clauses(plan: Plan) -> dict[str, str]:
+    """Who the values of each step of the compiled `plan` leave out, as a card's title says
+    it, by step id (`harness.cards.plan_card.steps.left_out_clause`); no entry for a step
+    leaving nobody out. A clause too long names the first members that fit and counts the
+    rest. Empty before compile."""
+    if plan.translation is None or plan.workflow is None:
+        return {}
+    operations = {operation.id: operation for operation in plan.translation.operations}
+    most = max(
+        (
+            len(requirement.without)
+            for requirement in plan.evidence_requirements
+            if isinstance(requirement, AggregateRequirement)
+        ),
+        default=0,
+    )
+    clauses: dict[str, str] = {}
+    for step in plan.workflow.steps:
+        requirement = plan.requirement(operations[step.operation_id].requirement_id)
+        counted = left_out_clause(requirement, plan, stated=0)
+        room = max(_LEFT_OUT_CHARS, len(counted or "") + _LEFT_OUT_NAMES_CHARS)
+        for stated in range(most, -1, -1):
+            clause = left_out_clause(requirement, plan, stated=stated)
+            if clause is None:
+                break
+            clauses[step.id] = clause
+            if len(clause) <= room:
+                break
+    return clauses
 
 
 def _keeps_shares(
@@ -294,7 +331,8 @@ def _reads_whole(
 
     A total and a rank keeping every member pass their input's members on,
     as does a filter keeping some years only. A filter on any other field,
-    a rank keeping its top members (`limit`), an aggregate or a rank
+    a rank keeping its top members (`limit`), a sum leaving members out
+    (`AggregateRequirement.without`), an aggregate or a rank
     reducing by anything but a total (`Reduction.SUM`), whose values are no
     total of the members, and any other step narrow them or read them in a
     way no population names.
@@ -308,9 +346,12 @@ def _reads_whole(
         ):
             return None
     elif isinstance(requirement, RankRequirement | AggregateRequirement):
-        if requirement.reduction not in (None, Reduction.SUM):
-            return None
-        if isinstance(requirement, RankRequirement) and requirement.limit is not None:
+        narrowed = (
+            requirement.limit is not None
+            if isinstance(requirement, RankRequirement)
+            else bool(requirement.without)
+        )
+        if narrowed or requirement.reduction not in (None, Reduction.SUM):
             return None
     else:
         return None

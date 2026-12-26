@@ -33,6 +33,7 @@ from harness.agents.planner.draft.model import (
     Readings,
     Step,
     Unit,
+    Without,
     before_latest,
 )
 from harness.agents.planner.draft.program import OPTIONAL_ORDER
@@ -252,6 +253,10 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         if "entities" in requirement:
             requirement["entities"] = sorted(
                 requirement["entities"], key=lambda e: (str(e.get("role")), str(e.get("name")))
+            )
+        if "without" in requirement:
+            requirement["without"] = sorted(
+                requirement["without"], key=lambda one: (one["role"], one["name"])
             )
         for name in ("across", "group_by"):
             if name in requirement:
@@ -763,6 +768,8 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             by = None
             if "breakdown" in group_by:
                 by = SECTOR
+            elif requirement.get("by") is not None:
+                by = requirement["by"]
             elif "entity" in group_by:
                 by = _group_side(by_id, step_id) or _role_word(by_id, ref(requirement["input_id"]))
             elif "period" not in group_by and _adds_named(by_id, step_id):
@@ -774,6 +781,10 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
+                without=tuple(
+                    Without(name=one["name"], role=one["role"])
+                    for one in requirement.get("without") or ()
+                ),
             )
         case "rank":
             if requirement.get("among") not in (None, "population"):
@@ -933,6 +944,9 @@ def _filter_step(
             case "entity_in":
                 keep += list(predicate["names"])
                 role = predicate.get("role")
+            case "member_in":
+                keep += [one["name"] for one in predicate["members"]]
+                role = predicate["members"][0]["role"]
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")
     return Step(

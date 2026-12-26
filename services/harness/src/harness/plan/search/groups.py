@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import NamedTuple, cast
 
 from common.apis.identity_view import engine_view
+from common.reading.lists import joined
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, PartyClass
 from pydantic import JsonValue
 
@@ -296,7 +297,8 @@ def named_by_part(
     part entry for a name the whole's `entity_refs` holds, are not carried. A part's
     name for a party the whole does not state, as on the side it opens or a side
     Search rebinds to other parties, is not carried either, and reads on the whole's
-    own source alone.
+    own source alone. The nodes of the members sums leave out (`left_out_nodes`) are facts
+    of the graph, so the part's are carried beside the whole's own.
     """
     held = stated_parties(whole, opened=opened)
     bound = {key.casefold() for row in whole.bound_refs for key in (row.identity, row.text)}
@@ -309,8 +311,14 @@ def named_by_part(
         and held.intersection(row.refs)
     )
     refs = {name: ref for name, ref in part.entity_refs.items() if ref in held}
+    left_out = {(node.name, node.role): node for node in part.left_out_nodes}
+    left_out |= {(node.name, node.role): node for node in whole.left_out_nodes}
     return whole.model_copy(
-        update={"bound_refs": tuple(rows), "entity_refs": {**refs, **whole.entity_refs}}
+        update={
+            "bound_refs": tuple(rows),
+            "entity_refs": {**refs, **whole.entity_refs},
+            "left_out_nodes": tuple(left_out.values()),
+        }
     )
 
 
@@ -534,7 +542,9 @@ class MembersAnswer(StrEnum):
     COMBINED = "combined"
 
 
-def members_reading(group: ResolvedGroup, *, answer: MembersAnswer | None) -> str | None:
+def members_reading(
+    group: ResolvedGroup, *, answer: MembersAnswer | None, without: Sequence[str] = ()
+) -> str | None:
     """The sentence saying an answer reads `group` as its members, or `None` when it binds the total.
 
     `answer` is how the answer reads the members, `None` when the column
@@ -546,10 +556,23 @@ def members_reading(group: ResolvedGroup, *, answer: MembersAnswer | None) -> st
     Where Search says the source publishes its own figure for the group
     (`ResolvedGroup.sum_differs`), a second sentence says that figure can
     differ, after every answer's sentence but `EACH`'s, so the residuals' list
-    ends with the first.
+    ends with the first. `without` names who a sum of the members leaves out on request,
+    which the first sentence then says and no published figure compares with, or which of
+    them an `EACH` answer lists no figure for.
     """
     if group.reads_total:
         return None
+    if without and answer is MembersAnswer.EACH:
+        return (
+            f"The figures for {group.label} are its members' figures without "
+            f"{joined(without, oxford=False)}, each on its own."
+        )
+    if without:
+        built = "adds up" if answer is MembersAnswer.SUMMED else "is computed from"
+        return (
+            f"The figure for {group.label} without {joined(without, oxford=False)} {built} its "
+            f"other members' figures{_left_out(group)}."
+        )
     published = (
         f" The source publishes its own figure for {group.label}, "
         "which can differ from one built from its members."
