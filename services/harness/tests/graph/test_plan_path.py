@@ -39,6 +39,7 @@ from harness.graph.nodes.approve import APPROVE_MESSAGE
 from harness.graph.nodes.plan_done import (
     HandBack,
     StepSummary,
+    StoppedStep,
     _ask_status,
     _partial_result,
     _retry_note,
@@ -481,7 +482,8 @@ async def test_a_breakdown_refused_at_run_time_hands_back_a_failed_step_and_ask(
     stopped = _stop_causes(Plan.model_validate_json(ran.cursor.state["plan"]), "totals")
     assert stopped == {"totals": "totals"}
     upstream = PlanAsk(ask="the debt service series", outputs=("retrieve",))
-    assert _ask_status(upstream, {}, {"step_id": "totals"}, stopped)["answered_by"] == [
+    stops = {"totals": StoppedStep("totals", {"step_id": "totals"})}
+    assert _ask_status(upstream, {}, stops)["answered_by"] == [
         {"step": "retrieve", "status": "not_run"}
     ]
 
@@ -821,7 +823,7 @@ def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed(
         not_computed="their total",
     )
 
-    assert _ask_status(ask, {}, None, {}) == {
+    assert _ask_status(ask, {}, {}) == {
         "ask": "bilateral, imputed and their total",
         "answered_by": [{"step": "joined", "status": "not_run"}],
         "not_computed": {"part": "their total", "reason": DECLINE_REASONS[code]},

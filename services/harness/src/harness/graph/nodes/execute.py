@@ -156,8 +156,8 @@ def _replan_refusal(
     """The refusal payload the planner node reads on a "replan" route:
     each outcome kind's own identity plus its diagnosis. A step is named, never
     given as a numeric index, since the compiled workflow's steps are not ordinal. `also_stopped`
-    names the same wave's other stops (`outcome.also_stopped`), each in this
-    same per-kind shape, empty when the wave surfaced only this one. A spec_id
+    names the run's other stops (`outcome.also_stopped`), each in this
+    same per-kind shape, empty when the run met only this one. A spec_id
     a `Refused` payload names is its origin's when the stop read a windowed copy
     (`origins`, from `harness.plan.state.plan_slots.windowed_origins`), since the planner was shown
     the origin."""
@@ -182,27 +182,27 @@ def _planner_refusal(
 
 
 def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> bool:
-    """Whether no replan in this turn can get past `outcome` or any stop in its wave.
+    """Whether no replan in this turn can get past `outcome` or any other stop of its run.
 
-    The wave's other stops are `outcome.also_stopped`. A stop is a dead end when a tool
+    The run's other stops are `outcome.also_stopped`. A stop is a dead end when a tool
     refused it in a way `classify_refusal` calls `Disposition.STOP`, when its errors
     are a moved family (`_family_moved`), or when the tool surface failed it for a fault no
-    later attempt gets past (`permanent_transport_stop`). A wave with any other stop replans.
+    later attempt gets past (`permanent_transport_stop`). A run with any other stop is no dead end.
 
-    It answers another question than the wave's remedy
-    (`harness.pipeline.execution.outcomes.remedy`). A dead end is a wave the planner cannot
+    It answers another question than the run's remedy
+    (`harness.pipeline.execution.outcomes.remedy`). A dead end is a run the planner cannot
     get past by drafting the same brief again with the refusal in hand. The
     remedy says whether a plan from another brief can. A tool's stop another
     source avoids (`facet_not_available`) is a dead end whose remedy is
     `REPLAN`, so `plan_done` gives the orchestrator its plan call back.
-    `execute` replans only a wave that is no dead end and whose remedy is
+    `execute` replans only a run that is no dead end and whose remedy is
     `REPLAN`.
     """
     return all(_stop_is_dead_end(stop) for stop in (outcome, *outcome.also_stopped))
 
 
 def _stop_is_dead_end(stop: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> bool:
-    """Whether one stop of a wave is a dead end (`_is_dead_end`)."""
+    """Whether one stop of a run is a dead end (`_is_dead_end`)."""
     if not isinstance(stop, Refused):
         return False
     if permanent_transport_stop(stop):
@@ -417,15 +417,26 @@ def _failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> d
     alone, so its `detail`, which can quote an exception, the ledger's failure
     reason or literal spec ids, is logged.
     """
-    if isinstance(outcome, Refused) and outcome.payload is None and not outcome.issues:
-        logger.warning(
-            "execute: run %s stopped at step %s as %s: %s",
-            outcome.run_id,
-            outcome.step_id,
-            outcome.refusal.value,
-            outcome.detail,
-        )
+    for stop in (outcome, *outcome.also_stopped):
+        if isinstance(stop, Refused) and stop.payload is None and not stop.issues:
+            logger.warning(
+                "execute: run %s stopped at step %s as %s: %s",
+                stop.run_id,
+                stop.step_id,
+                stop.refusal.value,
+                stop.detail,
+            )
     return _worded_step(outcome)
+
+
+def _each_stop(
+    outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused,
+) -> list[dict[str, Any]]:
+    """Each stop of `outcome`'s run told alone, as `failed_step` tells the one
+    that decides the run's remedy (`_worded_step`), so `plan_done` gives each
+    ask the reason of its own stop."""
+    alone = outcome.model_copy(update={"also_stopped": ()})
+    return [_worded_step(stop) for stop in (alone, *outcome.also_stopped)]
 
 
 def _worded_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
@@ -518,11 +529,14 @@ def execute_node(
         other `Refused` does. The "replan" refusal names the model's own steps
         and requirements in place of the copies the plan's split added
         (`_planner_refusal`); `failed_step` keeps the copies' ids, and
-        `plan_done` maps them where it hands them on. A stopped run hands back
-        only its presentable steps' frames and summaries (`presentable_steps`:
-        its retrieved ones, since its derived ones are never published, so a
-        finished derived terminal is withheld and `plan_done` reports it
-        `not_run`); its answer frames have their provenance linked as an
+        `plan_done` maps them where it hands them on, and `stops` tells each
+        stop of the run alone (`_each_stop`). A step's stop ends only the steps
+        that rest on it, so a stopped run finishes every other step and
+        publishes the derived answers that stand. It is recorded failed all the
+        same. It hands back its presentable steps' frames and summaries
+        (`presentable_steps`: its retrieved ones and its published answers); a
+        derived step that answers no ask, or whose publication failed, is
+        withheld. Its answer frames have their provenance linked as an
         accepted run's are, and the asks they compute are kept for the plan
         call (`_kept_asks`), so `plan_done` can list them whichever later run,
         unfinished run or planner refusal ends the call. The "ok" route carries
@@ -531,14 +545,14 @@ def execute_node(
 
         Two cases close the turn on the failed step at once, with the refusal's
         own remedy and no replan spent, so the budget does not go on
-        reproducing the identical failing call. One is a wave whose every stop
+        reproducing the identical failing call. One is a run whose every stop
         is a dead end no replan reaches (`_is_dead_end`): a plain `Refused`
         whose own `payload` is a `ToolFailure`
         `harness.pipeline.execution.classify.classify_refusal` calls
         `Disposition.STOP`, or an evidence stop failing on
         `stat_var_family_moved` and nothing that move does not explain
         (`_family_moved`), whose family a replan in this turn would approve
-        again as it was. The other is a wave whose remedy
+        again as it was. The other is a run whose remedy
         (`harness.pipeline.execution.outcomes.remedy` of its `failed_step`,
         decided by its most severe stop) is anything but `REPLAN`: a service
         that did not answer, a fact the user decides on, or a fault of the
@@ -740,9 +754,9 @@ def execute_node(
                 f"as {outcome.refusal.value}: {outcome.detail}"
             )
         # A dead end: a tool's STOP refusal or a family that moved since
-        # approval, for every stop in the wave. No replan in this turn can fix
+        # approval, for every stop of the run. No replan in this turn can fix
         # it, so none is spent, and the planner's re-proposal (which would
-        # reproduce the same failure) never runs. A wave a new plan does not
+        # reproduce the same failure) never runs. A run a new plan does not
         # get past (its deciding stop's remedy, `failed_step`) waits, is the
         # user's or is the system's, so it never reaches the planner either,
         # whose draft would ask the user to approve again.
@@ -779,7 +793,7 @@ def execute_node(
                 # Parallel to frame_refs above: which plan step (id and tool)
                 # produced each ref, the pair the store holds its frame under
                 # (`store_ref`), and whether it is final. A terminal step
-                # that finished before the stop is final (`answer_frames`):
+                # that finished is final (`answer_frames`):
                 # its frame answers the asks it serves, so `plan_done` takes it
                 # as it would on an accepted run. Any other step's frame is an
                 # intermediate, which `plan_done` does not list.
@@ -799,6 +813,7 @@ def execute_node(
                 ],
                 "stat_var_totals": answer_notes(tool_surface, outcome, plan=finished),
                 "failed_step": _failed_step(outcome),
+                "stops": _each_stop(outcome),
             },
         )
 

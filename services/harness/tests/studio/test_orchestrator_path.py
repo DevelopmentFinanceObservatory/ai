@@ -27,7 +27,7 @@ from harness.cards.plan_card import steps
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes import execute as execute_module
-from harness.graph.nodes.plan_done import _DROPPED
+from harness.graph.nodes.plan_done import _DROPPED, _REST_UNANSWERED, _refusal_step
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import PublishFault
 from harness.pipeline.execution.ledger import InMemoryRunLedger
@@ -1580,6 +1580,66 @@ async def test_a_planner_refusal_after_a_stopped_run_hands_back_the_asks_it_comp
     ]
     assert "The planner could not make a plan: no plan avoids the empty mean" in text
     assert f"can be charted: {charted}." in text
+    assert _REST_UNANSWERED in text
+    assert _refusal_step() not in text
+
+
+class _EmptyOnceSurface(_EmptyAggregateSurface):
+    """`_EmptyAggregateSurface` whose later `aggregate` calls hold rows."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.aggregated = False
+
+    async def call_tool(self, **kwargs: Any) -> ToolCallResult:
+        if kwargs["op"] != "aggregate" or not self.aggregated:
+            self.aggregated = self.aggregated or kwargs["op"] == "aggregate"
+            return await super().call_tool(**kwargs)
+        return await ScriptedSurface.call_tool(self, **kwargs)
+
+
+class _DecliningReplanner(TwoAsksPlanner):
+    """`TwoAsksPlanner` whose plan after a stop answers the second ask alone
+    and declines the first."""
+
+    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+        drafted = await super().__call__(**kwargs)
+        if kwargs.get("refusal") is None:
+            return drafted
+        plan = Plan.model_validate(drafted["plan"])
+        assert plan.translation is not None and plan.workflow is not None
+        terminal = plan.workflow.terminal_steps[1:]
+        plan = plan.model_copy(
+            update={
+                "answered": plan.answered[1:],
+                "declined": (
+                    Decline(
+                        ask=_TWO_ASKS[0],
+                        code=UnsupportedOperation.NO_OPERATION_COVERS,
+                        ask_ref=0,
+                    ),
+                ),
+                "translation": plan.translation.model_copy(update={"terminal": terminal}),
+                "workflow": plan.workflow.model_copy(update={"terminal_steps": terminal}),
+            }
+        )
+        return {"plan": plan.model_dump(mode="json"), "summary": {"version": plan.version}}
+
+
+async def test_an_ask_a_later_plan_declines_is_listed_from_the_run_that_computed_it(
+    pg_engine: AsyncEngine,
+):
+    model, _ = await _approved_two_asks(pg_engine, _EmptyOnceSurface(), _DecliningReplanner())
+
+    text, body = handed_back(model)
+    assert body["run"]["status"] == "completed"
+    series, mean = body["asks"]
+    assert (series["ask"], series.get("earlier_plan")) == (_TWO_ASKS[0], True)
+    assert [entry["status"] for entry in series["answered_by"] + mean["answered_by"]] == [
+        "data",
+        "data",
+    ]
+    assert f"An earlier plan that stopped computed {json.dumps(_TWO_ASKS[0])}" in text
 
 
 @_IN_PART

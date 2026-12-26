@@ -35,6 +35,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.execution.outcomes import (
     Accepted,
+    RefusalKind,
     Refused,
     StepEnding,
     answer_checks,
@@ -461,16 +462,16 @@ _BEFORE_ENDINGS = {
     "an-empty-answer": "c55f7ef4ff9f778c",
     "a-family-not-summed": "b3ce67b6e7a5c2bb",
     "budget-cut-off-mid-call-after-a-refused-attempt": "2caf59c4f0631acc",
-    "a-resolve-anchor-transport-failure": "3851615708ab94e6",
+    "a-resolve-anchor-transport-failure": "6ae39c3822e02018",
     "a-retryable-transport-failure-out-in-its-retry-delay": "c28279ff4d94351f",
     "a-stop-raised-before-the-steps-call": "985557a48d404565",
-    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "0cefb9d18623fc3c",
+    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "53a9506c66c9c34a",
     "a-transport-stop-no-attempt-gets-past": "c27174331c447b5d",
-    "rolling-anchor-behind-plan": "26c66e779b8905ec",
-    "an-anchor-fault": "09b3835851f27be7",
-    "a-second-terminal-step-the-answer-check-refused": "b395c45164431ea3",
-    "a-terminal-step-left-standing-by-another-steps-stop": "1570fa4c9bfbfdbb",
-    "a-resolve-anchor-refusal-of-the-data": "adc4c181936bbc14",
+    "rolling-anchor-behind-plan": "d04cca56bcd9bfe0",
+    "an-anchor-fault": "a38939f37daced48",
+    "a-second-terminal-step-the-answer-check-refused": "2153cc40ba574999",
+    "a-terminal-step-left-standing-by-another-steps-stop": "60a2a337399c67e8",
+    "a-resolve-anchor-refusal-of-the-data": "b3c252a6ef9a628c",
     "an-authorisation-expired-before-a-retry": "43d3073522fea10e",
 }
 
@@ -574,6 +575,23 @@ async def test_each_kind_of_stop_closes_its_steps_line_with_its_sentence(
         [],
         [line.step_id],
     )
+
+
+async def test_an_expired_approval_ends_the_run_once_its_wave_is_over(
+    request: pytest.FixtureRequest, real_schemas: list[ToolSchema]
+) -> None:
+    """The approval expires as `pop`'s retrieval is recorded, beside `debt`'s.
+    `totals` rests on `debt` alone and is not called."""
+    del real_schemas
+    ran = _two_terminal_steps(request, _EMPTY)
+
+    _, outcome = await execute_approved_plan(
+        ran.plan, surface=ran.surface, ledger=_FaultsOnAttempt(at=2, fault=_expired), **ran.run
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert (outcome.refusal, outcome.step_id) == (RefusalKind.AUTHORISATION_EXPIRED, "pop")
+    assert [name for name, _ in ran.surface.calls] == ["get_data"]
 
 
 def _started(step_id: str, *, tool: str) -> StepProgress:

@@ -290,13 +290,17 @@ def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[S
     always presentable. A derived (`ops_`) frame is presentable only once
     published with its replay recipe (`harness.pipeline.execution.completion`), since an
     unpublished figure is never quoted or charted: an accepted run's are
-    when `published` says its run completed, and a stopped run's never are,
-    whatever `published` says. The answer frames (`answer_frames`) and the
-    step summaries `execute` hands back both read this one selection."""
+    when `published` says its run completed, and a stopped run's are when they
+    are among its `answers`, whatever `published` says. The answer frames
+    (`answer_frames`) and the step summaries `execute` hands back both read
+    this one selection."""
     if isinstance(outcome, Accepted) and published:
         return outcome.steps
+    shown = frozenset() if isinstance(outcome, Accepted) else outcome.answers.keys()
     return tuple(
-        record for record in _ran(outcome) if not record.frame_ref.spec_id.startswith("ops_")
+        record
+        for record in _ran(outcome)
+        if record.step_id in shown or not record.frame_ref.spec_id.startswith("ops_")
     )
 
 
@@ -314,7 +318,7 @@ def answer_frames(outcome: RunOutcome, *, published: bool = True) -> dict[str, A
     """Each terminal frame that stands as an answer, by step id, in the
     workflow's terminal order: each terminal step's on an accepted run
     (`Accepted.results`), and on a stopped run each finished terminal step's
-    that passed the same answer check (`answers`,
+    that passed the same answer check and is published (`answers`,
     `harness.pipeline.execution.run.Run._answer_refusal`), when it is presentable
     (`presentable_steps`, given `published`).
 

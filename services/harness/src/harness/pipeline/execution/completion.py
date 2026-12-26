@@ -16,6 +16,9 @@ a fault too: a transport error (`OSError`) is retryable, any other is final
 `harness.pipeline.execution.ledger.LedgerUnavailableError`
 (`harness.pipeline.execution.ledger.record_change`), leaving the run as last recorded.
 
+`published_answers` publishes the answers of a run that stopped, before the
+run is recorded failed.
+
 `run_hand_back` states a run's standing in the shape the orchestrator reads,
 codes and numbers alone, and `unrecorded_hand_back` the standing of a run
 whose progress the ledger could not record.
@@ -26,7 +29,7 @@ from __future__ import annotations
 import logging
 import math
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -118,6 +121,36 @@ async def publish_results(
         hold = Hold(answer.code, answer.reason, retry_after_s=_named_wait(answer.retry_after_s))
         return await record_change(ledger, run.run_id, hold)
     return await record_change(ledger, run.run_id, Complete())
+
+
+async def published_answers(
+    answers: Mapping[str, FrameRef],
+    *,
+    publisher: ResultPublisher | None,
+    sleep: Callable[[float], Awaitable[None]],
+    jitter: Jitter = random.uniform,
+) -> dict[str, FrameRef]:
+    """The frames of `answers`, a stopped run's by terminal step, that may be
+    shown: each retrieved frame, and each derived one `publisher` publishes. A
+    derived frame it cannot publish is logged and left out, as every derived
+    frame is with no `publisher`."""
+    shown: dict[str, FrameRef] = {}
+    for step_id, frame in answers.items():
+        if frame.spec_id.startswith("ops_"):
+            if publisher is None:
+                continue
+            answer = await _publish(frame, publisher=publisher, sleep=sleep, jitter=jitter)
+            if isinstance(answer, PublishFault):
+                logger.warning(
+                    "completion: publishing %s/%s of a stopped run failed (%s): %s",
+                    frame.spec_id,
+                    frame.content_version,
+                    answer.code,
+                    answer.reason,
+                )
+                continue
+        shown[step_id] = frame
+    return shown
 
 
 async def _publish(

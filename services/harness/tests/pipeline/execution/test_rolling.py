@@ -262,7 +262,11 @@ async def test_a_newest_period_before_the_plans_stops_the_run_before_any_rolling
 
     assert isinstance(outcome, Refused), outcome
     assert outcome.refusal is RefusalKind.ROLLING_ANCHOR_BEHIND_PLAN
+    # Every step of the group stands on the period, so each has the stop.
     assert outcome.step_id == "change"
+    assert [(stop.step_id, stop.payload) for stop in outcome.also_stopped] == [
+        ("newest", outcome.payload)
+    ]
     assert outcome.payload is not None
     assert outcome.payload.code == ExecutorCode.ROLLING_ANCHOR_BEHIND_PLAN
     assert classify_refusal(outcome.payload) is Disposition.STOP

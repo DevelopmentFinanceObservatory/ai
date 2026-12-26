@@ -13,7 +13,11 @@ from common.materialisation.frame_ref import FrameRef
 from pydantic import ValidationError
 
 from harness.pipeline.execution.classify import ExecutorCode, Jitter
-from harness.pipeline.execution.completion import ResultPublisher, publish_results
+from harness.pipeline.execution.completion import (
+    ResultPublisher,
+    publish_results,
+    published_answers,
+)
 from harness.pipeline.execution.ledger import (
     TERMINAL_STATUSES,
     UNFINISHED_STATUSES,
@@ -62,6 +66,7 @@ from harness.pipeline.execution.records import (
     Sleep,
     StepEndedCallback,
     StepProgressCallback,
+    Stop,
     Stopped,
     Submission,
 )
@@ -119,7 +124,9 @@ async def execute_authorised(
     sealed, and checked against the authorisation's sources, before the first
     derived step. An accepted run then publishes each derived terminal frame
     with its replay recipe through `publisher`
-    (`harness.pipeline.execution.completion.publish_results`); a stopped one is recorded failed.
+    (`harness.pipeline.execution.completion.publish_results`). A stopped one
+    publishes the derived answers that stand and is recorded failed, so its key
+    admits a new run.
 
     `sleep`, `jitter`, `max_concurrent_steps`, `fetch_series_stats`,
     `label_refs`, `on_progress`, `on_step_ended` and `cancel_ends_run` are
@@ -445,7 +452,7 @@ async def _compute(
             raise RunAbandonedError(run_id) from exc
         raise
     if not isinstance(outcome, Accepted):
-        return None, await _failed(outcome, ledger=ledger)
+        return None, await _failed(await _with_shown_answers(outcome, runtime), ledger=ledger)
     results = tuple(
         ResultFrame(spec_id=frame.spec_id, content_version=frame.content_version)
         for frame in outcome.results.values()
@@ -516,9 +523,23 @@ def _defect(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-async def _failed(
-    outcome: MethodChoiceNeeded | Refused | RediscoveryNeeded, *, ledger: RunLedger
-) -> RunOutcome:
+async def _with_shown_answers(outcome: Stop, runtime: Runtime) -> Stop:
+    """`outcome` and each of its `also_stopped`, their `answers` the ones that
+    may be shown (`harness.pipeline.execution.completion.published_answers`)."""
+    shown = await published_answers(
+        outcome.answers, publisher=runtime.publisher, sleep=runtime.sleep, jitter=runtime.jitter
+    )
+    return outcome.model_copy(
+        update={
+            "answers": shown,
+            "also_stopped": tuple(
+                stop.model_copy(update={"answers": shown}) for stop in outcome.also_stopped
+            ),
+        }
+    )
+
+
+async def _failed(outcome: Stop, *, ledger: RunLedger) -> RunOutcome:
     """Record `outcome`'s run failed under the outcome's own code, and return it."""
     assert outcome.run_id is not None
     if isinstance(outcome, Refused):
@@ -773,9 +794,8 @@ async def _run_workflow(
         `Accepted` when every step ran and every requirement is met,
         `MethodChoiceNeeded` when a tool refused with a choice for the user,
         `RediscoveryNeeded` when a tool said only a refresh could fix its
-        refusal, `Refused` otherwise. A refusal's own `also_stopped` names
-        the rest of its wave's stops, wave order, when there were any. Each
-        carries `run_id`.
+        refusal, `Refused` otherwise. A stop's own `also_stopped` names the
+        run's other stops, in the order met. Each carries `run_id`.
     """
     run = Run(submission, run_id=run_id, ledger=ledger, runtime=runtime)
     try:
@@ -785,8 +805,8 @@ async def _run_workflow(
         return _stop_outcome(stopped)
 
 
-def _stop_outcome(stopped: Stopped) -> MethodChoiceNeeded | Refused | RediscoveryNeeded:
-    """The outcome `stopped` carries, its own `also_stopped` naming the rest of its wave's stops."""
+def _stop_outcome(stopped: Stopped) -> Stop:
+    """The outcome `stopped` carries, its own `also_stopped` naming its siblings."""
     if not stopped.siblings:
         return stopped.outcome
     return stopped.outcome.model_copy(update={"also_stopped": stopped.siblings})

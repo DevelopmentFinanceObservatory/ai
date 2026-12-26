@@ -45,19 +45,29 @@ from harness.cards.records.text import SearchReading
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes.execute import (
+    _each_stop,
     _failed_step,
     _planner_refusal,
     _replan_refusal,
     record_served_scopes,
 )
-from harness.graph.nodes.plan_done import authored_report, frame_unavailable_reason, plan_done_node
+from harness.graph.nodes.plan_done import (
+    _REST_UNANSWERED,
+    authored_report,
+    frame_unavailable_reason,
+    plan_done_node,
+)
 from harness.graph.nodes.seed import seed_node
 from harness.graph.seeds import stale_reason
 from harness.pipeline.early_mint import MAX_CONVERSATIONS, EarlyMints
 from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.execution.classify import ToolFailure
-from harness.pipeline.execution.completion import FramePublished
+from harness.pipeline.execution.completion import (
+    FramePublished,
+    PublishFault,
+    ResultPublisher,
+)
 from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import (
@@ -151,7 +161,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.chart_limits import LIMITS
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions
-from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
 from testkit.harness.scripted_genai import ScriptedGenai
 from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import no_executor
@@ -931,24 +941,33 @@ def _planner_plan_with_two_terminal_steps(*, schemas: list[ToolSchema]) -> Plann
     return draft.with_translation(translation=translation, workflow=workflow)
 
 
+async def _never_publishes(frame: FrameRef) -> PublishFault:
+    del frame
+    return PublishFault(code="recipe_unbuildable", reason="no trace", retryable=False)
+
+
 @pytest.mark.parametrize(
-    "build_plan",
+    ("build_plan", "publisher", "handed"),
     [
         # totals feeds change, the one terminal step.
-        _planner_plan_with_intermediate_step,
+        (_planner_plan_with_intermediate_step, scripted_publish_result, False),
         # totals is a terminal step of its own, finished beside the failed change.
-        _planner_plan_with_two_terminal_steps,
+        (_planner_plan_with_two_terminal_steps, scripted_publish_result, True),
+        (_planner_plan_with_two_terminal_steps, _never_publishes, False),
     ],
-    ids=["intermediate", "sibling_terminal"],
+    ids=["intermediate", "sibling_terminal", "sibling_terminal_unpublished"],
 )
-async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
-    pg_engine: AsyncEngine, real_schemas: list[ToolSchema], build_plan: Callable[..., PlannerPlan]
+async def test_a_stopped_plan_hands_back_only_its_published_derived_answers(
+    pg_engine: AsyncEngine,
+    real_schemas: list[ToolSchema],
+    build_plan: Callable[..., PlannerPlan],
+    publisher: ResultPublisher,
+    handed: bool,
 ) -> None:
     """change fails past the replan budget, leaving get_data's and totals'
-    frames in `completed`. totals' derived frame is never published on a
-    stopped run, so neither its frame nor its digest reaches the agent,
-    whether totals fed change or was a terminal step of its own; the
-    retrieval's digest still does, and `plan_done` lists no frame to chart."""
+    frames in `completed`. totals' derived frame and digest reach the agent
+    only when totals is a terminal step of its own and its frame is published.
+    The retrieval's digest always does."""
     plan = build_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     executor = ScriptedExecutor()
@@ -957,6 +976,7 @@ async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
         planner,
         tool_surface=_stopping_at_growth_surface(real_schemas),
         executor=executor,
+        publisher=publisher,
     )
     await start_graph(runner)
 
@@ -967,12 +987,13 @@ async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
 
     executed = output_of(events, "execute")
     assert executed["failed_step"]["step_id"] == "change"
-    assert [step["step_id"] for step in executed["frame_ref_steps"]] == ["get_data"]
-    assert [step["digest"] for step in executed["step_summaries"]] == ["fetched"]
-    assert executor.calls == []
+    steps = ["get_data", "totals"] if handed else ["get_data"]
+    digests = ["fetched", "computed"] if handed else ["fetched"]
+    assert [step["step_id"] for step in executed["frame_ref_steps"]] == steps
+    assert [step["digest"] for step in executed["step_summaries"]] == digests
     _, body = handed_back(model)
-    assert body["frames"] == []
-    assert body["step_summaries"] == ["fetched"]
+    assert len(executor.calls) == len(body["frames"]) == int(handed)
+    assert body["step_summaries"] == digests
 
 
 async def test_two_terminal_steps_both_come_back_to_the_agent(
@@ -3132,6 +3153,65 @@ async def test_a_stop_on_a_copy_names_the_requirement_the_model_wrote(
         ),
     ]
     assert ctx.state[ORCHESTRATOR_UNAVAILABLE_KEY] == unavailable
+
+
+async def test_each_failed_ask_is_told_its_own_stop(decision: Callable[..., Decision]) -> None:
+    """`last_five` and `last_three` stop for different reasons and `total`
+    computes. Each failed ask has its own code and cause, and the agent is
+    offered no other series in place of either."""
+    plan = _with_a_second_rolling_reader(decision)
+    asks = ["the total", "the change over five years", "the change over three years"]
+    outputs = ["total", "last_five", "last_three"]
+    plan = PlannerPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "asks": asks,
+            "answered": [{"ask": n, "outputs": [step]} for n, step in enumerate(outputs)],
+        }
+    )
+    codes = {"last_five": "growth_gap_year", "last_three": "left_out_member_absent"}
+    first, second = (
+        _CAPABILITY.model_copy(
+            update={
+                "step_id": step,
+                "payload": ToolFailure(code=code, message="", retry_mode="do_not_retry"),
+            }
+        )
+        for step, code in codes.items()
+    )
+    stop = first.model_copy(update={"also_stopped": (second,)})
+    frame = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "1" * 32}
+    plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
+
+    handed = (
+        await plan_done.run(
+            node_ctx(state={"plan": plan.model_dump_json()}),
+            {
+                "frame_refs": [frame],
+                "frame_ref_steps": [
+                    {
+                        "step_id": "total",
+                        "tool": "aggregate",
+                        "store_ref": frame,
+                        "is_final_step": True,
+                    }
+                ],
+                "plan_revision": plan_revision(plan),
+                "failed_step": _failed_step(stop),
+                "stops": _each_stop(stop),
+            },
+        )
+    ).output
+
+    entries = [entry for ask in handed["body"]["asks"] for entry in ask["answered_by"]]
+    assert [(entry["step"], entry.get("code")) for entry in entries] == [
+        ("total", None),
+        *codes.items(),
+    ]
+    for ask, code in zip(asks[1:], codes.values(), strict=True):
+        assert f"What stopped {json.dumps(ask)}: {failure_cause(code)}" in handed["text"]
+    assert _REST_UNANSWERED in handed["text"]
+    assert "retrievable on their own with fetch" not in handed["text"]
 
 
 def test_a_stop_on_a_copy_renames_it_only_where_a_field_names_a_step(

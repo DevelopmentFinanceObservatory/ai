@@ -54,6 +54,7 @@ from harness.pipeline.execution.ledger import (
     InMemoryRunLedger,
     RunChange,
     RunRecord,
+    RunStatus,
     stored_run,
 )
 from harness.pipeline.execution.outcomes import (
@@ -2312,7 +2313,7 @@ async def test_an_aggregate_never_starts_before_its_own_retrieval_returns(
     assert [call[0] for call in surface.calls] == ["get_data", "aggregate", "aggregate"]
 
 
-async def test_a_refusal_on_one_of_two_concurrent_retrievals_names_the_sibling_that_finished(
+async def test_a_refusal_on_one_of_two_concurrent_retrievals_leaves_the_other_its_answer(
     two_source_plan: PlanFactory,
     manifest_for: Callable[..., dict[str, Any]],
     population_source: Callable[..., SelectedSource],
@@ -2320,9 +2321,8 @@ async def test_a_refusal_on_one_of_two_concurrent_retrievals_names_the_sibling_t
 ) -> None:
     # `debt`'s `get_data` call is delayed and then transport-fails; `pop`'s
     # own `get_data` call, in the same wave, succeeds well before the
-    # delay elapses. The wave drains before the stop is raised, so the
-    # finished sibling is still named on `completed`, deterministically,
-    # across repeated runs.
+    # delay elapses. The step reading `pop` rests on no stop, so it runs and
+    # answers, and `totals`, which reads `debt`, does not run.
     for _ in range(3):
         surface = ScriptedSurface(
             schemas=real_schemas,
@@ -2336,12 +2336,49 @@ async def test_a_refusal_on_one_of_two_concurrent_retrievals_names_the_sibling_t
             delays={"get_data": 0.05},
         )
 
-        outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+        ledger = InMemoryRunLedger()
+
+        outcome = await _run(
+            two_source_plan(),
+            surface=surface,
+            sleep=_Sleeps(),
+            ledger=ledger,
+            publisher=_published,
+        )
 
         assert isinstance(outcome, Refused), outcome
         assert outcome.refusal is RefusalKind.TRANSPORT_FAILED
-        assert outcome.step_id == "debt"
-        assert [step.step_id for step in outcome.completed] == ["pop"]
+        assert (outcome.step_id, outcome.also_stopped) == ("debt", ())
+        assert [step.step_id for step in outcome.completed] == ["pop", "population_totals_op"]
+        assert list(outcome.answers) == ["population_totals_op"]
+        run = await ledger.get(outcome.run_id or "")
+        assert run is not None and run.status is RunStatus.FAILED
+
+
+async def test_two_asks_that_stop_in_different_waves_are_both_reported(
+    two_source_plan: PlanFactory,
+    manifest_for: Callable[..., dict[str, Any]],
+    population_source: Callable[..., SelectedSource],
+    real_schemas: list[ToolSchema],
+) -> None:
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={
+            "get_data": [
+                refusal("no_data_at_source", "do_not_retry"),
+                ok(manifest_for(population_source())),
+            ],
+            "aggregate": [refusal("left_out_member_absent", "do_not_retry")],
+        },
+    )
+
+    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Refused), outcome
+    assert [
+        (stop.step_id, stop.payload and stop.payload.code)
+        for stop in (outcome, *outcome.also_stopped)
+    ] == [("debt", "no_data_at_source"), ("population_totals_op", "left_out_member_absent")]
 
 
 async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
@@ -2364,8 +2401,13 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
         },
     )
 
-    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+    ledger = InMemoryRunLedger()
 
+    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps(), ledger=ledger)
+
+    # With no retrieval finished there is nothing to seal.
+    run = await ledger.get(outcome.run_id or "")
+    assert run is not None and run.manifest is None
     assert isinstance(outcome, RediscoveryNeeded), outcome
     assert outcome.step_id == "debt"
     assert outcome.spec_id == SPEC_KENYA
@@ -2378,7 +2420,7 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     assert [step.step_id for step in sibling.completed] == []
 
 
-async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_the_first(
+async def test_each_refused_terminal_step_fails_its_line_and_the_run_reports_each(
     two_source_plan: PlanFactory,
     manifest_for: Callable[..., dict[str, Any]],
     source: Callable[..., SelectedSource],
@@ -2386,9 +2428,8 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_th
     real_schemas: list[ToolSchema],
 ) -> None:
     """Both terminal steps finish with zero rows, which no aggregate's answer
-    may hold. The run stops on the first alone, so the planner's replan
-    reads one stop, and each step ends refused with the answer check's code,
-    also as the outcome alone states it, for a run read back from the ledger
+    may hold. The run reports a stop for each, so the planner's replan reads
+    both, and each step ends refused with the answer check's code, also as the outcome alone states it, for a run read back from the ledger
     or another caller's drive, which records no endings here."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
@@ -2409,14 +2450,17 @@ async def test_each_refused_terminal_step_fails_its_line_and_the_run_stops_on_th
     )
 
     assert isinstance(outcome, Refused), outcome
-    assert (outcome.step_id, outcome.refusal, outcome.also_stopped, outcome.answers) == (
-        "totals",
-        RefusalKind.EMPTY_ANSWER,
-        (),
-        {},
-    )
+    stops = [(stop.step_id, stop.refusal) for stop in (outcome, *outcome.also_stopped)]
+    assert stops == [
+        ("totals", RefusalKind.EMPTY_ANSWER),
+        ("population_totals_op", RefusalKind.EMPTY_ANSWER),
+    ]
+    assert outcome.answers == {}
     replan = _replan_refusal(outcome, origins={})
-    assert (replan["step_id"], replan["also_stopped"]) == ("totals", [])
+    assert [replan["step_id"], *(stop["step_id"] for stop in replan["also_stopped"])] == [
+        "totals",
+        "population_totals_op",
+    ]
     assert plan.workflow is not None
     for endings in (recorded, {}):
         assert {
@@ -2466,7 +2510,7 @@ async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_cod
     run cannot read, or the tool's refusal. Whichever stop the run comes to,
     and whether or not the answer check ran, `totals` ends refused with its
     own `empty_answer` and the sibling with its own stop's code. The outcome
-    names the sibling as the run's stop, as it did before endings."""
+    names both, a stop met while the steps ran before one of the answer check."""
     empty = ok({**RESULT_FRAME, "rows": 0, "stat_var_count": 0})
     surface = ScriptedSurface(
         schemas=real_schemas,
@@ -2488,10 +2532,8 @@ async def test_a_terminal_step_whose_frame_does_not_stand_fails_with_its_own_cod
     kind, sibling_step, first_stop = stop
     assert isinstance(outcome, Refused), outcome
     stops = [(stopped.refusal, stopped.step_id) for stopped in (outcome, *outcome.also_stopped)]
-    if first_stop is None:
-        assert stops == [(kind, sibling_step)]
-    else:
-        assert stops == [(RefusalKind.EMPTY_ANSWER, first_stop)]
+    both = [(RefusalKind.EMPTY_ANSWER, "totals"), (kind, sibling_step)]
+    assert stops == (both[::-1] if first_stop is None else both)
     sibling_code = stop_terms(
         Refused(revision="r" * 64, refusal=kind, detail="d", step_id=sibling_step)
     )["code"]
@@ -2535,7 +2577,7 @@ async def test_a_stopped_run_answers_with_the_finished_terminal_steps_an_accepte
         },
     )
 
-    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps())
+    outcome = await _run(two_source_plan(), surface=surface, sleep=_Sleeps(), publisher=_published)
 
     assert not isinstance(outcome, Accepted), outcome
     assert outcome.step_id == "population_totals_op"
