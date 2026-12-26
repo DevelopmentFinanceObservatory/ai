@@ -705,12 +705,14 @@ _SAVED_FRAME_REFUSALS = {
     "version_unknown": HTTPStatus.NOT_FOUND,
     "identity_quarantined": HTTPStatus.CONFLICT,
     "version_expired": HTTPStatus.GONE,
+    "version_replaced": HTTPStatus.GONE,
     "version_withdrawn": HTTPStatus.GONE,
 }
 _SAVED_FRAME_MESSAGES = {
     "version_unknown": "The saved frame could not be verified. Pass a frame from another data read.",
     "identity_quarantined": "The saved frame's dataset cannot be used. Choose another source.",
     "version_expired": "The saved frame has expired. Fetch the data again to obtain a new frame.",
+    "version_replaced": "The saved frame was replaced. Fetch the corrected data and pass its frame.",
     "version_withdrawn": "The data behind the saved frame was withdrawn. Choose another source.",
 }
 

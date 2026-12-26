@@ -1607,6 +1607,7 @@ async def test_a_bare_calculation_obeys_its_fixed_inputs_window(
         "ok",
         "version_unknown",
         "version_withdrawn",
+        "version_replaced",
         "version_expired",
         "identity_quarantined",
         "service_unavailable",
@@ -1619,6 +1620,12 @@ async def test_saved_rolling_frame_uses_certified_exact_version_with_refresh_gra
     window = {"kind": "range", "from": 2018, "to": 2022}
 
     def reply() -> httpx2.Response:
+        if answer == "version_replaced":
+            replacement = {"method": "GET", "href": f"/v2/datasets/{_GROWTH}/versions/{_CV}"}
+            return off_contract(
+                problem_response(answer, next=[replacement]),
+                reason="the pinned saved reference operation predates version_replaced",
+            )
         return _timing_reply(window=window) if answer == "ok" else problem_response(answer)
 
     async def unexpected_trace(*_: Any, **__: Any) -> None:
@@ -1643,6 +1650,8 @@ async def test_saved_rolling_frame_uses_certified_exact_version_with_refresh_gra
                 HarnessCode.ROLLING_REPLAY_PENDING if answer == "service_unavailable" else answer
             )
             assert withheld.value.refusal["code"] == expected
+            if answer == "version_replaced":
+                assert withheld.value.refusal["retry_mode"] == RetryMode.CORRECT_AND_RETRY
         assert len(asked) == (2 if answer == "ok" else 1)
         assert public.asked == []
 
