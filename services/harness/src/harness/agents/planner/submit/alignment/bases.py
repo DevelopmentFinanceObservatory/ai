@@ -230,7 +230,8 @@ def unsupported(exc: UnsupportedPlanError, proposer: Proposer) -> dict[str, obje
     """Return the `UNSUPPORTED` problem for a calculation no plan can state.
 
     The `action` carries the decline's `code` and leaves its `ask`, the user's
-    own words, to the model.
+    own words, to the model. `detail` holds that code, the requirements that ask for the
+    calculation, and why it cannot be made.
     """
     code = exc.operation.value
     return problem(
@@ -243,7 +244,11 @@ def unsupported(exc: UnsupportedPlanError, proposer: Proposer) -> dict[str, obje
         "requirements. The user is told that part was not computed.",
         outcome=Outcome.UNSUPPORTED,
         action=proposer.action({"declined": [{"code": code}]}, needs=("declined.ask",)),
-        detail={"operation": code},
+        detail={
+            "operation": code,
+            "requirement_ids": list(exc.requirement_ids),
+            "reason": str(exc),
+        },
     )
 
 
@@ -1651,7 +1656,11 @@ def basis_unservable(
     operation = UnsupportedOperation.UNSUPPORTED_ASK
     record(operation)
     refused = unsupported(
-        UnsupportedPlanError(operation, f"{reason}, so {step_id!r} would mix figures {mixed}"),
+        UnsupportedPlanError(
+            operation,
+            f"{reason}, so {step_id!r} would mix figures {mixed}",
+            requirement_ids=[step_id],
+        ),
         proposer,
     )
     detail = cast("dict[str, object]", refused["detail"])

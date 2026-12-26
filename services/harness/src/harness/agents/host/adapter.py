@@ -462,7 +462,7 @@ class PlannerAdapter:
                     if entry.seeded is not None
                     else PlanWords(),
                 )
-            return self._refused(refused)
+            return self._refused(refused, ran.asks)
         plan = ran.plan
         assert plan is not None and ran.summary is not None
         if plan.status is not PlanStatus.PENDING_APPROVAL:
@@ -782,25 +782,25 @@ class PlannerAdapter:
     )
 
     @staticmethod
-    def _refused(refused: dict[str, Any]) -> dict[str, Any]:
+    def _refused(refused: dict[str, Any], asks: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         """What `__call__` answers for a refusal that ends the entry: its plain
         sentence (`harness.cards.plan_card.sentence_tables.refusal_sentence`), which the planner and
         the orchestrator read, whether another plan for the same ask could
         succeed, and its code. A `QUESTION_FIXED` refusal also carries,
         under `new_question_in`, which of the user's messages the call named
-        as asking the new question, when it named one, and a run that spent its
-        `plan` calls, under `last_refusal`, the code the last one was refused on
-        (`ended`)."""
+        as asking the new question, when it named one, and a run that planned
+        nothing, under `asks_planned`, what each ask came to
+        (`harness.agents.host.answers.asks_said`)."""
         detail = refused.get("detail")
         detail = detail if isinstance(detail, Mapping) else {}
-        source, last = detail.get("new_question_in"), detail.get("last_refusal")
+        source = detail.get("new_question_in")
         return {
             "refused": {
                 "text": refusal_sentence(refused),
                 "final": refused.get("code") in PlannerAdapter._FINAL_CODES,
                 "code": refused.get("code"),
                 **({"new_question_in": source} if isinstance(source, str) else {}),
-                **({"last_refusal": last} if isinstance(last, str) else {}),
+                **({"asks_planned": list(asks)} if asks else {}),
             }
         }
 

@@ -112,7 +112,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year.",
+        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
     },
     "sources": {
         "ref": "A catalogue ref; unset for the catalogue.",

@@ -391,6 +391,7 @@ type = "layers"
 containers = ["harness.agents.planner"]
 layers = [
     "run",
+    "asks",
     "tools | carried",
     "prompt",
     "draft | translate",

@@ -46,6 +46,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from common.canonical import canonical_digest
+from common.reading.lists import listed_first
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from pydantic import Field, ValidationError, field_validator, model_validator
 
@@ -207,6 +208,7 @@ from harness.plan.terms.records import (
     PlaceLevel,
     Predicate,
     RankAmong,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
     StatVarReading,
@@ -663,18 +665,19 @@ def _check_requirement_graph(
     requirements = tuple(requirements_by_id.values())
     read_ids = {input_id for requirement in requirements for input_id in inputs_of(requirement)}
     terminal_kinds = {r.id: r.kind for r in requirements if isinstance(r, TERMINAL_REQUIREMENTS)}
-    over_combined = sorted(
+    over_combined = {
         f"{READER_PHRASES[reader.kind]} of {COMBINED_PHRASES[terminal_kinds[input_id]]} "
-        f"({reader.id!r} reads {input_id!r})"
+        f"({reader.id!r} reads {input_id!r})": reader.id
         for reader in requirements
         for input_id in inputs_of(reader)
         if input_id in terminal_kinds
-    )
+    }
     if over_combined:
         raise UnsupportedPlanError(
             UnsupportedOperation.CALCULATION_OVER_COMBINED,
             "this system cannot compute a calculation over the result of a comparison or a "
-            f"join: {'; '.join(over_combined)}",
+            f"join: {'; '.join(sorted(over_combined))}",
+            requirement_ids=list(dict.fromkeys(over_combined.values())),
         )
     if answer_mode == AnswerMode.COMPUTED:
         # A copy read stands for its origin read in the plan the model wrote.
@@ -683,10 +686,11 @@ def _check_requirement_graph(
             r.id for r in requirements if is_dataset(r) and r.id not in read_ids
         )
         if unread_datasets:
-            raise ValueError(
+            raise RequirementRefusedError(
                 "answer_mode is computed, so a retrieved series carries a reference and "
                 "statistics, not the figure the question asks for; unread dataset "
-                f"requirements: {unread_datasets!r}"
+                f"requirements: {unread_datasets!r}",
+                requirement_ids=unread_datasets,
             )
     check_exclusions_fixed(requirements_by_id)
     check_rolling_reads_open_periods(requirements_by_id)
@@ -1127,10 +1131,11 @@ def _check_filter_names_known(
             if codes
             else ""
         )
-        raise ValueError(
-            f"{requirement.id!r} keeps {unknown!r}{under}, which no requirement behind "
+        raise RequirementRefusedError(
+            f"{requirement.id!r} keeps {listed_first(unknown)}{under}, which no requirement behind "
             f"{requirement.input_id!r} names; the entities they name{under} are "
-            f"{stated!r}{remedy}"
+            f"{listed_first(stated)}{remedy}",
+            requirement_ids=[requirement.id],
         )
 
 
@@ -1142,10 +1147,14 @@ def _filter_shape(
     _check_filter_names_known(requirement, input_shape, requirements_by_id)
     years = year_filter(input_shape.period, requirement.predicates, drift=input_shape.drift)
     if isinstance(years, str):
-        raise ValueError(f"{requirement.id!r}: {years}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {years}", requirement_ids=[requirement.id]
+        )
     levels = level_filter(input_shape.roles, requirement.predicates)
     if isinstance(levels, str):
-        raise ValueError(f"{requirement.id!r}: {levels}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {levels}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.FILTER,
         input_shape,
@@ -1155,7 +1164,9 @@ def _filter_shape(
         years=years,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     narrowed_roles = tuple(p.role for p in requirement.predicates if isinstance(p, EntityIn))
     return filtered(
         input_shape,

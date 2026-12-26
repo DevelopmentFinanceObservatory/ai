@@ -972,8 +972,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         A planner refusal the planner did not mark final gives the plan call
         back, unless it refused to replan past a stop
         (`ORCHESTRATOR_REPLANNED_STOP_KEY`) whose remedy is not a new plan. A
-        planner that spent its drafts names, under `last_refusal`, the code its
-        last draft was refused on, so the agent can say why.
+        planner that planned nothing says, under `asks_planned`, what each ask
+        came to (`harness.agents.host.answers.asks_said`), in its own words, so
+        the agent can say why.
         A stopped run gives the plan call back (`_give_plan_back`) only when
         a new plan is its remedy (`harness.pipeline.execution.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
@@ -1106,6 +1107,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     )
                 if removed:
                     computed += f"{_removed_asks([brief_asks[n] for n in sorted(removed)])} "
+            listed_asks = ASKS_SLOT.read(ctx.state)
             refused = AgentHandBack(
                 answers="plan",
                 status=ORCHESTRATOR_PLAN_FAILED_STATUS,
@@ -1117,8 +1119,14 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     **listing,
                     **amendments,
                     **(
-                        {"last_refusal": last}
-                        if isinstance(last := node_input.get("last_refusal"), str)
+                        {
+                            "asks_planned": [
+                                {"ask": listed_asks[said["number"]]}
+                                | {k: v for k, v in said.items() if k != "number"}
+                                for said in node_input["asks_planned"]
+                            ]
+                        }
+                        if node_input.get("asks_planned")
                         else {}
                     ),
                 },

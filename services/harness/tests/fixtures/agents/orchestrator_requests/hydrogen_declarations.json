@@ -673,7 +673,7 @@
             },
             "across_years": {
               "default": false,
-              "description": "True for one figure across years the user named; false per year.",
+              "description": "True for one figure across years the user named; false per year or for a change.",
               "title": "Across Years",
               "type": "boolean"
             }

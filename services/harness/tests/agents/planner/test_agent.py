@@ -15608,7 +15608,8 @@ def test_a_calculation_over_a_join_answers_unsupported(
 
     assert result["outcome"] == Outcome.UNSUPPORTED.value
     assert result["code"] == ProblemCode.OPERATION_UNSUPPORTED.value
-    assert result["detail"] == {"operation": UnsupportedOperation.CALCULATION_OVER_COMBINED.value}
+    assert result["detail"]["operation"] == UnsupportedOperation.CALCULATION_OVER_COMBINED.value
+    assert result["detail"]["requirement_ids"] == ["total"]
     assert PLAN_STATE_KEY not in ctx.state
 
 

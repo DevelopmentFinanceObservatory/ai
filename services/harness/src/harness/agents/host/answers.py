@@ -19,7 +19,7 @@ from harness.agents.planner.call import CallSession, Step
 from harness.agents.planner.draft.model import Draft, note_step, session_steps
 from harness.agents.planner.prompt.refusals import problem
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerItem
-from harness.agents.planner.run import PLAN_CALLS_SPENT, TOOL_FAILED, MinimalRun
+from harness.agents.planner.run import TOOL_FAILED, MinimalRun
 from harness.agents.planner.session import answers_record, response_record
 from harness.agents.planner.submit.alignment.bases import SourceReadings, stated_drop_held
 from harness.agents.planner.submit.alignment.pins import searched_pins
@@ -193,13 +193,15 @@ class RunEnd(NamedTuple):
     or neither, where an ask pending in the state pauses the entry and no ask ends it on the
     closed bound of the turn's budget, else on `not_ready`. `served` is an answer in
     the graph's own shape the run made with no model call (a pick the server
-    revised), returned as it is."""
+    revised), returned as it is. `asks` says what each ask of a run that planned
+    nothing came to (`asks_said`)."""
 
     plan: Plan | None = None
     summary: Mapping[str, Any] | None = None
     refused: dict[str, Any] | None = None
     not_ready: dict[str, Any] | None = None
     served: dict[str, Any] | None = None
+    asks: Sequence[Mapping[str, Any]] = ()
 
 
 def open_entry(
@@ -375,9 +377,8 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
     before a run), or neither. An ask leaves its pending ask for the entry to pause on. Each
     refusal of the run's own is no refusal here: the entry ends it on the closed bound
     of the turn's budget, else on `not_ready`, its code where it is a bound's, else
-    `StopCode.PLAN_NOT_READY`, naming under `last_refusal` the code the last `plan`
-    call was refused on when the run spent its `plan` calls
-    (`MinimalRun.last_refusal`)."""
+    `StopCode.PLAN_NOT_READY`. A run that planned nothing says what each ask came to
+    beside its refusal (`RunEnd.asks`, `asks_said`)."""
     if run.ending == "compiled":
         assert run.plan is not None and run.summary is not None
         return RunEnd(plan=run.plan, summary=run.summary)
@@ -394,8 +395,9 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         return RunEnd(
             refused={"code": StopCode.PLANNER_TOOL_FAILED, "detail": {"tool": run.failed_tool}}
         )
+    asks = asks_said(run)
     if run.closing is not None:
-        return RunEnd(refused=run.closing)
+        return RunEnd(refused=run.closing, asks=asks)
     if run.code == ProblemCode.USER_PICK_NOT_HELD:
         picks = _picks_in_words(run.plan, run.picks_not_held) if run.plan is not None else []
         return RunEnd(
@@ -403,8 +405,18 @@ def ended(run: MinimalRun) -> RunEnd:  # noqa: PLR0911 -- one return per way a r
         )
     code = run.code if run.code in _BUDGET_CODES else StopCode.PLAN_NOT_READY
     logger.info("minimal planner refused: code=%s shown=%s", run.code, code)
-    last = run.last_refusal if run.code == PLAN_CALLS_SPENT else None
-    return RunEnd(not_ready={"code": code, "detail": {"last_refusal": last} if last else {}})
+    return RunEnd(not_ready={"code": code, "detail": {}}, asks=asks)
+
+
+def asks_said(run: MinimalRun) -> list[dict[str, Any]]:
+    """What each ask of `run` came to (`MinimalRun.ask_outcomes`), as the orchestrator reads
+    it: the ask's number as its call listed it, whether a plan of it alone passes admission
+    (`could_be_planned`), and, where none does, the code and why."""
+    return [
+        {"number": outcome.ask, "could_be_planned": outcome.sound}
+        | ({} if outcome.sound else {"code": outcome.code, "reason": outcome.reason})
+        for outcome in run.ask_outcomes
+    ]
 
 
 def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:

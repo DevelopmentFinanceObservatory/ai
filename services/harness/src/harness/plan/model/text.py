@@ -21,7 +21,15 @@ from harness.plan.model.requirements import (
 from harness.plan.shapes.roles import aggregated, joined
 from harness.plan.shapes.rules import FrameShape, ShapeVerb, role_named
 from harness.plan.shapes.rules import rejects as shape_rejects
-from harness.plan.terms.records import GroupBy, Identifier, RollingPlanError, StrictModel, Year
+from harness.plan.terms.records import (
+    GroupBy,
+    Identifier,
+    RequirementRefusedError,
+    RollingPlanError,
+    SideReadWholeError,
+    StrictModel,
+    Year,
+)
 
 # The most requirements a plan holds: the model writes at most
 # `MAX_PLAN_REQUIREMENTS` (`Plan._record_fits_the_size_limit`), `propose_plan`
@@ -202,7 +210,9 @@ def aggregate_shape(
         kept_open=kept_open,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     shape = aggregated(
         input_shape,
         reduction=requirement.reduction,
@@ -214,7 +224,9 @@ def aggregate_shape(
         step_id=requirement.id,
     )
     if (fault := _cannot_leave_out(requirement, input_shape, shape)) is not None:
-        raise ValueError(f"{requirement.id!r}: {fault}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {fault}", requirement_ids=[requirement.id]
+        )
     return shape
 
 
@@ -245,7 +257,9 @@ def join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape]
     for shape, other in ((left_shape, right_shape), (right_shape, left_shape)):
         reason = shape_rejects(ShapeVerb.JOIN, shape, other=other)
         if reason is not None:
-            raise ValueError(f"{requirement.id!r}: {reason}")
+            raise RequirementRefusedError(
+                f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+            )
     return joined(left_shape, right_shape)
 
 
@@ -311,12 +325,14 @@ def naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
     """`error` naming, in its text and its requirements, the requirement each copy among them copies.
 
     The rules over the requirements as they run raise a `RollingPlanError`,
-    an `UnsupportedPlanError` or a plain `ValueError`
+    an `UnsupportedPlanError`, a `RequirementRefusedError` or a plain `ValueError`
     (`_check_requirement_graph`). Each comes back as its own kind.
     """
     message = authored_text(str(error), split.names(), sums=split.summing())
+    if not isinstance(error, RollingPlanError | UnsupportedPlanError | RequirementRefusedError):
+        return ValueError(message) if type(error) is ValueError else error
+    named = dict.fromkeys(origin_of(split, step_id) for step_id in error.requirement_ids)
     if isinstance(error, RollingPlanError):
-        named = dict.fromkeys(origin_of(split, step_id) for step_id in error.requirement_ids)
         return RollingPlanError(
             error.issue,
             message,
@@ -325,10 +341,15 @@ def naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
             spec_id=error.spec_id,
         )
     if isinstance(error, UnsupportedPlanError):
-        return UnsupportedPlanError(error.operation, message)
-    if type(error) is ValueError:
-        return ValueError(message)
-    return error
+        return UnsupportedPlanError(error.operation, message, requirement_ids=list(named))
+    if isinstance(error, SideReadWholeError):
+        return SideReadWholeError(
+            message,
+            requirement_ids=list(named),
+            party=error.party,
+            dataset_id=origin_of(split, error.dataset_id),
+        )
+    return RequirementRefusedError(message, requirement_ids=list(named))
 
 
 def patched[T](

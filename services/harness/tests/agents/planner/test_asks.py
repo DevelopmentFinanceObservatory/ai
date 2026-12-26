@@ -1,0 +1,185 @@
+"""What a refused draft says of each step and ask, and what each ask of an entry that ended
+without a plan came to (`harness.agents.planner.asks`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from evals.planner_entry import recordings
+from harness.agents.host import adapter as planner_adapter
+from harness.agents.host.answers import RunEnd, ended
+from harness.agents.planner.prompt.refusals import SAY_CHARS, translation_problems
+from harness.agents.planner.run import MinimalRun
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.tools.asks import AskedOutput
+
+from ...support.agents.planner_entry import run_minimal
+
+# A reading open on the donor side: what each donor gave Kenya, year by year.
+_TASK = "rank-donor-each-year-kenya"
+_SPEC = "spec_d8a6cf4"
+_ODA = {"id": "oda", "op": "read"}
+_TOTAL = {"id": "total", "op": "aggregate", "of": "oda"}
+_YEARS = {"from": "2018", "to": "2022"}
+
+
+def _change(id_: str, of: str, *asks: int) -> dict[str, Any]:
+    return {"id": id_, "op": "change_over", "of": of, "change": "absolute", "ask": [*asks]} | _YEARS
+
+
+async def _entry(
+    monkeypatch: pytest.MonkeyPatch, asks: list[AskedOutput], *drafts: list[dict[str, Any]]
+) -> tuple[list[list[dict[str, Any]]], MinimalRun, RunEnd]:
+    """The problems each of `drafts` was answered with, the run's record and how it ended."""
+    [spec] = {
+        word
+        for word in str(recordings.load_recording(_TASK)).replace("'", " ").split()
+        if word.startswith(_SPEC) and len(word) == 37
+    }
+    runs: list[tuple[MinimalRun, RunEnd]] = []
+
+    def recorded(run: MinimalRun) -> RunEnd:
+        runs.append((run, ended(run)))
+        return runs[-1][1]
+
+    monkeypatch.setattr(planner_adapter, "ended", recorded)
+    script = [
+        [("plan", {"steps": [s | {"spec": spec} if s["op"] == "read" else s for s in steps]})]
+        for steps in drafts
+    ]
+    await run_minimal(script, task_id=_TASK, asks=asks)
+    [(run, end)] = runs
+    return run.answers, run, end
+
+
+_PEAK = {"id": "peak", "op": "aggregate", "of": "oda", "how": "max"}
+_GAP = {"id": "gap", "op": "compare", "of": "total", "with": "peak"}
+_RATIO = {"id": "ratio", "op": "share_of", "of": "drop", "per": "drop_open", "how": "ratio"}
+_ASKED = _RATIO | {"ask": [0]}
+
+
+@pytest.mark.parametrize(
+    ("asks", "steps", "step", "code", "said", "remedy", "added"),
+    [
+        (
+            1,
+            [_ODA | {"ask": [0]}, _TOTAL | {"ask": [0]}],
+            "oda",
+            "result_scope_unstated",
+            "beside total, which totals them",
+            "Take ask 0 off oda.",
+            [],
+        ),
+        (
+            2,
+            [_ODA | {"ask": [0]}, _TOTAL | {"ask": [1]}],
+            "oda",
+            "result_scope_unstated",
+            "beside total, which totals them",
+            "Take ask 0 off oda, and put ask 0 on total.",
+            [],
+        ),
+        (
+            1,
+            [_ODA, _TOTAL, _change("drop", "total"), _change("drop_open", "oda"), _ASKED],
+            "ratio",
+            "invalid_plan",
+            "oda holds every donor, not totalled",
+            "Compute drop_open from total, which totals oda.",
+            [],
+        ),
+        (
+            1,
+            [_ODA, _PEAK, _change("drop", "peak"), _change("drop_open", "oda"), _ASKED],
+            "ratio",
+            "invalid_plan",
+            "oda holds every donor, not totalled",
+            "Total oda first: add oda_total, and compute drop_open from it.",
+            ["oda_total"],
+        ),
+        (
+            1,
+            [_ODA, _TOTAL, _PEAK, _GAP, _change("gap_drop", "gap", 0)],
+            "gap_drop",
+            "operation_unsupported",
+            "computes from gap",
+            "put ask 0 in declined with why calculation_over_combined, and plan the rest.",
+            [],
+        ),
+    ],
+    ids=["beside-its-total", "beside-another-asks", "total-held", "no-total", "over-a-comparison"],
+)
+async def test_a_refusal_names_the_step_the_ask_and_what_to_change(
+    monkeypatch: pytest.MonkeyPatch,
+    asks: int,
+    steps: list[dict[str, Any]],
+    step: str,
+    code: str,
+    said: str,
+    remedy: str,
+    added: list[str],
+) -> None:
+    answers, _, _ = await _entry(
+        monkeypatch, [AskedOutput(text=f"q{n}", over=["donor"]) for n in range(asks)], *[steps] * 3
+    )
+
+    [found] = answers[0]
+    assert (found["step"], found["code"], found["asks"]) == (step, code, [0])
+    assert said in found["say"] and found["say"].endswith(remedy)
+    assert [fix["id"] for fix in found.get("fix", ())] == added
+    assert "cause" not in found
+
+
+async def test_an_entry_records_what_each_of_its_asks_came_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two asks are sound in the last draft that settles them and one fails. The first is
+    dropped by the last draft, so the draft before it settles it."""
+    asks = [AskedOutput(text=text, over=["donor"]) for text in ("total", "drop", "gap's drop")]
+    whole = [_ODA, _TOTAL | {"ask": [0]}, _change("drop", "total", 1), _PEAK, _GAP]
+    whole += [_change("gap_drop", "gap", 2)]
+    without_total = [step | {"ask": []} if step["id"] == "total" else step for step in whole]
+
+    _, run, end = await _entry(monkeypatch, asks, whole, whole, without_total)
+
+    total, drop, gap = run.ask_outcomes
+    assert total.sound and drop.sound and not gap.sound
+    assert total.draft is not None and drop.draft is not None
+    assert [step.ask for step in total.draft.steps if step.id == "total"] == [(0,)]
+    assert [step.ask for step in drop.draft.steps if step.id == "total"] == [()]
+    assert (gap.code, gap.step) == ("operation_unsupported", "gap_drop")
+    assert "computes from gap" in gap.reason
+    assert end.plan is None
+    assert [said["could_be_planned"] for said in end.asks] == [True, True, False]
+    assert end.asks[2] | {"reason": gap.reason} == end.asks[2]
+
+
+@pytest.mark.parametrize(
+    ("refused", "across", "remedy"),
+    [
+        ("share", ["donor"], "Total part first: add part_total, and compute share from it."),
+        ("all", [], "Total all first: add all_total, and compute share from it."),
+        ("share", [], "To fix, change the step or what it reads."),
+    ],
+    ids=["the-step", "the-read", "one-party"],
+)
+def test_a_repair_reaches_the_model_whole_after_a_long_reason(
+    refused: str, across: list[str], remedy: str
+) -> None:
+    """A side holding several members names the read with no total; any other repair ends
+    the text whole, however long the compiler's reason runs."""
+    share = {"id": "share", "kind": "share_of", "numerator": {"input_id": "part"}}
+    share |= {"denominator": {"input_id": "all"}}
+    reads = [{"id": id_, "kind": "dataset", "across": across} for id_ in ("part", "all")]
+    refusal = {"outcome": "invalid_input", "kind": "requirement_needs_repair"}
+    refusal |= {"requirement_id": refused, "reason": "holds several " + "members, " * 100}
+    refusal |= {"constraint": CompileIssueCode.ENTITY_REQUIRED.value}
+
+    [found] = translation_problems(
+        refusal, ("part", "all", "share"), {"evidence_requirements": [*reads, share]}
+    )
+
+    assert len(found["say"]) <= SAY_CHARS
+    assert found["say"].endswith(remedy)
+    assert found["step"] == "share"

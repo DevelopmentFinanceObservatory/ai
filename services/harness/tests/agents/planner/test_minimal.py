@@ -308,16 +308,16 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ends = _ends(monkeypatch)
-    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
+    faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b", "ask": [0]}]}
     run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
     assert run.output["second_plans"] == [1, 3, 5]
-    # The entry names the code the third counted call was refused on, never the
-    # refusal of the extra call after it.
+    # The entry's ask fails on the code the third counted call was refused on, never on
+    # the refusal of the extra call after it.
     (counted,) = {answer[0]["code"] for answer in run.fields["problems"][::2]}
-    assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
+    assert [said["code"] for said in ends[-1].asks] == [counted]
 
 
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
@@ -336,7 +336,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     first, *_, last = [answer[0]["code"] for answer in run.fields["problems"]]
     assert first == "unknown_spec" != last
-    assert ends[-1].not_ready["detail"] == {"last_refusal": last}
+    assert [said["code"] for said in ends[-1].asks] == [last]
 
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:

@@ -16,3 +16,11 @@ def joined(
         return f" {conjunction} ".join(words)
     comma = "," if oxford else ""
     return f"{', '.join(words[:-1])}{comma} {conjunction} {words[-1]}"
+
+
+def listed_first(items: Sequence[str], *, shown: int = 5) -> str:
+    """`items` as a quoted list of the first `shown`, with how many more there are: a
+    refusal naming a long population stays short enough to be read whole."""
+    held = list(items)
+    left = len(held) - shown
+    return f"{held[:shown]!r} and {left} more" if left > 0 else f"{held!r}"

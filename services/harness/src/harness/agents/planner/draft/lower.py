@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from harness.agents.planner.draft.lower_ops import (
@@ -36,6 +36,7 @@ from harness.agents.planner.draft.lower_reads import (
     keeps_years,
     lower_read,
     read_before_change,
+    reads_total_beside,
 )
 from harness.agents.planner.draft.model import (
     DECLINE_CODES,
@@ -43,6 +44,7 @@ from harness.agents.planner.draft.model import (
     PICKED_FIXES,
     PLACE_WORD,
     SECTOR,
+    YEARS,
     Draft,
     DraftError,
     Op,
@@ -51,6 +53,7 @@ from harness.agents.planner.draft.model import (
     Problem,
     Readings,
     Step,
+    asks_served,
     check,
     inputs,
     share_over,
@@ -128,24 +131,158 @@ def lowered(draft: Draft, readings: Readings) -> Lowered:
     return Lowered(proposal=proposal, sites=dict(state.sites), unkeyed=state.unkeyed)
 
 
+def lowered_for(draft: Draft, readings: Readings, asks: Collection[int]) -> Lowered:
+    """The part of `draft` that answers `asks`, lowered as the whole draft lowers it: the
+    requirements their outputs reach and the decisions those cite, and no decline. The whole
+    is lowered first, since what a step lowers to depends on the steps that read it: a total
+    whose years a change compares keeps them in the part without the change.
+
+    Where the whole does not lower, the part is lowered alone and taken only where each of
+    its requirements is the one the whole holds. Raises `DraftError` with the part's own
+    problems where it has any, else with the whole's.
+    """
+    try:
+        whole = lowered(draft, readings)
+    except DraftError as refused:
+        serves = asks_served(draft)
+        kept = {step.id for step in draft.steps if set(serves[step.id]) & set(asks)}
+        if own := [found for found in refused.problems if found.step in kept]:
+            raise DraftError(own) from refused
+        steps = tuple(
+            step.model_copy(update={"ask": tuple(ask for ask in step.ask if ask in asks)})
+            for step in draft.steps
+            if step.id in kept
+        )
+        part = lowered(Draft(steps=steps), readings)
+        held = {r["id"]: r for r in _lowering(draft, readings).requirements}
+        if any(held.get(r["id"]) != r for r in part.proposal.evidence_requirements):
+            raise
+        return part
+    return replace(whole, proposal=_cut(whole.proposal, asks, {s.id for s in draft.steps}))
+
+
+def _cut(proposal: Proposal, asks: Collection[int], step_ids: Collection[str]) -> Proposal:
+    """`proposal` with the outputs of `asks` alone, what they reach, and no decline;
+    `step_ids` are the draft's own steps."""
+    answered = tuple(answer for answer in proposal.answered if answer["ask"] in asks)
+    requirements = {r["id"]: r for r in proposal.evidence_requirements}
+    outputs = {output for answer in answered for output in answer["outputs"]}
+    reached: set[str] = set()
+    pending = list(outputs)
+    while pending:
+        requirement = requirements[reference := pending.pop()]
+        if reference in reached:
+            continue
+        reached.add(reference)
+        pending += requirement_inputs(requirement)
+        if whole_of := requirement.get("whole_of"):
+            pending.append(whole_of["part"])
+    kept = tuple(r for r in proposal.evidence_requirements if r["id"] in reached)
+    cited = {slot for r in kept for slot in r.get("decision_ids", ())}
+    # A read answers through the place-level filter lowering put after it.
+    series = any(
+        requirements[output]["kind"] == "dataset"
+        or (requirements[output]["kind"] == "filter" and output not in step_ids)
+        for output in outputs
+    )
+    return replace(
+        proposal,
+        answer_mode=AnswerMode.SERIES if series else AnswerMode.COMPUTED,
+        decisions=tuple(d for d in proposal.decisions if d["slot"] in cited),
+        evidence_requirements=kept,
+        answered=answered,
+        declined=(),
+        removed_asks=(),
+    )
+
+
 def _lowering(draft: Draft, readings: Readings) -> Lowering:
     """Every step of `draft` lowered on `readings`, with the problems found, which
-    `lowered` raises."""
+    `lowered` raises, in the draft's own steps."""
     check(draft)
     uncovered = _declines_cover(draft, readings)
-    draft = without_removed(draft)
+    state = _opened(without_removed(draft), readings)
+    totals = _totals_beside(state)
+    if totals:
+        state = _opened(_with_totals(state, totals), readings)
+    state.problems += uncovered
+    for step in state.draft.steps:
+        _lower_step(state, step)
+    for step in state.draft.steps:
+        _sum_marked_years(state, step)
+    if totals:
+        origins = {total.id: step_id for step_id, total in totals.items()}
+        found = [_in_draft_steps(each, origins) for each in state.problems]
+        state.problems = [each for i, each in enumerate(found) if each not in found[:i]]
+    return state
+
+
+def _opened(draft: Draft, readings: Readings) -> Lowering:
+    """The state lowering `draft` starts from."""
     steps = check(draft)
     consumers: dict[str, list[Step]] = {}
     for step in draft.steps:
         for ref in dict.fromkeys(inputs(step)):
             consumers.setdefault(ref, []).append(step)
-    state = Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
-    state.problems += uncovered
-    for step in draft.steps:
-        _lower_step(state, step)
-    for step in draft.steps:
-        _sum_marked_years(state, step)
-    return state
+    return Lowering(draft=draft, readings=readings, steps=steps, consumers=consumers)
+
+
+def _totals_beside(state: Lowering) -> dict[str, Step]:
+    """The total over all its years each aggregate needs beside itself, by the aggregate's
+    id: one a change reads per year, and another step reads for an ask across the years
+    (`reads_total_beside`). The total takes the asks the aggregate answers, unless it is a
+    sum and the change answers them too, which leaves the yearly figures to answer them."""
+    totals: dict[str, Step] = {}
+    for step in state.draft.steps:
+        if step.op is not Op.AGGREGATE or not reads_total_beside(state, step):
+            continue
+        yearly = step.how in (None, "sum") and set(step.ask) <= change_asks(state, step)
+        totals[step.id] = step.model_copy(
+            update={
+                "id": free_id(state, f"{step.id}_total", also=[t.id for t in totals.values()]),
+                "over": YEARS,
+                "ask": () if yearly else step.ask,
+                "picked": None,
+            }
+        )
+    return totals
+
+
+def _with_totals(state: Lowering, totals: Mapping[str, Step]) -> Draft:
+    """The draft of `state` with each of `totals` after the aggregate it stands beside, and
+    each step that needs one figure of that aggregate reading the total."""
+    beside = {step_id: reads_total_beside(state, state.steps[step_id]) for step_id in totals}
+    steps: list[Step] = []
+    for step in state.draft.steps:
+        refs = {
+            name: totals[ref].id
+            for name in _INPUT_FIELDS
+            if (ref := getattr(step, name)) in totals and step in beside[ref]
+        }
+        if step.id not in totals:
+            steps.append(step.model_copy(update=refs))
+            continue
+        total = totals[step.id]
+        left = () if total.ask else step.ask
+        steps += [step.model_copy(update={"ask": left}), total]
+    return state.draft.model_copy(update={"steps": tuple(steps)})
+
+
+# The fields of a step that name the steps it reads (`inputs`).
+_INPUT_FIELDS = ("of", "with_", "per")
+
+
+def _in_draft_steps(found: Problem, origins: Mapping[str, str]) -> Problem:
+    """`found` naming, for each total lowering put beside an aggregate, the aggregate."""
+    named = ("id", "of", "with", "per")
+    return replace(
+        found,
+        step=origins.get(found.step, found.step),
+        fix=tuple(
+            {k: origins.get(v, v) if k in named else v for k, v in step.items()}
+            for step in found.fix
+        ),
+    )
 
 
 def _declines_cover(draft: Draft, readings: Readings) -> list[Problem]:

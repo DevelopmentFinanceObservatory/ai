@@ -6,6 +6,8 @@ import logging
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
+from common.reading.lists import listed_first
+
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
@@ -452,7 +454,7 @@ class ShareChecks(BuildBase):
             self._issue(
                 CompileIssueCode.ENTITY_REQUIRED,
                 f"operation {op_id!r} takes a whole side from {side.input!r}, whose source "
-                f"{source.spec_id} resolves several entities {resolved_labels!r}; say which",
+                f"{source.spec_id} resolves several entities {listed_first(resolved_labels)}; say which",
                 operation_id=op_id,
                 requirement_id=requirement.id,
             )

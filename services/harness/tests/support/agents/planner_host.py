@@ -305,16 +305,19 @@ class RefusingPlanner:
 
     It records each entry's question and readings, and the asks, their
     breakdowns and the asks across years the entry's state holds. Its refusal
-    names `last_refusal` when given, as a planner that spent its drafts does."""
+    says what each ask came to (`asks_planned`) when given, as a planner that planned
+    nothing does."""
 
-    def __init__(self, *, final: bool = False, last_refusal: str | None = None) -> None:
+    def __init__(
+        self, *, final: bool = False, asks_planned: Sequence[Mapping[str, Any]] = ()
+    ) -> None:
         self.questions: list[str] = []
         self.readings: list[Any] = []
         self.asks: list[tuple[str, ...]] = []
         self.breakdowns: list[tuple[AskBreakdown, ...]] = []
         self.across_years: list[tuple[int, ...]] = []
         self.final = final
-        self.last_refusal = last_refusal
+        self.asks_planned = list(asks_planned)
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         state = kwargs["ctx"].state
@@ -323,5 +326,5 @@ class RefusingPlanner:
         self.asks.append(ASKS_SLOT.read(state))
         self.breakdowns.append(ASK_BREAKDOWNS_SLOT.read(state))
         self.across_years.append(ASKS_ACROSS_YEARS_SLOT.read(state))
-        last = {"last_refusal": self.last_refusal} if self.last_refusal else {}
-        return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **last}}
+        said = {"asks_planned": self.asks_planned} if self.asks_planned else {}
+        return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **said}}

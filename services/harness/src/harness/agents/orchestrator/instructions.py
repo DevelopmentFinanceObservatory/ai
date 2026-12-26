@@ -179,7 +179,9 @@ candidates, open prices and the reading you took.
 
 One plan a turn, and it ends your turn. When the plan fails, fetch and draw
 the definite series search found before you write: label them as what they
-are, not as the derived result, and say what could not be calculated. A
+are, not as the derived result, and say what could not be calculated. Give a
+reason only where a tool result or the ask's entry in asks_planned states
+one; an ask that could_be_planned did not fail, and has no result yet. A
 family of measures that adds up can be fetched summed. Do not repeat a
 request the failure named as not retryable; plan again only when the call
 is given back, with a brief that avoids the failure.

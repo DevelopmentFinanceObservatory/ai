@@ -30,8 +30,8 @@ from harness.agents.host.switch_outcome import program_of, user_picks
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
 from harness.agents.planner.draft import model as draft_module
-from harness.agents.planner.draft.lower import Lowered, lower, lowered
-from harness.agents.planner.draft.lower_ops import Site
+from harness.agents.planner.draft.lower import Lowered, lower, lowered, lowered_for
+from harness.agents.planner.draft.lower_ops import Site, requirement_inputs
 from harness.agents.planner.draft.model import (
     DEFAULT_TOP_N,
     Ask,
@@ -1955,10 +1955,7 @@ def test_a_share_that_would_be_added_up_takes_no_key(
             {"id": "whole", "op": "aggregate", "of": "all"},
             {"id": "share", "op": "share_of", "of": "total", "per": "whole", "how": "share"}
             | {"ask": [0]},
-        ],
-        [
-            {"id": "total", "op": "aggregate", "of": "part"},
-            {"id": "kept", "op": "filter", "of": "total", "keep": [">0"], "ask": [0]},
+            {"id": "later", "op": "change_over", "of": "share", "ask": [1]},
         ],
         [
             {"id": "total", "op": "aggregate", "of": "part", "how": "mean"},
@@ -1971,14 +1968,14 @@ def test_a_share_that_would_be_added_up_takes_no_key(
             {"id": "total", "op": "aggregate", "of": "share", "ask": [0]},
         ],
     ],
-    ids=["share-of-the-total", "filter-of-the-total", "share-of-an-average", "total-of-a-share"],
+    ids=["share-that-a-change-reads", "share-of-an-average", "total-of-a-share"],
 )
 def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
     steps: list[dict[str, Any]],
 ) -> None:
-    """A total a change reads stays one figure where keeping its years would leave yearly
-    shares to add up, a figure per year for an ask across them, or a share of an average,
-    and the change of one figure is a problem."""
+    """A total a change reads stays one figure where one step needs its years for a change and
+    one figure for its ask, or where keeping them would leave yearly shares to add up or a
+    share of an average, and the change of one figure is a problem."""
     change = {"id": "change", "op": "change_over", "of": "total", "ask": [1]}
     draft = Draft.model_validate({"steps": [_PART, _ALL, *steps, change]})
     asks = (Ask(text="share", across_years=True), Ask(text="change", across_years=True))
@@ -1987,6 +1984,47 @@ def test_a_change_keeps_no_years_of_a_total_that_would_mislead_beside_it(
         lower(draft, _two_sides((2015, 2022), *asks))
 
     assert {p.code for p in raised.value.problems} == {"years_unknown"}
+
+
+@pytest.mark.parametrize(
+    ("reader", "marked"),
+    [
+        ({"op": "compare", "with": "whole"}, True),
+        ({"op": "share_of", "per": "whole", "how": "share"}, True),
+        ({"op": "filter", "keep": [">0"]}, True),
+        ({"op": "compare", "with": "whole"}, False),
+    ],
+    ids=["difference", "share", "filter", "unmarked"],
+)
+def test_a_total_over_years_stands_beside_the_yearly_total_a_change_reads(
+    reader: dict[str, Any], marked: bool
+) -> None:
+    """Where one step compares a total's years and another gives one figure over them, the
+    change keeps the yearly total and the other step reads a sum over the years. The part
+    answering either ask alone is the one the whole draft lowers to."""
+    steps = [
+        {"id": "total", "op": "aggregate", "of": "part"},
+        {"id": "whole", "op": "aggregate", "of": "all"},
+        {"id": "figure", "of": "total", "ask": [0], **reader},
+        {"id": "change", "op": "change_over", "of": "total", "ask": [1]},
+    ]
+    draft = Draft.model_validate({"steps": [_PART, _ALL, *steps]})
+    asks = [Ask(text=text, across_years=marked) for text in ("figure", "change")]
+    readings = _two_sides((2015, 2022), *asks)
+
+    held = {r["id"]: r for r in lower(draft, readings).evidence_requirements}
+
+    assert held["change"]["input_id"] == "total"
+    assert "period" in held["total"]["group_by"]
+    assert ("total_total" in held) is marked
+    if marked:
+        assert "total_total" in requirement_inputs(held["figure"])
+        assert "period" not in held["total_total"]["group_by"]
+    for ask in (0, 1):
+        part = lowered_for(draft, readings, {ask}).proposal
+        assert all(held[r["id"]] == r for r in part.evidence_requirements)
+        assert [answer["ask"] for answer in part.answered] == [ask]
+        assert ("change" in {r["id"] for r in part.evidence_requirements}) is (ask == 1)
 
 
 @pytest.mark.parametrize(
