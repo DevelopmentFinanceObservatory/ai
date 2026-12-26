@@ -6,7 +6,7 @@ import logging
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx2
@@ -197,9 +197,9 @@ REBUILT_AGAIN = "built again from the same definition"
 # What a caller does for a frame whose version dfo-apis no longer serves.
 FETCH_AGAIN_FIX = "Call get_data for the same data and pass the frame_ref it returns."
 
-# The codes of a version dfo-apis no longer serves that another fetch stands in for. One it
+# The codes of a version dfo-apis does not serve that another fetch stands in for. One it
 # withdrew with no successor (`version_withdrawn`) has none.
-VERSION_REFETCHED = frozenset({"version_expired", "version_replaced"})
+VERSION_REFETCHED = frozenset({"version_expired", "version_replaced", "version_unknown"})
 
 
 def version_expired(exc: PlatformError) -> bool:
@@ -251,44 +251,14 @@ def stored_unread(component_id: str, url: str | None, *, created: bool) -> Refus
     )
 
 
-def stored_unnamed(problem: PlatformError) -> Refusal:
-    """The answer to a create DFO stored and answered with `problem`, which states the
-    component's validator and not its id.
-
-    Where `problem` can pass, the same create sent again is asked for: it carries the same
-    `Idempotency-Key`, so it answers the stored component and stores no second one. That
-    holds while the admitted release stands and, for a create that names no version, while
-    the dataset's latest version does. Where it cannot pass, the same create would meet it
-    again, so none is asked for; a version whose files expired is fetched again and the
-    frame that gives is drawn."""
-    stored = (
-        "DFO stored the component, but could not read it back, and its answer does not name it."
-    )
-    if problem.retryable:
-        return Refusal(
-            error="component_stored_unread",
-            retry=RetryMode.RETRY_AFTER_DELAY,
-            detail=(
-                f"{stored} The identical write_component call answers the same component "
-                "once it can be read; a changed one stores a second component."
-            ),
-            fix="Repeat the identical write_component call. Change nothing in it.",
-            retry_after_s=problem.retry_after_s,
-        )
-    expired = version_expired(problem)
-    return Refusal(
-        error="component_stored_unread",
-        retry=RetryMode.DO_NOT_RETRY,
+def stored_unfixed(component_id: str, refused: Refusal) -> Refusal:
+    """`refused`, the refusal of a fix sent after a change DFO stored to `component_id`,
+    saying which of the two is done."""
+    return replace(
+        refused,
         detail=(
-            f"{stored} The data version it draws has expired, so this call meets the same answer."
-            if expired
-            else f"{stored} This call would meet the same answer."
-        ),
-        fix=(
-            "Call get_data for the same data, then write the component from the frame_ref "
-            "it returns."
-            if expired
-            else None
+            f"DFO stored the change to component {component_id}, so do not send it again. "
+            f"Fixing the component then failed: {refused.detail}"
         ),
     )
 

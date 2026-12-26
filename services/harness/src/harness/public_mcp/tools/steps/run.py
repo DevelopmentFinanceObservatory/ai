@@ -164,11 +164,8 @@ CONCURRENCY = 2
 # before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
 # `schema_invalid`, `method_not_allowed`, `not_configured`), or a refusal the dfo-apis components door
 # answers from `assembler.pipeline.write.write_component` or its allowance before the
-# write's transaction commits, which stores nothing. A `/v2` create can be stored and then
-# not read back, when it answers the read's own code, `version_expired` or
-# `select_limit_exceeded` among them. For an owner its validator turns that answer into
-# `component_stored_unread`, which is not listed here. A caller with no sign-in gets no such
-# sign; the identical call then answers the stored chart, so none is stored twice.
+# write's transaction commits, which stores nothing. A write that is stored and could not be
+# read back answers `component_stored_unread`, which is not listed here.
 PRE_WRITE_CODES = frozenset(
     {
         "request_invalid",

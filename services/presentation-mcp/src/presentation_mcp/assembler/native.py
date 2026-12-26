@@ -40,8 +40,6 @@ _PATCH_MEMBERS = frozenset(
         "layout",
         "published",
         "listed",
-        "fix",
-        "require_snapshot",
     }
 )
 # The members of `ComponentPatch` null clears. The contract takes null for no other.
