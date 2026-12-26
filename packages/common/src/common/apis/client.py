@@ -85,6 +85,7 @@ from common.apis.models import (
 )
 from common.apis.parsers import (
     TRANSIENT_STATUSES,
+    dataset_definition,
     dataset_ref_id,
     error_from,
     invalid,
@@ -310,10 +311,7 @@ class LiveApisClient:
         """
         path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
         response = await self._send("GET", path, follow_redirects=True)
-        definition = json_object(response, "dataset").get("definition")
-        if not isinstance(definition, dict) or not is_version_2(definition):
-            raise invalid(response, "dataset")
-        return definition
+        return dataset_definition(response)
 
     async def read_dataset_version(
         self, *, dataset_id: str, content_version: str

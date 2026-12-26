@@ -126,7 +126,7 @@ class _Apis:
     calculation over either makes `_DERIVED`. Every dataset is stored at `_BUILT`, the
     calculation at `_SUMMED`. A dataset that names no role has the column `place` with
     `places` alone. Its versions count `count` members on each of `sides`, and a calculation
-    states the group totals `left_out` of it. The graph holds `_HIERARCHY`."""
+    states the group totals `left_out` of it and `warnings`. The graph holds `_HIERARCHY`."""
 
     def __init__(
         self,
@@ -139,6 +139,7 @@ class _Apis:
         dimensions: bool = True,
         sides: tuple[str, ...] = _FLOW,
         left_out: list[dict[str, Any]] | None = None,
+        warnings: tuple[dict[str, Any], ...] = (),
     ) -> None:
         self.definition = definition or _aid()
         self.latest = latest
@@ -153,6 +154,7 @@ class _Apis:
         self.dimensions = dimensions
         self.sides = sides
         self.left_out = left_out
+        self.warnings = warnings
         self.replies: dict[str, httpx2.Response] = {}
         # No file is served until this is set.
         self.rows_served = asyncio.Event()
@@ -173,7 +175,7 @@ class _Apis:
         data = self.files[dataset_id]
         cv = cv or (_SUMMED if derived else _BUILT)
         frame = frame_from_verified_parquet_bytes(data)
-        made: dict[str, Any] = {"inputs": {"data": _BUILT}}
+        made: dict[str, Any] = {"inputs": {"data": _BUILT}, "warnings": list(self.warnings)}
         if self.left_out is not None:
             made["party_totals_left_out"] = self.left_out
         base: dict[str, Any] = {
@@ -961,28 +963,17 @@ async def test_the_source_of_a_total_is_read_once_and_beside_its_rows(
     assert paths.count(f"/v2/datasets/{_BASE}/versions/{_BUILT}") == 1
 
 
-@pytest.mark.parametrize(
-    ("family", "source", "warned"),
-    [
-        ("dataset/InternationalAidTransparencyInitiative", None, True),
-        ("dataset/InternationalAidTransparencyInitiative", "provenance/IATIWorldBank", False),
-        (None, "dataset/InternationalAidTransparencyInitiative", True),
-        ("provenance/OECDCreditorReportingSystem", None, False),
-    ],
-    ids=["every-publisher", "one-publisher", "by-source", "another-dataset"],
-)
-async def test_a_total_over_iati_says_that_it_can_count_money_twice(
-    ask: Any, family: str | None, source: str | None, warned: bool
-) -> None:
-    named = family and f"{family}@FinancialFlow|amount|measuredValue|Nominal|"
-    apis = _Apis(_aid(family=named, facets=source and {"provenance": source}))
+async def test_a_total_says_the_warnings_its_version_states_alone(ask: Any) -> None:
+    source = "dataset/InternationalAidTransparencyInitiative"
+    aid = _aid(family=f"{source}@FinancialFlow|amount|measuredValue|Nominal|", facets=None)
+    warning = {"code": "reporters_summed", "severity": "warn", "detail": "Counted twice."}
 
-    result = await ask(apis, stat_vars="sum")
+    stated = await ask(_Apis(aid, warnings=[warning]), stat_vars="sum")
+    unstated = await ask(_Apis(aid), stat_vars="sum")
 
-    assert _content(result)["frame_ref"]["spec_id"] == _DERIVED
-    assert ("counted twice" in text_of(result)) is warned
-    codes = [warning["code"] for warning in _content(result)["derived"]["warnings"]]
-    assert ("reporters_summed" in codes) is warned
+    assert text_of(stated).count("Counted twice.") == 1
+    assert [each["code"] for each in _content(stated)["derived"]["warnings"]] == [warning["code"]]
+    assert _content(unstated)["derived"]["warnings"] == []
 
 
 async def test_a_role_the_frame_has_no_column_for_is_refused(ask: Any) -> None:

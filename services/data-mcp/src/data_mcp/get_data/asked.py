@@ -34,7 +34,6 @@ from common.apis.derive import (
     derived_version,
     post_derived,
     reads_parties_alone,
-    reporters_summed,
 )
 from common.apis.v2_problem import V2Problem
 from common.mcp.refusal import SERIES_COUNTED_TWICE, fenced_detail
@@ -521,9 +520,6 @@ def _calculated(
     the digest takes them from the version of the base it was built from. `derived.added_up`
     states the roles the total does not keep apart as that version does, each with the count of
     its members, since no row of the total names them."""
-    if doubled := reporters_summed(base.definition):
-        warned: dict[str, Any] = {"warnings": [*(facts.get("warnings") or ()), *doubled]}
-        facts = {**facts, **warned}
     with refusing():
         version = derived_version(facts, inputs=calculation.posted.inputs, read=calculation.read)
     [source] = version.inputs

@@ -13,6 +13,7 @@ not decided and not paired, is retrieved as searched.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import itertools
 import json
@@ -1628,6 +1629,37 @@ async def test_a_default_not_served_over_new_years_gives_way_to_current_prices(
     money = plan_money(conversation.state, conversation.plan, ())
     (said,) = moved_prices(conversation.state, money)
     assert "constant 2024" in said.split(", while ")[1]
+
+
+async def test_reads_moved_at_once_are_refused_for_the_first_in_the_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first read's series is refused last."""
+    conversation = await _conversation(_US, _UK)
+    for part in (_US, _UK):
+        _decide(conversation.state, part, decided(_IN_2024, source="user"))
+    translation = conversation.translation
+    translation.refusal = {"code": "recipe_not_declared", "message": "no deflator"}
+    answer_tool, uk_answered = translation.call_tool, asyncio.Event()
+
+    async def us_last(*, op: str, arguments: Any, on_progress: Any = None) -> ToolCallResult:
+        moves = op == "resolve_definition" and _unit_set(arguments)
+        if moves and conversation.binds(arguments, "USA"):
+            async with asyncio.timeout(2.0):
+                await uk_answered.wait()
+        answer = await answer_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if moves and conversation.binds(arguments, "GBR"):
+            uk_answered.set()
+        return answer
+
+    monkeypatch.setattr(translation, "call_tool", us_last)
+
+    answer = await conversation.propose(
+        [_dataset(), _uk(), _totals(), _totals(input_id="uk_oda", requirement_id="uk_totals")],
+        translated=False,
+    )
+
+    assert answer["translation"]["requirement_id"] == "us_oda"
 
 
 def _constant(year: int) -> UnitChoice:
@@ -3483,10 +3515,10 @@ def _v2_read(*, identity: Mapping[str, Any] | None = None) -> _PlanRead:
     spec_id = _V2_PART["dataset"]["id"]
     part = Part(key=spec_id, spec_id=spec_id, block=block)
     return _PlanRead(
-        requirement=_dataset(pin=spec_id, measure="ODA"),
+        id="us_oda",
         source=source,
         unit=PartUnit(part=part, decision=None, held_under=None, verdict=Unread(), wanted=None),
-        stated=None,
+        pin=spec_id,
     )
 
 

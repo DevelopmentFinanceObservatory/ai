@@ -75,8 +75,8 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.derive.compile import VerbStep
-from analysis_mcp.derive.run import build_tree, run_derived
-from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder
+from analysis_mcp.derive.run import Read, build_tree, run_derived
+from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, together
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
@@ -482,9 +482,10 @@ def _derive_deadline(apis: DerivedApis) -> CallDeadline:
 async def run_latest_year(steps: Sequence[VerbStep], *, results: Sequence[FrameRef]) -> ToolResult:
     """The reply of `latest_year` for `steps`, which name each other's results by `results`,
     computed as one derived dataset (`analysis_mcp.derive.run.build_tree`)."""
-    versions: dict[Pair, FrameRef | None] = {}
-    for step in steps:
-        frames = await v2_frames(step.op_spec, newest=(), results=results)
+    versions: dict[Pair, Read] = {}
+    for frames in await together(
+        v2_frames(step.op_spec, newest=(), results=results) for step in steps
+    ):
         if isinstance(frames, ToolRefusal):
             return to_tool_result(frames)
         if frames is not None:
@@ -552,8 +553,8 @@ async def _run_on_versions(
         meta = {**meta, LATEST_YEAR_META_KEY: {"period": latest.period, "rule": latest.rule}}
     sentences = [
         f"{spec_id} was read at its newest version, {read}."
-        for (spec_id, _), version in frames.versions.items()
-        if version is None and (read := answer.read_version(spec_id)) is not None
+        for (spec_id, _), source in frames.versions.items()
+        if not isinstance(source, FrameRef) and (read := answer.read_version(spec_id)) is not None
     ]
     return ToolResult(
         content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
