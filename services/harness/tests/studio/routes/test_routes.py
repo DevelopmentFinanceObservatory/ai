@@ -77,6 +77,7 @@ from harness.agents.planner.offer import GO_ON
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import KindsUnread
 from harness.cards.frames.provenance import (
@@ -141,6 +142,7 @@ from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail,
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn import segment
 from harness.turn.conversation import usage
+from harness.turn.conversation.digest import card_record
 from harness.turn.conversation.pending import (
     PendingChoice,
     PendingInterrupt,
@@ -8475,6 +8477,54 @@ async def test_an_edit_writes_the_same_card_by_every_path(
     assert intent == {**stored, **patch}
 
 
+@pytest.mark.parametrize("path", ["revise", "no-op", "recreate", "chat"])
+async def test_a_card_keeps_the_order_its_user_picked(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """An edit naming an order keeps its direction with the card, whether the card is
+    revised, rebuilt as another type, or drawn in that order already. A card drawn in an
+    order its user asked for in chat keeps it when it is rebuilt as another type."""
+    if path == "chat":
+        monkeypatch.setattr(
+            "harness.studio.translate.translator.card_records",
+            lambda state: {"cmp_01test0001": CardRecord(chosen_order="ascending")},
+        )
+    order = {"by": "value", "direction": "ascending"}
+    stored = {**_STORED_LINE_OF_THREE, **({"order": order} if path in {"no-op", "chat"} else {})}
+    asked = {key: value for key, value in stored.items() if key != "frame_ref"}
+    recreate = {**asked, "type": "table", "order": order} if path in {"recreate", "chat"} else None
+    write = {
+        "revise": {"outcome": "ok", "frame_refs": [], "component": _REVISED},
+        "no-op": {"outcome": "ok", "frame_refs": [], "component": COMPONENT},
+        "recreate": _REBUILT_CARD,
+        "chat": _REBUILT_CARD,
+    }[path]
+    executor = ScriptedExecutor(
+        [
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(stored_intent=stored),
+            _donor_view(),
+            write,
+        ],
+        strict=True,
+    )
+    patch = None if recreate else {"order": order}
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=ScriptedEditModel({"text": "Done.", "patch": patch, "recreate": recreate}),
+    )
+    async with app_client(app) as client:
+        await _conversation_with_component(client)
+        await held_rows(_donor_values(), kinds=True)
+        await stream_frames(client, "/api/studio/turn", edit_body("smallest first"))
+        conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+
+    card = write["component"]["component_id"]
+    assert card_record(conversation.components[card]).chosen_order == "ascending"
+
+
 async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
     """A narration note draws no chart and names no frame, so its draft goes to the
     platform as drafted, which states what a note takes."""
@@ -8661,7 +8711,11 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
+    async def no_ranking(ref: Any) -> None:
+        return None
+
     monkeypatch.setattr(decide, "placement_facts", rows)
+    monkeypatch.setattr(decide, "frame_ranking", no_ranking)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
     frames, executor = await _edited(

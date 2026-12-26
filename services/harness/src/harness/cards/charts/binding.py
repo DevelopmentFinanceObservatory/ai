@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any
 
 import pyarrow as pa
@@ -45,6 +46,8 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
+from harness.cards.charts.cuts import Cut, RankedMembers, Ranking
+from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.
@@ -786,6 +789,20 @@ def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple
     return None if name in _FACET_DIMENSIONS else (name, factor)
 
 
+def compares_only(*, select: dict[str, Any], view: dict[str, Any], dimension: str) -> bool:
+    """Whether `dimension` is the one thing that tells the series of `select` apart by
+    the view: its one multiplying dimension (`over_cap_dimension`), with no facet the
+    select leaves unbound or lists several values of splitting a series beside it."""
+    multiplying = over_cap_dimension(select=select, view=view)
+    declared = _declared_dimensions(view)
+    split = {
+        name
+        for name in _FACET_DIMENSIONS & declared.keys() - unsplit_facets(view)
+        if name not in select and declared[name] > 1
+    }
+    return multiplying is not None and multiplying[0] == dimension and not split
+
+
 def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int]) -> dict[str, int]:
     """Each dimension whose values multiply the series past one by the view, with
     the factor it contributes: the distinct values of a listed array, or the
@@ -813,17 +830,31 @@ def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int])
 
 @dataclass(frozen=True)
 class TopMembers:
-    """The `members` of one dimension with the largest values at `period`,
-    highest first, out of the `holding` compared members that hold a value
-    there. `unvalued` are the compared members with no value at `period`, and
-    `other_kinds` counts the members left uncompared as group totals, unallocated
-    amounts or members of another level."""
+    """The `members` of one dimension that rank first by `ranking` at `period`,
+    first place first, out of the `holding` compared members that hold a value
+    there. `by_own_value` is False for members a plan's ranking places by another
+    value than the one they hold at `period`. `unvalued` are the compared members
+    with no value at `period`, and `other_kinds` counts the members left uncompared
+    as group totals, unallocated amounts or members of another level."""
 
     members: list[str]
     period: str
     holding: int
     unvalued: list[str]
     other_kinds: int
+    ranking: Ranking = Ranking.LARGEST
+    by_own_value: bool = True
+
+    @property
+    def cut(self) -> Cut:
+        """The cut as the card's title states it."""
+        return Cut(
+            drawn=len(self.members),
+            ranking=self.ranking,
+            holding=self.holding,
+            period=self.period,
+            by_own_value=self.by_own_value,
+        )
 
 
 # The frame columns that are not coordinates of a series.
@@ -845,9 +876,15 @@ def top_members(
     dimension: str,
     limit: int,
     cells: Mapping[str, str] | None = None,
+    ranked: RankedMembers | None = None,
+    direction: Direction | None = None,
 ) -> TopMembers | None:
     """The members of `dimension` among `rows` matching `select` with the
-    largest values at one period, at most `limit` of them.
+    largest values at one period, at most `limit` of them, or the smallest where
+    `direction`, the order the request states, is ascending; or, with `ranked`, the
+    members a plan's ranking places first, in its order. A member that ranking does not
+    place comes after those it does, and a ranking that places none of the members is
+    not followed.
 
     The period is the one period the members compared hold a value at, a
     year, a span or any other label, when they hold only one between them.
@@ -899,14 +936,39 @@ def top_members(
     held = set().union(*observed.values())
     period = held.pop() if len(held) == 1 else latest_anchor([observed]).period
     values = {member: periods[period] for member, periods in observed.items() if period in periods}
-    ranked = sorted(values, key=lambda member: (-values[member], member))
+    if ranked is not None and values.keys().isdisjoint(ranked.members):
+        ranked = None
+    if ranked is not None:
+        direction = ranked.direction
+    sign = 1 if direction == "ascending" else -1
+    order = sorted(values, key=lambda member: (sign * values[member], member))
+    by_own_value = True
+    if ranked is not None:
+        places = {member: place for place, member in enumerate(ranked.members)}
+        order.sort(key=lambda member: places.get(member, len(places)))
+        by_own_value = all(
+            sign * values[first] <= sign * values[then] for first, then in pairwise(order)
+        )
     return TopMembers(
-        members=ranked[:limit],
+        members=order[:limit],
         period=period,
         holding=len(values),
         unvalued=[member for member in observed if member not in values],
         other_kinds=len(by_member) - len(compared),
+        ranking=_ranking_of(values.values(), direction),
+        by_own_value=by_own_value,
     )
+
+
+def _ranking_of(values: Iterable[float], direction: Direction | None) -> Ranking:
+    """The `Ranking` of a cut of members holding `values` that ranks them in `direction`,
+    the largest first for None."""
+    if direction is None:
+        return Ranking.LARGEST
+    lowest_first = direction == "ascending"
+    if any(value < 0 for value in values):
+        return Ranking.LOWEST if lowest_first else Ranking.HIGHEST
+    return Ranking.SMALLEST if lowest_first else Ranking.LARGEST
 
 
 def _matching_rows(

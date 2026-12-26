@@ -17,8 +17,10 @@ from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import frame_span, period_inside
+from harness.cards.charts.binding import TopMembers, frame_span, period_inside
+from harness.cards.charts.cuts import NO_RECORD, CardRecord, CutTitle, Ranking, cut_title
 from harness.cards.charts.facts import (
+    UNORDERED,
     ChangeDropped,
     ChartFacts,
     ChartIntent,
@@ -26,11 +28,13 @@ from harness.cards.charts.facts import (
     ChartRequest,
     Order,
     Placement,
+    cut_range,
     series_unit,
     stated_change,
 )
 from harness.cards.charts.intent import window_of
 from harness.cards.charts.read_protocol import decide_with_reads
+from harness.cards.charts.reply_figures import cut_counts
 from harness.cards.charts.revise import (
     CLEARED,
     Edit,
@@ -42,6 +46,7 @@ from harness.cards.charts.revise import (
     revised_change,
     revised_request,
     same_select,
+    stored_compare,
     stored_order,
 )
 from harness.cards.charts.rows import (
@@ -49,11 +54,15 @@ from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,
+    follows_plan,
+    frame_ranking,
+    frame_reads_once,
     kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.derived import PlanRanking
 from harness.cards.frames.provenance import CardLineage, retrieval_frame_ref
 from harness.cards.plan_card.sentences import advises_asking_again, failure_cause
 from harness.cards.units.card import CARD_UNIT_KEY, ConversationBlocks, UnitCard, encoded, unit_card
@@ -224,13 +233,18 @@ def drafted_edit(
     *,
     patch: Mapping[str, Any] | None,
     recreate: Mapping[str, Any] | None,
+    record: CardRecord = NO_RECORD,
 ) -> Edit:
     """The `harness.cards.charts.revise.Edit` a draft names of the `stored` intent. A patch
-    names each field it holds, null clearing it and an order the card's type cannot
+    names each field it holds, null clearing it, an `order` null asking for no order
+    (`harness.cards.charts.facts.UNORDERED`), and an order the card's type cannot
     take (`_drafted_order`) left unnamed; a `type` in a patch is no edit of the type,
     and is refused as create-only. A patch naming other members and no order names
-    the order `harness.cards.charts.revise.members_order` gives, as `/mcp`'s `chart` does. A
-    recreate is a full intent: it names every field, a field it leaves out cleared,
+    the order `harness.cards.charts.revise.members_order` gives, as `/mcp`'s `chart` does. An
+    order a recreate restates in the stored direction, at the stored period or none, is
+    no new choice: it is one the user chose where the card's `record` says so. A
+    recreate is a full intent: it names every field, a field it leaves out cleared, a
+    stored order it leaves out asking for no order,
     a restated order `Order` cannot state left unnamed, and a type only when it differs
     from the stored one. Studio names members through `select`, never `compare` or
     `show`."""
@@ -239,7 +253,7 @@ def drafted_edit(
         order = patch.get("order")
         drafted = _drafted_order(order, type_=type_) if order is not None else None
         named: Named[Order] = (
-            None if order is not None and drafted is None else _patched(patch, "order", drafted)
+            UNORDERED if "order" in patch and order is None and type_ in _ORDERED_TYPES else drafted
         )
         select = patch.get("select")
         if (
@@ -248,7 +262,7 @@ def drafted_edit(
             and type_ in CHART_TYPES
             and not same_select(stored.get("select") or {}, select)
         ):
-            named = members_order(stored, type_=type_)
+            named = members_order(stored, type_=type_, chosen=record.chosen_order)
         return Edit(
             select=_patched(patch, "select", select),
             window=_patched(patch, "window", patch.get("window")),
@@ -262,10 +276,22 @@ def drafted_edit(
         _drafted_order(recreate["order"], type_=type_) if recreate.get("order") else None
     )
     restated = recreate.get("order") and recreate["order"] == stored.get("order")
-    if drafted_order is None and restated and type_ in _ORDERED_TYPES:
+    held = stored_order(stored, chosen=record.chosen_order)
+    if (
+        drafted_order is not None
+        and held is not None
+        and drafted_order.direction == held.direction
+        and drafted_order.period in (None, held.period)
+    ):
+        drafted_order = replace(drafted_order, chosen=held.chosen)
+    unnamed = not recreate.get("order") and type_ in _ORDERED_TYPES
+    if unnamed and ("order" in recreate or stored.get("order") or held == UNORDERED):
+        # No order where the card has one, or beside a choice of none, is that choice.
+        recreated: Named[Order] = UNORDERED
+    elif drafted_order is None and restated and type_ in _ORDERED_TYPES:
         # A recreate restating a stored order `Order` cannot state, such as one by
         # label, names none, so the order stays as stored.
-        recreated: Named[Order] = None
+        recreated = None
     else:
         recreated = drafted_order or CLEARED
     return Edit(
@@ -282,6 +308,7 @@ def _redrawn_edit(
     move: UnitMove | ChangeMove,
     *,
     drawn_at: int | None = None,
+    record: CardRecord = NO_RECORD,
 ) -> Edit:
     """The `harness.cards.charts.revise.Edit` a card's change `move` names of the `stored`
     intent, redrawn from `draft` (`redrawn_intent`) on a new frame, which
@@ -292,16 +319,18 @@ def _redrawn_edit(
     keeps (`harness.cards.units.changes.kept_window`). The order is the stored one,
     unnamed when an `Order` cannot state it, so it stays as stored; a change of places
     that selects other members orders as an Edit Card naming them does
-    (`harness.cards.charts.revise.members_order`)."""
+    (`harness.cards.charts.revise.members_order`). `record` says whether the user chose
+    the stored order."""
     select = draft.get("select")
     window = window_of(stored.get("window"))
-    order: Named[Order] = stored_order(stored)
+    order: Named[Order] = stored_order(stored, chosen=record.chosen_order)
     if (
         isinstance(move, ChangeMove)
         and isinstance(move.change, PlacesChange)
         and isinstance(select, Mapping)
         and not same_select(stored.get("select") or {}, select)
-        and (named := members_order(stored, type_=stored["type"])) is not None
+        and (named := members_order(stored, type_=stored["type"], chosen=record.chosen_order))
+        is not None
     ):
         order = named
     if isinstance(move, ChangeMove) and isinstance(move.change, WindowChange):
@@ -452,6 +481,17 @@ class _EditReader:
     async def rolls(self) -> bool:
         return bool(self.view.get("rolling"))
 
+    async def ranking(self) -> PlanRanking | FrameUnread | None:
+        unread = FrameUnread(reason="failed", passes=True)
+        bound = _read_bound(self.write_deadline_s)
+        if bound <= 0:
+            return unread
+        try:
+            async with asyncio.timeout(bound):
+                return await frame_ranking(self.pair)
+        except TimeoutError:
+            return unread
+
     async def reads_kinds(self) -> bool:
         return await self._shielded(reads_kinds(self.pair, self.view), "whether kinds read")
 
@@ -522,13 +562,70 @@ class EditDecided:
     platform merges a revise (`merge_patch`), on the frame it was decided over, which
     a rebuild sends whole (`_written_edit`). `cut` is the card's cut mark: True when
     `decide` cut it, False when it draws other members `decide` did not cut, and None
-    to keep the card's own. `sentence` is what the reply ends on for a cut or a dropped
-    change."""
+    to keep the card's own. `record` is what the card keeps of how it was drawn.
+    `sentence` is what the reply ends on for a cut or a dropped change."""
 
     patch: dict[str, Any]
     written: dict[str, Any]
     cut: bool | None
+    record: CardRecord
     sentence: str
+
+
+def edited_record(record: CardRecord, edit: Edit) -> CardRecord:
+    """`record`, the card's own, with the order `edit` names: one the user chose, no
+    order included, or none for an order cleared or given by DFO."""
+    if edit.order is None:
+        return record
+    chosen = isinstance(edit.order, Order) and edit.order.chosen
+    order = edit.order.direction or "unordered" if chosen else None
+    return replace(record, chosen_order=order)
+
+
+def _unrecorded_title(
+    stored: Mapping[str, Any], cut: TopMembers, *, clause: str, view: Mapping[str, Any]
+) -> CutTitle | None:
+    """What the title of the `stored` card ends in if it states a cut its record does not
+    hold: its `clause`, then the members it lists, the largest at the period it is held at,
+    of the count that holds a value there. The new `cut` knows that count at its own period
+    alone, so None for a card held at another, and for one that lists no members."""
+    compare = stored_compare(stored, view)
+    members = (stored.get("select") or {}).get(compare)
+    at = (stored.get("order") or {}).get("period") or (stored.get("window") or {}).get("start")
+    if not isinstance(members, list) or at != cut.period:
+        return None
+    drawn = replace(cut.cut, drawn=len(members), ranking=Ranking.LARGEST, by_own_value=True)
+    return CutTitle(subject="", clause=clause, cut=drawn)
+
+
+def _recut_title(
+    title: str,
+    card: ChartIntent,
+    cut: TopMembers,
+    *,
+    stored: Mapping[str, Any],
+    held: CutTitle | None,
+    view: Mapping[str, Any],
+) -> CutTitle | None:
+    """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
+    period of `card` in place of those the stored card states: its record's (`held`), or
+    for a card that keeps none, those its own members state (`_unrecorded_title`). None
+    where such a card's title does not end in them."""
+    request = ChartRequest(
+        type=stored["type"],
+        select=dict(stored.get("select") or {}),
+        window=window_of(stored.get("window")),
+    )
+    period = cut_range(request, view=view, select=request.select, rolls=bool(view.get("rolling")))
+    shown = "" if period is None else f", {period}"
+    known = held or _unrecorded_title(stored, cut, clause=shown, view=view)
+    if known is None or (held is None and known.parts(title) is None):
+        return None
+    recut = cut_title(title, cut.cut, held=known)
+    if not recut.clause.endswith(shown):
+        return recut
+    now = "" if card.period is None else f", {card.period}"
+    return replace(recut, clause=recut.clause.removesuffix(shown) + now)
 
 
 def _written_edit(
@@ -540,23 +637,41 @@ def _written_edit(
     edit: Edit,
     request: ChartRequest,
     frame_ref: Mapping[str, Any],
-    span: str | None,
+    view: Mapping[str, Any],
+    record: CardRecord,
     periods_moved: bool = False,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The revise patch and the written intent of `card`, the card `decide` gave for
-    `drafted`, an edit of the `stored` intent, on `frame_ref`.
+) -> tuple[dict[str, Any], dict[str, Any], CardRecord]:
+    """The revise patch, the written intent and the record of `card`, the card `decide`
+    gave for `drafted`, an edit of the `stored` intent, on `frame_ref`, which `view`
+    describes.
 
     The patch is `harness.cards.charts.revise.revise_patch` of the decided intent
     (`_decided_intent`): it keeps a change `decide` could not check over unread rows
     and an order `Order` cannot state, as stored, the change only while the frame's
     periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
     does not work out (a `scale`, and a create-only `type` or `frame_ref`, which the
-    platform or the rebuild refuses). A recreate is a full intent, so the patch also
-    sets or clears every other key that differs from the stored one. The written
-    intent is the stored one with the patch merged in, on `frame_ref`, so a revise in
-    place, a rebuild for want of a write token, a rebuild on another frame and a
-    recreate all write the same card."""
+    platform or the rebuild refuses). The title of an edit that cuts the card states that
+    cut in place of the one the card states (`_recut_title`), and an edit that draws other
+    members with no cut takes the words of the cut its `record` keeps off the title. A
+    title whose stated cut cannot be told from the user's words stays as it is. A recreate
+    is a full intent, so the patch also sets or clears every other key that differs from
+    the stored one. The written intent is the stored one with the patch merged in, on
+    `frame_ref`, so a revise in place, a rebuild for want of a write token, a rebuild on
+    another frame and a recreate all write the same card."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
+    after = edited_record(record, edit)
+    title = carried.get("title") or ""
+    if card.cut is not None:
+        recut = None
+        if title:
+            recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
+        after = replace(after, title=recut)
+        if recut is not None:
+            carried["title"] = recut.text
+    elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
+        after = replace(after, title=None)
+        if (parts := record.title.parts(title)) is not None:
+            carried["title"] = "".join(parts)
     intent = _decided_intent(card, type_=request.type, frame_ref=frame_ref, carried=carried)
     patch = revise_patch(
         intent,
@@ -565,7 +680,7 @@ def _written_edit(
         asked_change=card.asked_change,
         change_dropped=card.change_dropped,
         periods_moved=periods_moved,
-        span=span,
+        span=frame_span(view),
     )
     if recreate:
         others = (set(intent) | set(stored)) - {"select", "frame_ref", *DECIDED_KEYS, "title"}
@@ -575,7 +690,7 @@ def _written_edit(
             key: value for key, value in drafted.items() if key not in (*DECIDED_KEYS, "title")
         }
     written = {**merge_patch(dict(stored), patch), "frame_ref": dict(frame_ref)}
-    return patch, written
+    return patch, written, after
 
 
 def _members(count: Any) -> str:
@@ -689,6 +804,7 @@ async def decided_edit(
     recreate: bool,
     viewed: Mapping[str, Any] | None,
     write_deadline_s: float,
+    record: CardRecord = NO_RECORD,
 ) -> EditDecided | dict[str, Any] | None:
     """The card `edit` draws of the `stored` intent, decided over its frame's rows as a
     create is (`harness.cards.charts.revise.revised_request`, `decide_with_reads`); the result
@@ -702,7 +818,7 @@ async def decided_edit(
     recreate and the stored one on a patch, its stored basis dropped when the edit moves
     the window (`harness.cards.charts.revise.revised_change`); a stat card built from another
     type carries the change `retyped` gave its draft. It goes through `decide`, which
-    can drop it.
+    can drop it. `record` is what the card keeps of how it was drawn.
 
     Two edits are written as drafted, each with a WARNING, with no rule of `decide`
     applied; the platform enforces the size caps on the write, so a draft over a cap is
@@ -749,7 +865,7 @@ async def decided_edit(
             )
             refused = viewed.get("refusal")
             return _edit_refused(refused) if isinstance(refused, Mapping) else {}
-    request = revised_request(stored, edit, view)
+    request = revised_request(stored, edit, view, chosen=record.chosen_order)
     assert request is not None, "an edit that draws gives a request"
     stored_change = stored.get("change")
     kept = drafted.get("change") if recreate else drafted.get("change", stored_change)
@@ -773,6 +889,7 @@ async def decided_edit(
         pair=_row_pair(frame_ref, lineage),
         view=view,
         write_deadline_s=write_deadline_s,
+        record=record,
     )
 
 
@@ -789,6 +906,7 @@ async def _decided_on(
     pair: Mapping[str, Any],
     view: dict[str, Any],
     write_deadline_s: float,
+    record: CardRecord,
     periods_moved: bool = False,
     worded: Callable[[ChartRefusal], bool] | None = None,
 ) -> EditDecided | dict[str, Any] | None:
@@ -812,9 +930,13 @@ async def _decided_on(
         recorder=recorder,
         write_deadline_s=write_deadline_s,
     )
-    facts = ChartFacts(rolls=bool(view.get("rolling")), reads_kinds=kinds_known(pair, view))
+    facts = ChartFacts(
+        rolls=bool(view.get("rolling")),
+        reads_kinds=kinds_known(pair, view),
+        follows_plan=follows_plan(pair),
+    )
     try:
-        with lookups_for_call():
+        with frame_reads_once(), lookups_for_call():
             card, _ = await decide_with_reads(
                 request,
                 view,
@@ -855,7 +977,7 @@ async def _decided_on(
             sentence = None
         return _edit_refused(card.refusal, sentence=sentence)
     assert card is not None, "decide gives every request a card or a refusal"
-    patch, written = _written_edit(
+    patch, written, after = _written_edit(
         card,
         stored=stored,
         drafted=drafted,
@@ -864,22 +986,12 @@ async def _decided_on(
         request=request,
         frame_ref=frame_ref,
         periods_moved=periods_moved,
-        span=frame_span(view),
+        view=view,
+        record=record,
     )
     sentences = []
     if card.cut is not None:
-        cut = card.cut
-        sentences.append(
-            cut_sentence(
-                {
-                    "drawn": len(cut.members),
-                    "with_a_value": cut.holding,
-                    "period": cut.period,
-                    "other_kinds": cut.other_kinds,
-                    "unvalued": len(cut.unvalued),
-                }
-            )
-        )
+        sentences.append(cut_sentence(cut_counts(card.cut)))
     dropped = card.change_dropped
     dropped_now = dropped is not None and request.change is not None and "change" not in written
     if dropped_now:
@@ -907,7 +1019,13 @@ async def _decided_on(
         mark = False
     else:
         mark = None
-    return EditDecided(patch=patch, written=written, cut=mark, sentence=" ".join(sentences))
+    return EditDecided(
+        patch=patch,
+        written=written,
+        cut=mark,
+        record=after,
+        sentence=" ".join(sentences),
+    )
 
 
 async def redrawn(
@@ -920,6 +1038,7 @@ async def redrawn(
     pair: Mapping[str, Any],
     write_deadline_s: float,
     drawn_at: int | None = None,
+    record: CardRecord = NO_RECORD,
 ) -> EditDecided | dict[str, Any] | str:
     """The card a change `move` redraws of the `stored` intent on `frame_ref`, the new
     frame, decided as a create of the same request is: `draft` (`redrawn_intent`) as
@@ -967,8 +1086,8 @@ async def redrawn(
     last = coverage[1][:4] if len(coverage) == 2 else ""
     if drawn_at is not None and last.isdigit() and int(last) < drawn_at:
         return NO_DATA
-    edit = _redrawn_edit(stored, draft, move, drawn_at=drawn_at)
-    request = revised_request(stored, edit, view)
+    edit = _redrawn_edit(stored, draft, move, drawn_at=drawn_at, record=record)
+    request = revised_request(stored, edit, view, chosen=record.chosen_order)
     assert request is not None, "a redraw on a new frame gives a request"
     fixed = _fixed_ends(stored)
     basis_held: bool | None = None
@@ -1018,6 +1137,7 @@ async def redrawn(
         pair=pair,
         view=view,
         write_deadline_s=write_deadline_s,
+        record=record,
         periods_moved=change_moved,
         worded=_change_sentence,
     )
@@ -1032,7 +1152,7 @@ async def redrawn(
     }
     if request.window is not None:
         written["window"] = dict(request.window)
-    if request.order is not None:
+    if request.order is not None and request.order.direction is not None:
         order = {"by": "value", "direction": request.order.direction}
         written["order"] = order | (
             {"period": request.order.period} if request.order.period is not None else {}
@@ -1045,7 +1165,9 @@ async def redrawn(
     sentence = unheld or (
         f"The card shows its value with no change: {_CHANGE_DROPPED['unread']}." if dropped else ""
     )
-    return EditDecided(patch={}, written=written, cut=None, sentence=sentence)
+    return EditDecided(
+        patch={}, written=written, cut=None, record=edited_record(record, edit), sentence=sentence
+    )
 
 
 def _fixed_ends(stored: Mapping[str, Any]) -> list[str]:
