@@ -233,23 +233,33 @@ class ApisPlaceOptions:
 
 
 def _listed(items: list[dict[str, Any]]) -> tuple[PlaceItem, ...]:
-    """Each route 7 item as `(ref, label, edit)`, in the order listed. An item naming
-    no node, with a label that is no text, or with no edit is outside the contract and
-    is left out, logged, so one bad item leaves the rest of the list readable."""
+    """Each route 7 item with a `set` edit as `(ref, label, edit)`, in the order listed.
+    An item with no such edit offers no pick and is left out. One naming no node, with a
+    label that is no text, or with no list of `edits` is outside the contract and is left
+    out, logged, so one bad item leaves the rest of the list readable."""
     listed: list[PlaceItem] = []
     for index, item in enumerate(items):
-        ref, label, edit = item.get("id"), item.get("label"), item.get("edit")
+        ref, label, edits = item.get("id"), item.get("label"), item.get("edits")
         if (
             not isinstance(ref, str)
             or not ref
             or not isinstance(label, str | None)
-            or not isinstance(edit, Mapping)
+            or not isinstance(edits, list)
         ):
             logger.warning(
                 "options item %d is outside the contract and is left out: %.200r", index, item
             )
             continue
-        listed.append((ref, label or ref, dict(edit)))
+        edit = next(
+            (
+                one.get("edit")
+                for one in edits
+                if isinstance(one, Mapping) and one.get("change") == "set"
+            ),
+            None,
+        )
+        if isinstance(edit, Mapping):
+            listed.append((ref, label or ref, dict(edit)))
     return tuple(listed)
 
 

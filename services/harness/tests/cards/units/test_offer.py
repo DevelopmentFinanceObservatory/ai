@@ -21,6 +21,7 @@ from harness.cards.units.offer import (
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
+from testkit.harness.data_mcp_definitions import price_edit
 
 from ...support.cards.v2_units import constant_usd, v2_block
 
@@ -80,19 +81,7 @@ def _held(
         "id": code,
         "label": label,
         **({"roles": list(roles)} if roles else {}),
-        "current": {
-            "coverage": coverage,
-            **(
-                {
-                    "edit": {
-                        "base": "spec_a",
-                        "set": {"unit": {"currency": code, "prices": "current"}},
-                    }
-                }
-                if current
-                else {}
-            ),
-        },
+        "current": {"coverage": coverage},
         "constant": {
             "coverage": coverage,
             "base_years": [
@@ -100,8 +89,23 @@ def _held(
                 for first, last in (years if isinstance(years, list) else [years])
             ],
             "base_year": base_year,
-            "edit": {"base": "spec_a", "set": {"unit": unit}},
         },
+        "edits": [
+            *(
+                [
+                    price_edit(
+                        "current",
+                        {
+                            "base": "spec_a",
+                            "set": {"unit": {"currency": code, "prices": "current"}},
+                        },
+                    )
+                ]
+                if current
+                else []
+            ),
+            price_edit("constant", {"base": "spec_a", "set": {"unit": unit}}),
+        ],
     }
 
 

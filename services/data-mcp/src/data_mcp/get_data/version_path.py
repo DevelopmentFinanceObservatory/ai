@@ -137,10 +137,10 @@ logger = logging.getLogger(__name__)
 NEXT_LINE_FAILED = "next_line_failed"
 
 # The problem codes that say dfo-apis holds no dataset under the id when the version
-# request answers them, which `get_data` refuses `definition_not_held` as it refuses an
-# id neither store holds. A `not_found` names a job, version or code the route does not
-# hold, not the dataset.
-NOT_HELD_CODES = frozenset({"dataset_unknown", "dataset_not_carried_over"})
+# request answers them, or no version it names, which `get_data` refuses
+# `definition_not_held` as it refuses an id neither store holds. A `not_found` names a job
+# or code the route does not hold, not the dataset.
+NOT_HELD_CODES = frozenset({"dataset_unknown", "version_unknown", "dataset_not_carried_over"})
 
 # Seconds of the call's deadline the store write leaves for rendering the result.
 _AFTER_WRITE_RESERVE_S = 1.0

@@ -53,6 +53,7 @@ _EUROS: dict[str, Any] = {
     "id": "EUR",
     "label": "euros",
     "current": {"coverage": {"from": 2010, "to": 2022}, "active": True},
+    "edits": [],
 }
 
 

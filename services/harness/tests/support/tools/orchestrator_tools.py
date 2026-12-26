@@ -33,6 +33,7 @@ from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     StubDataset,
     described_part,
+    price_edit,
     problem,
 )
 from testkit.stub_transport import StubTransport
@@ -366,10 +367,7 @@ def _usd_currency(
 
     def basis(unit: Mapping[str, Any]) -> dict[str, Any]:
         active = served["prices"] == unit["prices"]
-        stated: dict[str, Any] = {"coverage": {"from": years[0], "to": years[1]}, "active": active}
-        if not active:
-            stated["edit"] = {"base": dataset_id, "set": {"unit": dict(unit)}}
-        return stated
+        return {"coverage": {"from": years[0], "to": years[1]}, "active": active}
 
     return {
         "id": "USD",
@@ -380,6 +378,11 @@ def _usd_currency(
             "base_years": [dict(_BASE_YEARS)],
             "base_year": _DEFAULT_BASE_YEAR,
         },
+        "edits": [
+            price_edit(prices, {"base": dataset_id, "set": {"unit": unit}})
+            for prices, unit in (("current", current), ("constant", constant))
+            if served["prices"] != prices
+        ],
     }
 
 

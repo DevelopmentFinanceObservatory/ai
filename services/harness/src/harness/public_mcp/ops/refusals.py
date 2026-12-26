@@ -678,6 +678,7 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_GONE_VERSIONS,
     "component_withdrawn": "This chart was withdrawn. Draw another one from the data.",
     "dataset_unknown": _UNHELD_DEFINITION,
+    "version_unknown": _UNHELD_DEFINITION,
     "dataset_not_carried_over": _UNHELD_DEFINITION,
     "identity_quarantined": _DEFINITION,
     "select_limit_exceeded": (

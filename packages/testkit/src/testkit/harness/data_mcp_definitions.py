@@ -144,6 +144,12 @@ def dataset_unknown(dataset_id: str) -> dict[str, Any]:
     )
 
 
+def price_edit(prices: str, edit: Mapping[str, Any]) -> dict[str, Any]:
+    """An entry of a currency's `edits` on route 7: `edit`, the route 5 body stating it
+    at the price basis `prices`."""
+    return {"label": f"{prices} prices", "change": "set", "prices": prices, "edit": dict(edit)}
+
+
 @dataclass(frozen=True)
 class StubDataset:
     """One dataset a `SearchStub` holds: the part route 4 describes it with, the definition
@@ -225,9 +231,9 @@ class SearchStub:
     `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
     `GET /v2/datasets/{id}/options?axis=currency` its `currencies`, every one on one
     page, and `axis=base_year&currency=` one item per year of that currency's constant
-    `base_years`, each with the edit `{base, set: {unit}}` stating it; another role, or a
+    `base_years`, each with `edits` holding `{base, set: {unit}}`; another role, or a
     currency it does not list, answers 400 `request_invalid`. A version read answers 404
-    `not_found`, since the stub holds no version. An id the stub holds no dataset
+    `version_unknown`, since the stub holds no version. An id the stub holds no dataset
     under is refused with the contract's 404 `dataset_unknown` on every route.
 
     `answer` replaces the describe of a dataset id with a whole answer, which the contract
@@ -311,7 +317,7 @@ class SearchStub:
             return self._options(dataset_id, params.get("axis"), params.get("currency"))
         if below.startswith("versions/"):
             return _problem_response(
-                problem(404, "not_found", "stop", f"The stub holds no version at {path}.")
+                problem(404, "version_unknown", "fix", f"The stub holds no version at {path}.")
             )
         assert not below, path
         return self._stored(dataset_id)
@@ -380,16 +386,23 @@ class SearchStub:
                     "id": str(year),
                     "label": str(year),
                     "active": False,
-                    "edit": {
-                        "base": dataset_id,
-                        "set": {
-                            "unit": {
-                                "currency": currency,
-                                "prices": "constant",
-                                "base_year": year,
-                            }
-                        },
-                    },
+                    "edits": [
+                        {
+                            "label": f"Constant {year} {held['label']}",
+                            "change": "set",
+                            "prices": "constant",
+                            "edit": {
+                                "base": dataset_id,
+                                "set": {
+                                    "unit": {
+                                        "currency": currency,
+                                        "prices": "constant",
+                                        "base_year": year,
+                                    }
+                                },
+                            },
+                        }
+                    ],
                 }
                 for year in years
             ]

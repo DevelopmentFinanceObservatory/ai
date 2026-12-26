@@ -1048,6 +1048,7 @@ _REPLACED = {
     ("write_component", "idempotency_key_reused"): ("chart_call_conflict", _CALLERS),
     ("write_component", "payload_too_large"): ("chart_too_large", _CALLERS),
     ("write_component", "dataset_unknown"): ("definition_not_held", _CALLERS),
+    ("write_component", "version_unknown"): ("definition_not_held", _CALLERS),
     ("write_component", "dataset_not_carried_over"): ("definition_not_held", _CALLERS),
     ("rank", "period_ends_before_it_starts"): ("op_spec_invalid", _CALLERS),
     ("rank", "series_counted_twice"): ("op_spec_invalid", _CALLERS),

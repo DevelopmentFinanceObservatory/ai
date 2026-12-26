@@ -49,6 +49,7 @@ from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
+from testkit.harness.data_mcp_definitions import price_edit
 
 from ...support.cards.turn_records import (
     EXAMPLE_LINE,
@@ -1823,16 +1824,16 @@ def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict
             {
                 "id": "USD",
                 "label": "US dollars",
-                "current": {
-                    "coverage": coverage,
-                    "edit": {"base": spec_id, "set": {"unit": current}},
-                },
+                "current": {"coverage": coverage},
                 "constant": {
                     "coverage": coverage,
                     "base_years": [{"from": 1960, "to": high}],
                     "base_year": base_year,
-                    "edit": {"base": spec_id, "set": {"unit": unit}},
                 },
+                "edits": [
+                    price_edit("current", {"base": spec_id, "set": {"unit": current}}),
+                    price_edit("constant", {"base": spec_id, "set": {"unit": unit}}),
+                ],
             }
         ]
     }

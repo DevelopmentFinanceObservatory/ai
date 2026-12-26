@@ -190,24 +190,35 @@ class ConversionPrices(BaseModel):
     """One price basis a currency converts a dataset at: the years a request at it shows
     (`coverage`), at constant prices the base years it converts at (`base_years`, spans
     earliest first, a year between two of them converting at none) and
-    the one a request naming none completes to (`base_year`), the route 5 edit
-    stating it (`edit`), absent where route 5 refuses it, as it refuses the unit in
-    force, and whether it is the unit in force (`active`)."""
+    the one a request naming none completes to (`base_year`), and whether it is the unit
+    in force (`active`)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     coverage: YearSpan
     base_years: tuple[YearSpan, ...] | None = None
     base_year: int | None = None
-    edit: dict[str, Any] | None = None
     active: bool = False
+
+
+class OptionEdit(BaseModel):
+    """A change route 7 offers on an option: `edit`, the route 5 body making it, and on a
+    currency the price basis it states (`prices`)."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    label: str
+    change: str
+    prices: str | None = None
+    edit: dict[str, Any]
 
 
 class CurrencyOption(BaseModel):
     """A currency route 7 lists for a dataset (`axis=currency`): `id`, its ISO 4217 code,
     `label`, its plural noun, `roles`, the roles whose one bound entity has it as
-    national currency, and its conversion at `current` and `constant` prices, each
-    absent where none converts."""
+    national currency, its conversion at `current` and `constant` prices, each
+    absent where none converts, and `edits`, at most one per price basis, none at a basis
+    route 5 refuses, as it refuses the unit in force."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -216,6 +227,11 @@ class CurrencyOption(BaseModel):
     roles: tuple[str, ...] = ()
     current: ConversionPrices | None = None
     constant: ConversionPrices | None = None
+    edits: tuple[OptionEdit, ...]
+
+    def edit(self, prices: str) -> dict[str, Any] | None:
+        """The route 5 edit stating this currency at the price basis `prices`."""
+        return next((one.edit for one in self.edits if one.prices == prices), None)
 
 
 async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | None:
@@ -306,7 +322,9 @@ async def read_base_year_edit(
         )
         return None
     year = str(base_year)
-    edit = next((item.get("edit") for item in items if item.get("id") == year), None)
+    edits = next((item.get("edits") for item in items if item.get("id") == year), None)
+    offered = edits[0] if isinstance(edits, list) and edits else None
+    edit = offered.get("edit") if isinstance(offered, Mapping) else None
     return dict(edit) if isinstance(edit, Mapping) else None
 
 

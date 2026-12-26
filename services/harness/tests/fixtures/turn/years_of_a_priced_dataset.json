@@ -460,15 +460,6 @@
               "from": 2022,
               "to": 2022
             },
-            "edit": {
-              "base": "spec_819650dec07512f7be88041322d4c1cb",
-              "set": {
-                "unit": {
-                  "currency": "GHS",
-                  "prices": "current"
-                }
-              }
-            },
             "active": false
           },
           "constant": {
@@ -483,18 +474,39 @@
               }
             ],
             "base_year": 2024,
-            "edit": {
-              "base": "spec_819650dec07512f7be88041322d4c1cb",
-              "set": {
-                "unit": {
-                  "currency": "GHS",
-                  "prices": "constant",
-                  "base_year": 2024
+            "active": false
+          },
+          "edits": [
+            {
+              "label": "current prices",
+              "change": "set",
+              "prices": "current",
+              "edit": {
+                "base": "spec_819650dec07512f7be88041322d4c1cb",
+                "set": {
+                  "unit": {
+                    "currency": "GHS",
+                    "prices": "current"
+                  }
                 }
               }
             },
-            "active": false
-          }
+            {
+              "label": "constant prices",
+              "change": "set",
+              "prices": "constant",
+              "edit": {
+                "base": "spec_819650dec07512f7be88041322d4c1cb",
+                "set": {
+                  "unit": {
+                    "currency": "GHS",
+                    "prices": "constant",
+                    "base_year": 2024
+                  }
+                }
+              }
+            }
+          ]
         },
         {
           "id": "USD",
@@ -503,15 +515,6 @@
             "coverage": {
               "from": 2022,
               "to": 2022
-            },
-            "edit": {
-              "base": "spec_819650dec07512f7be88041322d4c1cb",
-              "set": {
-                "unit": {
-                  "currency": "USD",
-                  "prices": "current"
-                }
-              }
             },
             "active": true
           },
@@ -527,18 +530,39 @@
               }
             ],
             "base_year": 2024,
-            "edit": {
-              "base": "spec_819650dec07512f7be88041322d4c1cb",
-              "set": {
-                "unit": {
-                  "currency": "USD",
-                  "prices": "constant",
-                  "base_year": 2024
+            "active": false
+          },
+          "edits": [
+            {
+              "label": "current prices",
+              "change": "set",
+              "prices": "current",
+              "edit": {
+                "base": "spec_819650dec07512f7be88041322d4c1cb",
+                "set": {
+                  "unit": {
+                    "currency": "USD",
+                    "prices": "current"
+                  }
                 }
               }
             },
-            "active": false
-          }
+            {
+              "label": "constant prices",
+              "change": "set",
+              "prices": "constant",
+              "edit": {
+                "base": "spec_819650dec07512f7be88041322d4c1cb",
+                "set": {
+                  "unit": {
+                    "currency": "USD",
+                    "prices": "constant",
+                    "base_year": 2024
+                  }
+                }
+              }
+            }
+          ]
         }
       ]
     },

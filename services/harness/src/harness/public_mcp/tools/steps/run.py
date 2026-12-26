@@ -191,6 +191,7 @@ PRE_WRITE_CODES = frozenset(
         "version_replaced",
         "version_withdrawn",
         "dataset_unknown",
+        "version_unknown",
         "dataset_not_carried_over",
         "identity_quarantined",
         "select_limit_exceeded",

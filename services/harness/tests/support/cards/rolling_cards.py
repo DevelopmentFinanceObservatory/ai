@@ -113,13 +113,13 @@ def apis_definitions(
     or refuses `snapshot_not_found` when `held` is false. Its `/v2` dataset route
     (`GET /v2/datasets/{id}`) refuses `dataset_unknown`: the ids are identity version 1
     ids its id map holds no dataset for. Its version route under a dataset
-    (`.../versions/{cv}`) refuses `not_found`, the code that route lists. Each path asked is added to `asked`."""
+    (`.../versions/{cv}`) refuses `version_unknown`, the code that route lists. Each path asked is added to `asked`."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if asked is not None:
             asked.append(request.url.path)
         if request.url.path.startswith("/v2/datasets/"):
-            code = "not_found" if "/versions/" in request.url.path else "dataset_unknown"
+            code = "version_unknown" if "/versions/" in request.url.path else "dataset_unknown"
             return v2_contract.problem_response(code, detail="no dataset")
         _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:

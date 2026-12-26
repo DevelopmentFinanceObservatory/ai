@@ -324,8 +324,8 @@ class LiveApisClient:
         on apis.
 
         Raises:
-            LiveApisError: apis refused the call, `not_found` for a pair it holds no
-                version under included, answered a redirect, or answered a body outside
+            LiveApisError: apis refused the call, `version_unknown` for a pair it holds
+                no version under included, answered a redirect, or answered a body outside
                 the contract (`response_invalid`).
         """
         path = _DATASET_VERSION_PATH.format(
@@ -366,9 +366,11 @@ class LiveApisClient:
         read from `/v2` route 7 (`GET /v2/datasets/{id}/options?axis=currency`), every
         page of it: each item is `{kind, id, label}`, of kind `currency`, the ISO 4217
         code and its plural noun, with `roles` naming the roles whose one bound entity
-        has it as national currency, and `current` and `constant`, its conversion at each price basis
+        has it as national currency, `current` and `constant`, its conversion at each price basis
         (`coverage`, at constant prices `base_years`, a list of `{from, to}` spans, and
-        `base_year`, and the `edit` stating it), where it converts. Empty for a dataset whose figures are withdrawn.
+        `base_year`), where it converts, and `edits`, each `{label, change, prices, edit}`,
+        `edit` the route 5 body stating that price basis. Empty for a dataset whose figures are
+        withdrawn.
         An identity version 1 id the id map holds answers 308 to its version 2 dataset,
         which the call follows.
 
@@ -388,8 +390,8 @@ class LiveApisClient:
         `currency` converts at, read from `/v2` route 7
         (`GET /v2/datasets/{id}/options?axis=base_year&currency=`), every page of it: each
         item is `{kind, id, label}`, of kind `base_year`, its id and label the year,
-        with `edit`, the route 5 edit stating constant prices in `currency` at that base
-        year, absent where route 5 refuses it, and `active`, true on the base year of the unit in force. An identity
+        with `edits`, holding the route 5 edit stating constant prices in `currency` at
+        that base year, empty where route 5 refuses it, and `active`, true on the base year of the unit in force. An identity
         version 1 id the id map has answers 308 to its version 2 dataset, which the call
         follows.
 
@@ -407,7 +409,8 @@ class LiveApisClient:
         by page until `limit` are read, whether more were listed, and whether a page read
         was `partial`, which another read may list in full. Each item is
         `{kind, id, label}`, of kind `entity`, the node and its label, with `coverage` (`from`, `to`) over the
-        dataset's window and the route 5 `edit` that picks it with the dataset as base;
+        dataset's window and `edits`, whose `set` entry holds the route 5 `edit` that
+        picks it with the dataset as base;
         route 7 lists only places with data there. A version 1 id the id map holds
         answers 308 to its version 2 dataset, which the call follows.
 

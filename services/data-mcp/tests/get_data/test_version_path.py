@@ -655,6 +655,13 @@ _FAILED_JOB = {
             id="dataset_unknown",
         ),
         pytest.param(
+            {("POST", _VERSIONS): [_problem("version_unknown")]},
+            "definition_not_held",
+            "correct_and_retry",
+            {"definition_id": _DATASET},
+            id="version_unknown",
+        ),
+        pytest.param(
             {("POST", _VERSIONS): [_problem("too_many_rows")]},
             "over_ceiling",
             "correct_and_retry",
@@ -764,9 +771,9 @@ _SUCCEEDED = httpx2.Response(
             {
                 ("POST", _VERSIONS): [_QUEUED],
                 ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
-                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("not_found")],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem("version_unknown")],
             },
-            "not_found",
+            "version_unknown",
             id="version_route",
         ),
         pytest.param(

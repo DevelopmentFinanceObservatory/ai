@@ -97,6 +97,7 @@ from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
+    price_edit,
     serving_apis,
 )
 from testkit.harness.scripted_genai import call_part, text_part
@@ -310,15 +311,21 @@ async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_c
             usd_currency(dataset_id),
             {
                 **euros,
-                "constant": {
-                    **euros["constant"],
-                    "edit": {
-                        "base": dataset_id,
-                        "set": {
-                            "unit": {"currency": "EUR", "prices": "constant", "base_year": 2023}
+                "edits": [
+                    price_edit(
+                        "constant",
+                        {
+                            "base": dataset_id,
+                            "set": {
+                                "unit": {
+                                    "currency": "EUR",
+                                    "prices": "constant",
+                                    "base_year": 2023,
+                                }
+                            },
                         },
-                    },
-                },
+                    )
+                ],
             },
         )
     )

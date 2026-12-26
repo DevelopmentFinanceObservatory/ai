@@ -25,6 +25,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    price_edit,
     problem,
     serving_apis,
 )
@@ -401,26 +402,27 @@ _HELD_EUROS_CONSTANT = {
     "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2021}},
     "clear": ["facets.measurement_method"],
 }
+_HELD_EUROS_CURRENT = {"base": _DATASET, "set": {"unit": _EUROS}, "clear": ["facets.unit"]}
 _HELD_EUROS = {
     "id": "EUR",
     "label": "euros",
-    "current": {
-        "coverage": {"from": 2010, "to": 2022},
-        "edit": {"base": _DATASET, "set": {"unit": _EUROS}, "clear": ["facets.unit"]},
-    },
+    "current": {"coverage": {"from": 2010, "to": 2022}},
     "constant": {
         "coverage": {"from": 2010, "to": 2022},
         "base_years": [{"from": 2015, "to": 2023}],
         "base_year": 2021,
-        "edit": _HELD_EUROS_CONSTANT,
     },
+    "edits": [
+        price_edit("current", _HELD_EUROS_CURRENT),
+        price_edit("constant", _HELD_EUROS_CONSTANT),
+    ],
 }
 
 
 @pytest.mark.parametrize(
     ("unit", "posted", "listed"),
     [
-        (_EUROS, _HELD_EUROS["current"]["edit"], []),
+        (_EUROS, _HELD_EUROS_CURRENT, []),
         ({"currency": "EUR", "prices": "constant", "base_year": 2021}, _HELD_EUROS_CONSTANT, []),
         (
             {"currency": "EUR", "prices": "constant", "base_year": 2016},

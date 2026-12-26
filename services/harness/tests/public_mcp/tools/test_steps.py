@@ -776,6 +776,7 @@ _SENT: dict[str, tuple[str, list[str]]] = {
     "unauthenticated": ("internal_error", []),
     "unsupported_media_type": ("internal_error", []),
     "version_replaced": ("snapshot_revoked", ["c"]),
+    "version_unknown": ("definition_not_held", ["c"]),
 }
 
 
