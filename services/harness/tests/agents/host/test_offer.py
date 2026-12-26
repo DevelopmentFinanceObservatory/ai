@@ -32,7 +32,12 @@ from harness.graph.nodes.planning import plan_start
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    FilterRequirement,
+    members_named,
+)
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.state.plan_slots import ASKS_SLOT
 from harness.studio.translate.pauses import pause_frames
@@ -491,7 +496,7 @@ async def test_a_name_left_out_is_asked_before_the_offer_and_the_pick_stays_in_t
 async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft(kept: bool) -> None:
     """The planner asks which donor is meant itself, and its next draft, which states the
     name alone, compiles on the pick. The user is offered all of them at once, whatever the
-    planner's options are, unless a filter keeps the name, which is one donor there."""
+    planner's options are, and a filter that keeps the name keeps the donors they picked."""
     program = _without_named()
     program["steps"] = [step for step in program["steps"] if step["id"] in ("oda", "total")]
     if kept:
@@ -509,16 +514,24 @@ async def test_a_pick_of_a_name_left_out_settles_it_for_the_next_draft(kept: boo
     assert isinstance(paused, Pause)
     offered = [str(option.id) for option in planner_question(paused.payload).options or ()]
     both = f"total|donor|{_NAMED}|country/FRA|country/GBR"
-    assert offered == [each["spec_id"] for each in options] + ([] if kept else [both])
+    assert offered == [*(each["spec_id"] for each in options), both]
 
     await turn.script([[("plan", program)]])
     done = await turn.resume({}, _pick(offered[-1]))
 
     assert isinstance(done, Next) and done.label == "ok"
-    refs = ["country/GBR"] if kept else ["country/FRA", "country/GBR"]
-    named, sent = _left_out_refs(Plan.model_validate_json(turn.state["plan"]))
+    refs = ["country/FRA", "country/GBR"]
+    plan = Plan.model_validate_json(turn.state["plan"])
+    named, sent = _left_out_refs(plan)
     assert named == [(_NAMED, ref) for ref in refs]
     assert sent == [{"column": "origin", "values": refs}]
+    filtered = [
+        one.dcid
+        for step in plan.evidence_requirements
+        if isinstance(step, FilterRequirement)
+        for one in members_named(step)
+    ]
+    assert filtered == (refs if kept else [])
 
 
 def test_a_reads_party_picked_is_named_anew() -> None:
