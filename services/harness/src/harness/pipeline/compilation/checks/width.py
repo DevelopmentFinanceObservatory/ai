@@ -319,7 +319,8 @@ def _surplus_labels(
 def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     """Each input `operation` folds into one figure, with the role phrase it keys that input by.
 
-    An aggregate grouped by no entity pools its one input, and a two-sided operation
+    An aggregate grouped by no entity pools its one input, one totalling by a side
+    (`by`) every other side of it, and a two-sided operation
     whichever of its sides takes no `entity`. A side of a dividing verb keyed
     by an axis (`keyed_axes`) keeps one row per member of that column and
     pools the rest, so its phrase rides along; `None` pools every column.
@@ -332,7 +333,9 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     only its axis, and `Build._check_source_width` reports it on its own.
     """
     if isinstance(operation, AggregateOperation):
-        return ((operation.input, None),) if GroupBy.ENTITY not in operation.group_by else ()
+        if GroupBy.ENTITY not in operation.group_by:
+            return ((operation.input, None),)
+        return ((operation.input, operation.by),) if operation.by is not None else ()
     if isinstance(operation, CompareOperation | SumOfOperation):
         sides = ((operation.left, None), (operation.right, None))
     elif isinstance(operation, ShareOfOperation | QuotientOfOperation):

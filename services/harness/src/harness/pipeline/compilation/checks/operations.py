@@ -38,7 +38,7 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, GroupBy, Period
+from harness.plan.terms.records import EntityIn, GroupBy, MemberIn, Period
 from harness.plan.terms.workflow import SelectedSource
 
 if TYPE_CHECKING:
@@ -453,6 +453,8 @@ class OperationChecks(BuildBase):
 
     def _check_filter(self: Build, operation: FilterOperation) -> None:
         for predicate in operation.predicates:
+            if isinstance(predicate, MemberIn):
+                self._kept_nodes(operation, predicate, report=True)
             if not isinstance(predicate, EntityIn):
                 continue
             if not self._check_names_known(

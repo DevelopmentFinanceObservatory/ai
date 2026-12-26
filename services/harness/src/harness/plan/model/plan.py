@@ -201,6 +201,7 @@ from harness.plan.terms.parties import (
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -1139,12 +1140,28 @@ def _check_filter_names_known(
         )
 
 
+def _check_members_apart(requirement: FilterRequirement, input_shape: FrameShape) -> None:
+    """Reject a `MemberIn` on a side the filter's input does not read member by member."""
+    for predicate in requirement.predicates:
+        if not isinstance(predicate, MemberIn):
+            continue
+        role = role_named(input_shape.roles, predicate.role)
+        if role is None or role.breakdown or not (role.open or role.narrowed):
+            raise RequirementRefusedError(
+                f"{requirement.id!r} keeps {listed_first(predicate.names)}, and "
+                f"{requirement.input_id!r} does not hold each {predicate.role} apart; keep them "
+                "in a filter of the read, before the step that sums that side",
+                requirement_ids=[requirement.id],
+            )
+
+
 def _filter_shape(
     requirement: FilterRequirement,
     input_shape: FrameShape,
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> FrameShape:
     _check_filter_names_known(requirement, input_shape, requirements_by_id)
+    _check_members_apart(requirement, input_shape)
     years = year_filter(input_shape.period, requirement.predicates, drift=input_shape.drift)
     if isinstance(years, str):
         raise RequirementRefusedError(
@@ -1173,6 +1190,7 @@ def _filter_shape(
         narrowed_roles=narrowed_roles,
         years=years,
         levelled_role_keys=levels.role_keys,
+        members=[one for one in requirement.predicates if isinstance(one, MemberIn)],
     )
 
 
@@ -2231,9 +2249,9 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
     not want. A result kept per member of such a party passes when the plan
     states that scope: a step on its way to the result operates over the
     role by name (`operand_roles`: a rank ordering it, a share or quotient
-    keyed on it, or a place-level filter on it, since `_filter_shape`
-    refuses an `EntityIn` naming a member of an open role, by
-    `unknown_names`), or, like `denominator_scope='pooled'`
+    keyed on it, an aggregate totalling by it, or a place-level filter on it,
+    since `_filter_shape` refuses an `EntityIn` naming a member of an open
+    role, by `unknown_names`), or, like `denominator_scope='pooled'`
     (`check_population_claims_are_cited`), the dataset requirement that
     opened the role cites a decision whose `fixes` states its `across`, every
     word of it. An ask the result answers states the scope too when it

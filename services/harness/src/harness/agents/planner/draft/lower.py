@@ -31,6 +31,9 @@ from harness.agents.planner.draft.lower_ops import (
     same_years,
     scope_not_taken,
     shown_apart,
+    sides_held,
+    stated_side,
+    totalled_side,
 )
 from harness.agents.planner.draft.lower_reads import (
     change_asks,
@@ -421,14 +424,16 @@ def _lower_aggregate(state: Lowering, step: Step) -> None:
     collapses = collapses_years(state, step)
     apart = leaves_sector_out(step) and lists_sectors(state, step)
     without = left_out(state, step)
+    read = own_read(state, step) if apart else input_id(state, step.of)
     add(
         state,
         step,
         {
             "kind": "aggregate",
-            "input_id": own_read(state, step) if apart else input_id(state, step.of),
+            "input_id": read,
             "reduction": step.how or "sum",
             "group_by": _group_by(state, step, collapses=collapses),
+            **stated_side(state, read, step.by, without=without),
             **({"without": without} if without else {}),
         },
     )
@@ -529,6 +534,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
                 "input_id": yearly["input_id"],
                 "reduction": stated,
                 "group_by": _group_by(state, step, collapses=True),
+                **({"by": yearly["by"]} if "by" in yearly else {}),
                 **({"without": yearly["without"]} if "without" in yearly else {}),
             },
             id_=total,
@@ -565,6 +571,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
             "input_id": step.id,
             "reduction": reduction,
             "group_by": group_by,
+            **(stated_side(state, step.id, step.by) if "entity" in group_by else {}),
             "decision_ids": [slot],
         },
         id_=total,
@@ -798,6 +805,17 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
     # A share of a read in itself, or of a result resting on that read, is each member's
     # share of the read's one total.
     whole = step.how == "share" and _rests_on(state, numerator, denominator)
+    side = totalled_side(state, numerator)
+    if (
+        step.how == "share"
+        and side is not None
+        and not sides_held(state, denominator)
+        and state.reads_of(step.per) == state.reads_of(step.of)
+    ):
+        # Each member's part of one total of the same reads, as a share by sector is.
+        add_pooled_share(state, step, numerator, denominator, axis=side, over=share_over(step))
+        one_span_when_collapsed(state, step)
+        return
     key = _member_key(step, top, () if whole else bottom)
     if key is not None and key.get("denominator_scope") == "pooled":
         if whole and numerator != denominator:
@@ -903,8 +921,12 @@ def _totals_years(state: Lowering, side: str) -> bool:
 def _shared_role(state: Lowering, step: Step, left: str, right: str) -> str | None:
     """The one role lowered requirements `left` and `right`, the two sides of share
     `step`, both hold the same parties of, one by one (`_named_parties`): several
-    parties, or one group read by member that something splits (`_split`). `None` where no
+    parties, or one group read by member that something splits (`_split`), or the open side
+    both are totalled by (`totalled_side`). `None` where no
     role or several are such, and where the share's `over` totals across it."""
+    side = totalled_side(state, left)
+    if side is not None and side == totalled_side(state, right):
+        return side if step.over != side else None
     one, other = _named_parties(state, left), _named_parties(state, right)
     shared = [
         role
@@ -967,12 +989,17 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
                 role: parties
                 for role, parties in held.items()
                 if not any(on_side(role, side) for side in gone)
+                and requirement.get("by") in (None, role)
             }
         case "filter":
             held = _named_parties(state, requirement["input_id"])
             for predicate in requirement["predicates"]:
                 role = predicate.get("role")
-                if predicate["kind"] == "entity_in" and role in held:
+                if predicate["kind"] == "member_in":
+                    for one in predicate["members"]:
+                        party = Party(name=one["name"], role=one["role"])
+                        held[one["role"]] = held.get(one["role"], frozenset()) | {party}
+                elif predicate["kind"] == "entity_in" and role in held:
                     kept = predicate["names"]
                     held[role] = frozenset(p for p in held[role] if p.name in kept)
             return held
@@ -981,10 +1008,11 @@ def _named_parties(state: Lowering, requirement_id: str) -> dict[str, frozenset[
 
 def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
     """The sides the rows of lowered requirement `requirement_id` hold member by member:
-    a read's `across`, kept through a filter, a rank and a growth, and the `axis` a keyed
-    share or quotient answers per member. An aggregate sums every open side away, even
-    grouping by `entity`, which keeps only the parties a read names
-    (`harness.plan.shapes.roles.aggregated`), and any other step holds none.
+    a read's `across`, kept through a filter, a rank and a growth, less a side a filter
+    keeps named members of, and the `axis` a keyed
+    share or quotient answers per member. An aggregate sums every open side away but the
+    one it states it totals by (`harness.plan.shapes.rules.sides_kept`), and any other
+    step holds none.
 
     A share or quotient answers per member only where one of these sides is the place
     (`_member_key`). The kind of axis stands in for whether the question enumerates the
@@ -1001,7 +1029,16 @@ def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
         case "dataset":
             return tuple(requirement.get("across") or ())
         case "filter" | "rank" | "growth":
-            return _member_sides(state, requirement["input_id"])
+            named = {
+                one["role"]
+                for predicate in requirement.get("predicates") or ()
+                for one in predicate.get("members") or ()
+            }
+            sides = _member_sides(state, requirement["input_id"])
+            return tuple(side for side in sides if side not in named)
+        case "aggregate" if requirement.get("by") is not None:
+            sides = _member_sides(state, requirement["input_id"])
+            return tuple(side for side in sides if side == requirement["by"])
         case "quotient_of" | "share_of" if requirement.get("axis") is not None:
             return (requirement["axis"],)
     return ()

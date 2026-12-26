@@ -97,7 +97,7 @@ from harness.plan.model.requirements import (
     inputs_of,
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.terms.records import EntityIn, Period, PeriodIn, PlaceLevel
+from harness.plan.terms.records import EntityIn, MemberIn, Period, PeriodIn, PlaceLevel
 from harness.plan.terms.workflow import SelectedSource
 
 
@@ -553,7 +553,7 @@ def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
         {
             name
             for predicate in requirement.predicates
-            if isinstance(predicate, EntityIn)
+            if isinstance(predicate, EntityIn | MemberIn)
             for name in predicate.names
         }
     )

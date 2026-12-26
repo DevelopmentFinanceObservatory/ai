@@ -193,6 +193,7 @@ def _aggregate(requirement: AggregateRequirement, discovered: Mapping[str, str])
         input=requirement.input_id,
         reduction=requirement.reduction,
         group_by=requirement.group_by,
+        by=requirement.by,
         without=requirement.without,
     )
 

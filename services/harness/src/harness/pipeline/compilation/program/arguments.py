@@ -25,7 +25,7 @@ from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import cuts_party_totals
 from harness.plan.shapes.roles import level_roles
-from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
+from harness.plan.shapes.rules import join_key_pairs, role_named, sides_kept
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -44,6 +44,7 @@ from harness.plan.terms.records import (
     EntityIn,
     GroupBy,
     GrowthChange,
+    MemberIn,
     PeriodIn,
     PeriodThreshold,
     PlaceLevel,
@@ -162,8 +163,7 @@ class ArgumentWriter(BuildBase):
 
     def _aggregate_arguments(self, operation: AggregateOperation) -> Arguments | None:
         """An aggregate's arguments: its `group_by` as literal columns (`_group_columns`),
-        each open column the aggregate summing a whole's open side keeps apart
-        (`harness.plan.model.requirements.HistorySplit.kept_open`) among them, and its
+        the columns `harness.plan.shapes.rules.sides_kept` keeps apart among them, and its
         `leave_out`, the refs of the members it leaves out by the column they sit on
         (`_left_out_nodes`)."""
         resolved = self.shapes.get(operation.input)
@@ -172,6 +172,7 @@ class ArgumentWriter(BuildBase):
         group_by = _group_columns(
             operation.group_by,
             resolved.columns,
+            by=operation.by,
             kept_open=self.kept_open.get(operation.requirement_id, ()),
             left_out_of=[one.role for one in operation.without],
         )
@@ -459,6 +460,18 @@ class ArgumentWriter(BuildBase):
                         **({"strict": True} if predicate.strict else {}),
                     }
                 )
+            elif isinstance(predicate, MemberIn):
+                nodes = self._kept_nodes(operation, predicate)
+                if nodes is None:
+                    return None
+                predicates += [
+                    {
+                        "kind": "category_match",
+                        "column": column,
+                        "values": [node.ref for node in members],
+                    }
+                    for column, members in nodes.items()
+                ]
             else:
                 written = self._entity_in_argument(operation, predicate)
                 if written is None:
@@ -611,16 +624,13 @@ def _group_columns(
     group_by: Sequence[GroupBy],
     roles: Sequence[ResolvedRole],
     *,
+    by: str | None = None,
     kept_open: Collection[str] = (),
     left_out_of: Collection[str] = (),
 ) -> list[str]:
-    """`group_by` written as literal columns: every one of `roles` but the open ones for
+    """`group_by` written as literal columns: those of `roles` that `sides_kept` keeps for
     `ENTITY`, the breakdown's alone for `BREAKDOWN`, the frame's own period column for
-    `PERIOD`. An open column is left out of every group, so the aggregate sums it,
-    unless `kept_open` names its role, as the aggregate summing a whole's open side
-    keeps apart each party its part leaves open (`harness.plan.checks.references.WholeSum`).
-    So is each side `left_out_of` names, whose members the sum leaves some of out."""
-    summed = {role.column for word in left_out_of for role in roles_named(roles, word)}
+    `PERIOD`. The aggregate sums every column left out."""
     columns: list[str] = []
     for key in group_by:
         if key is GroupBy.PERIOD:
@@ -628,10 +638,7 @@ def _group_columns(
         elif key is GroupBy.BREAKDOWN:
             new = [role.column for role in roles if role.breakdown]
         else:
-            new = [
-                role.column
-                for role in roles
-                if (not role.open or role.role in kept_open) and role.column not in summed
-            ]
+            kept = sides_kept(roles, by=by, kept_open=kept_open, left_out_of=left_out_of)
+            new = [role.column for role in kept]
         columns.extend(column for column in new if column not in columns)
     return columns

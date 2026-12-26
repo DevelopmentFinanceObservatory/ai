@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
+from common.reading.lists import listed_first
+
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, canonical_key
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
@@ -36,6 +38,8 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    LeftOut,
+    MemberIn,
     Reduction,
 )
 from harness.plan.terms.workflow import LeftOutNode, SelectedSource, ToolId, WorkflowStep
@@ -330,10 +334,12 @@ class BuildBase:
         `economy` sits on too. A name the requirement does not state
         narrows nothing; `unknown_entity` reports it. The members a sum on the
         chain leaves out are kept apart under `without`, so a total without
-        them is another side than the whole.
+        them is another side than the whole, and the members a filter keeps of
+        an open side under `members`.
         """
         kept: dict[str, set[str]] = {}
         without: set[str] = set()
+        members: set[str] = set()
         for entity in requirement.entities:
             for column in _entity_columns(entity, source):
                 kept.setdefault(column, set()).add(entity.name)
@@ -348,6 +354,12 @@ class BuildBase:
                     for predicate in operation.predicates
                     if isinstance(predicate, EntityIn)
                 ]
+                members |= {
+                    f"{one.role} {one.name}"
+                    for predicate in operation.predicates
+                    if isinstance(predicate, MemberIn)
+                    for one in predicate.members
+                }
             elif isinstance(operation, AggregateOperation):
                 without |= {f"{one.role} {one.name}" for one in operation.without}
             operation = self.operations.get(operation.input)
@@ -363,15 +375,51 @@ class BuildBase:
                 kept[column] &= named
         if without:
             kept["without"] = without
+        if members:
+            kept["members"] = members
         return tuple(sorted((column, tuple(sorted(names))) for column, names in kept.items()))
 
     def _left_out_nodes(
         self, operation: AggregateOperation, *, report: bool = False
     ) -> dict[str, tuple[LeftOutNode, ...]] | None:
-        """The graph nodes of the members `operation` leaves out, by the column of its input
+        """The graph nodes of the members `operation` leaves out (`_member_nodes`)."""
+        return self._member_nodes(operation, operation.without, cannot="leave out", report=report)
+
+    def _kept_nodes(
+        self, operation: FilterOperation, predicate: MemberIn, *, report: bool = False
+    ) -> dict[str, tuple[LeftOutNode, ...]] | None:
+        """The graph nodes of the members `predicate` keeps (`_member_nodes`), or `None`
+        where one is a group. A sum leaving a group out takes out what each member covers,
+        as the API reads it when the sum runs. A filter matches the rows of the refs it is
+        given, so the two would not add up to the whole."""
+        found = self._member_nodes(operation, predicate.members, cannot="keep", report=report)
+        groups = [node.name for nodes in (found or {}).values() for node in nodes if node.group]
+        if not groups:
+            return found
+        if report:
+            self._issue(
+                CompileIssueCode.UNKNOWN_ENTITY,
+                f"operation {operation.id!r} cannot keep {listed_first(groups)}: a filter keeps "
+                f"single members, and that is a group; for the group's figure, take the total of "
+                f"{operation.input!r} less its total without the group, as a difference",
+                operation_id=operation.id,
+                requirement_id=operation.requirement_id,
+            )
+        return None
+
+    def _member_nodes(
+        self,
+        operation: AggregateOperation | FilterOperation,
+        members: Sequence[LeftOut],
+        *,
+        cannot: str,
+        report: bool,
+    ) -> dict[str, tuple[LeftOutNode, ...]] | None:
+        """The graph nodes of `members`, which `operation` names, by the column of its input
         they sit on, or `None` where one has no column there or no node. With `report`, each
-        of those is an issue: `MEMBERS_NOT_READ` for a side the sources do not hold member by
-        member, `UNKNOWN_ENTITY` for a name the graph ties to no one member."""
+        of those is an issue saying what the operation `cannot` do: `MEMBERS_NOT_READ` for a
+        side the sources do not hold member by member, `UNKNOWN_ENTITY` for a name the graph
+        ties to no one member."""
         resolved = self.shapes.get(operation.input)
         sources = [
             source
@@ -380,7 +428,7 @@ class BuildBase:
         ]
         found: dict[str, dict[str, LeftOutNode]] = {}
         faults: list[tuple[CompileIssueCode, str]] = []
-        for one in operation.without:
+        for one in members:
             role = role_named(resolved.columns, one.role) if resolved is not None else None
             nodes = [node for source in sources if (node := left_out_node(one, source)) is not None]
             node = next((node for node in nodes if node.ref is not None), None)
@@ -390,8 +438,8 @@ class BuildBase:
                     faults.append(
                         (
                             CompileIssueCode.MEMBERS_NOT_READ,
-                            f"cannot leave out {one.name!r}: {operation.input!r}, which it "
-                            "sums, has no source",
+                            f"cannot {cannot} {one.name!r}: {operation.input!r}, which it "
+                            "reads, has no source",
                         )
                     )
             elif role is None:
@@ -399,7 +447,7 @@ class BuildBase:
                 faults.append(
                     (
                         CompileIssueCode.MEMBERS_NOT_READ,
-                        f"cannot leave out {one.name!r}: source {read} does not hold "
+                        f"cannot {cannot} {one.name!r}: source {read} does not hold "
                         f"each {one.role} apart; read that side member by member",
                     )
                 )
@@ -409,7 +457,7 @@ class BuildBase:
                 faults.append(
                     (
                         CompileIssueCode.UNKNOWN_ENTITY,
-                        f"cannot leave out {one.name!r}: it names no one {one.role} the graph "
+                        f"cannot {cannot} {one.name!r}: it names no one {one.role} the graph "
                         f"holds{close}",
                     )
                 )

@@ -703,8 +703,8 @@ def _lost_side(
     """Where the answer to an ask loses a side (`requirement_id`, `lost`): the draft step, the
     sentence naming the ask, the side and the step, and whether it says why. A share says
     why lowering left it unkeyed (`harness.agents.planner.draft.lower_ops.Lowering.unkeyed`).
-    A total by no party says the `by` that keeps a side whose members its reads name, and,
-    of a side a read holds open, which any total sums away, the read that keeps it. `None`
+    A total by no party says the `by` that keeps the side, whether its reads name the members
+    or hold it open, and one by another side, the read that keeps an open one. `None`
     where no step under the answer loses one."""
     lost = dropped.get("requirement_id")
     if lost is None:
@@ -722,10 +722,12 @@ def _lost_side(
     read = lowered.get(total["input_id"]) or {}
     while read.get("kind") == "filter":
         read = lowered.get(read["input_id"]) or {}
-    if not {"entity", "breakdown"} & set(total["group_by"]) and _names(read, side):
-        return step, f"{fact}: set its by to {side}.", True
     opened = [COUNTRY if across_party(p) == "place" else p for p in read.get("across") or ()]
-    if any(on_side(party, side) for party in opened):
+    is_open = any(on_side(party, side) for party in opened)
+    by_none = not {"entity", "breakdown"} & set(total["group_by"])
+    if by_none and (is_open or _names(read, side)):
+        return step, f"{fact}: set its by to {side}.", True
+    if is_open:
         kept = draft_step(read["id"], ids)
         return step, f"{fact}, which sums every {side}; {kept} keeps each {side}.", True
     return step, f"{fact}.", False

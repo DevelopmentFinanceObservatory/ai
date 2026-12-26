@@ -103,6 +103,11 @@ class AggregateOperation(TaggedModel):
             "one figure over every row."
         ),
     )
+    by: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        exclude_if=lambda by: by is None,
+        description="The one side a group by entity keeps apart, every other summed.",
+    )
     without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
         default=(),
         exclude_if=lambda names: not names,

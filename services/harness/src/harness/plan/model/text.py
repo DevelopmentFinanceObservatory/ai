@@ -207,6 +207,7 @@ def aggregate_shape(
         by_period=by_period,
         by_breakdown=by_breakdown,
         reduction=requirement.reduction,
+        by=requirement.by,
         kept_open=kept_open,
     )
     if reason is not None:
@@ -219,6 +220,7 @@ def aggregate_shape(
         by_entity=by_entity,
         by_period=by_period,
         by_breakdown=by_breakdown,
+        by=requirement.by,
         kept_open=kept_open,
         left_out_of=[one.role for one in requirement.without],
         step_id=requirement.id,

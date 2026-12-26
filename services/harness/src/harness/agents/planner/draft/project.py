@@ -639,6 +639,8 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
             by = None
             if "breakdown" in group_by:
                 by = SECTOR
+            elif requirement.get("by") is not None:
+                by = requirement["by"]
             elif "entity" in group_by:
                 by = _group_side(by_id, step_id) or _role_word(by_id, ref(requirement["input_id"]))
             return Step(
@@ -786,6 +788,9 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
             case "entity_in":
                 keep += list(predicate["names"])
                 role = predicate.get("role")
+            case "member_in":
+                keep += [one["name"] for one in predicate["members"]]
+                role = predicate["members"][0]["role"]
             case other:
                 raise InexpressibleError(f"{requirement['id']}: a {other} filter")
     return Step(

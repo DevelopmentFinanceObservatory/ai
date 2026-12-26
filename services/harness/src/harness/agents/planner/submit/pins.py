@@ -57,6 +57,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     dataset_roots,
     inputs_of,
+    members_named,
     unaligned_requirement,
 )
 from harness.plan.search.envelope import PROVIDER_ACCOUNT
@@ -978,18 +979,18 @@ def _left_out_dcid_unpicked(
         if dcid not in allowed:
             return invalid_plan(
                 f"The user has not picked {dcid!r} for {key.name!r} (role {key.role!r}), which a "
-                "sum leaves out. State its dcid only as the user picked it."
+                "step leaves out or keeps. State its dcid only as the user picked it."
             )
     return None
 
 
 def left_out_unasked(existing: Plan, referral: Referral, view: SessionView) -> bool:
-    """Whether `referral` asks which node a name that a sum of `existing` leaves out means, and
-    the user has said nothing since."""
+    """Whether `referral` asks which node a name that a step of `existing` leaves out or keeps
+    (`members_named`) means, and the user has said nothing since."""
     return (
         referral.kind is ReferralKind.ENTITY_NAME_AMBIGUOUS
         and any(
-            isinstance(step, AggregateRequirement) and step.id == referral.requirement_id
+            bool(members_named(step)) and step.id == referral.requirement_id
             for step in existing.evidence_requirements
         )
         and not view.user_spoke_since(existing.version)
@@ -997,11 +998,11 @@ def left_out_unasked(existing: Plan, referral: Referral, view: SessionView) -> b
 
 
 def _left_out_names(plan: Plan) -> Iterator[tuple[EntityKey, str | None]]:
-    """Each name a sum of `plan` leaves out, with the node it states."""
+    """Each name a sum of `plan` leaves out or a filter keeps of an open side
+    (`members_named`), with the node it states."""
     for step in plan.evidence_requirements:
-        if isinstance(step, AggregateRequirement):
-            for one in step.without:
-                yield EntityKey(name=one.name, role=one.role), one.dcid
+        for one in members_named(step):
+            yield EntityKey(name=one.name, role=one.role), one.dcid
 
 
 def _entity_dcid_unoffered(

@@ -452,6 +452,31 @@ def roles_named[R: NamedRole](roles: Sequence[R], phrase: str) -> tuple[R, ...]:
     return tuple(role for role in roles if role.role == phrase or (place_word and role.place))
 
 
+def sides_kept[R: SideRole](
+    roles: Sequence[R],
+    *,
+    by: str | None = None,
+    kept_open: Collection[str] = (),
+    left_out_of: Collection[str] = (),
+) -> tuple[R, ...]:
+    """The dimensions of `roles` an aggregate grouping by entity keeps apart; it sums the rest.
+
+    With `by`, the one side the aggregate states it totals by, open or named, that side
+    alone. Without, every named side, and the open ones `kept_open` names by role, as the
+    aggregate summing a whole's open side keeps each party its part leaves open
+    (`harness.plan.checks.references.WholeSum`), less each side `left_out_of` names, whose
+    members the sum leaves some of out.
+    """
+    if by is not None:
+        return roles_named(roles, by)
+    summed = [role for word in left_out_of for role in roles_named(roles, word)]
+    return tuple(
+        role
+        for role in roles
+        if (not role.open or role.role in kept_open) and all(role is not one for one in summed)
+    )
+
+
 def role_named[R: NamedRole](roles: Sequence[R], phrase: str) -> R | None:
     """The one dimension of `roles` that `phrase` names, or `None` when it names none or several."""
     named = roles_named(roles, phrase)
@@ -882,7 +907,12 @@ def _several_measures(verb: str, shape: FrameShape) -> str | None:
 
 
 def _missing_group_roles(
-    shape: FrameShape, *, by_entity: bool, by_breakdown: bool, kept_open: Collection[str] = ()
+    shape: FrameShape,
+    *,
+    by_entity: bool,
+    by_breakdown: bool,
+    by: str | None = None,
+    kept_open: Collection[str] = (),
 ) -> str | None:
     """Why `shape` has no role an aggregate's group by entity or breakdown keeps, or `None`.
 
@@ -892,22 +922,24 @@ def _missing_group_roles(
     yearly sum. Over one retrieval's frame it is refused, and an empty
     group is the one figure it would mean. A group by entity keeps only the
     parties a requirement names, so over a frame whose every party is open
-    it would keep none, unless it keeps open ones apart (`kept_open`).
+    it would keep none, unless it keeps open ones apart (`kept_open`) or states
+    the side it totals by (`by`), which the frame then has to hold.
     """
     if by_entity and not shape.roles and len(shape.roots) < 2:
         return (
             "aggregate cannot group by entity over a frame with no role dimension; group by "
             f"entity in the step that collapsed the roles, or, {one_figure_remedy()}"
         )
+    if by_entity and by is not None:
+        return _names_no_role("by", by, "this input", shape.roles)
     open_roles = [role.role for role in shape.roles if role.open]
-    keeps_none = all(
-        (role.open and role.role not in kept_open) or role.breakdown for role in shape.roles
-    )
+    keeps_none = all(role.breakdown for role in sides_kept(shape.roles, kept_open=kept_open))
     if by_entity and open_roles and keeps_none:
         return (
             "aggregate grouping by entity keeps the parties the requirement names apart and "
             f"sums its open {open_roles!r} away, and this input names no entity, so the group "
-            "keeps nothing; group by period alone to total every member per year, or rank "
+            "keeps nothing; state `by` with one of those sides for a total per member of it, "
+            "group by period alone to total every member per year, or rank "
             "the members to set each one's figure beside the others: over one year with "
             "window_start and window_end on that year, or, only for an ask marked (across "
             "years), with a reduction over the years taken together"
@@ -948,6 +980,7 @@ def _rejects_aggregate(
     by_period: bool = False,
     by_breakdown: bool = False,
     reduction: Reduction | None = None,
+    by: str | None = None,
     kept_open: Collection[str] = (),
 ) -> str | None:
     several = _several_measures("aggregate", shape) or _rejects_summed_rate(
@@ -956,10 +989,11 @@ def _rejects_aggregate(
     if several is not None:
         return several
     if missing := _missing_group_roles(
-        shape, by_entity=by_entity, by_breakdown=by_breakdown, kept_open=kept_open
+        shape, by_entity=by_entity, by_breakdown=by_breakdown, by=by, kept_open=kept_open
     ):
         return missing
-    sums_open = not by_entity or any(role.open for role in shape.roles)
+    kept = sides_kept(shape.roles, by=by) if by_entity and by is not None else ()
+    sums_open = not by_entity or any(role.open and role not in kept for role in shape.roles)
     if sums_open and (mixed := _mixed_levels("a total or an average across places", shape)):
         return mixed
     if by_period and shape.time is TimeLabel.PICKED:
@@ -1911,7 +1945,7 @@ def rejects(verb: ShapeVerb, shape: FrameShape, **options: object) -> str | None
         verb: Which verb's rule to check.
         shape: The candidate input shape.
         options: The verb's own options -- see each rule function for which
-            it reads (`by_entity`/`by_period`/`by_breakdown`/`reduction` for aggregate,
+            it reads (`by_entity`/`by_period`/`by_breakdown`/`by`/`reduction` for aggregate,
             `change`/`window` for growth, `axis`/`among`/`window`/`rolling`/`per_period`/`reduction` for rank,
             `axis`/`scope`/`other`/`entity` for share_of, where `entity` is
             the one entity the side passed as `shape` narrows to,

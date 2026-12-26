@@ -105,6 +105,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     LeftOut,
+    MemberIn,
     Period,
     PeriodIn,
     PeriodThreshold,
@@ -9915,6 +9916,7 @@ def _left_out_share(
 
 
 _US_NODE = LeftOutNode(name="United States", role="donor", ref="country/USA")
+_FRANCE_NODE = LeftOutNode(name="France", role="donor", ref="country/FRA")
 _THREE = tuple(_DONOR_REFS)
 
 
@@ -9953,6 +9955,96 @@ def test_a_share_leaves_the_same_members_out_of_both_sides(
     if refused:
         assert "United States" in result.issues[0].reason
         assert "leave the same members out of both sides" in result.issues[0].reason
+
+
+@pytest.mark.parametrize(
+    ("kept", "left", "code"),
+    [
+        ((_US_NODE,), (), None),
+        ((_G7,), (), Code.UNKNOWN_ENTITY),
+        ((LeftOutNode(name="Atlantis", role="donor", ref=None),), (), Code.UNKNOWN_ENTITY),
+        ((_US_NODE, _FRANCE_NODE), (), Code.ENTITY_REQUIRED),
+        ((_US_NODE,), (_US_NODE,), Code.SHARE_PART_OUTSIDE_WHOLE),
+    ],
+    ids=["a-donor", "a-group", "no-node", "several-donors", "a-donor-the-whole-leaves-out"],
+)
+@pytest.mark.parametrize("verb", ["share", "compare"])
+def test_a_filter_keeps_members_of_an_open_side(
+    build: Any,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    kept: tuple[LeftOutNode, ...],
+    left: tuple[LeftOutNode, ...],
+    code: Code | None,
+    verb: str,
+) -> None:
+    """The members kept of a read of every donor, over or beside the total of the same read."""
+    predicates = (MemberIn(members=tuple(LeftOut(name=n.name, role=n.role) for n in kept)),)
+    without = tuple(LeftOut(name=node.name, role=node.role) for node in left)
+    total = {"reduction": Reduction.SUM, "group_by": (GroupBy.PERIOD,), "without": without}
+    step = {"decision_ids": ["measure"]}
+    sides = {"numerator": "keep", "denominator": "all"}
+    share = verb == "share"
+    last = (
+        ShareOfRequirement(
+            id="last", **step, **{k: RequirementSide(input_id=v) for k, v in sides.items()}
+        )
+        if share
+        else ComparisonRequirement(
+            id="last",
+            **step,
+            minuend=RequirementSide(input_id="keep"),
+            subtrahend=RequirementSide(input_id="all"),
+        )
+    )
+    ran = (
+        ShareOfOperation(
+            id="last", requirement_id="last", **{k: Side(input=v) for k, v in sides.items()}
+        )
+        if share
+        else CompareOperation(
+            id="last", requirement_id="last", left=Side(input="all"), right=Side(input="keep")
+        )
+    )
+    result = build(
+        _draft(
+            [decision()],
+            [
+                requirement(
+                    id="aid",
+                    measure="official development assistance",
+                    entities=[Entity(name="Kenya", role="recipient")],
+                    across=("donor",),
+                ),
+                FilterRequirement(id="keep", input_id="aid", predicates=predicates, **step),
+                AggregateRequirement(id="all", input_id="aid", **total, **step),
+                last,
+            ],
+        ),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            FilterOperation(id="keep", requirement_id="keep", input="fetch", predicates=predicates),
+            _aggregate(id="all", requirement_id="all", input="fetch", without=without),
+            ran,
+            terminal=["last"],
+        ),
+        discovered={
+            "aid": source(
+                spec_id=SPEC_KENYA,
+                sentence="official development assistance",
+                entities=(_KENYA,),
+                identity={"entities": {"destination": [_KENYA.ref]}},
+                open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),),
+                left_out_nodes=tuple(dict.fromkeys((*kept, *left))),
+            )
+        },
+    )
+
+    # A donor beside a total without it is a comparison of two amounts.
+    refused = code if share or code is not Code.SHARE_PART_OUTSIDE_WHOLE else None
+    # A share says too that its axis would key the several donors.
+    assert set(_codes(result)) - {Code.SHARE_AXIS_REQUIRED} == ({refused} if refused else set())
 
 
 @pytest.mark.parametrize(

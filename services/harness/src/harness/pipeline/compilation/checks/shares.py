@@ -33,7 +33,7 @@ from harness.plan.terms.operations import (
     Side,
     SumOfOperation,
 )
-from harness.plan.terms.records import EntityIn, PeriodIn, PeriodThreshold, Reduction
+from harness.plan.terms.records import EntityIn, MemberIn, PeriodIn, PeriodThreshold, Reduction
 from harness.plan.terms.workflow import LeftOutNode, SelectedSource
 
 logger = logging.getLogger(__name__)
@@ -319,7 +319,7 @@ class ShareChecks(BuildBase):
         named = source_whole_side(source, column)
         labels = self._column_members(side.input, role, side=side) if role is not None else {}
         bound = set(labels) or set(named.bound if named is not None else ())
-        if left and (not bound or (role is not None and role.open)):
+        if left and (not bound or (role is not None and role.open and not labels)):
             return every
         group = named.group if named is not None and named.group is not None else None
         if group is not None and group.total not in bound:
@@ -405,7 +405,7 @@ class ShareChecks(BuildBase):
             case RetrieveOperation() as operation:
                 return self._retrieved_parties(operation)
             case FilterOperation(input=input_id, predicates=predicates) if all(
-                isinstance(predicate, EntityIn | PeriodIn | PeriodThreshold)
+                isinstance(predicate, EntityIn | MemberIn | PeriodIn | PeriodThreshold)
                 for predicate in predicates
             ):
                 parties = self._parties_behind(input_id)
@@ -450,7 +450,10 @@ class ShareChecks(BuildBase):
         kept = dict(parties.kept)
         for role in resolved.columns if resolved is not None else ():
             key = (role.requirement_id, role.column)
-            if key in kept:
+            if key in kept or (
+                role.column in WHOLE_COLUMNS.values()
+                and self._kept_members(op_id, role) is not None
+            ):
                 kept[key] = frozenset(self._column_members(op_id, role, side=side))
         return parties._replace(kept=kept)
 
@@ -529,7 +532,8 @@ class ShareChecks(BuildBase):
         or `quotient_of` result, which rests on two retrievals, is held to
         the rule on that result's key column. One surviving column makes the
         side ambiguous, checked in this order: a column on which several of
-        the entities its requirement names still reach the side, an open
+        the entities its requirement names still reach the side, one an
+        upstream filter keeps several members of (`_kept_members`), an open
         column, whose members nobody named (`harness.plan.shapes.roles.open_on_whole_side`,
         which the plan refuses on too), or a column on which several of
         the labels its source resolves still reach it.
@@ -561,6 +565,11 @@ class ShareChecks(BuildBase):
             if len(column_labels := _labels_on_column(source, column.column, kept)) > 1
         ]
         upstreams = dict(columns)
+        several = [
+            (requirement, [one.name for one in members])
+            for column, (_, requirement) in columns
+            if len(members := self._kept_members(side.input, column) or ()) > 1
+        ]
         # `columns` already leaves out the key and the breakdown.
         open_column = open_on_whole_side(list(upstreams), keyed=None)
         # Only an un-keyed share or quotient takes one figure on each side,
@@ -580,6 +589,15 @@ class ShareChecks(BuildBase):
                 f"say which, or {pool}",
                 operation_id=op_id,
                 requirement_id=pooled[0][0].id,
+            )
+        elif several:
+            requirement, names = several[0]
+            self._issue(
+                CompileIssueCode.ENTITY_REQUIRED,
+                f"operation {op_id!r} takes a whole side from {side.input!r}, which keeps "
+                f"{listed_first(names)}; keep one of them, or {pool}",
+                operation_id=op_id,
+                requirement_id=requirement.id,
             )
         elif open_column is not None:
             # A side can name only an entity its requirement names, so it has no

@@ -404,10 +404,11 @@ async def resolve_left_out(
     resolve_entities: ResolveEntities = graph_resolve,
     describe_nodes: DescribeNodes | None = None,
 ) -> tuple[DescribedPair, ...]:
-    """Resolve the names the plan's sums leave out to graph nodes, one pair per source.
+    """Resolve the names the plan's sums leave out, and those its filters keep of an open
+    side, to graph nodes, one pair per source.
 
-    `left_out` holds them by the dataset requirement a sum reads
-    (`harness.plan.model.requirements.left_out_beneath`). A name whose node the source
+    `left_out` holds them by the dataset requirement such a step reads
+    (`harness.plan.model.requirements.members_beneath`). A name whose node the source
     holds (`left_out_node`) is not asked for. A party, a group or a region resolves to its
     own node, which the sum's `leave_out` takes, and a sector to its code. A group the graph
     does not resolve is the one the source reads by that name. The nodes go on the source's
@@ -445,7 +446,7 @@ async def resolve_left_out(
         readings = await _readings(asked, outcomes, describe_nodes or graph_describe)
     except (UpstreamError, KeyError, TypeError, ValueError) as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        logger.warning("the names sums leave out, %s, are unresolved: %s", scope, failure)
+        logger.warning("the names steps leave out or keep, %s, are unresolved: %s", scope, failure)
     pairs: list[DescribedPair] = []
     for requirement_id, key, source, names in pending:
         nodes = {(node.name, node.role): node for node in source.left_out_nodes}

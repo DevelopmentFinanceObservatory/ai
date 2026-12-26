@@ -28,6 +28,7 @@ from harness.agents.planner.draft.model import (
     Step,
     inputs,
 )
+from harness.plan.terms.parties import COUNTRY
 
 _SHARES = (Op.SHARE_OF, Op.SHARE_OF_TOTAL)
 
@@ -157,9 +158,9 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Pro
     """The problem of a read of a reading that states `stated`, which the reading
     fixes; its fix reads the reading as it stands, pinned. Where `who` names a
     party the reading does not, the problem is `party_not_in_reading`, naming those
-    parties: a filter keeps only the parties a read names (`_members_unnamed`), so the
-    model adds a read naming them or declines the asks that need them, and the server
-    applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Any other is
+    parties: where the reading holds their side member by member, a filter of the read keeps
+    them, else the model adds a read naming them or declines the asks that need them, and
+    the server applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Any other is
     `field_not_taken`, whose fix the server applies."""
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
@@ -167,14 +168,20 @@ def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Pro
     own = [party.name for party in reading.parties] if reading is not None else []
     names = [party.name for party in step.who if party.name not in own]
     if reading is not None and names:
+        missing = joined(names, oxford=False)
+        sides = {party.role or COUNTRY for party in step.who if party.name in names}
+        remedy = (
+            f"keep {missing} in a filter of {step.id}, which holds each {next(iter(sides))}"
+            if len(sides) == 1 and sides <= set(reading.across)
+            else f"add a read naming {missing}, or decline the asks that need them"
+        )
         return Problem(
             step.id,
             "who",
             "party_not_in_reading",
             f"{step.spec} names {joined(own, oxford=False) if own else 'no party'}, not "
-            f"{joined(names, oxford=False)}; a read of a reading takes its parties from it: read it "
-            f"without {joined(list(stated), oxford=False)}, and add a read naming "
-            f"{joined(names, oxford=False)}, or decline the asks that need them",
+            f"{missing}; a read of a reading takes its parties from it: read it "
+            f"without {joined(list(stated), oxford=False)}, and {remedy}",
             fix=fix,
         )
     say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"

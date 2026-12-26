@@ -565,7 +565,8 @@ class EntityIn(TaggedModel):
 
 
 class LeftOut(StrictModel):
-    """One party, group or sector a sum leaves out of the side it adds across.
+    """One party, group or sector a sum leaves out of the side it adds across, or one party
+    a filter keeps of a side read member by member (`MemberIn`).
 
     `name` is the question's own name for it and `role` the side it is on: a party role,
     `country` for the places a measure is about, or a breakdown's dimension such as
@@ -578,6 +579,37 @@ class LeftOut(StrictModel):
     dcid: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None, min_length=1, max_length=200, exclude_if=lambda dcid: dcid is None
     )
+
+
+class MemberIn(TaggedModel):
+    """Keep the rows of `members`, parties of one side the input reads member by member and
+    no requirement names. Each names its side and resolves as a left-out one does, to the
+    graph node the rows hold."""
+
+    kind: Literal["member_in"] = Field(
+        default="member_in", description="Tags this predicate as one on members of an open side."
+    )
+    members: tuple[LeftOut, ...] = Field(
+        min_length=1, max_length=MAX_ENTITIES, description="The members kept, all on one side."
+    )
+
+    @model_validator(mode="after")
+    def _members_of_one_side(self) -> MemberIn:
+        if len({one.role for one in self.members}) > 1:
+            raise ValueError("a `member_in` predicate keeps members of one side")
+        if len(set(self.names)) < len(self.members):
+            raise ValueError("a `member_in` predicate names each member once")
+        return self
+
+    @property
+    def role(self) -> str:
+        """The side the members are on."""
+        return self.members[0].role
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The question's name for each member."""
+        return tuple(one.name for one in self.members)
 
 
 class PlaceType(TitlelessEnum):
@@ -638,7 +670,7 @@ class PlaceLevel(TaggedModel):
 
 
 Predicate = Annotated[
-    ValueThreshold | PeriodThreshold | PeriodIn | EntityIn | PlaceLevel,
+    ValueThreshold | PeriodThreshold | PeriodIn | EntityIn | MemberIn | PlaceLevel,
     Field(discriminator="kind"),
 ]
 

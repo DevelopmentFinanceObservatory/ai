@@ -72,9 +72,10 @@ from harness.pipeline.translation.referral import (
 )
 from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import (
-    AggregateRequirement,
     DatasetRequirement,
     left_out_beneath,
+    members_beneath,
+    members_named,
 )
 from harness.plan.model.text import Restatement
 from harness.plan.state.held_plan import save_plan
@@ -398,12 +399,11 @@ def build_translator_core(
         if resolved:
             log = await apply_definitions(state, resolved)
             discovered = settled(log)
-        left_out = left_out_beneath(plan.evidence_requirements)
         named = await resolve_left_out(
             resolve_entities=resolve_entities,
             describe_nodes=describe_nodes,
             revision=plan_revision(plan),
-            left_out=left_out,
+            left_out=members_beneath(plan.evidence_requirements),
             requirement_keys=requirement_keys,
             sources=discovered,
         )
@@ -415,7 +415,7 @@ def build_translator_core(
         if unnamed := [record for record, _ in named if record.transport_failed]:
             return problem(
                 ProblemCode.SURFACE_UNAVAILABLE,
-                f"the names left out over requirement {unnamed[0].requirement_id!r} could not "
+                f"the members named over requirement {unnamed[0].requirement_id!r} could not "
                 f"be resolved: {unnamed[0].detail}",
                 outcome=Outcome.REFUSED,
             )
@@ -426,7 +426,7 @@ def build_translator_core(
             requirements=datasets,
             requirement_keys=requirement_keys,
             sources=discovered,
-            left_out=left_out,
+            left_out=left_out_beneath(plan.evidence_requirements),
             describe_nodes=describe_nodes,
         )
         if climbed:
@@ -570,12 +570,9 @@ def build_translator_core(
                     detail={"known": known},
                 )
             requirement = found if isinstance(found, DatasetRequirement) else None
-            if isinstance(found, AggregateRequirement) and found.without:
+            if members_named(found):
                 left_out = tuple(
-                    one
-                    for each in plan.evidence_requirements
-                    if isinstance(each, AggregateRequirement)
-                    for one in each.without
+                    one for each in plan.evidence_requirements for one in members_named(each)
                 )
         candidates: tuple[SelectedSource, ...] = ()
         stale_pins: tuple[StalePin, ...] = ()

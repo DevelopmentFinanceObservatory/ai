@@ -64,6 +64,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     LeftOut,
+    MemberIn,
     PeriodIn,
     PeriodThreshold,
     PlaceLevel,
@@ -498,14 +499,22 @@ def _kept_apart(role: RoleDimension, plan: Plan) -> bool:
     dataset = plan.requirement(role.requirement_id)
     assert isinstance(dataset, DatasetRequirement)
     named = [entity for entity in covered(dataset, plan).entities if entity.role == role.role]
+    if not named:
+        # A filter keeps members of a side no entity names (`MemberIn`).
+        return not role.single
     return len(named) > 1 or any(entity.members for entity in named)
 
 
 def _group_by_phrase(
-    group_by: Sequence[GroupBy], *, breakdown: Breakdown | None = None, grouped: bool = False
+    group_by: Sequence[GroupBy],
+    *,
+    by: str | None = None,
+    breakdown: Breakdown | None = None,
+    grouped: bool = False,
 ) -> str:
     """`group_by` in words, after "grouped" when `grouped`. A group by breakdown names
-    the dimension of `breakdown`, the one the aggregate's input states. An empty group
+    the dimension of `breakdown`, the one the aggregate's input states, and one by
+    entity the side `by` where the aggregate states it. An empty group
     is one figure over whatever years and parties the input holds, and codes where it
     carries a breakdown, which a filter or a named side may narrow, so it names none
     of them."""
@@ -514,7 +523,7 @@ def _group_by_phrase(
         return f"as one figure over all the {read} read"
     words = {
         GroupBy.PERIOD: "year",
-        GroupBy.ENTITY: "entity",
+        GroupBy.ENTITY: "entity" if by is None else singular(by),
         GroupBy.BREAKDOWN: breakdown.dimension.value if breakdown is not None else "breakdown",
     }
     phrase = " and ".join(f"by {words[key]}" for key in GroupBy if key in group_by)
@@ -574,7 +583,7 @@ def listed_years(listed: PeriodIn, conjunction: str) -> str:
 
 
 def _predicate_phrase(predicate: Predicate) -> str:
-    if isinstance(predicate, EntityIn):
+    if isinstance(predicate, EntityIn | MemberIn):
         subject = predicate.role or "the entity"
         return f"{subject} is one of {', '.join(predicate.names)}"
     if isinstance(predicate, PeriodThreshold):
@@ -889,7 +898,9 @@ def parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | N
 def _label_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     upstream = plan.requirement(requirement.input_id)
     word = REDUCTION_WORDS[requirement.reduction].capitalize()
-    group = _group_by_phrase(requirement.group_by, breakdown=breakdown_of(requirement, plan))
+    group = _group_by_phrase(
+        requirement.group_by, by=requirement.by, breakdown=breakdown_of(requirement, plan)
+    )
     return f"{word} {measure_of(upstream, plan)}{without_words(requirement)} {group}"
 
 
@@ -951,7 +962,7 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
         {
             name
             for predicate in requirement.predicates
-            if isinstance(predicate, EntityIn)
+            if isinstance(predicate, EntityIn | MemberIn)
             for name in predicate.names
         }
     )
@@ -1185,7 +1196,10 @@ def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
     """`_sentence_aggregate`'s wording before it names its input."""
     word = REDUCTION_WORDS[requirement.reduction]
     group = _group_by_phrase(
-        requirement.group_by, breakdown=breakdown_of(requirement, plan), grouped=True
+        requirement.group_by,
+        by=requirement.by,
+        breakdown=breakdown_of(requirement, plan),
+        grouped=True,
     )
     measure = measure_of(plan.requirement(requirement.input_id), plan)
     return f"The {word} of {measure}{without_words(requirement)}, {group}"

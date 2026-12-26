@@ -25,6 +25,7 @@ from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
     UnsupportedOperation,
+    members_named,
 )
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.plan_slots import record_optional_decline
@@ -504,30 +505,29 @@ def not_compiled(
 
 
 def left_out_ambiguous(plan: Plan, readings: Sequence[AmbiguousEntityReading]) -> dict[str, object]:
-    """The problem for names a sum of `plan` leaves out that each fit several graph nodes.
-    Its `action` refers the plan back on the first such sum as `entity_name_ambiguous`,
-    whose readings hold the nodes each name could mean."""
+    """The problem for names a sum of `plan` leaves out, or a filter keeps, that each fit
+    several graph nodes. Its `action` refers the plan back on the first such step as
+    `entity_name_ambiguous`, whose readings hold the nodes each name could mean."""
     unsettled = {reading.entity for reading in readings}
-    step, names = next(
-        (step.id, names)
+    step, does, names = next(
+        (step.id, "leaves out" if isinstance(step, AggregateRequirement) else "keeps", names)
         for step in plan.evidence_requirements
-        if isinstance(step, AggregateRequirement)
-        and (
+        if (
             names := [
                 one.name
-                for one in step.without
+                for one in members_named(step)
                 if EntityKey(name=one.name, role=one.role) in unsettled
             ]
         )
     )
     listed = ", ".join(repr(name) for name in names)
     reason = (
-        f"{step} leaves out {listed}: only the user settles which, so ask, then send {step} "
+        f"{step} {does} {listed}: only the user settles which, so ask, then send {step} "
         "again unchanged."
     )
     return problem(
         ProblemCode.COMPILE_FAILED,
-        f"This translation leaves out a name that fits several nodes: {listed}.",
+        f"This translation {does} a name that fits several nodes: {listed}.",
         outcome=Outcome.INVALID_INPUT,
         action=Action(
             call="return_to_planner",

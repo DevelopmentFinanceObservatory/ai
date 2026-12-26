@@ -68,6 +68,7 @@ from harness.plan.terms.records import (
     GrowthChange,
     Identifier,
     LeftOut,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodThreshold,
@@ -511,6 +512,15 @@ class AggregateRequirement(TaggedModel):
     group_by: tuple[GroupBy, ...] = Field(
         max_length=MAX_GROUP_BY,
     )
+    # The one side a group by `entity` keeps apart, open or named, every other summed. Unset, the
+    # group keeps each side the requirement names and sums the open ones. Left out of every dump
+    # while unset, so a requirement saved without it keeps its serialised form.
+    by: Annotated[str | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_ENTITY_ROLE_CHARS,
+        exclude_if=lambda by: by is None,
+    )
     # The members a sum leaves out of a side it adds across. Left out of every dump while empty,
     # so a requirement saved without it keeps its serialised form.
     without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
@@ -531,6 +541,12 @@ class AggregateRequirement(TaggedModel):
                 f"`without` leaves members out of a sum, and this step takes the {self.reduction.value}"
             )
         reject_repeats([f"{one.role} {one.name}" for one in self.without], what="`without` member")
+        return self
+
+    @model_validator(mode="after")
+    def _a_side_kept_is_grouped_by(self) -> AggregateRequirement:
+        if self.by is not None and GroupBy.ENTITY not in self.group_by:
+            raise ValueError("`by` names the side a group by `entity` keeps apart")
         return self
 
 
@@ -924,6 +940,9 @@ def predicate_key(predicate: Predicate) -> str:
     """`predicate` in a form two statements of it share, its names in any order."""
     if isinstance(predicate, EntityIn):
         predicate = predicate.model_copy(update={"names": tuple(sorted(set(predicate.names)))})
+    elif isinstance(predicate, MemberIn):
+        members = tuple(sorted(predicate.members, key=lambda one: one.name))
+        predicate = predicate.model_copy(update={"members": members})
     return predicate.model_dump_json()
 
 
@@ -2509,6 +2528,9 @@ def _pools_one_member(
     members = [entity.name for entity in dataset.entities if entity.role == role.role]
     if requirement.numerator.entity in members:
         held = f"narrows to {requirement.numerator.entity!r} on {requirement.axis!r}"
+    elif not members and not role.single:
+        # A filter kept several members of a side no entity names (`MemberIn`).
+        return None
     elif len(members) < 2:
         held = f"names {members!r} alone on {requirement.axis!r}"
     else:
@@ -3004,8 +3026,9 @@ def operand_roles(
 
     A rank orders the dimension its `axis` selects, the lone one when it
     states none. A share_of or quotient_of states `axis` to give one figure
-    per member of the numerator's dimension it names. A filter narrows the
-    dimensions its `EntityIn` predicates name, and a predicate naming no
+    per member of the numerator's dimension it names. An aggregate keeps the
+    dimension its `by` names. A filter narrows the
+    dimensions its `EntityIn` and `MemberIn` predicates name, and a predicate naming no
     role counts only over an input with one dimension, since its names may
     sit in any of several. An `EntityIn` names only what the requirements
     state (`unknown_names`), so it reaches an open dimension only where a
@@ -3016,6 +3039,9 @@ def operand_roles(
     selected: list[RoleDimension] = []
     if isinstance(requirement, RankRequirement):
         selected.append(_selected_role(shapes_by_id[requirement.input_id].roles, requirement.axis))
+    elif isinstance(requirement, AggregateRequirement):
+        if requirement.by is not None:
+            selected.extend(roles_named(shapes_by_id[requirement.input_id].roles, requirement.by))
     elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
         if requirement.axis is not None:
             selected.extend(
@@ -3024,7 +3050,7 @@ def operand_roles(
     elif isinstance(requirement, FilterRequirement):
         roles = shapes_by_id[requirement.input_id].roles
         for predicate in requirement.predicates:
-            if isinstance(predicate, EntityIn):
+            if isinstance(predicate, EntityIn | MemberIn):
                 if predicate.role is not None:
                     selected.extend(roles_named(roles, predicate.role))
                 elif len(roles) == 1:
@@ -3120,24 +3146,56 @@ def requirement_roots(requirements: Sequence[EvidenceRequirement]) -> list[Evide
     return [requirement for requirement in requirements if requirement.id not in read]
 
 
+def members_named(step: EvidenceRequirement) -> tuple[LeftOut, ...]:
+    """The members of a side read member by member that `step` names itself: those a sum
+    leaves out, and those a filter keeps (`MemberIn`)."""
+    if isinstance(step, AggregateRequirement):
+        return step.without
+    if isinstance(step, FilterRequirement):
+        kept = [one for one in step.predicates if isinstance(one, MemberIn)]
+        return tuple(member for one in kept for member in one.members)
+    return ()
+
+
+def _members_left_out(step: EvidenceRequirement) -> tuple[LeftOut, ...]:
+    return step.without if isinstance(step, AggregateRequirement) else ()
+
+
 def left_out_beneath(
     requirements: Iterable[EvidenceRequirement],
 ) -> dict[Identifier, tuple[LeftOut, ...]]:
     """The members the sums of `requirements` leave out, by each dataset requirement a sum
     reads, directly or through other steps."""
+    return _beneath(requirements, _members_left_out)
+
+
+def members_beneath(
+    requirements: Iterable[EvidenceRequirement],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members the steps of `requirements` name themselves (`members_named`), by each
+    dataset requirement such a step reads, directly or through other steps."""
+    return _beneath(requirements, members_named)
+
+
+def _beneath(
+    requirements: Iterable[EvidenceRequirement],
+    names: Callable[[EvidenceRequirement], tuple[LeftOut, ...]],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members `names` gives of each of `requirements`, by each dataset requirement it
+    reads, directly or through other steps."""
     by_id = {requirement.id: requirement for requirement in requirements}
     found: dict[Identifier, dict[LeftOut, None]] = {}
     for step in by_id.values():
-        if not isinstance(step, AggregateRequirement) or not step.without:
+        if not (named := names(step)):
             continue
-        pending, seen = [step.input_id], set[str]()
+        pending, seen = list(inputs_of(step)), set[str]()
         while pending:
             input_id = pending.pop()
             if input_id in seen or (read := by_id.get(input_id)) is None:
                 continue
             seen.add(input_id)
             if isinstance(read, DatasetRequirement):
-                found.setdefault(input_id, {}).update(dict.fromkeys(step.without))
+                found.setdefault(input_id, {}).update(dict.fromkeys(named))
             else:
                 pending.extend(inputs_of(read))
     return {requirement_id: tuple(names) for requirement_id, names in found.items()}

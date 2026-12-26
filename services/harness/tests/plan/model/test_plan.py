@@ -6,6 +6,7 @@ import copy
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -137,6 +138,8 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     GrowthChange,
+    LeftOut,
+    MemberIn,
     OpenPeriodFault,
     Period,
     PeriodIn,
@@ -2044,6 +2047,21 @@ def _countries(input_id: str, **overrides: Any) -> FilterRequirement:
         "predicates": (PlaceLevel(level=PlaceType.COUNTRY),),
     }
     return FilterRequirement(**(fields | overrides))
+
+
+@pytest.mark.parametrize(
+    ("role", "admits"), [("donor", True), ("recipient", False)], ids=["open", "named"]
+)
+def test_a_filter_keeps_members_only_of_a_side_its_input_holds_open(
+    decision: DecisionFactory, requirement: RequirementFactory, role: str, admits: bool
+) -> None:
+    dataset = requirement(entities=[Entity(name="Kenya", role="recipient")], across=("donor",))
+    kept = _countries(
+        dataset.id, predicates=(MemberIn(members=(LeftOut(name="France", role=role),)),)
+    )
+
+    with nullcontext() if admits else pytest.raises(ValidationError, match="does not hold each"):
+        _plan(_population_decision(decision), evidence_requirements=[dataset, kept])
 
 
 def _every_place(requirement: RequirementFactory, **overrides: Any) -> DatasetRequirement:

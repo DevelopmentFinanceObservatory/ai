@@ -45,6 +45,7 @@ from harness.plan.model.requirements import (
     Unit,
     inputs_of,
 )
+from harness.plan.shapes.rules import sides_kept
 from harness.plan.terms.parties import flow_side, party_role, singular
 from harness.plan.terms.records import (
     DenominatorScope,
@@ -631,8 +632,8 @@ def _share_divides_by(
 
 def _by_party(plan: Plan, decision: Decision) -> str | None:
     """`GroupBy.ENTITY` in words: by each dimension every aggregate citing
-    `decision` keeps when it groups by entity, its input's roles but an open
-    `across` one, which it sums away (`harness.plan.shapes.roles.aggregated`): each
+    `decision` keeps when it groups by entity
+    (`harness.plan.shapes.rules.sides_kept`): each
     named party, a breakdown by its dimension ("sector"), and the places
     named with no role as "each place named". `None` where the aggregates
     keep different ones, or none cites `decision`."""
@@ -641,7 +642,8 @@ def _by_party(plan: Plan, decision: Decision) -> str | None:
         [
             tuple(
                 dict.fromkeys(
-                    role.role for role in shapes[aggregate.input_id].roles if not role.open
+                    role.role
+                    for role in sides_kept(shapes[aggregate.input_id].roles, by=aggregate.by)
                 )
             )
             for aggregate in _citing(plan, decision, AggregateRequirement)
