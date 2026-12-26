@@ -1,9 +1,10 @@
 name: CI
 
-# Runs on every ready pull request, with no path filter, and deploy-dev.yml,
+# Runs on every ready pull request, with no path filter. deploy-dev.yml,
 # deploy-prod.yml and deploy-v2.yml call it on every push to dev, main and v2
-# and deploy only when it passes. main moves through a pull request from dev
-# whose own run tested the merge.
+# and deploy only when it passes, except that deploy-v2.yml skips it for a tree
+# that passed on its merged pull request. main moves through a pull request from
+# dev whose own run tested the merge.
 #
 # The jobs run in parallel, each on its own checkout and install. The `test`
 # job waits for all of them and is the check the dev ruleset requires, beside
@@ -115,11 +116,7 @@ jobs:
           git clone --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
           cd "$target"
           case "$TARGET" in
-            v2|dev|main) git merge-base --is-ancestor "$pin" "origin/$TARGET" || {
-              echo "apis $TARGET does not contain $pin"
-              exit 1
-            }
-            git cat-file -e "origin/$TARGET:packages/spec-kit/pyproject.toml" ;;
+            v2|dev|main) "$GITHUB_WORKSPACE/.github/scripts/apis_pin_on_branch.sh" . "$pin" "$TARGET" ;;
           esac
           git checkout --detach "$pin"
           uv sync --frozen --extra engine --extra eval --extra datasets --extra graph
