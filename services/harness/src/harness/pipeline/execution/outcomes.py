@@ -932,6 +932,10 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "derived_input_ordinal": Remedy.REPLAN,
     "rolling_reanchor_unavailable": Remedy.REPLAN,
     "quotient_of_side_unit_unsupported": Remedy.REPLAN,
+    # What to leave out is the user's to change: the data holds it in no row of its own.
+    "left_out_member_absent": Remedy.USER,
+    "left_out_group_without_members": Remedy.USER,
+    "left_out_member_held": Remedy.USER,
     "rendering_not_recorded": Remedy.REPLAN,
     "rolling_grain_unsupported": Remedy.REPLAN,
     # No year half of the series hold, or a pairing whose sides share no key.

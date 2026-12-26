@@ -27,6 +27,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    LeftOut,
     Predicate,
     RankAmong,
     RankDirection,
@@ -101,6 +102,11 @@ class AggregateOperation(TaggedModel):
             "Which columns to group by before reducing: period, entity, or both; empty for "
             "one figure over every row."
         ),
+    )
+    without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
+        default=(),
+        exclude_if=lambda names: not names,
+        description="The members a sum leaves out of a side it adds across.",
     )
 
 

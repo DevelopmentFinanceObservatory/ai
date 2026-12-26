@@ -43,7 +43,7 @@ recipe. Only the runner computes it.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, TypedDict
 
 from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
@@ -61,6 +61,7 @@ from pydantic import (
     WithJsonSchema,
     field_validator,
     model_validator,
+    with_config,
 )
 
 from analysis_mcp.opspec.types import (
@@ -146,6 +147,55 @@ class _OpSpecBase(BaseModel):
     frame_ref: FrameRef
 
 
+_LeftOutColumn = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=MAX_COLUMN_NAME_CHARS,
+        description="The column the members are on, such as origin, destination or crsPurpose.",
+    ),
+]
+_LeftOutValues = Annotated[
+    tuple[Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...],
+    Field(min_length=1, description="The members: dcids, or a sector's code or label."),
+]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class LeaveOutArgument(TypedDict):
+    """Members of one column a sum leaves out."""
+
+    column: _LeftOutColumn
+    values: _LeftOutValues
+
+
+class LeftOutCoverage(BaseModel):
+    """What one name left out covers: the cells `refs` left out besides its own, and
+    whether it is a `group`, whose members those are."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refs: tuple[str, ...]
+    group: Annotated[bool, HASHED_WHEN_SET] = False
+
+
+class LeaveOut(BaseModel):
+    """Members of one column a sum leaves out, as an op-spec holds them.
+
+    `covered` states what each of `values` covers. dfo-apis fills it when it computes
+    the sum and refuses a request stating it, so a stored op-spec holds it and a
+    call's arguments (`LeaveOutArgument`, `tool_arguments`) do not.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: _LeftOutColumn
+    values: _LeftOutValues
+    covered: Annotated[dict[str, LeftOutCoverage] | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda covered: covered is None
+    )
+
+
 class AggregateOpSpec(_OpSpecBase):
     """`aggregate`'s own reduction parameters.
 
@@ -168,6 +218,9 @@ class AggregateOpSpec(_OpSpecBase):
     counts as no gap. Every other column, `stat_var` included, still counts.
     The reduction reads only the rows present either way, so an empty cell
     adds nothing to a sum and is left out of a mean, a min and a max.
+
+    `leave_out` names members a sum adds up without, on columns it adds across.
+    It is left out of a dump while empty.
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
@@ -175,6 +228,21 @@ class AggregateOpSpec(_OpSpecBase):
     aggregation: str = Field(min_length=1, max_length=MAX_AGGREGATION_NAME_CHARS)
     unit: PinnedUnit | None = None
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
+    leave_out: Annotated[tuple[LeaveOut, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda left_out: not left_out
+    )
+
+    @model_validator(mode="after")
+    def _leaves_out_of_a_pooled_sum(self) -> Self:
+        """Refuse `leave_out` under another reduction, or on a column `group_by` keeps."""
+        if self.leave_out and self.aggregation != "sum":
+            raise ValueError("leave_out takes aggregation sum only")
+        if grouped := [one.column for one in self.leave_out if one.column in self.group_by]:
+            raise ValueError(
+                f"leave_out names {grouped}, which group_by keeps apart; name a column the "
+                "sum adds across"
+            )
+        return self
 
 
 _Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
@@ -713,9 +781,14 @@ def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec
 
 def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
-    `compare`'s `on` turned back to the tool's direction (`turn_on`), every
+    `compare`'s `on` turned back to the tool's direction (`turn_on`), an
+    `aggregate`'s `leave_out` without the coverage dfo-apis filled in
+    (`LeaveOut.covered`), so a group goes by its members when it is sent, and every
     other parameter as stored. A stored `sum_of` came from either tool's sum and
     replays through the `sum_of` tool, whose `on` is its op-spec's."""
     if verb == Verb.COMPARE and (on := parameters.get("on")):
         return {**parameters, "on": turn_on(on)}
+    if left_out := parameters.get("leave_out"):
+        named = [{"column": one["column"], "values": one["values"]} for one in left_out]
+        return {**parameters, "leave_out": named}
     return dict(parameters)

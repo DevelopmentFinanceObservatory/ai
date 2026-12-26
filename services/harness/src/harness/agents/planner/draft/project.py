@@ -230,6 +230,10 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
             requirement["entities"] = sorted(
                 requirement["entities"], key=lambda e: (str(e.get("role")), str(e.get("name")))
             )
+        if "without" in requirement:
+            requirement["without"] = sorted(
+                requirement["without"], key=lambda one: (one["role"], one["name"])
+            )
         for name in ("across", "group_by"):
             if name in requirement:
                 requirement[name] = sorted(requirement[name])
@@ -643,6 +647,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 by=by,
                 over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
+                without=tuple(Party(**one) for one in requirement.get("without") or ()),
             )
         case "rank":
             if requirement.get("among") not in (None, "population"):

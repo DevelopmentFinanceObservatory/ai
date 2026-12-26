@@ -425,5 +425,9 @@
     "input_schema_hash",
     "output_schema_hash",
     "expected_role_keys"
+  ],
+  "LeftOut": [
+    "name",
+    "role"
   ]
 }

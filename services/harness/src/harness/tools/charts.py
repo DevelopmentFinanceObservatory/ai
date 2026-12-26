@@ -107,7 +107,8 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
-# its largest members at one period also holds "cut": True, and a card the harness
+# its largest members at one period also holds "cut": True, one whose values leave
+# members out who they leave out, as its title says it, under "left_out", and a card the harness
 # could not read back holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
@@ -138,6 +139,17 @@ def cut_cards(state: Mapping[str, Any]) -> frozenset[str]:
         for card in (held.get("drawn") or {}).values()
         if isinstance(card, Mapping) and card.get("cut") and card.get("component_id")
     )
+
+
+def left_out_cards(state: Mapping[str, Any]) -> dict[str, str]:
+    """Who the values of each card `make_charts` drew leave out, as its title says it, by
+    component id (`_DRAWN_CARDS_KEY`); no entry for a card leaving nobody out."""
+    held = _DRAWN_CARDS_SLOT.read(state)
+    return {
+        str(card["component_id"]): str(card["left_out"])
+        for card in (held.get("drawn") or {}).values()
+        if isinstance(card, Mapping) and card.get("left_out") and card.get("component_id")
+    }
 
 
 # The most periods a chart counts back from the latest data.
@@ -190,7 +202,7 @@ class Chart(BaseModel):
         description=(
             "what the chart shows, with no period or year: 'Aid to Kenya by donor'. "
             "make_charts adds the period the card shows, and refuses a title naming a "
-            "year the frame covers"
+            "year the frame covers. It adds who a total leaves out too, so do not name them"
         )
     )
     latest_periods: int | None = Field(
@@ -320,12 +332,22 @@ async def _member_cells(
 _CUT_SUFFIX = re.compile(r"(?:, [\d/-]+ to [\d/-]+)? \(\d+ largest of \d+ in [^()]+\)$")
 
 
+# The longest a card's title runs.
+_TITLE_CHARS = 120
+
+
 def _card_title(
-    subject: str, *, whole: str | None, period: str | None, cut: TopMembers | None
+    subject: str,
+    *,
+    left_out: str | None,
+    whole: str | None,
+    period: str | None,
+    cut: TopMembers | None,
 ) -> tuple[str, str | None]:
     """A card's title, and the whole it leaves out.
 
-    The title is the model's `subject`, then on a card of shares the whole
+    The title is the model's `subject`, then who the values leave out
+    (`harness.cards.plan_card.populations.left_out_clauses`), then on a card of shares the whole
     they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
     card shows, then on a card cut to its largest members what the cut leaves
     out and the period it ranked at, in 120 characters. A whole that fits
@@ -337,9 +359,16 @@ def _card_title(
         suffix = f", {period}"
     if cut is not None:
         suffix += f" ({len(cut.members)} largest of {cut.holding} in {cut.period})"
-    if whole is not None and len(subject + _whole_clause(whole) + suffix) <= 120:
-        return f"{subject}{_whole_clause(whole)}{suffix}", None
-    return f"{subject[: max(0, 120 - len(suffix))]}{suffix}", whole
+    clause = "" if left_out is None else _left_out_clause(left_out)
+    if whole is not None and len(subject + clause + _whole_clause(whole) + suffix) <= _TITLE_CHARS:
+        return f"{subject}{clause}{_whole_clause(whole)}{suffix}", None
+    suffix = clause + suffix
+    return f"{subject[: max(0, _TITLE_CHARS - len(suffix))]}{suffix}", whole
+
+
+def _left_out_clause(left_out: str) -> str:
+    """The clause `_card_title` states who a card's values leave out in."""
+    return f", {left_out}"
 
 
 def _whole_clause(whole: str) -> str:
@@ -803,6 +832,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             frame: Mapping[str, Any],
             *,
             subject: str,
+            left_out: str | None,
             whole: str | None,
             decided: ChartIntent,
             own: dict[str, Any],
@@ -827,7 +857,9 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             """
             nonlocal landed, read
             select, cut = decided.select, decided.cut
-            title, untitled = _card_title(subject, whole=whole, period=decided.period, cut=cut)
+            title, untitled = _card_title(
+                subject, left_out=left_out, whole=whole, period=decided.period, cut=cut
+            )
             intent: dict[str, Any] = {
                 "type": chart.type,
                 "frame_ref": frame["ref"],
@@ -993,6 +1025,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     "component_id": component["component_id"],
                     "revision": component["revision"],
                     **({"cut": True} if cut is not None else {}),
+                    **({"left_out": left_out} if left_out is not None else {}),
                 },
             )
             return entry, False
@@ -1017,12 +1050,14 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     )
                     continue
                 # A title the model copied from a card already cut loses that
-                # suffix, and one copied from a card of shares everything from
-                # the whole's clause on, its period included, so the card's own
-                # suffixes are the only ones.
+                # suffix, and one copied from a card of shares, or of a
+                # total leaving someone out, everything from that clause on, its
+                # period included, so the card's own suffixes are the only ones.
                 subject = _CUT_SUFFIX.sub("", chart.title)
                 if (whole := frame.get("whole")) is not None:
                     subject = subject.partition(_whole_clause(whole))[0]
+                if (left_out := frame.get("left_out")) is not None:
+                    subject = subject.partition(_left_out_clause(left_out))[0]
                 if (refusal := _title_refusal(subject, frame["view"])) is not None:
                     drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
                     continue
@@ -1056,6 +1091,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     chart,
                     frame,
                     subject=subject,
+                    left_out=left_out,
                     whole=whole,
                     decided=decided,
                     own=own,

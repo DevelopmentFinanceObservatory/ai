@@ -157,7 +157,9 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             breakdown="Breakdown",
             whole_of="WholeOf",
         ),
-        "AggregateRequirement": _fields("kind id decision_ids input_id reduction group_by"),
+        "AggregateRequirement": _fields(
+            "kind id decision_ids input_id reduction group_by", without="[LeftOut]"
+        ),
         "GrowthRequirement": _fields(
             "kind id decision_ids input_id window_start window_end change", rolling="RollingWindow"
         ),
@@ -265,8 +267,11 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "PeriodIn": _fields("kind years"),
         "EntityIn": _fields("kind names role"),
         "PlaceLevel": _fields("kind level role strict"),
+        "LeftOut": _fields("name role"),
         "RetrieveOperation": _fields("kind id requirement_id spec_id"),
-        "AggregateOperation": _fields("kind id requirement_id input reduction group_by"),
+        "AggregateOperation": _fields(
+            "kind id requirement_id input reduction group_by", without="[LeftOut]"
+        ),
         "GrowthOperation": _fields(
             "kind id requirement_id input window_start window_end change", rolling="RollingWindow"
         ),
@@ -293,7 +298,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             bindings="{Binding}",
         ),
         "SelectedSource": _fields(
-            "spec_id sentence searched_as confidence has_data measure_label concept_label published_tables stat_var_member_count stat_var_member_count_exact served_count sums_components splices_components shape_member_count shape_member_digest entity_refs code_paths leaf_codes provider_counted unit_ref unit_label unit_per_series provenance_ref provenance_label provenance_account exact_codes coverage_kind identity definition slot_codes stat_var_reading stat_var_reading_set_by",
+            "spec_id sentence searched_as confidence has_data measure_label concept_label published_tables stat_var_member_count stat_var_member_count_exact served_count sums_components splices_components shape_member_count shape_member_digest entity_refs left_out_groups code_paths leaf_codes provider_counted unit_ref unit_label unit_per_series provenance_ref provenance_label provenance_account exact_codes coverage_kind identity definition slot_codes stat_var_reading stat_var_reading_set_by",
             elected_measure="ElectedMeasure",
             entities="[ResolvedEntity]",
             groups="[ResolvedGroup]",
@@ -414,6 +419,8 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("DecisionFixes", "prices"): None,
         ("DecisionScope", "provenance"): None,
         ("DecisionScope", "line"): False,
+        ("AggregateRequirement", "without"): [],
+        ("AggregateOperation", "without"): [],
         ("Entity", "members"): False,
         ("Entity", "dcid"): None,
         ("PeriodThreshold", "rolling"): None,
@@ -432,6 +439,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "splices_components"): None,
         ("SelectedSource", "groups"): [],
         ("SelectedSource", "entity_refs"): {},
+        ("SelectedSource", "left_out_groups"): [],
         ("SelectedSource", "bound_refs"): [],
         ("SelectedSource", "code_paths"): {},
         ("SelectedSource", "leaf_codes"): [],

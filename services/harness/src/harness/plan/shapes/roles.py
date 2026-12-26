@@ -435,6 +435,7 @@ def aggregated(
     by_period: bool,
     by_breakdown: bool = False,
     kept_open: Collection[str] = (),
+    left_out_of: Collection[str] = (),
     step_id: Identifier | None,
 ) -> FrameShape:
     """The shape `aggregate` produces, reducing `shape` by `reduction` per entity and/or period.
@@ -467,7 +468,8 @@ def aggregated(
 
     A group by entity keeps apart the open dimensions `kept_open` names by
     role, as the aggregate summing a whole's open side keeps each party its
-    part leaves open (`harness.plan.checks.references.WholeSum`).
+    part leaves open (`harness.plan.checks.references.WholeSum`). It sums away each side
+    `left_out_of` names by role, whose members the sum leaves some of out.
     """
     period = shape.period
     if by_period:
@@ -480,7 +482,12 @@ def aggregated(
             period = None
     drift = shape.drift if period is not None else FIXED
     if by_entity:
-        roles = tuple(role for role in shape.roles if not role.open or role.role in kept_open)
+        summed = [role for word in left_out_of for role in roles_named(shape.roles, word)]
+        roles = tuple(
+            role
+            for role in shape.roles
+            if (not role.open or role.role in kept_open) and role not in summed
+        )
     elif by_breakdown:
         roles = tuple(role for role in shape.roles if role.breakdown)
     else:

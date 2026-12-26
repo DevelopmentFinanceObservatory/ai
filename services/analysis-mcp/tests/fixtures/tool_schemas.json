@@ -54,6 +54,38 @@
           },
           "type": "array"
         },
+        "leave_out": {
+          "default": [],
+          "description": "Members a sum adds up without: aid from every donor but the United States is [{\"column\": \"origin\", \"values\": [\"country/USA\"]}]. Takes aggregation sum only, on a column the frame holds member by member and group_by does not name. A donor takes its agencies with it, a sector its sub-sectors, and a group its current members, in every year. Use this, not a difference of two totals.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Members of one column a sum leaves out.",
+            "properties": {
+              "column": {
+                "description": "The column the members are on, such as origin, destination or crsPurpose.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "values": {
+                "description": "The members: dcids, or a sector's code or label.",
+                "items": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "column",
+              "values"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "place_level": {
           "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed.",
           "enum": [

@@ -38,6 +38,7 @@ from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
 from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.entry_ends import not_ready
+from harness.agents.planner.prompt.refusals import translation_problems
 from harness.agents.planner.reads.source_reads import compile_on_basis
 from harness.agents.planner.submit.alignment.pins import Realignment, save_aligned_pin
 from harness.agents.planner.translate import core as core_
@@ -125,6 +126,7 @@ from harness.plan.terms.records import (
     EntityCandidate,
     EntityKey,
     GroupBy,
+    LeftOut,
     Period,
     RankAmong,
     RankDirection,
@@ -132,7 +134,7 @@ from harness.plan.terms.records import (
     RollingWindow,
     SourceNameCandidate,
 )
-from harness.plan.terms.workflow import BoundEntity, SelectedSource
+from harness.plan.terms.workflow import BoundEntity, OpenEntityAxis, SelectedSource
 
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import FakeCall, _spec
@@ -319,6 +321,48 @@ async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approva
     assert stored.workflow is not None
     assert stored.workflow.sources[0].searched_as == "external debt service paid"
     assert stored.workflow.steps[1].bindings["frame_ref"].from_step == "debt"
+
+
+async def test_a_left_out_name_that_fits_several_nodes_is_referred_with_what_it_could_be(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    source: SourceFactory,
+    context_holding: ContextHolding,
+) -> None:
+    async def resolve(scope: Any) -> Any:
+        assert scope == {"names": ["World Bank"]}
+        nodes = [
+            resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type="organisation")
+            for dcid, name in (("org/IBRD", "World Bank IBRD"), ("org/IDA", "World Bank IDA"))
+        ]
+        return {"names": {"World Bank": resolution.Ambiguous(candidates=nodes)}}
+
+    plan = draft()
+    read, total = plan.evidence_requirements
+    without = (LeftOut(name="World Bank", role="donor"),)
+    read = read.model_copy(update={"across": ("donor",)})
+    total = total.model_copy(update={"without": without})
+    context = context_holding(plan.model_copy(update={"evidence_requirements": (read, total)}))
+    _discovered(
+        context,
+        source(open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),)),
+        status=DiscoveryStatus.DEFINITE,
+    )
+    core = build_translator_core(
+        surface=FixtureSurface(schemas=real_schemas), resolve_entities=resolve
+    )
+
+    refused = await core.propose_operations(
+        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
+    )
+    action = cast("dict[str, Any]", refused["action"])
+    answer = core.return_to_planner(state=context.state, **action["arguments"])
+
+    [said] = translation_problems(cast("dict[str, Any]", answer["referral"]), (total.id,))
+    assert (said["step"], said["code"]) == (total.id, "entity_name_ambiguous")
+    assert said["fix"] == [
+        {"name": "World Bank", "could_be": ["World Bank IBRD", "World Bank IDA"]}
+    ]
 
 
 async def test_a_definite_sources_describe_definition_reaches_the_workflow(

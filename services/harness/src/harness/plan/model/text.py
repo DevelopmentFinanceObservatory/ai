@@ -19,7 +19,7 @@ from harness.plan.model.requirements import (
     rolling_groups,
 )
 from harness.plan.shapes.roles import aggregated, joined
-from harness.plan.shapes.rules import FrameShape, ShapeVerb
+from harness.plan.shapes.rules import FrameShape, ShapeVerb, role_named
 from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.terms.records import GroupBy, Identifier, RollingPlanError, StrictModel, Year
 
@@ -203,15 +203,40 @@ def aggregate_shape(
     )
     if reason is not None:
         raise ValueError(f"{requirement.id!r}: {reason}")
-    return aggregated(
+    shape = aggregated(
         input_shape,
         reduction=requirement.reduction,
         by_entity=by_entity,
         by_period=by_period,
         by_breakdown=by_breakdown,
         kept_open=kept_open,
+        left_out_of=[one.role for one in requirement.without],
         step_id=requirement.id,
     )
+    if (fault := _cannot_leave_out(requirement, input_shape, shape)) is not None:
+        raise ValueError(f"{requirement.id!r}: {fault}")
+    return shape
+
+
+def _cannot_leave_out(
+    requirement: AggregateRequirement, input_shape: FrameShape, summed: FrameShape
+) -> str | None:
+    """Why the sum `requirement` cannot leave a member of `without` out, or `None`: its input
+    `input_shape` holds that side as one total or one party, or its result `summed` keeps
+    the side's members apart."""
+    for left_out in requirement.without:
+        role = role_named(input_shape.roles, left_out.role)
+        if role is None or role.single:
+            return (
+                f"cannot leave out {left_out.name!r}: {requirement.input_id!r} does not hold "
+                f"each {left_out.role} apart; read that side member by member"
+            )
+        if role_named(summed.roles, left_out.role) is not None:
+            return (
+                f"cannot leave out {left_out.name!r}: the sum keeps each {left_out.role} "
+                "apart, and leaves members out only of a side it adds across"
+            )
+    return None
 
 
 def join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape]) -> FrameShape:

@@ -16,6 +16,7 @@ from harness.agents.planner.draft.lower_ops import (
     derived_breakdown,
     free_id,
     input_id,
+    left_out,
     lower_change_over,
     lower_filter,
     lower_top_n,
@@ -286,10 +287,17 @@ def _lower_aggregate(state: Lowering, step: Step) -> None:
             "input_id": input_id(state, step.of),
             "reduction": step.how or "sum",
             "group_by": _group_by(state, step, collapses=collapses),
+            **_without(state, step),
         },
     )
     if collapses:
         one_span(state, step.id)
+
+
+def _without(state: Lowering, step: Step) -> dict[str, Any]:
+    """The `without` field of aggregate `step`'s requirement; none where it leaves nothing out."""
+    stated = left_out(state, step)
+    return {"without": stated} if stated else {}
 
 
 def _group_by(state: Lowering, step: Step, *, collapses: bool) -> list[str]:
@@ -385,6 +393,7 @@ def _sum_marked_years(state: Lowering, step: Step) -> None:
                 "input_id": input_id(state, step.of),
                 "reduction": stated,
                 "group_by": _group_by(state, step, collapses=True),
+                **_without(state, step),
             },
             id_=total,
         )
@@ -563,6 +572,7 @@ def _lower_share_of_total(state: Lowering, step: Step) -> None:
                 "input_id": lowered["input_id"],
                 "reduction": lowered["reduction"],
                 "group_by": [c for c in lowered["group_by"] if c != "breakdown"],
+                **({"without": lowered["without"]} if "without" in lowered else {}),
             },
             id_=whole_id,
         )

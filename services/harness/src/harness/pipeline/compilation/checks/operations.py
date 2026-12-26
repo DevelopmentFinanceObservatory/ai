@@ -149,6 +149,7 @@ class OperationChecks(BuildBase):
             )
 
     def _check_aggregate(self, operation: AggregateOperation) -> None:
+        self._left_out_refs(operation, report=True)
         if GroupBy.ENTITY not in operation.group_by:
             return
         source = self._source_upstream(operation.input)

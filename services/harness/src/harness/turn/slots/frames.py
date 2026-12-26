@@ -54,6 +54,7 @@ def register_frames(
     *,
     fetch_args: dict[str, Any] | None = None,
     wholes: Mapping[str, str] | None = None,
+    left_out: Mapping[str, str] | None = None,
     changes: Mapping[str, str] | None = None,
     plan_steps: Mapping[str, PlanStepRef] | None = None,
 ) -> list[dict[str, Any]]:
@@ -71,7 +72,10 @@ def register_frames(
     store pair (`stated_store_ref`), which names no mint record to read them from.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.cards.plan_card.populations.share_wholes`), kept as the entry's `whole`,
-    which `make_charts` states in the card's title. `changes` maps the id of a
+    which `make_charts` states in the card's title. `left_out` maps the id of a
+    frame whose values leave members out to who they leave out
+    (`harness.cards.plan_card.populations.left_out_clauses`), kept as the entry's
+    `left_out`, which the title states too. `changes` maps the id of a
     frame holding the change of another frame to that frame's id
     (`harness.cards.plan_card.display.change_inputs`), kept as the entry's `change_of`: a
     stat card `make_charts` draws on that other frame then states no change of
@@ -102,6 +106,8 @@ def register_frames(
             frames[frame_id]["fetch_args"] = fetch_args
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
+        if left_out and frame_id in left_out:
+            frames[frame_id]["left_out"] = left_out[frame_id]
         if changes and frame_id in changes:
             frames[frame_id]["change_of"] = changes[frame_id]
         if plan_steps and frame_id in plan_steps:

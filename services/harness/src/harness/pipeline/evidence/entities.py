@@ -12,10 +12,17 @@ from pydantic import ConfigDict, Field, JsonValue, field_validator
 from harness.pipeline.surface.frame_columns import columns_on_axes
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
-from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
+from harness.plan.terms.parties import (
+    PARTY_ROLES,
+    Party,
+    across_party,
+    flow_side,
+    place_qualified_party,
+)
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
+    LeftOut,
     Period,
     ResolvedSourceMention,
     Severity,
@@ -348,6 +355,18 @@ def named_members(
         return tuple(one for one in source.entities if one.role == group.role)
     resolved = resolve_name(entity, source)
     return () if resolved is None else (resolved,)
+
+
+def left_out_refs(left_out: LeftOut, source: SelectedSource | RetrievalEvidence) -> tuple[str, ...]:
+    """The refs of the member a sum over `source` leaves out: those of the entities it
+    names there (`named_members`), else the one the graph resolved its name to
+    (`SelectedSource.entity_refs`); empty when neither holds one."""
+    role = next((role for role in PARTY_ROLES if role == left_out.role), None)
+    members = named_members(Entity(name=left_out.name, role=role), source)
+    if members:
+        return tuple(member.ref for member in members)
+    ref = source.entity_refs.get(left_out.name.casefold())
+    return () if ref is None else (ref,)
 
 
 def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:

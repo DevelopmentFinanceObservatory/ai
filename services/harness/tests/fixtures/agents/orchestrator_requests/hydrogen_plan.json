@@ -454,7 +454,7 @@
                         "type": "string"
                       },
                       "title": {
-                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers",
+                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers. It adds who a total leaves out too, so do not name them",
                         "title": "Title",
                         "type": "string"
                       },
@@ -1399,7 +1399,7 @@
                         "type": "string"
                       },
                       "title": {
-                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers",
+                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers. It adds who a total leaves out too, so do not name them",
                         "title": "Title",
                         "type": "string"
                       },
@@ -2379,7 +2379,7 @@
                         "type": "string"
                       },
                       "title": {
-                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers",
+                        "description": "what the chart shows, with no period or year: 'Aid to Kenya by donor'. make_charts adds the period the card shows, and refuses a title naming a year the frame covers. It adds who a total leaves out too, so do not name them",
                         "title": "Title",
                         "type": "string"
                       },

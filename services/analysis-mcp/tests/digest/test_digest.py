@@ -3621,6 +3621,24 @@ def test_a_per_period_rankings_head_names_what_it_ranks(
     assert lines[1] == head
 
 
+def test_a_sum_without_members_says_who_it_leaves_out_after_its_list() -> None:
+    [case] = [case for case in VECTOR_CASES if case.id == "vector_aggregate_by_reporter"]
+    left_out = {
+        "column": "origin",
+        "values": ["groups/OECD.DAC"],
+        "covered": {"groups/OECD.DAC": {"group": True, "refs": ["country/FRA"]}},
+    }
+    summary = case.kwargs["summary"]
+    parameters = summary.parameters | {"leave_out": [left_out]}
+
+    digest = case.render(summary=summary.model_copy(update={"parameters": parameters}))
+
+    [said] = [line for line in digest.splitlines() if line.startswith("The sum leaves out ")]
+    assert "groups/OECD.DAC" in said
+    assert "current members" in said
+    assert "Core contributions" in said
+
+
 def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> None:
     """A cut share list keeps its first and latest part and whole under its series
     line, and the sentence counting it sits under them, so an answer warning cannot

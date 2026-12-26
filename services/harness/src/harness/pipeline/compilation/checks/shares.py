@@ -117,18 +117,25 @@ class ShareChecks(BuildBase):
             for key, kept in whole.kept.items()
             if kept != _resolved_refs(whole.sources[key[0]], key[1])
         }
-        if not narrowed and self._derived_whole_of(part.sources, whole.sources):
+        if (
+            not narrowed
+            and not whole.without
+            and self._derived_whole_of(part.sources, whole.sources)
+        ):
             logger.info(
                 "share %r: its denominator is the whole Search derived from its numerator, "
                 "which Search found holds it",
                 operation.id,
             )
             return
-        if not narrowed and {source.spec_id for source in part.sources.values()} == {
-            source.spec_id for source in whole.sources.values()
-        }:
+        if (
+            not narrowed
+            and not whole.without
+            and {source.spec_id for source in part.sources.values()}
+            == {source.spec_id for source in whole.sources.values()}
+        ):
             return
-        narrowed_columns = {column for _, column in narrowed}
+        narrowed_columns = {column for _, column in narrowed} | {c for c, _ in whole.without}
         # Each party found outside, in words, with the column it is found on.
         outside: dict[str, str] = {}
         for axis, column in WHOLE_COLUMNS.items():
@@ -163,6 +170,7 @@ class ShareChecks(BuildBase):
                             if column in narrowed_columns
                             and countries_apart((party,), held_by_whole)
                         ),
+                        *((party,) if (column, party) in whole.without else ()),
                     )
                     outside |= {
                         f"{axis} {labels.get(party, party)} ({party})": column for party in unheld
@@ -219,8 +227,9 @@ class ShareChecks(BuildBase):
         no identity. A filter of entities and periods narrows each column its frame
         still carries to the members left there (`_column_members`); one keeping
         rows by their values or place level is unknown. A `sum` aggregate keeps the
-        parties it adds, whatever it groups by. A `sum_of` keeps the parties of
-        both its sides (`_side_parties`), and is unknown where either side's are.
+        parties it adds, whatever it groups by, and holds apart the members it
+        leaves out (`Parties.without`). A `sum_of` keeps the parties of
+        both its sides (`_side_parties`), without the members both leave out, and is unknown where either side's are.
         Every other operation is unknown.
         """
         if op_id not in self._parties:
@@ -240,8 +249,8 @@ class ShareChecks(BuildBase):
             ):
                 parties = self._parties_behind(input_id)
                 return None if parties is None else self._narrowed_parties(op_id, parties)
-            case AggregateOperation(input=input_id, reduction=Reduction.SUM):
-                return self._parties_behind(input_id)
+            case AggregateOperation(input=input_id, reduction=Reduction.SUM) as operation:
+                return self._parties_left_in(operation, self._parties_behind(input_id))
             case SumOfOperation(left=left, right=right):
                 left_parties = self._side_parties(op_id, left)
                 right_parties = self._side_parties(op_id, right)
@@ -250,9 +259,24 @@ class ShareChecks(BuildBase):
                 kept = dict(left_parties.kept)
                 for key, refs in right_parties.kept.items():
                     kept[key] = kept.get(key, frozenset()) | refs
-                return Parties({**left_parties.sources, **right_parties.sources}, kept)
+                return Parties(
+                    {**left_parties.sources, **right_parties.sources},
+                    kept,
+                    left_parties.without & right_parties.without,
+                )
             case _:
                 return None
+
+    def _parties_left_in(
+        self: Build, operation: AggregateOperation, parties: Parties | None
+    ) -> Parties | None:
+        """`parties`, those a sum adds, without the members `operation` leaves out; `None`
+        where either is unknown."""
+        left_out = self._left_out_refs(operation)
+        if parties is None or left_out is None:
+            return None
+        gone = {(column, ref) for column, refs in left_out.items() for ref in refs}
+        return parties._replace(without=parties.without | gone)
 
     def _retrieved_parties(self, operation: RetrieveOperation) -> Parties | None:
         """`_parties_behind` for a retrieval: every entity its source resolves on each

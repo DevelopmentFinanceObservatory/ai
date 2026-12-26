@@ -13,6 +13,7 @@ from harness.pipeline.compilation.shapes import (
     BREAKDOWN_CODE_SYSTEMS,
     ResolvedRole,
     breakdown_level,
+    left_out_codes,
     operation_inputs,
     shapes_for,
     sum_unstated,
@@ -335,15 +336,15 @@ class CoverageChecks(BuildBase):
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
+        left_out = self.left_out.get(requirement.id, ())
         if not any(axis.property == code_system for axis in source.open_axes):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
             )
-        elif breakdown_level(requirement.breakdown, source) is None:
-            unread = [
-                code for code in bound_codes(source, code_system) if not source.code_paths.get(code)
-            ]
+        elif breakdown_level(requirement.breakdown, source, left_out=left_out) is None:
+            codes = (*bound_codes(source, code_system), *left_out_codes(source, left_out))
+            unread = [code for code in codes if not source.code_paths.get(code)]
             detail = (
                 f"the {code_system} hierarchy holds no path to {', '.join(unread)}, "
                 "so no level of its breakdown is known"

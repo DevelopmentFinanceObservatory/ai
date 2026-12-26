@@ -407,6 +407,7 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
         group_by=a["group_by"],
         unit=a["unit"],
         allow_sparse_breakdowns=a["allow_sparse_breakdowns"],
+        leave_out=a["leave_out"],
     )
 
 

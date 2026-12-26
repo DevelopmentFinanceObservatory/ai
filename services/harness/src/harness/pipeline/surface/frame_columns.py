@@ -175,6 +175,7 @@ class _Form(Enum):
     ENTITIES = auto()  # an object keyed by column name, each value an entity ref
     VALUES = auto()  # an object whose values are column names
     PREDICATES = auto()  # a list of predicate objects, each naming its `column`
+    MEMBERS = auto()  # a list of objects, each naming a `column` and values of it
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +208,10 @@ _DIVIDING_SITES = (
 )
 
 _COLUMN_SITES: Mapping[ToolId, tuple[_ColumnSite, ...]] = {
-    _analysis("aggregate"): (_ColumnSite("group_by", _Form.NAMES, FRAME_PARAMETER),),
+    _analysis("aggregate"): (
+        _ColumnSite("group_by", _Form.NAMES, FRAME_PARAMETER),
+        _ColumnSite("leave_out", _Form.MEMBERS, FRAME_PARAMETER),
+    ),
     _analysis("growth"): (_ColumnSite("entity_by", _Form.NAMES, FRAME_PARAMETER),),
     _analysis("rank"): (_ColumnSite("rank_by", _Form.NAMES, FRAME_PARAMETER),),
     _analysis("filter"): (_ColumnSite("predicates", _Form.PREDICATES, FRAME_PARAMETER),),
@@ -604,7 +608,7 @@ def _rewrite(value: JsonValue, form: _Form, column: Callable[[str], str]) -> Jso
         return {column(key): item for key, item in value.items()}
     if form is _Form.VALUES and isinstance(value, dict):
         return {key: column(item) if isinstance(item, str) else item for key, item in value.items()}
-    if form is _Form.PREDICATES and isinstance(value, list):
+    if form in (_Form.PREDICATES, _Form.MEMBERS) and isinstance(value, list):
         return [
             {**item, "column": column(name)}
             if isinstance(item, dict) and isinstance(name := item.get("column"), str)

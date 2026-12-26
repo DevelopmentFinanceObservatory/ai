@@ -247,6 +247,11 @@ approval card releases every pick. An ask the tool refused offered
 nothing. An entity nobody asked about, or one
 the user answered in their own words, the planner settles.
 
+A name an aggregate step leaves out (`without`) can fit several nodes too. Its
+referral names that step, and the draft settles it by writing one of the
+offered labels in place of the name
+(`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
+
 A row asked for its members cannot pin a group's own node, so Search offers
 such a candidate, the UN's "Central Africa" beside the African Union's, by the
 group's registered name. The candidate carries that name as `restate_as` and

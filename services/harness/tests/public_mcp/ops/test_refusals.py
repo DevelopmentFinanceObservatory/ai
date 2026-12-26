@@ -479,6 +479,10 @@ _DATA_SAMPLES: dict[str, Any] = {
     "component_id": "cmp_01SAMPLECOMPONENT0000000000",
     "write_token": "cmw_sampletokensampletoken",
     "end_year": 2019,
+    "member": "country/LUX",
+    "group": "groups/SampleGroup",
+    "held_by": ["country/BEL", "country/NLD"],
+    "held_by_count": 14,
 }
 
 

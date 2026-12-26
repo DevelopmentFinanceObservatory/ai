@@ -463,8 +463,28 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "recipe_frozen": f"A result passed to {{name}} can never be computed again. {_FETCH_AGAIN}",
     "recipe_not_migrated": ("A result passed to {name} cannot be computed again yet. {retry}"),
     "breakdown_label_ambiguous": Row(
-        template="A filter value names several codes of its column. Pass the code of the one meant.",
+        template="A value names several codes of its column. Pass the code of the one meant.",
         data=("column", "value", "candidates"),
+    ),
+    "left_out_member_absent": Row(
+        template=(
+            "leave_out names a member with no row of its own in the frame, so a total there may "
+            "still include it. Fetch the frame member by member on that column, or drop the name."
+        ),
+        data=("member", "column"),
+    ),
+    "left_out_group_without_members": Row(
+        template=(
+            "leave_out names a group whose members are not known. Name each member to leave out."
+        ),
+        data=("member", "column", "group"),
+    ),
+    "left_out_member_held": Row(
+        template=(
+            "leave_out names a member another row of the frame already counts, so its figures "
+            "would stay in the sum. Leave out what holds it, or fetch a finer breakdown."
+        ),
+        data=("member", "column", "held_by", "held_by_count"),
     ),
     "caller_over_share": ("Too many of this caller's requests are running. {retry}"),
     "several_members": (
@@ -1420,12 +1440,26 @@ def _operation(d: Mapping[str, Any], _: str) -> str:
 
 
 def _code_label(d: Mapping[str, Any], _: str) -> str:
-    """A label a filter value names several codes of, with those codes."""
+    """A label a value names several codes of, with those codes."""
     value = _literal(d["value"]) if "value" in d else "The value"
     column = f" in {_literal(d['column'])}" if "column" in d else ""
     if "candidates" not in d:
         return f" {value}{column} names several codes."
     return f" {value}{column} names these codes: {_values(d['candidates'], each=_candidate)}."
+
+
+def _left_out(d: Mapping[str, Any], _: str) -> str:
+    """The name `leave_out` gave, the group whose members are not known, and the rows
+    that count the member already."""
+    column = f" in {_literal(d['column'])}" if "column" in d else ""
+    said = f" The name is {_literal(d['member'])}{column}."
+    if "group" in d:
+        said += f" The group is {_literal(d['group'])}."
+    if d.get("held_by"):
+        said += f" It is counted in {_values(d['held_by'])}"
+        count = _count(d.get("held_by_count"))
+        said += f", {count:,} in all." if count and count > len(d["held_by"]) else "."
+    return said
 
 
 def _levels(d: Mapping[str, Any], _: str) -> str:
@@ -1538,6 +1572,7 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("operation",), _operation),
     (("unit",), lambda d, _: f" The unit is {_unit(d['unit'])}."),
     (("value", "column", "candidates"), _code_label),
+    (("member", "column", "group", "held_by", "held_by_count"), _left_out),
     (("candidates", "candidate_count", "truncated"), _matches),
     (("place_levels",), _place_level_words),
     (("column", "types"), _levels),
@@ -1561,7 +1596,7 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
 
 # The keys whose entry of `_PHRASES` is written only when they are given: a label a
 # filter value names several codes with, whose column alone is a place-level column.
-_FIRST_KEY_ONLY = frozenset({"value"})
+_FIRST_KEY_ONLY = frozenset({"value", "member"})
 
 
 def _data_sentences(

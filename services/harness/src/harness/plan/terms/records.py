@@ -543,6 +543,18 @@ class EntityIn(TaggedModel):
     )
 
 
+class LeftOut(StrictModel):
+    """One party, group or sector a sum leaves out of the side it adds across.
+
+    `name` is the question's own name for it and `role` the side it is on: a party role,
+    `country` for the places a measure is about, or a breakdown's dimension such as
+    `sector`. A group stands for its current members, in every year.
+    """
+
+    name: str = Field(min_length=1, max_length=MAX_ENTITY_NAME_CHARS)
+    role: str = Field(min_length=1, max_length=MAX_ENTITY_ROLE_CHARS)
+
+
 class PlaceType(TitlelessEnum):
     """A level of place, named by its Data Commons type.
 

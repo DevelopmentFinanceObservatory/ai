@@ -66,6 +66,7 @@ from harness.plan.terms.records import (
     GroupBy,
     GrowthChange,
     Identifier,
+    LeftOut,
     OpenPeriodFault,
     Period,
     PeriodThreshold,
@@ -507,6 +508,11 @@ class AggregateRequirement(TaggedModel):
     group_by: tuple[GroupBy, ...] = Field(
         max_length=MAX_GROUP_BY,
     )
+    # The members a sum leaves out of a side it adds across. Left out of every dump while empty,
+    # so a requirement saved without it keeps its serialised form.
+    without: Annotated[tuple[LeftOut, ...], HASHED_WHEN_SET] = Field(
+        default=(), max_length=MAX_ENTITIES, exclude_if=lambda names: not names
+    )
 
     @field_validator("group_by")
     @classmethod
@@ -514,6 +520,15 @@ class AggregateRequirement(TaggedModel):
         """Reject a column named twice, which groups by nothing more than naming it once."""
         reject_repeats(group_by, what="`group_by` column")
         return group_by
+
+    @model_validator(mode="after")
+    def _only_a_sum_leaves_members_out(self) -> AggregateRequirement:
+        if self.without and self.reduction is not Reduction.SUM:
+            raise ValueError(
+                f"`without` leaves members out of a sum, and this step takes the {self.reduction.value}"
+            )
+        reject_repeats([f"{one.role} {one.name}" for one in self.without], what="`without` member")
+        return self
 
 
 def _years_disagree(requirement_id: str, fault: str) -> RollingPlanError:
@@ -3070,6 +3085,29 @@ def requirement_roots(requirements: Sequence[EvidenceRequirement]) -> list[Evide
     """Each of `requirements` that no other of them reads (`inputs_of`): the figures they end in."""
     read = {input_id for requirement in requirements for input_id in inputs_of(requirement)}
     return [requirement for requirement in requirements if requirement.id not in read]
+
+
+def left_out_beneath(
+    requirements: Iterable[EvidenceRequirement],
+) -> dict[Identifier, tuple[LeftOut, ...]]:
+    """The members the sums of `requirements` leave out, by each dataset requirement a sum
+    reads, directly or through other steps."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: dict[Identifier, dict[LeftOut, None]] = {}
+    for step in by_id.values():
+        if not isinstance(step, AggregateRequirement) or not step.without:
+            continue
+        pending, seen = [step.input_id], set[str]()
+        while pending:
+            input_id = pending.pop()
+            if input_id in seen or (read := by_id.get(input_id)) is None:
+                continue
+            seen.add(input_id)
+            if isinstance(read, DatasetRequirement):
+                found.setdefault(input_id, {}).update(dict.fromkeys(step.without))
+            else:
+                pending.extend(inputs_of(read))
+    return {requirement_id: tuple(names) for requirement_id, names in found.items()}
 
 
 def requirement_digest(requirement: EvidenceRequirement, *, code_written: Collection[str]) -> str:

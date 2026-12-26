@@ -28,6 +28,7 @@ from harness.agents.planner.draft.model import (
     threshold_value,
 )
 from harness.pipeline.results import ProblemCode
+from harness.plan.terms.parties import COUNTRY, across_party, same_party
 
 
 @dataclass
@@ -142,9 +143,97 @@ def derived_breakdown(state: Lowering, read: Step) -> str | None:
     for consumer in state.consumers.get(read.id, ()):
         if consumer.op in (Op.AGGREGATE, Op.TOP_N) and consumer.by == SECTOR:
             return SECTOR
+        if any(_left_out_side(state, consumer, one) == SECTOR for one in consumer.without):
+            return SECTOR
         if consumer.op is Op.SHARE_OF_TOTAL and consumer.over == SECTOR:
             return SECTOR
     return None
+
+
+def left_out(state: Lowering, step: Step) -> list[dict[str, Any]]:
+    """The members aggregate `step` leaves out, as its requirement states them: each with
+    the side it is on (`_left_out_side`). A member on a side the rows `step` reads do not
+    hold member by member is a `side_not_by_member` problem, one whose side the draft does
+    not settle `field_missing`, and one on the side `step` totals by `bad_value`."""
+    if not step.without:
+        return []
+    assert step.of is not None
+    held = _sides_by_member(state, step.of)
+    parties = sorted(held - {SECTOR})
+    stated: list[dict[str, Any]] = []
+    for one in step.without:
+        side = _left_out_side(state, step, one)
+        if side is None and len(parties) > 1:
+            code = "field_missing"
+            say = f"state the side {one.name} is on, as its role: {', '.join(parties)}"
+        elif side not in held:
+            code = "side_not_by_member"
+            each = f"each {side}" if side is not None else "the members of any side"
+            say = (
+                f"{step.of} does not hold {each} apart, so no total of it can leave out "
+                f"{one.name}: read that side member by member, with a reading open on it or "
+                "a measure read across it; a sector takes role sector"
+            )
+        elif step.by is not None and _one_side(side, step.by):
+            code = "bad_value"
+            say = f"{step.id} totals by {step.by}: leave {one.name} out of a sum over that side"
+        else:
+            stated.append({"name": one.name, "role": side})
+            continue
+        state.problems.append(Problem(step.id, "without", code, say))
+    return stated
+
+
+def _left_out_side(state: Lowering, step: Step, one: Party) -> str | None:
+    """The side `one`, a member aggregate `step` leaves out, is on: the side its role
+    names, in the words of the rows read where they hold it; `sector` for a sector a
+    reading lists; else the one party side held member by member. `None` where the draft
+    settles none."""
+    assert step.of is not None
+    held = sorted(_sides_by_member(state, step.of))
+    if one.role is not None:
+        return next((side for side in held if _one_side(side, one.role)), one.role)
+    listed = {
+        label.casefold()
+        for read in state.reads_of(step.of)
+        for label in _sectors_listed(state, read)
+    }
+    if SECTOR in held and one.name.casefold() in listed:
+        return SECTOR
+    parties = [side for side in held if side != SECTOR]
+    return parties[0] if len(parties) == 1 else None
+
+
+def _one_side(side: str, word: str) -> bool:
+    """Whether `side` and `word` name one side: one word, two words for one party of a
+    flow, or two for the place a measure is about."""
+    return (
+        side == word
+        or same_party(side, word)
+        or (across_party(side) == "place" and across_party(word) == "place")
+    )
+
+
+def _sides_by_member(state: Lowering, step_id: str) -> set[str]:
+    """The sides the rows of draft step `step_id` hold member by member. A read holds those
+    it reads across, those it names a group's members or several parties on, and sector
+    where it can be broken down by it; a filter, a ranking and a change keep them, an
+    aggregate keeps the side it totals by, and any other step holds none."""
+    step = state.steps[step_id]
+    if step.op in (Op.FILTER, Op.TOP_N, Op.CHANGE_OVER):
+        assert step.of is not None
+        return _sides_by_member(state, step.of)
+    if step.op is not Op.READ:
+        return {step.by} if step.op is Op.AGGREGATE and step.by is not None else set()
+    reading = state.readings.readings.get(step.spec) if step.spec is not None else None
+    parties = step.who if reading is None else reading.parties
+    named = [party.role or COUNTRY for party in parties]
+    sides = set(step.across if reading is None else reading.across)
+    sides |= {party.role or COUNTRY for party in parties if party.members}
+    sides |= {side for side in named if named.count(side) > 1}
+    if step.spec is None or _breaks_down_by_sector(state, step):
+        sides.add(SECTOR)
+    return sides
 
 
 def place_level() -> dict[str, Any]:

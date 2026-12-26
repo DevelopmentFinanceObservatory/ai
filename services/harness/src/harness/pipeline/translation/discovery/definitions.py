@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Literal, cast
 
@@ -15,8 +16,8 @@ from data_mcp.upstream.graph_wire import CodeNode
 from data_mcp.upstream.nodes import described_variable_text
 from pydantic import ValidationError
 
-from harness.pipeline.compilation.shapes import BREAKDOWN_CODE_SYSTEMS
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.compilation.shapes import BREAKDOWN_CODE_SYSTEMS, left_out_codes
+from harness.pipeline.evidence.entities import left_out_refs, named_members
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurface,
@@ -33,6 +34,13 @@ from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import bound_codes, pinned_stat_var
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    BreakdownDimension,
+    EntityCandidate,
+    EntityKey,
+    LeftOut,
+)
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
@@ -268,6 +276,9 @@ def _unmatched_names(requirement: DatasetRequirement, source: SelectedSource) ->
     )
 
 
+# The graph id of the code system each breakdown dimension's names resolve in.
+_CODE_ENUMS: Mapping[str, str] = {BreakdownDimension.SECTOR.value: "CRSPurposeCodeEnum"}
+
 # The graph's resolve door as `resolve_entity_refs` calls it.
 type ResolveEntities = Callable[
     [Mapping[str, Sequence[str]]], Awaitable[dict[str, dict[str, resolution.ResolutionOutcome]]]
@@ -279,9 +290,14 @@ async def graph_resolve(
 ) -> dict[str, dict[str, resolution.ResolutionOutcome]]:
     """`data_mcp.upstream.resolution.resolve_entities`, the door the served translation resolves through.
 
-    Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
+    Names under a breakdown's dimension, such as `sector`, resolve to codes of its code
+    system. Looked up when called, so a patch of `data_mcp.upstream.resolution` reaches it.
     """
-    return await resolution.resolve_entities(scope)
+    parties = {key: names for key, names in scope.items() if key not in _CODE_ENUMS}
+    found = await resolution.resolve_entities(parties) if parties else {}
+    for key in scope.keys() & _CODE_ENUMS.keys():
+        found[key] = await resolution.resolve_codes(scope[key], code_system=_CODE_ENUMS[key])
+    return found
 
 
 async def resolve_entity_refs(
@@ -378,6 +394,129 @@ async def resolve_entity_refs(
     return tuple(pairs)
 
 
+async def resolve_left_out(
+    log: DiscoveryLog,
+    *,
+    revision: str,
+    left_out: Mapping[str, Sequence[LeftOut]],
+    requirement_keys: Mapping[str, str],
+    sources: Mapping[str, SelectedSource],
+    resolve_entities: ResolveEntities = graph_resolve,
+) -> tuple[DescribedPair, ...]:
+    """Resolve the names the plan's sums leave out to graph refs, one pair per source.
+
+    `left_out` holds them by the dataset requirement a sum reads
+    (`harness.plan.model.requirements.left_out_beneath`). A name the source
+    holds already (`left_out_refs`) is not asked for. A party, a group or a
+    region resolves to its own node, which the sum's `leave_out` takes, and a
+    sector to its code; a group's name is kept in
+    `SelectedSource.left_out_groups`. A name the graph resolves to nothing
+    records no ref, and compile reports it. A name that fits several nodes
+    records them as the record's `ambiguous_entities`, under labels that differ
+    (`_reading`), and a later draft that writes one of those labels means that
+    node: `log` holds the readings. A read that fails
+    records the attempt as `transport_failed`, which `propose_operations`
+    answers `surface_unavailable`. Like `resolve_entity_refs`, this returns
+    pairs for `apply_definitions` to apply.
+    """
+    pending = [
+        (requirement_id, requirement_keys[requirement_id], source, names)
+        for requirement_id, stated in left_out.items()
+        if requirement_id in requirement_keys
+        and (source := sources.get(requirement_id)) is not None
+        and (names := [one for one in stated if not left_out_refs(one, source)])
+    ]
+    if not pending:
+        return ()
+    # Each label an ambiguous reading offered, with the words it was read from and its node.
+    offered = {
+        (reading.entity.role, candidate.label.casefold()): (reading.text, candidate.ref)
+        for record in log.records
+        if record.tool == "resolve"
+        for reading in record.ambiguous_entities
+        for candidate in reading.candidates
+    }
+    scope: dict[str, dict[str, None]] = {}
+    for *_, names in pending:
+        for one in names:
+            text, _ = offered.get((one.role, one.name.casefold()), (one.name, None))
+            scope.setdefault(_resolve_key(one), {})[text] = None
+    failure: str | None = None
+    outcomes: Mapping[str, Mapping[str, resolution.ResolutionOutcome]] = {}
+    try:
+        outcomes = await resolve_entities({key: list(names) for key, names in scope.items()})
+    except (UpstreamError, KeyError, TypeError, ValueError) as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+        logger.warning("the names sums leave out, %s, are unresolved: %s", scope, failure)
+    pairs: list[DescribedPair] = []
+    for requirement_id, key, source, names in pending:
+        refs: dict[str, str] = {}
+        groups: set[str] = set(source.left_out_groups)
+        readings: list[AmbiguousEntityReading] = []
+        for one in names:
+            text, picked = offered.get((one.role, one.name.casefold()), (one.name, None))
+            outcome = outcomes.get(_resolve_key(one), {}).get(text)
+            if isinstance(outcome, resolution.Ambiguous):
+                chosen = next((c for c in outcome.candidates if c.dcid == picked), None)
+                if chosen is not None:
+                    refs[one.name.casefold()] = chosen.dcid
+                    if chosen.entity_type in _GROUP_KINDS:
+                        groups.add(one.name.casefold())
+                elif len(outcome.candidates) > 1:
+                    readings.append(_reading(one, outcome))
+            if isinstance(outcome, resolution.ResolvedEntity | resolution.ResolvedRegion):
+                refs[one.name.casefold()] = outcome.dcid
+            if isinstance(outcome, resolution.ResolvedRegion):
+                groups.add(one.name.casefold())
+        record = DiscoveryRecord(
+            revision=revision,
+            tool="resolve",
+            requirement_id=requirement_id,
+            requirement_key=key,
+            spec_ids=(source.spec_id,),
+            detail=failure,
+            ambiguous_entities=tuple(readings),
+            transport_failed=failure is not None,
+        )
+        updated = source.model_copy(
+            update={
+                "entity_refs": {**source.entity_refs, **refs},
+                "left_out_groups": tuple(sorted(groups)),
+            }
+        )
+        pairs.append((record, (updated,) if refs else ()))
+    return tuple(pairs)
+
+
+# The kinds of graph node that stand for their members.
+_GROUP_KINDS = frozenset({"group", "continent", "subregion", "continental_union"})
+
+
+def _reading(left_out: LeftOut, outcome: resolution.Ambiguous) -> AmbiguousEntityReading:
+    """The nodes `left_out`'s name fits, each under a label that means it alone: one that
+    two of them share, or that is the ambiguous name itself, carries the node's id."""
+    names = (left_out.name, *(candidate.name for candidate in outcome.candidates))
+    shared = Counter(name.casefold() for name in names)
+    return AmbiguousEntityReading(
+        text=left_out.name,
+        entity=EntityKey(name=left_out.name, role=left_out.role),
+        candidates=tuple(
+            EntityCandidate(
+                ref=candidate.dcid,
+                label=candidate.name
+                if shared[candidate.name.casefold()] == 1
+                else f"{candidate.name} ({candidate.dcid})",
+            )
+            for candidate in outcome.candidates
+        ),
+    )
+
+
+def _resolve_key(left_out: LeftOut) -> str:
+    """The key `graph_resolve` takes `left_out`'s name under: its dimension for a code."""
+    return left_out.role if left_out.role in _CODE_ENUMS else "names"
+
+
 # The graph's node door as `fetch_code_paths` calls it: dcids to node envelopes.
 type DescribeNodes = Callable[[Sequence[str]], Awaitable[Mapping[str, node_lookup.NodeOutcome]]]
 
@@ -433,9 +572,11 @@ async def fetch_code_paths(
     requirements: Sequence[DatasetRequirement],
     requirement_keys: Mapping[str, str],
     sources: Mapping[str, SelectedSource],
+    left_out: Mapping[str, Sequence[LeftOut]] | None = None,
     describe_nodes: DescribeNodes = graph_describe,
 ) -> tuple[DescribedPair, ...]:
-    """Read the hierarchy above the codes each breakdown's source names, one pair per source.
+    """Read the hierarchy above the codes each breakdown's source names, and those a sum
+    over it leaves out (`left_out`, by requirement id), one pair per source.
 
     A requirement stating a breakdown reads the level its source's named
     codes set (`harness.pipeline.compilation.shapes.breakdown_level`), which needs each named
@@ -468,8 +609,9 @@ async def fetch_code_paths(
         and (
             codes := tuple(
                 code
-                for code in bound_codes(
-                    source, BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
+                for code in (
+                    *bound_codes(source, BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]),
+                    *left_out_codes(source, (left_out or {}).get(requirement.id, ())),
                 )
                 if code not in source.code_paths
             )

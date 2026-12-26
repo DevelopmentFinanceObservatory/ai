@@ -75,6 +75,10 @@ The runner refuses with its own codes, retry modes and fixes, and a refusal reac
 | `derived_input_ordinal`              | `correct_and_retry` | `growth`, `quotient_of`, `rank`, `share_of`                                           |
 | `derived_input_unrecoverable`        | `do_not_retry`      | every verb                                                                            |
 | `place_levels_mixed`                 | `correct_and_retry` | `aggregate`, `quotient_of`, `rank`, `share_of`                                        |
+| `left_out_member_absent`             | `correct_and_retry` | `aggregate`                                                                           |
+| `left_out_group_without_members`     | `correct_and_retry` | `aggregate`                                                                           |
+| `left_out_member_held`               | `correct_and_retry` | `aggregate`                                                                           |
+| `breakdown_label_ambiguous`          | `correct_and_retry` | `aggregate`                                                                           |
 | `rolling_anchor_unresolved`          | `correct_and_retry` | `resolve_anchor`, `growth`, `rank`, `filter`                                          |
 | `rolling_grain_unsupported`          | `do_not_retry`      | `resolve_anchor`                                                                      |
 | `service_unavailable`                | `retry_after_delay` | every verb                                                                            |

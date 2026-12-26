@@ -364,7 +364,9 @@ class SelectedSource(StrictModel):
     (`harness.pipeline.translation.discovery.definitions.resolve_entity_refs`), so "United States"
     finds the entity labelled "United States of America" by ref
     (`harness.pipeline.evidence.entities.named_members`). Empty until that resolve runs, and
-    for a source whose names all match by label.
+    for a source whose names all match by label. It holds too the ref of each
+    party, group or sector a sum over the source leaves out
+    (`harness.pipeline.translation.discovery.definitions.resolve_left_out`).
 
     `bound_refs` holds one `BoundEntity` for each entity row of the search
     part that Search bound refs for, in row order (the part's
@@ -452,6 +454,12 @@ class SelectedSource(StrictModel):
     # its serialised form.
     entity_refs: Annotated[dict[str, str], HASHED_WHEN_SET] = Field(
         default_factory=dict, exclude_if=lambda refs: not refs
+    )
+    # The names of `entity_refs`, case-folded, that a sum leaves out and the graph
+    # resolves to a group, whose current members stand for it in every year. Left out
+    # of every dump while empty, so a source saved without it keeps its serialised form.
+    left_out_groups: Annotated[tuple[str, ...], HASHED_WHEN_SET] = Field(
+        default=(), exclude_if=lambda names: not names
     )
     # Left out of every dump while empty, so a source saved without it keeps
     # its serialised form.

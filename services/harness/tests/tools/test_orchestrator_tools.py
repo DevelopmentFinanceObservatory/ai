@@ -123,7 +123,7 @@ from harness.tools import texts as texts_
 from harness.tools.asks import AskedOutput
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.tools.charts import Chart
+from harness.tools.charts import Chart, left_out_cards
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import (
@@ -4419,6 +4419,37 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
     (entry,) = result["charts"]
     assert intent["title"] == entry["title"] == drawn
     assert (whole in drawn) != (whole in entry.get("note", ""))
+
+
+@pytest.mark.parametrize(
+    ("title", "drawn"),
+    [
+        ("Aid to Kenya", "Aid to Kenya, without France, 2023 to 2025"),
+        (
+            "Aid to Kenya, without France, 2023 to 2025",
+            "Aid to Kenya, without France, 2023 to 2025",
+        ),
+        ("A" * 110, f"{'A' * 90}, without France, 2023 to 2025"),
+    ],
+    ids=["unsaid", "copied", "long"],
+)
+async def test_a_card_of_a_total_without_a_member_says_so_in_its_title(
+    monkeypatch: pytest.MonkeyPatch, title: str, drawn: str
+) -> None:
+    """The title states the plan's clause once, whole, and the drawn card is remembered
+    with it."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = WideFrameExecutor(providers=10, view=TEN_VIEW)
+    tools, ctx = _tools(executor=executor)
+    hand_back = HandBack(executor)
+    await hand_back.describe(WIDE_REF, tool="aggregate", store_ref=None, left_out="without France")
+    hand_back.listing(ctx.state, None)
+
+    await tools["make_charts"]([_wide_chart(title=title)], ctx)
+
+    (intent,) = _intents(executor)
+    assert intent["title"] == drawn
+    assert list(left_out_cards(ctx.state).values()) == ["without France"]
 
 
 async def test_a_card_whose_frame_is_unread_names_no_period(

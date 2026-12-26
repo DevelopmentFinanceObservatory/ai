@@ -55,9 +55,10 @@ class ResolvedRegion:
     """Resolution status `resolved` for a group or a region the membership policy holds.
 
     `members` is what a caller can use as scope entities: the policy's countries that belong
-    to the United Nations today.
+    to the United Nations today. `dcid` is the group's or region's own node.
     """
 
+    dcid: str
     name: str
     entity_type: str
     members: list[RegionMember]
@@ -148,6 +149,7 @@ def _outcome_from_result(result: ResolveResult) -> ResolutionOutcome:
             if isinstance(result.members, str) or len(result.members) != result.member_count:
                 raise ValueError(f"{entity.ref!r} did not carry all its members inline")
             return ResolvedRegion(
+                dcid=entity.ref,
                 name=entity.label,
                 entity_type=entity.kind,
                 members=[RegionMember(dcid=m.ref, name=m.label or m.ref) for m in result.members],
@@ -210,6 +212,24 @@ async def resolve_entities(
             `UpstreamError` (`data_mcp.refusals.refusal.from_upstream_error`) and re-wrapping it
             here would just shadow that.
     """
+    return await _resolve(scope, {"expand": ["members"]})
+
+
+async def resolve_codes(names: Sequence[str], *, code_system: str) -> dict[str, ResolutionOutcome]:
+    """Resolve each of `names` to a code of `code_system` (a graph id such as
+    `CRSPurposeCodeEnum`), such as "health" to `CRSPurposeCode120`.
+
+    Raises:
+        UpstreamError: as `resolve_entities` raises it.
+    """
+    outcomes = await _resolve({"codes": names}, {"kinds": ["code"], "code_system": code_system})
+    return outcomes["codes"]
+
+
+async def _resolve(
+    scope: Mapping[str, Sequence[str]], options: Mapping[str, object]
+) -> dict[str, dict[str, ResolutionOutcome]]:
+    """`resolve_entities` with the request's `options` beside its `texts`."""
     unique_stripped: dict[str, None] = {}
     for names in scope.values():
         for name in names:
@@ -234,7 +254,7 @@ async def resolve_entities(
                     "POST",
                     _RESOLVE_ROUTE,
                     route=_RESOLVE_ROUTE,
-                    json={"texts": list(chunk), "expand": ["members"]},
+                    json={"texts": list(chunk), **options},
                 )
                 for chunk in chunks
             ),

@@ -1256,6 +1256,7 @@ _REPAIRED = {
     "rank_reduction_required",
     "share_axis_required",
     "share_key_unknown",
+    "unknown_entity",
     "window_outside_period",
 }
 

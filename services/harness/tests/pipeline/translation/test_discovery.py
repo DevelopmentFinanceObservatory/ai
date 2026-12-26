@@ -26,7 +26,9 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from harness.cards.records.plan import RecordedIdentity
+from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.evidence.entities import left_out_refs
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
@@ -45,6 +47,7 @@ from harness.pipeline.translation.discovery.definitions import (
     fetch_code_paths,
     fetch_definitions,
     resolve_entity_refs,
+    resolve_left_out,
 )
 from harness.pipeline.translation.discovery.describe import (
     compact_source,
@@ -130,6 +133,7 @@ from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     GroupBy,
+    LeftOut,
     Period,
     RelativePeriod,
     ResolvedSourceMention,
@@ -3885,6 +3889,101 @@ async def test_names_no_label_matches_are_resolved_once_and_only_a_resolved_one_
     assert len(asked) == 1
 
 
+async def test_left_out_names_resolve_to_their_own_node_and_a_group_is_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A group resolves to its own node, a sector to its code, and a name the graph
+    lacks to none, which leaves the sum naming nobody for it."""
+
+    async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        assert scope == {"names": ["DAC countries", "Atlantis"]}
+        dac = resolution.ResolvedRegion(
+            dcid="groups/OECD.DAC", name="DAC", entity_type="group", members=[]
+        )
+        return {"names": {"DAC countries": dac, "Atlantis": resolution.NotFound(near_matches=[])}}
+
+    async def codes(names: list[str], *, code_system: str) -> dict[str, object]:
+        assert (names, code_system) == (["health"], "CRSPurposeCodeEnum")
+        health = resolution.ResolvedEntity(
+            dcid="CRSPurposeCode120", name="Health", entity_type="code"
+        )
+        return {"health": health}
+
+    monkeypatch.setattr(resolution, "resolve_entities", entities)
+    monkeypatch.setattr(resolution, "resolve_codes", codes)
+    dac, atlantis = (LeftOut(name=name, role="donor") for name in ("DAC countries", "Atlantis"))
+    health = LeftOut(name="health", role="sector")
+
+    ((record, (updated,)),) = await resolve_left_out(
+        DiscoveryLog(),
+        revision="rev",
+        left_out={"oda": (dac, atlantis, health)},
+        requirement_keys={"oda": "key"},
+        sources={"oda": _g7_members_source()},
+    )
+
+    assert not record.transport_failed
+    assert [left_out_refs(one, updated) for one in (dac, health)] == [
+        ("groups/OECD.DAC",),
+        ("CRSPurposeCode120",),
+    ]
+    assert not left_out_refs(atlantis, updated)
+    assert updated.left_out_groups == ("dac countries",)
+
+
+@pytest.mark.parametrize(
+    ("group", "offered"),
+    [
+        ("World Bank", "World Bank (org/WB)"),
+        ("World Bank Group", "World Bank Group"),
+    ],
+    ids=["two-share-the-name", "one-has-the-name"],
+)
+async def test_a_left_out_name_that_fits_several_nodes_is_settled_by_a_label_it_was_offered(
+    monkeypatch: pytest.MonkeyPatch, group: str, offered: str
+) -> None:
+    """A node whose label is the ambiguous name is offered with its id, so writing that name
+    again settles nothing, and the draft that writes an offered label means that node."""
+    nodes = [
+        resolution.AmbiguousCandidate(dcid=dcid, name=name, entity_type=kind)
+        for dcid, name, kind in (
+            ("org/IBRD", "World Bank", "organisation"),
+            ("org/WB", group, "group"),
+            ("org/IDA", "World Bank IDA", "organisation"),
+        )
+    ]
+
+    async def entities(scope: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+        assert scope == {"names": ["World Bank"]}
+        return {"names": {"World Bank": resolution.Ambiguous(candidates=nodes)}}
+
+    monkeypatch.setattr(resolution, "resolve_entities", entities)
+
+    async def resolved(log: DiscoveryLog, name: str) -> Any:
+        ((record, sources),) = await resolve_left_out(
+            log,
+            revision="rev",
+            left_out={"oda": (LeftOut(name=name, role="donor"),)},
+            requirement_keys={"oda": "key"},
+            sources={"oda": _g7_members_source()},
+        )
+        return record, sources
+
+    record, sources = await resolved(DiscoveryLog(), "World Bank")
+    (reading,) = record.ambiguous_entities
+    labels = [candidate.label for candidate in reading.candidates]
+    assert sources == ()
+    assert labels == ["World Bank (org/IBRD)", offered, "World Bank IDA"]
+    repeated, _ = await resolved(DiscoveryLog().with_record(record, ()), "World Bank")
+    assert repeated.ambiguous_entities == (reading,)
+
+    settled, (updated,) = await resolved(DiscoveryLog().with_record(record, ()), labels[1])
+
+    assert not settled.ambiguous_entities
+    assert left_out_refs(LeftOut(name=labels[1], role="donor"), updated) == ("org/WB",)
+    assert updated.left_out_groups == (offered.casefold(),)
+
+
 async def test_a_name_pinned_to_its_node_is_not_resolved_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4072,6 +4171,33 @@ async def test_a_breakdowns_named_codes_are_read_up_to_their_root_once() -> None
     )
     assert again == ()
     assert len(asked) == 2
+
+
+async def test_a_breakdown_reads_the_level_of_the_sector_a_sum_leaves_out() -> None:
+    """Every sector's aid is read by top-level sector, and health (120), left out of its
+    sum, sits one level below, so the rows are read at that level."""
+
+    async def describe_nodes(dcids: Any) -> dict[str, CodeNode]:
+        return {dcid: _code_node(dcid) for dcid in dcids}
+
+    breakdown = Breakdown(dimension=BreakdownDimension.SECTOR, level=0)
+    by_sector = _sectors_requirement("by_sector", breakdown=breakdown)
+    health = LeftOut(name="health", role="sector")
+    every = _health_and_population_source().model_copy(
+        update={"identity": {"slots": []}, "entity_refs": {"health": "CRSPurposeCode120"}}
+    )
+
+    ((_, (updated,)),) = await fetch_code_paths(
+        revision="rev",
+        requirements=[by_sector],
+        requirement_keys={"by_sector": requirement_revision(by_sector)},
+        sources={"by_sector": every},
+        left_out={"by_sector": (health,)},
+        describe_nodes=describe_nodes,
+    )
+
+    assert breakdown_level(breakdown, updated) == 0
+    assert breakdown_level(breakdown, updated, left_out=(health,)) == 1
 
 
 async def test_a_named_code_with_no_children_link_reads_as_a_leaf() -> None:

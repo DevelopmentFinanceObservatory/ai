@@ -21,16 +21,19 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
+    ORIGIN_ROLES,
     cell_label,
+    cell_name,
     counted,
     derived_note,
     exclusions_sentences,
     forget_caveats,
+    listed,
     missing_periods_sentence,
     result_warnings_block,
     stating_move_facts,
 )
-from analysis_mcp.summary.checks import RecomputedInput, Rolling, VerbSummary
+from analysis_mcp.summary.checks import LeftOutParameter, RecomputedInput, Rolling, VerbSummary
 from analysis_mcp.summary.models import (
     AggregateFacts,
     CompareFacts,
@@ -291,19 +294,38 @@ def _render_verb_digest(summary: VerbSummary) -> str:
     return _with_added(summary, digest)
 
 
+def _left_out_sentence(summary: VerbSummary) -> str | None:
+    """The members a sum left out on request (`AggregateOpSpec.leave_out`), and what that
+    leaves in, `None` for a call that left none out."""
+    entries = [LeftOutParameter(**one) for one in summary.parameters.get("leave_out", ())]
+    if not entries:
+        return None
+    named = [cell_name(entry.column, value) for entry in entries for value in entry.values]
+    said = f"The sum leaves out {listed(named)}."
+    if any(coverage.group for entry in entries for coverage in entry.covered.values()):
+        said += " A group goes by its current members in every period."
+    if any(entry.column in {"origin", *ORIGIN_ROLES} for entry in entries):
+        said += " Core contributions to multilaterals stay in the multilaterals' figures."
+    return said
+
+
 def _with_added(summary: VerbSummary, digest: str) -> str:
-    """`digest` with each warning the answer raised for the whole answer after its
-    heading block (`_answer_warnings_section`), and the latest year the call's
+    """`digest` with the members the call left out (`_left_out_sentence`) and each
+    warning the answer raised for the whole answer after its heading block
+    (`_answer_warnings_section`), and the latest year the call's
     relative periods were filled from at its end. The heading block is the first line
     and each line after it that is indented or follows a line ending in a colon, so a
     sub-heading (a ranking's period or partitions) stays with its list. Only the warnings a model reads show
     (`common.mcp.warning_audience`). The StatVars each summed read added up stay in
     `structuredContent` (`VerbResult.stat_vars_summed`)."""
+    headed = [] if (left_out := _left_out_sentence(summary)) is None else [left_out]
     if shown := for_model(summary.answer_warnings):
+        headed.append(_answer_warnings_section(shown))
+    if headed:
         lines = digest.split("\n")
         end = 1
         while end < len(lines) and (lines[end].startswith(" ") or lines[end - 1].endswith(":")):
             end += 1
-        digest = "\n".join([*lines[:end], _answer_warnings_section(shown), *lines[end:]])
+        digest = "\n".join([*lines[:end], *headed, *lines[end:]])
     added = [] if summary.rolling is None else [_rolling_section(summary.rolling)]
     return "\n".join([digest, *added])

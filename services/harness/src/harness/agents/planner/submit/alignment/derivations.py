@@ -610,6 +610,11 @@ def _canonical(requirement: EvidenceRequirement) -> dict[str, JsonValue]:
         fields["predicates"] = sorted(predicate_key(held) for held in requirement.predicates)
     if isinstance(requirement, AggregateRequirement):
         fields["group_by"] = sorted(held.value for held in requirement.group_by)
+        if requirement.without:
+            fields["without"] = [
+                one.model_dump(mode="json")
+                for one in sorted(requirement.without, key=lambda one: (one.role, one.name))
+            ]
     return fields
 
 
@@ -641,6 +646,7 @@ def _passed_through(
         dataset = requirements.get(requirement.input_id)
         kept = (
             requirement.reduction is Reduction.SUM
+            and not requirement.without
             and GroupBy.PERIOD in requirement.group_by
             and isinstance(dataset, DatasetRequirement)
             and _one_series(dataset, _source_of_pin(dataset, source_of))

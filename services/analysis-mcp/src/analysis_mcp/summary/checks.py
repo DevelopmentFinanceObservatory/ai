@@ -104,9 +104,23 @@ def _ranked_within(parameters: Facts) -> tuple[str, ...]:
     return parameters.partition_by if isinstance(parameters, RankParameters) else ()
 
 
+class _Coverage(Facts):
+    group: bool = False
+
+
+class LeftOutParameter(Facts):
+    """Members of `column` a sum left out, with what dfo-apis read each of `values` to
+    cover: whether it is a group."""
+
+    column: str
+    values: tuple[str, ...]
+    covered: dict[str, _Coverage] = Field(default_factory=dict)
+
+
 class AggregateParameters(Facts):
     aggregation: str
     group_by: tuple[str, ...] = ()
+    leave_out: tuple[LeftOutParameter, ...] = ()
 
 
 class GrowthParameters(Facts):

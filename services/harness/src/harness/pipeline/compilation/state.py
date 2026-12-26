@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import Parties, Upstream, canonical_key
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
-from harness.pipeline.evidence.entities import named_members
+from harness.pipeline.evidence.entities import left_out_refs, named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan, entities_named, split_of
@@ -15,10 +15,12 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
+    left_out_beneath,
     whole_on_source,
     whole_side,
 )
 from harness.plan.search.groups import named_by_part
+from harness.plan.shapes.rules import role_named
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -126,6 +128,8 @@ class BuildBase:
         # The sources the requirements' names are read on: a whole's viewed with its
         # part's name facts (`sources_named_by_parts`), stored as discovered (`workflow`).
         self.named = sources_named_by_parts(stated, discovered)
+        # The members the plan's sums leave out of each retrieval beneath them.
+        self.left_out = left_out_beneath(plan.evidence_requirements)
         self.whole_history = split.whole_history
         self.issues: list[CompileIssue] = []
         self.warnings: list[EvidenceIssue] = []
@@ -292,6 +296,7 @@ class BuildBase:
                 read = self.shapes.get(operation.input)
                 if not (
                     operation.reduction is Reduction.SUM
+                    and not operation.without
                     and GroupBy.PERIOD in operation.group_by
                     and read is not None
                     and read.shape.measures == 1
@@ -323,9 +328,12 @@ class BuildBase:
         (`_entity_columns`): France as donor narrows the donors and leaves
         the recipients, and Kenya as `country` narrows the column Ghana as
         `economy` sits on too. A name the requirement does not state
-        narrows nothing; `unknown_entity` reports it.
+        narrows nothing; `unknown_entity` reports it. The members a sum on the
+        chain leaves out are kept apart under `without`, so a total without
+        them is another side than the whole.
         """
         kept: dict[str, set[str]] = {}
+        without: set[str] = set()
         for entity in requirement.entities:
             for column in _entity_columns(entity, source):
                 kept.setdefault(column, set()).add(entity.name)
@@ -340,6 +348,8 @@ class BuildBase:
                     for predicate in operation.predicates
                     if isinstance(predicate, EntityIn)
                 ]
+            elif isinstance(operation, AggregateOperation):
+                without |= {f"{one.role} {one.name}" for one in operation.without}
             operation = self.operations.get(operation.input)
         if side.entity is not None:
             narrowings.append(((side.entity,), None))
@@ -351,7 +361,54 @@ class BuildBase:
                         by_column.setdefault(column, set()).add(name)
             for column, named in by_column.items():
                 kept[column] &= named
+        if without:
+            kept["without"] = without
         return tuple(sorted((column, tuple(sorted(names))) for column, names in kept.items()))
+
+    def _left_out_refs(
+        self, operation: AggregateOperation, *, report: bool = False
+    ) -> dict[str, tuple[str, ...]] | None:
+        """The refs of the members `operation` leaves out, by the column of its input they
+        sit on, or `None` where one has no column there or no ref. With `report`, each of
+        those is an issue: `MEMBERS_NOT_READ` for a side the source does not hold member by
+        member, `UNKNOWN_ENTITY` for a name the graph resolves to no one member."""
+        resolved = self.shapes.get(operation.input)
+        source = self._source_upstream(operation.input)
+        if resolved is None or source is None:
+            return None
+        found: dict[str, tuple[str, ...]] = {}
+        faults: list[tuple[CompileIssueCode, str]] = []
+        for one in operation.without:
+            role = role_named(resolved.columns, one.role)
+            refs = left_out_refs(one, source)
+            if role is None:
+                faults.append(
+                    (
+                        CompileIssueCode.MEMBERS_NOT_READ,
+                        f"cannot leave out {one.name!r}: source {source.spec_id} does not hold "
+                        f"each {one.role} apart; read that side member by member",
+                    )
+                )
+            elif not refs:
+                faults.append(
+                    (
+                        CompileIssueCode.UNKNOWN_ENTITY,
+                        f"cannot leave out {one.name!r}: it names no one {one.role} the graph "
+                        "holds; write its full name, or each member's",
+                    )
+                )
+            else:
+                held = found.get(role.column, ())
+                found[role.column] = tuple(dict.fromkeys((*held, *refs)))
+        if report:
+            for code, fault in faults:
+                self._issue(
+                    code,
+                    f"operation {operation.id!r} {fault}",
+                    operation_id=operation.id,
+                    requirement_id=operation.requirement_id,
+                )
+        return None if faults else found
 
     def _topological_order(self) -> list[str]:
         """Order operations so every input precedes its reader, reporting any cycle once.

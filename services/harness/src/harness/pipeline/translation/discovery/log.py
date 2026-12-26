@@ -96,6 +96,7 @@ class RecordedRows(StrictModel):
     bound_refs: tuple[BoundEntity, ...] = ()
     resolved_sources: tuple[ResolvedSourceMention, ...] = ()
     entity_refs: dict[str, str] = Field(default_factory=dict)
+    left_out_groups: tuple[str, ...] = Field(default=(), exclude_if=lambda names: not names)
 
 
 class DiscoveryRecord(StrictModel):
@@ -605,6 +606,7 @@ class DiscoveryLog(StrictModel):
                 "bound_refs": rows.bound_refs,
                 "resolved_sources": rows.resolved_sources,
                 "entity_refs": rows.entity_refs,
+                "left_out_groups": rows.left_out_groups,
             }
         )
 
@@ -761,6 +763,7 @@ class DiscoveryLog(StrictModel):
                     bound_refs=source.bound_refs,
                     resolved_sources=source.resolved_sources,
                     entity_refs=source.entity_refs,
+                    left_out_groups=source.left_out_groups,
                 )
                 for source in sources
             }

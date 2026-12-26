@@ -129,6 +129,7 @@ _FRAME_SLOTS = frozenset({"verb", "frame_ref", *_SECOND_SLOT.values()})
 _SENT_WHEN_SET: Mapping[str, object] = {
     "partition_by": (),
     "allow_sparse_breakdowns": False,
+    "leave_out": (),
     "on": {},
 }
 

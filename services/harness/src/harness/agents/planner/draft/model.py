@@ -191,6 +191,25 @@ class Step(_Model):
     code: str | None = None
     source: str | None = None
     picked: Picked | None = None
+    # The parties, groups or sectors an aggregate's sum leaves out, each on its side.
+    without: tuple[Party, ...] = ()
+
+    @field_validator("without", mode="before")
+    @classmethod
+    def _names_or_parties(cls, value: Any) -> Any:
+        """Each member left out as a party, one stated by name alone as that name. `members`
+        says nothing of a member left out, so it is dropped."""
+        stated = [value] if isinstance(value, str | Mapping) else value
+        if not isinstance(stated, list | tuple):
+            return value
+        return [
+            {"name": one}
+            if isinstance(one, str)
+            else {key: held for key, held in one.items() if key != "members"}
+            if isinstance(one, Mapping)
+            else one
+            for one in stated
+        ]
 
     @field_validator("ask", mode="before")
     @classmethod
@@ -734,7 +753,7 @@ class InexpressibleError(ValueError):
 # The fields each op takes beside `id`, `op` and `ask`.
 _OP_FIELDS: dict[Op, frozenset[str]] = {
     Op.READ: frozenset({"spec", "from_", "to", *READING_FIELDS}),
-    Op.AGGREGATE: frozenset({"of", "by", "over", "how"}),
+    Op.AGGREGATE: frozenset({"of", "by", "over", "how", "without"}),
     Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
     Op.SHARE_OF: frozenset({"of", "per", "how", "over"}),
@@ -844,6 +863,8 @@ def _field_problems(step: Step) -> list[Problem]:
     if step.how is not None and step.how not in _HOW.get(step.op, ()):
         options = ", ".join(_HOW.get(step.op, ())) or "none"
         problems.append(Problem(step.id, "how", "bad_value", f"how takes {options}"))
+    if step.without and step.how not in (None, "sum"):
+        problems.append(Problem(step.id, "without", "bad_value", "only how=sum leaves members out"))
     problems += [
         Problem(step.id, "keep", "bad_value", f"{item!r} is no number; keep '>1e9' or 'year>=2020'")
         for item in step.keep

@@ -814,6 +814,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "excluded_by_registry",
             "rate_coverage_gap",
             "share_of_key_unmatched",
+            "left_out_member_absent",
+            "left_out_group_without_members",
+            "left_out_member_held",
             "share_of_grain_mismatch",
             "rolling_anchor_unresolved",
             "open_role_unavailable",
@@ -1087,6 +1090,18 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "growth_gap_year": FailureText(
         "The data has no figure in the first or the last year of that period",
         "so name years it holds",
+    ),
+    "left_out_member_absent": FailureText(
+        "What you asked to leave out has no figures of its own in this data",
+        "so ask for the total with it included",
+    ),
+    "left_out_group_without_members": FailureText(
+        "The members of the group you asked to leave out are not known",
+        "so name the members to leave out",
+    ),
+    "left_out_member_held": FailureText(
+        "What you asked to leave out is counted inside a larger group here",
+        "so ask to leave out that whole group",
     ),
     "comparison_periods_disjoint": FailureText(
         "The figures being compared share no period", "so name a period both cover"

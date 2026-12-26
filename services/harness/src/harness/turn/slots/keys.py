@@ -34,6 +34,7 @@ class FrameEntry(TypedDict, total=False):
     store_ref: dict[str, Any]
     fetch_args: dict[str, Any]
     whole: str
+    left_out: str
     change_of: str
     plan_step: str
     plan_revision: str

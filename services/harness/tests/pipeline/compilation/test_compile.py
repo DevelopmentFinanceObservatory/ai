@@ -104,6 +104,7 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     GrowthChange,
+    LeftOut,
     Period,
     PeriodIn,
     PeriodThreshold,
@@ -9742,6 +9743,111 @@ def test_a_share_over_a_derived_whole_narrowed_to_one_party_is_checked(
     )
 
     assert (Code.SHARE_PART_OUTSIDE_WHOLE in _codes(result)) is (one is not None), result.issues
+
+
+@pytest.mark.parametrize("without", [(), ("United States",)], ids=["whole", "without-the-us"])
+def test_a_donor_is_no_share_of_a_total_leaving_it_out(
+    build: Any,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    without: tuple[str, ...],
+) -> None:
+    """US aid is a share of the total of US and French aid, and none of that total
+    without the United States, though both read one source."""
+    donors = [Entity(name="United States", role="donor"), Entity(name="France", role="donor")]
+    aid = requirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[*donors, Entity(name="Kenya", role="recipient")],
+    )
+    left_out = tuple(LeftOut(name=name, role="donor") for name in without)
+    rest = AggregateRequirement(
+        id="rest",
+        decision_ids=["measure"],
+        input_id="aid",
+        reduction=Reduction.SUM,
+        group_by=(GroupBy.PERIOD,),
+        without=left_out,
+    )
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=RequirementSide(input_id="aid", entity="United States"),
+        denominator=RequirementSide(input_id="rest"),
+    )
+    usa = ResolvedEntity(role="origin", ref="country/USA", label="United States")
+    fra = ResolvedEntity(role="origin", ref="country/FRA", label="France")
+
+    result = build(
+        _draft([decision()], [aid, rest, share]),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            _aggregate(id="rest", requirement_id="rest", input="fetch", without=left_out),
+            ShareOfOperation(
+                id="share",
+                requirement_id="share",
+                numerator=Side(input="fetch", entity="United States"),
+                denominator=Side(input="rest"),
+            ),
+            terminal=["share"],
+        ),
+        discovered={
+            "aid": source(
+                spec_id=SPEC_KENYA,
+                sentence="official development assistance",
+                entities=(usa, fra, _KENYA),
+                identity={"entities": {"origin": [usa.ref, fra.ref], "destination": [_KENYA.ref]}},
+                open_entity_axes=(),
+            )
+        },
+    )
+
+    assert _codes(result) == ([Code.SHARE_PART_OUTSIDE_WHOLE] if without else [])
+
+
+def test_a_sum_leaving_out_a_name_the_graph_lacks_is_reported(
+    build: Any,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    aid = requirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[Entity(name="Kenya", role="recipient")],
+        across=("donor",),
+    )
+    left_out = (LeftOut(name="Atlantis", role="donor"),)
+    rest = AggregateRequirement(
+        id="rest",
+        decision_ids=["measure"],
+        input_id="aid",
+        reduction=Reduction.SUM,
+        group_by=(GroupBy.PERIOD,),
+        without=left_out,
+    )
+
+    result = build(
+        _draft([decision()], [aid, rest]),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            _aggregate(id="rest", requirement_id="rest", input="fetch", without=left_out),
+            terminal=["rest"],
+        ),
+        discovered={
+            "aid": source(
+                spec_id=SPEC_KENYA,
+                sentence="official development assistance",
+                entities=(_KENYA,),
+                identity={"entities": {"destination": [_KENYA.ref]}},
+                open_entity_axes=(OpenEntityAxis(column="origin", member_count=30),),
+            )
+        },
+    )
+
+    assert _codes(result) == [Code.UNKNOWN_ENTITY]
+    assert "Atlantis" in result.issues[0].reason
 
 
 _UNITED_STATES = ResolvedEntity(role="destination", ref="country/USA", label="United States")

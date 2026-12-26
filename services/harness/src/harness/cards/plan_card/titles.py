@@ -16,6 +16,7 @@ from harness.cards.plan_card.steps import (
     axis_word,
     breakdown_of,
     governing,
+    left_out_clause,
     measure_of,
     place_level_word,
     population_count,
@@ -139,6 +140,7 @@ def card_summary(plan: Plan) -> str | None:
         sides = [datasets_of(requirement, shown)]
     # Keyed by side, so a share whose two sides read one retrieval keeps both.
     counted = [[_counted(dataset, shown) for dataset in side] for side in sides]
+    left_out = left_out_clause(shown.requirement(requirement_id), shown)
     facts = [fact for side in counted for fact in side]
     if len(facts) == 1:
         (only,) = facts
@@ -146,7 +148,8 @@ def card_summary(plan: Plan) -> str | None:
         # closes it before the sector.
         comma = "," if "," in only.basis else ""
         what = f"{only.basis}{comma} for {only.sector}" if only.sector else only.basis
-        return _sentence_case(", ".join(filter(None, [what, only.who, only.years, only.source])))
+        said = [what, only.who, left_out, only.years, only.source]
+        return _sentence_case(", ".join(filter(None, said)))
     shared_basis = len({fact.basis for fact in facts}) == 1
     shared_years = len({fact.years for fact in facts}) == 1
     shared_source = len({fact.source for fact in facts}) == 1
@@ -172,6 +175,8 @@ def card_summary(plan: Plan) -> str | None:
     body = joiner.join(
         " and ".join(dict.fromkeys(clause(fact) for fact in side)) for side in counted
     )
+    if left_out is not None:
+        body = f"{body}, {left_out}"
     lead = ", ".join(filter(None, head))
     return _sentence_case(f"{lead}: {body}" if lead else body)
 

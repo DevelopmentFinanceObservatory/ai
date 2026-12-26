@@ -54,6 +54,9 @@ from harness.agents.planner.prompt.refusals import SAY_CHARS, admission_problems
 from harness.agents.planner.run import proposal_arguments
 from harness.agents.planner.submit.chain import Proposal, _ask_role_dropped, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.cards.plan_card.populations import left_out_clauses
+from harness.cards.plan_card.steps import step_rows
+from harness.cards.plan_card.titles import card_summary
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
@@ -73,6 +76,7 @@ from harness.plan.state.plan_slots import (
     warning_codes,
 )
 from harness.plan.terms.parties import BreakdownWord
+from harness.plan.terms.records import LeftOut
 from harness.plan.terms.workflow import Workflow
 from harness.tools.asks import AskedOutput
 from harness.turn.conversation.state import ConversationState
@@ -197,6 +201,24 @@ async def _lowered_and_compiled(
     """The requirements by id, and each compiled step's arguments by id, of a draft of
     `steps` for `asks` over task `task_id`'s recording, its read `oda` pinned to the
     reading whose spec_id starts `spec`. Fails where admission or the compiler refuses."""
+    _, _, proposal, plan = await _compiled_draft(task_id, spec, steps, *asks)
+    assert plan.workflow is not None
+    return (
+        {r["id"]: r for r in proposal.evidence_requirements},
+        {step.id: step.args for step in plan.workflow.steps},
+    )
+
+
+async def _compiled_draft(
+    task_id: str,
+    spec: str,
+    steps: list[dict[str, Any]],
+    *asks: AskedOutput,
+    resolved: dict[str, dict[str, str] | None] | None = None,
+) -> tuple[Draft, Readings, Proposal, Plan]:
+    """The draft `_lowered_and_compiled` describes, the readings and proposal it lowers
+    with, and its compiled plan. `resolved` adds names to the recording's resolve door,
+    each with the graph entity it answers or `None`."""
     entry.quiet_logs()
     [task] = [task for task in TASKS if task.id == task_id]
     recording = recordings.load_recording(task_id)
@@ -206,16 +228,13 @@ async def _lowered_and_compiled(
     draft = Draft.model_validate({"steps": [{"id": "oda", "op": "read", "spec": pin}, *steps]})
     proposal = lower(draft, readings)
     payload = validate.Payload("draft", arguments(proposal), None, "none", asks=list(asks))
-    translation = entry.TranslationCalls(
-        recording.get("translation") or {}, schemas=await validate.tool_schemas()
-    )
+    held = dict(recording.get("translation") or {})
+    held["resolved"] = {**(held.get("resolved") or {}), **(resolved or {})}
+    translation = entry.TranslationCalls(held, schemas=await validate.tool_schemas())
     _, state = await compiled(task, payload, translation)
     plan = load_plan(state)
-    assert plan is not None and plan.workflow is not None
-    return (
-        {r["id"]: r for r in proposal.evidence_requirements},
-        {step.id: step.args for step in plan.workflow.steps},
-    )
+    assert plan is not None
+    return draft, readings, proposal, plan
 
 
 class RoundTripWarning(UserWarning):
@@ -1244,6 +1263,97 @@ async def test_a_total_a_change_reads_keeps_its_years(
     assert steps["yearly"]["group_by"] == ["time_period"]
     assert "time_period" not in steps["all_years"].get("group_by", [])
     assert (steps["change"]["window_start"], steps["change"]["window_end"]) == years
+
+
+@pytest.mark.parametrize(
+    ("name", "ref", "group"),
+    [("United States", "country/USA", False), ("DAC countries", "groups/OECD.DAC", True)],
+    ids=["a-donor", "a-group"],
+)
+async def test_a_total_leaving_a_donor_out_is_planned_with_its_changes_over_it(
+    name: str, ref: str, group: bool
+) -> None:
+    """A total without one of its donors, and its change in dollars and percent, read
+    that total alone: the sum names who it leaves out, and every step's words say so."""
+    draft, readings, proposal, plan = await _compiled_draft(
+        "rank-donor-each-year-kenya",
+        "spec_d8a6cf4",
+        [
+            {"id": "rest", "op": "aggregate", "of": "oda", "without": [name]},
+            {"id": "dollars", "op": "change_over", "of": "rest", "change": "absolute"}
+            | {"from": "2018", "to": "2022", "ask": [0]},
+            {"id": "percent", "op": "change_over", "of": "rest", "change": "relative"}
+            | {"from": "2018", "to": "2022", "ask": [1]},
+        ],
+        AskedOutput(text="change in dollars", over=["donor"]),
+        AskedOutput(text="change in percent", over=["donor"]),
+        resolved={name: {"dcid": ref, "name": name, "entity_type": "country"}},
+    )
+    assert plan.workflow is not None
+    args = {step.id: step.args for step in plan.workflow.steps}
+
+    assert args["rest"]["leave_out"] == [{"column": "origin", "values": [ref]}]
+    assert "origin" not in args["rest"]["group_by"]
+    assert not any("leave_out" in args[step] for step in ("dollars", "percent"))
+    assert Plan.model_validate_json(plan.model_dump_json()) == plan
+    again = project(proposal, readings)
+    assert again.steps[1].without == (Party(name=name, role="donor"),)
+    assert lower(again, readings) == lower(draft, readings)
+    assert left_out_clauses(plan) == dict.fromkeys(
+        ("rest", "dollars", "percent"), f"without {name}"
+    )
+    # A title names the first members that fit and counts the rest.
+    names = ("France", "Germany", "United Kingdom", "Netherlands", "Sweden", "Norway")
+    several = tuple(LeftOut(name=one, role="donor") for one in names)
+    longer = plan.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                step.model_copy(update={"without": several}) if step.id == "rest" else step
+                for step in plan.evidence_requirements
+            )
+        }
+    )
+    assert left_out_clauses(longer)["percent"] == (
+        "without France, Germany, United Kingdom and 3 others"
+    )
+    # The recording's resolve door answers entities only, so the group is marked here.
+    groups = (name.casefold(),) if group else ()
+    sources = [
+        source.model_copy(update={"left_out_groups": groups}) for source in plan.workflow.sources
+    ]
+    workflow = plan.workflow.model_copy(update={"sources": sources})
+    rows = {row["id"]: row for row in step_rows(plan.model_copy(update={"workflow": workflow}))}
+    assert all(f"without {name}" in rows[step]["label"] for step in args.keys() - {"oda"})
+    assert "multilaterals" in rows["rest"]["description"]
+    assert ("Today's members" in rows["rest"]["description"]) is group
+    assert f"without {name}" in card_summary(plan)
+
+
+@pytest.mark.parametrize(
+    ("across", "stated", "code"),
+    [
+        ((), {"without": ["France"]}, "side_not_by_member"),
+        (("donor",), {"without": [{"name": "Kenya", "role": "recipient"}]}, "side_not_by_member"),
+        (("donor",), {"without": ["France"], "by": "donor"}, "bad_value"),
+        (("donor", "recipient"), {"without": ["France"]}, "field_missing"),
+        (("donor",), {"without": ["France"], "how": "mean"}, "bad_value"),
+    ],
+    ids=["one-total", "another-side", "grouped-side", "two-sides", "mean"],
+)
+def test_a_total_that_cannot_leave_a_member_out_is_a_problem(
+    across: tuple[str, ...], stated: dict[str, Any], code: str
+) -> None:
+    readings = _oda_readings()
+    [(spec, reading)] = readings.readings.items()
+    readings = dataclasses.replace(
+        readings, readings={spec: dataclasses.replace(reading, across=across)}
+    )
+    rest = {"id": "rest", "op": "aggregate", "of": "oda", "ask": [0], **stated}
+
+    with pytest.raises(DraftError) as raised:
+        lower(Draft.model_validate({"steps": [_ODA, rest]}), readings)
+
+    assert [(p.step, p.field, p.code) for p in raised.value.problems] == [("rest", "without", code)]
 
 
 @pytest.mark.parametrize(

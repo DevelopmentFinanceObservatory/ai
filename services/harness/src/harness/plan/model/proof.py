@@ -117,6 +117,8 @@ def mismatches(
             found.append("reduction")
         if requirement.group_by != operation.group_by:
             found.append("group_by")
+        if requirement.without != operation.without:
+            found.append("without")
         _bad_input("input", requirement.input_id, operation.input)
     elif isinstance(requirement, GrowthRequirement):
         assert isinstance(operation, GrowthOperation)

@@ -43,7 +43,8 @@ PLAN_DESCRIPTION = """\
 Record the program. Returns ok, or every problem with its fix.
 read(spec, from?, to?): a reading, by its id
 read(measure, who?, across?, from?, to?, unit?, code?, source?): where no reading fits
-aggregate(of, by?, how=sum): total or average per period, by at most one side
+aggregate(of, by?, how=sum, without?): total or average per period, by at most one side
+  without: who a sum leaves out ("total aid without the United States"), over a side read member by member. A total minus another total is not the way to it.
 top_n(of, by, n=10, how=largest, per_period?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
 share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
@@ -68,6 +69,15 @@ _PARTY: dict[str, Any] = {
         "name": _text("As the question names it."),
         "role": _text("donor, recipient, creditor or debtor."),
         "members": {"type": "boolean", "description": "True to read each member."},
+    },
+    "required": ["name"],
+}
+
+_LEFT_OUT: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": _text("A party, group or sector."),
+        "role": _text("Its side: donor, recipient, creditor, debtor or sector."),
     },
     "required": ["name"],
 }
@@ -131,6 +141,7 @@ _STEP: dict[str, Any] = {
         "per": _text("Step it divides by."),
         "by": _text("Side it groups or ranks by."),
         "over": _text("Side the whole spans."),
+        "without": {"type": "array", "items": _LEFT_OUT, "description": "Who a sum leaves out."},
         "n": {"type": "integer", "description": "How many to keep."},
         "per_period": {"type": "boolean", "description": "True to rank each period apart."},
         "from": _text("First period."),

@@ -1046,6 +1046,31 @@ def test_a_changed_cards_title_is_built_from_its_parts(
     assert changed_title(title, change_move(title, change)) == retitled
 
 
+@pytest.mark.parametrize(
+    ("title", "change", "retitled"),
+    [
+        (
+            f"{'Aid ' * 24}to Kenya, without Chad and 4 others, 2023",
+            WindowChange(kind="window", start_year=2010, end_year=2024),
+            f"{('Aid ' * 20).strip()}, without Chad and 4 others, 2010 to 2024",
+        ),
+        (
+            "Aid to Kenya compared with Uganda, without Chad and 4 others",
+            PlacesChange(kind="places", role="destination", entities=["country/UGA"]),
+            "Gross disbursements, France to Uganda, without Chad and 4 others, 2015 to 2023",
+        ),
+    ],
+    ids=["subject-kept", "built-again"],
+)
+def test_a_changed_cards_title_keeps_who_its_sum_leaves_out(
+    title: str, change: Any, retitled: str
+) -> None:
+    move = change_move(title, change)
+    move = replace(move, card=replace(move.card, left_out="without Chad and 4 others"))
+
+    assert changed_title(title, move) == retitled
+
+
 def _unit_step(created: Mapping[str, Any]) -> dict[str, Any]:
     return apply_body(created["component_id"], created["unit_change"]["spec_id"], CONSTANT_2023)
 

@@ -25,7 +25,7 @@ from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import cuts_party_totals
 from harness.plan.shapes.roles import level_roles
-from harness.plan.shapes.rules import join_key_pairs, role_named
+from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -117,7 +117,9 @@ class ArgumentWriter(BuildBase):
         requirement = self.requirements.get(operation.requirement_id)
         if isinstance(requirement, DatasetRequirement) and requirement.breakdown is not None:
             # `_check_breakdown` refuses a source whose level is unknown.
-            level = breakdown_level(requirement.breakdown, source)
+            level = breakdown_level(
+                requirement.breakdown, source, left_out=self.left_out.get(requirement.id, ())
+            )
             args["breakdown"] = {
                 "code_system": BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension],
                 "level": requirement.breakdown.level if level is None else level,
@@ -148,7 +150,9 @@ class ArgumentWriter(BuildBase):
     def _aggregate_arguments(self, operation: AggregateOperation) -> Arguments | None:
         """An aggregate's arguments: its `group_by` as literal columns (`_group_columns`),
         each open column the aggregate summing a whole's open side keeps apart
-        (`harness.plan.model.requirements.HistorySplit.kept_open`) among them."""
+        (`harness.plan.model.requirements.HistorySplit.kept_open`) among them, and its
+        `leave_out`, the refs of the members it leaves out by the column they sit on
+        (`_left_out_refs`)."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
@@ -156,11 +160,19 @@ class ArgumentWriter(BuildBase):
             operation.group_by,
             resolved.columns,
             kept_open=self.kept_open.get(operation.requirement_id, ()),
+            left_out_of=[one.role for one in operation.without],
         )
         args: dict[str, JsonValue] = {
             "aggregation": operation.reduction.value,
             "group_by": list(group_by),
         }
+        if operation.without:
+            left_out = self._left_out_refs(operation)
+            if left_out is None:
+                return None
+            args["leave_out"] = [
+                {"column": column, "values": list(refs)} for column, refs in left_out.items()
+            ]
         return args, {"frame_ref": _frame_from(operation.input)}
 
     def _growth_arguments(self, operation: GrowthOperation) -> Arguments | None:
@@ -582,13 +594,19 @@ def _frame_from(op_id: str) -> Binding:
 
 
 def _group_columns(
-    group_by: Sequence[GroupBy], roles: Sequence[ResolvedRole], *, kept_open: Collection[str] = ()
+    group_by: Sequence[GroupBy],
+    roles: Sequence[ResolvedRole],
+    *,
+    kept_open: Collection[str] = (),
+    left_out_of: Collection[str] = (),
 ) -> list[str]:
     """`group_by` written as literal columns: every one of `roles` but the open ones for
     `ENTITY`, the breakdown's alone for `BREAKDOWN`, the frame's own period column for
     `PERIOD`. An open column is left out of every group, so the aggregate sums it,
     unless `kept_open` names its role, as the aggregate summing a whole's open side
-    keeps apart each party its part leaves open (`harness.plan.checks.references.WholeSum`)."""
+    keeps apart each party its part leaves open (`harness.plan.checks.references.WholeSum`).
+    So is each side `left_out_of` names, whose members the sum leaves some of out."""
+    summed = {role.column for word in left_out_of for role in roles_named(roles, word)}
     columns: list[str] = []
     for key in group_by:
         if key is GroupBy.PERIOD:
@@ -596,6 +614,10 @@ def _group_columns(
         elif key is GroupBy.BREAKDOWN:
             new = [role.column for role in roles if role.breakdown]
         else:
-            new = [role.column for role in roles if not role.open or role.role in kept_open]
+            new = [
+                role.column
+                for role in roles
+                if (not role.open or role.role in kept_open) and role.column not in summed
+            ]
         columns.extend(column for column in new if column not in columns)
     return columns

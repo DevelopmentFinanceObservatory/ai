@@ -738,6 +738,7 @@ class HandBack:
     not_chartable: list[dict[str, Any]] = field(default_factory=list)
     reads: list[bool] = field(default_factory=list)
     wholes: dict[str, str] = field(default_factory=dict)
+    left_out: dict[str, str] = field(default_factory=dict)
     # Frame id -> the plan step that gave it, None for a frame two steps gave
     # or one described with no step. A card drawn on it names no step.
     plan_steps: dict[str, PlanStepRef | None] = field(default_factory=dict)
@@ -764,6 +765,7 @@ class HandBack:
         tool: str,
         store_ref: dict[str, Any] | None,
         whole: str | None = None,
+        left_out: str | None = None,
         plan_step: PlanStepRef | None = None,
         step_id: str | None = None,
         change_of: str | None = None,
@@ -787,6 +789,8 @@ class HandBack:
             frame_id = frame_id_for(ref)
             if whole is not None:
                 self.wholes[frame_id] = whole
+            if left_out is not None:
+                self.left_out[frame_id] = left_out
             if step_id is not None:
                 self.step_frames[step_id] = frame_id
             if change_of is not None:
@@ -810,6 +814,7 @@ class HandBack:
                 state,
                 self.described,
                 wholes=self.wholes,
+                left_out=self.left_out,
                 changes={
                     frame_id: self.step_frames[step]
                     for frame_id, step in self.change_steps.items()
@@ -1121,6 +1126,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             return Next("next", refused.model_dump(mode="json"))
         plan = readable_plan(ctx, ctx.state.get("plan"))
         wholes = populations.share_wholes(plan) if plan is not None else {}
+        left_out = populations.left_out_clauses(plan) if plan is not None else {}
         changes = plan_display.change_inputs(plan) if plan is not None else {}
         # Final step id -> its output's status, as `_ask_status` reports it.
         ran: dict[str, dict[str, Any]] = {}
@@ -1133,6 +1139,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     tool=step.get("tool", ""),
                     store_ref=step.get("store_ref"),
                     whole=wholes.get(step_id),
+                    left_out=left_out.get(step_id),
                     plan_step=_named_plan_step(
                         node_input.get("plan_revision"), step_id, frame_ref=ref
                     ),

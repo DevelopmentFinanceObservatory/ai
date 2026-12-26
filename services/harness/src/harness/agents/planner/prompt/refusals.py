@@ -88,6 +88,10 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
         "use a reading open on the side receiving the flow, such as recipient, or read by "
         "measure across that side; where the ask is about the side giving it, decline the ask"
     ),
+    CompileIssueCode.UNKNOWN_ENTITY: (
+        "write the name in full, as World Food Programme for WFP, or name each member of the "
+        "set it stands for; a step that keeps or compares parties names ones its read holds"
+    ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: "state from and to inside the read's years",
     CompileIssueCode.PERIODS_DISJOINT: "read years both steps hold",
 }
@@ -518,7 +522,8 @@ def translation_problems(
     """A translation that did not compile, as one problem; none for one that did.
     An unmeetable read offers the candidates as reads, a step needing repair says
     what the step can change, a choice that is the user's passes on the
-    translator's reason and repair; any other opens with its `WORDS` and the reason."""
+    translator's reason and repair; any other opens with its `WORDS` and the reason.
+    A party's name that fits several places lists what each name could be."""
     if translation.get("outcome") == Outcome.OK.value:
         return []
     kind = str(translation.get("kind") or translation.get("code") or translation.get("outcome"))
@@ -548,6 +553,14 @@ def translation_problems(
         said = " ".join(text for text in (given, str(translation.get("repair") or "")) if text)
         return [problem(step, "", kind, f"The choice is the user's. {said}", candidates)]
     stated = str(translation.get("reason") or "").strip()
+    if kind == ReferralKind.ENTITY_NAME_AMBIGUOUS:
+        candidates = [
+            {
+                "name": _mapping(reading.get("entity")).get("name"),
+                "could_be": [c["label"] for c in reading.get("candidates") or ()],
+            }
+            for reading in translation.get("ambiguous_entities") or ()
+        ]
     return [problem(step, "", kind, _said(kind, stated), candidates)]
 
 

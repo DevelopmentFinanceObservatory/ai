@@ -70,8 +70,21 @@ def _cut_words(text: str, room: int) -> str:
 
 
 def changed_title(title: Any, move: ChangeMove) -> str:
-    """The title of the card `move` redraws, so it names no year or place the
-    card no longer shows.
+    """The title of the card `move` redraws (`_changed_title`), with who the card's sum
+    leaves out (`UnitCard.left_out`) stated before its period, whole."""
+    text = title if isinstance(title, str) else ""
+    if move.card.left_out is None:
+        return _changed_title(text, move, room=_TITLE_CHARS)
+    clause = f", {move.card.left_out}"
+    changed = _changed_title(text.replace(clause, "", 1), move, room=_TITLE_CHARS - len(clause))
+    tail = _PERIOD_TAIL.search(changed)
+    at = len(changed) if tail is None else tail.start()
+    return f"{changed[:at]}{clause}{changed[at:]}"
+
+
+def _changed_title(text: str, move: ChangeMove, *, room: int) -> str:
+    """`text`, the title of the card `move` redraws, in at most `room` characters and
+    naming no year or place the card no longer shows.
 
     A change of years keeps the subject the title opened on
     (`_title_subject`) and states the new period after it, whole. A change
@@ -85,16 +98,15 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     the members it adds up (`_counts_members`, "from 32 donors") is built
     from the block's facts, with the new period or the one its title ended
     on, since other years or places can add up another number."""
-    text = title if isinstance(title, str) else ""
     card = replace(move.card, scope=move.scope)
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
         period = period_words(move.change.start_year, move.change.end_year)
         subject = _title_subject(text, unit_said(move)) if text and not summed else None
         if subject:
-            return f"{_cut_words(subject, _TITLE_CHARS - len(period) - 2)}, {period}"
-        return _composed_title(move.block, card, period)
-    renamed = None if summed else _renamed_places(text, move)
+            return f"{_cut_words(subject, room - len(period) - 2)}, {period}"
+        return _composed_title(move.block, card, period, most=room)
+    renamed = None if summed else _renamed_places(text, move, room=room)
     if renamed is not None:
         return renamed
     tail = _PERIOD_TAIL.search(text)
@@ -107,7 +119,7 @@ def changed_title(title: Any, move: ChangeMove) -> str:
         period = period_words(*move.drawn)
     else:
         period = None
-    return _composed_title(move.block, card, period)
+    return _composed_title(move.block, card, period, most=room)
 
 
 def _counts_members(title: str, move: ChangeMove) -> bool:
@@ -128,7 +140,7 @@ def _named(label: str) -> str:
     return rf"(?<!\w){re.escape(label)}(?!\w)"
 
 
-def _renamed_places(title: str, move: ChangeMove) -> str | None:
+def _renamed_places(title: str, move: ChangeMove, *, room: int) -> str | None:
     """`title` naming the places the role shows where it named the ones it
     showed (`move.old`, `move.new`): their words as a reader lists them
     (`joined`) replaced whole; else, for a change swapping places one
@@ -157,18 +169,20 @@ def _renamed_places(title: str, move: ChangeMove) -> str | None:
         renamed = title
         for gone, came in zip(left, arrived, strict=True):
             renamed = re.sub(_named(gone), lambda _, came=came: came, renamed, count=1)
-    if renamed is None or len(renamed) > _TITLE_CHARS:
+    if renamed is None or len(renamed) > room:
         return None
     if any(re.search(_named(label), renamed) for label in left):
         return None
     return renamed
 
 
-def _composed_title(block: Mapping[str, Any], card: UnitCard, period: str | None) -> str:
+def _composed_title(
+    block: Mapping[str, Any], card: UnitCard, period: str | None, *, most: int = _TITLE_CHARS
+) -> str:
     """A title from `block`'s facts: what it measures (the words its sentence
     opens on, its `sentence_plan`'s `what` slot, else `concept_label`, else
     `measure_label`, else its shape's label), the places `card` shows, and
-    `period`, whole and last, in at most `_TITLE_CHARS`. The places give way
+    `period`, whole and last, in at most `most` characters. The places give way
     before the subject does: listed as far as they fit, then counted ("12
     places"), then left out, as they are when a place has no name
     (`_places_words`). The subject is cut, at a word, only when it alone
@@ -191,7 +205,7 @@ def _composed_title(block: Mapping[str, Any], card: UnitCard, period: str | None
     measure = str(measure) if measure else "The data"
     subject = measure[:1].upper() + measure[1:]
     tail = f", {period}" if period else ""
-    room = _TITLE_CHARS - len(tail)
+    room = most - len(tail)
     places = _places_words(card, block, room=room - len(subject) - 2)
     head = f"{subject}, {places}" if places else _cut_words(subject, room) or subject[:room]
     return head + tail

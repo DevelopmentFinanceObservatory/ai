@@ -36,6 +36,7 @@ from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import DecisionScope, ScopeWords
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
+    AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
     QuotientRequirement,
@@ -266,6 +267,22 @@ def test_an_entity_field_enters_the_revision_once_set(field: str, value: object)
     assert revision_content(asked)["entities"][0][field] == value
     assert f'"{field}"' not in json.dumps(revision_content(kept))
     assert f'"{field}"' not in plan.model_dump_json()
+
+
+def test_the_members_a_sum_leaves_out_enter_the_revision_once_named() -> None:
+    fields = {"kind": "aggregate", "id": "total", "input_id": "aid", "group_by": ["period"]}
+    whole = AggregateRequirement.model_validate(
+        fields | {"reduction": "sum", "decision_ids": ["measure"]}
+    )
+    named = [{"name": "United States", "role": "donor"}]
+
+    without = AggregateRequirement.model_validate(
+        whole.model_dump(mode="json") | {"without": named}
+    )
+
+    assert revision_content(without)["without"] == named
+    assert "without" not in revision_content(whole)
+    assert "without" not in whole.model_dump(mode="json")
 
 
 def test_a_sets_published_total_enters_the_revision_once_set() -> None:

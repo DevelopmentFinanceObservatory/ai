@@ -21,7 +21,7 @@ double-reporting it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from dfo_analysis_engine.place_type import PLACE_ROLE
@@ -77,6 +77,7 @@ from harness.plan.terms.records import (
     EntityIn,
     GroupBy,
     Identifier,
+    LeftOut,
     Period,
     PeriodThreshold,
     Predicate,
@@ -97,7 +98,19 @@ def breakdown_column(breakdown: Breakdown) -> str:
     return f"stat_var_{BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]}"
 
 
-def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
+def left_out_codes(source: SelectedSource, left_out: Iterable[LeftOut]) -> tuple[str, ...]:
+    """The codes of a breakdown `left_out` names, as the graph resolved them on `source`."""
+    dimensions = {dimension.value for dimension in BREAKDOWN_CODE_SYSTEMS}
+    return tuple(
+        ref
+        for one in left_out
+        if one.role in dimensions and (ref := source.entity_refs.get(one.name.casefold()))
+    )
+
+
+def breakdown_level(
+    breakdown: Breakdown, source: SelectedSource, *, left_out: Iterable[LeftOut] = ()
+) -> int | None:
     """The level a retrieval of `source` broken down by `breakdown` reads.
 
     With no code of the breakdown's code system named in the source's
@@ -110,21 +123,28 @@ def breakdown_level(breakdown: Breakdown, source: SelectedSource) -> int | None:
     children: health alone reads level 2, its subsectors. A code the graph
     holds nothing below (`SelectedSource.leaf_codes`) keeps its own level.
     A level the plan states deeper than the floor is kept.
-    `None` when a named code has no path recorded, so the level cannot be
-    known.
+    So is the level of the deepest code a sum over the retrieval leaves out
+    (`left_out`), which needs a row of its own: leaving health (120) out reads
+    level 1, where it stands apart from the rest of social infrastructure.
+    `None` when a named code, or one left out, has no path recorded, so the
+    level cannot be known.
     """
+    apart = [source.code_paths.get(code) for code in left_out_codes(source, left_out)]
+    if not all(apart):
+        return None
+    stated = max((breakdown.level, *(len(path) - 1 for path in apart if path)))
     prop = BREAKDOWN_CODE_SYSTEMS[breakdown.dimension]
     codes = bound_codes(source, prop)
     if not codes:
-        return breakdown.level
+        return stated
     paths = [path for code in codes if (path := source.code_paths.get(code))]
     if len(paths) < len(codes):
         return None
     if len(paths) > 1:
-        return max(breakdown.level, _split_level(paths))
+        return max(stated, _split_level(paths))
     (path,) = paths
     leaf = path[-1] in source.leaf_codes
-    return max(breakdown.level, len(path) - 1 if leaf else len(path))
+    return max(stated, len(path) - 1 if leaf else len(path))
 
 
 def _split_level(paths: Sequence[tuple[str, ...]]) -> int:
@@ -817,6 +837,7 @@ def _aggregate_resolved(
         by_period=by_period,
         by_breakdown=by_breakdown,
         kept_open=kept_open,
+        left_out_of=[one.role for one in operation.without],
         step_id=operation.id,
     )
     return ResolvedShape(shape=shape, columns=_carry_columns(upstream.columns, shape.roles))

@@ -14,6 +14,7 @@ from common.telemetry.tracing import record_event
 from pydantic import ValidationError
 
 from harness.agents.planner.translate.repairs import (
+    left_out_ambiguous,
     not_compiled,
     other_stale_pins,
     referral_payload,
@@ -44,6 +45,7 @@ from harness.pipeline.translation.discovery.definitions import (
     graph_describe,
     graph_resolve,
     resolve_entity_refs,
+    resolve_left_out,
 )
 from harness.pipeline.translation.discovery.describe import (
     current_draft,
@@ -69,12 +71,17 @@ from harness.pipeline.translation.referral import (
     save_referral,
 )
 from harness.plan.model.plan import Plan, plan_revision, restatements
-from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    DatasetRequirement,
+    left_out_beneath,
+)
 from harness.plan.model.text import Restatement
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState, Slot, valid_entries
 from harness.plan.terms.operations import Translation
+from harness.plan.terms.records import EntityKey, LeftOut
 from harness.plan.terms.workflow import SelectedSource, Workflow
 from harness.turn.price_gate import UnitNotServed, price_plan_reads
 
@@ -391,11 +398,35 @@ def build_translator_core(
         if resolved:
             log = await apply_definitions(state, resolved)
             discovered = settled(log)
+        left_out = left_out_beneath(plan.evidence_requirements)
+        named = await resolve_left_out(
+            log,
+            resolve_entities=resolve_entities,
+            revision=plan_revision(plan),
+            left_out=left_out,
+            requirement_keys=requirement_keys,
+            sources=discovered,
+        )
+        if named:
+            log = await apply_definitions(state, named)
+            discovered = settled(log)
+        # A resolve door that did not answer is transient, so a name it leaves without a
+        # ref is not refused as one the graph lacks.
+        if unnamed := [record for record, _ in named if record.transport_failed]:
+            return problem(
+                ProblemCode.SURFACE_UNAVAILABLE,
+                f"the names left out over requirement {unnamed[0].requirement_id!r} could not "
+                f"be resolved: {unnamed[0].detail}",
+                outcome=Outcome.REFUSED,
+            )
+        if unsettled := [r for record, _ in named for r in record.ambiguous_entities]:
+            return left_out_ambiguous(plan, unsettled)
         climbed = await fetch_code_paths(
             revision=plan_revision(plan),
             requirements=datasets,
             requirement_keys=requirement_keys,
             sources=discovered,
+            left_out=left_out,
             describe_nodes=describe_nodes,
         )
         if climbed:
@@ -526,6 +557,7 @@ def build_translator_core(
         if isinstance(plan, dict):
             return plan
         requirement: DatasetRequirement | None = None
+        left_out: tuple[LeftOut, ...] = ()
         if requirement_id is not None:
             try:
                 found = plan.requirement(requirement_id)
@@ -538,6 +570,7 @@ def build_translator_core(
                     detail={"known": known},
                 )
             requirement = found if isinstance(found, DatasetRequirement) else None
+            left_out = found.without if isinstance(found, AggregateRequirement) else ()
         candidates: tuple[SelectedSource, ...] = ()
         stale_pins: tuple[StalePin, ...] = ()
         withheld: tuple[WithheldSource, ...] = ()
@@ -591,6 +624,19 @@ def build_translator_core(
                 ambiguous_sources = matching[-1].ambiguous_sources
             elif matching:
                 ambiguous_entities = matching[-1].ambiguous_entities
+        elif kind is ReferralKind.ENTITY_NAME_AMBIGUOUS and left_out:
+            # A sum's left-out names are resolved under the reads it adds up.
+            revision = plan_revision(plan)
+            names = {EntityKey(name=one.name, role=one.role) for one in left_out}
+            ambiguous_entities = tuple(
+                {
+                    reading.entity: reading
+                    for record in load_log(state).records
+                    if record.revision == revision and record.tool == "resolve"
+                    for reading in record.ambiguous_entities
+                    if reading.entity in names
+                }.values()
+            )
         try:
             referral = Referral(
                 kind=kind,
