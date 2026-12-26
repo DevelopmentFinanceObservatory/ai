@@ -45,6 +45,9 @@
     "planner:plan": null,
     "planner:refused_spec_ids": [],
     "planner:refused_spec_details": {},
-    "planner:pin_sources": {}
+    "planner:pin_sources": {},
+    "planner:planned_specs": [
+      "spec_00000000000000000000000000000000"
+    ]
   }
 }

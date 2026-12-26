@@ -53,6 +53,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 from harness.plan.checks.references import (
     AnswerMode,
     AskRoleDroppedError,
+    LostSide,
     ShareWholeUnstatedError,
     WholeIsItsMemberError,
     WholeSum,
@@ -277,18 +278,66 @@ def roles_not_kept(
     outputs = {answer.ask: answer.outputs for answer in plan.answered}
     dropped: dict[int, tuple[BreakdownWord, ...]] = {}
     for breakdown in plan.ask_breakdowns:
-        lacking = [
-            tuple(
-                word
-                for word in breakdown.by
-                if word in read_whole.get(breakdown.ask, ())
-                or not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
-            )
-            for output in outputs.get(breakdown.ask, ())
-        ]
-        if missing := min(lacking, key=len, default=breakdown.by):
+        answers = outputs.get(breakdown.ask, ())
+        whole = read_whole.get(breakdown.ask, ())
+        if missing := _nearest_answer(shapes, answers, breakdown.by, whole)[1]:
             dropped[breakdown.ask] = missing
     return dropped
+
+
+def _nearest_answer(
+    shapes: Mapping[str, FrameShape],
+    outputs: Sequence[str],
+    by: tuple[BreakdownWord, ...],
+    whole: Collection[BreakdownWord] = (),
+) -> tuple[str | None, tuple[BreakdownWord, ...]]:
+    """The one of `outputs` keeping the most parties of `by`, the first on a tie, with those
+    it lacks, a party in `whole` among them. With no output, `None` and every party."""
+    lacking = [
+        (
+            output,
+            tuple(
+                word
+                for word in by
+                if word in whole
+                or not any(_keeps_word(dimension, word) for dimension in shapes[output].roles)
+            ),
+        )
+        for output in outputs
+    ]
+    return min(lacking, key=lambda each: len(each[1]), default=(None, by))
+
+
+def _losses(plan: Plan, dropped: Collection[int]) -> dict[int, LostSide]:
+    """Where the answer to each ask of `dropped` loses a party: the requirement under the
+    output nearest to keeping them all (`_nearest_answer`) that keeps none of its rows apart
+    by a word one of its inputs does (`_keeps_word`), and those words. The one nearest the
+    reads, since a step after it has no such party left to keep. An ask is left out where no
+    requirement loses one."""
+    shapes = frame_shapes(plan)
+    by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    outputs = {answer.ask: answer.outputs for answer in plan.answered}
+
+    def losing(requirement_id: str, words: Sequence[BreakdownWord]) -> LostSide | None:
+        inputs = inputs_of(by_id[requirement_id])
+        if found := next((lost for i in inputs if (lost := losing(i, words)) is not None), None):
+            return found
+        lost = tuple(
+            word
+            for word in words
+            if any(_keeps_word(role, word) for i in inputs for role in shapes[i].roles)
+            and not any(_keeps_word(role, word) for role in shapes[requirement_id].roles)
+        )
+        return LostSide(requirement_id, lost) if lost else None
+
+    found: dict[int, LostSide] = {}
+    for breakdown in plan.ask_breakdowns:
+        if breakdown.ask not in dropped:
+            continue
+        output, missing = _nearest_answer(shapes, outputs.get(breakdown.ask, ()), breakdown.by)
+        if output is not None and (lost := losing(output, missing)) is not None:
+            found[breakdown.ask] = lost
+    return found
 
 
 def check_asks_keep_their_parties(
@@ -325,7 +374,8 @@ def check_asks_keep_their_parties(
             for breakdown in breakdowns
             if breakdown.ask in dropped and len(breakdown.by) > 1
         }
-        raise AskRoleDroppedError(asks=asks, dropped=dropped, together=together)
+        lost_at = _losses(plan, dropped)
+        raise AskRoleDroppedError(asks=asks, dropped=dropped, together=together, lost_at=lost_at)
 
 
 def check_wholes_span_their_totals(

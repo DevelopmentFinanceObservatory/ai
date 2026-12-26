@@ -503,6 +503,31 @@ def test_a_total_dropping_a_side_its_ask_lists_is_offered_the_step_that_keeps_it
         assert problem["step"] == "total"
 
 
+def test_a_dropped_side_no_step_is_known_to_lose_is_said_with_its_ask() -> None:
+    draft = Draft.model_validate(
+        {
+            "reads": [{"id": "part", "spec": "a"}],
+            "steps": [{"id": "change", "op": "change_over", "of": "part", "ask": [1]}],
+        }
+    )
+    part = {"id": "part", "kind": "dataset", "across": ["recipient"]}
+
+    [problem] = admission_problems(
+        {
+            "code": "ask_role_dropped",
+            "detail": {"dropped": [{"ask": 1, "by": ["recipient"]}]},
+        },
+        {"evidence_requirements": [part]},
+        ("part", "change"),
+        draft.steps,
+    )
+
+    assert (problem["step"], problem["code"]) == ("change", "ask_role_dropped")
+    said = problem["say"].removeprefix(WORDS["ask_role_dropped"])
+    assert "Ask 1" in said and "recipient" in said
+    assert len(problem["say"]) < SAY_CHARS
+
+
 @pytest.mark.parametrize(
     ("output", "side", "total_asks", "each"),
     [

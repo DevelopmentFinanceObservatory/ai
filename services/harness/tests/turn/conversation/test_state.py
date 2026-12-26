@@ -58,6 +58,7 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import PLANNED_SPECS_STATE_KEY
 from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
@@ -93,7 +94,11 @@ from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.slots.budgets import BUDGETS
-from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RECORDS_KEY, ORCHESTRATOR_SEARCHES_KEY
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+)
 from harness.turn.store import TurnStatus, TurnStore
 from harness.wire.base import ErrorCode
 from harness.wire.cards import (
@@ -1376,6 +1381,35 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
         2020,
         2023,
     )
+
+
+def test_a_turn_that_ended_without_a_plan_keeps_the_blocks_its_programs_read():
+    """The next turn's planner reads the block of a series a refused program read; a
+    series only searched keeps none."""
+    searched = "spec_" + "b" * 32
+    block = _FAMILY_BLOCK
+    planned = block["spec_id"]
+    state = ConversationState(conversation_id=CONVERSATION)
+    writes.keep_turn_records(
+        state,
+        {
+            ORCHESTRATOR_SEARCHES_KEY: [
+                SearchReading.from_part(
+                    {"variable": "aid", "status": "definite", "spec_id": spec_id}
+                ).model_dump(mode="json")
+                for spec_id in (planned, searched)
+            ],
+            ORCHESTRATOR_SPECS_KEY: {planned: block, searched: {"spec_id": searched}},
+            PLANNED_SPECS_STATE_KEY: [planned],
+        },
+    )
+
+    state.close_turn(final_text="No plan was made.")
+    state.begin_turn()
+
+    assert state.turns[0]["specs"] == {planned: block}
+    assert state.earlier_block(planned) == block
+    assert state.earlier_block(searched) is None
 
 
 def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():

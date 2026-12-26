@@ -17049,7 +17049,7 @@ _CREDITORS_DROPPED = {
             "summed",
             [],
             ProblemCode.ASK_ROLE_DROPPED,
-            {"dropped": [_CREDITORS_DROPPED]},
+            {"dropped": [{**_CREDITORS_DROPPED, "requirement_id": "summed", "lost": ["creditor"]}]},
             id="creditors-summed-away",
         ),
     ],

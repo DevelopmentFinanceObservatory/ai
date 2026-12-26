@@ -197,6 +197,7 @@ from harness.plan.state.plan_slots import (
     PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
+    PLANNED_SPECS_SLOT,
     READ_GAPS_SLOT,
     UNSPLIT_SECTOR_REASON,
     UNSTATED_REASON,
@@ -570,7 +571,7 @@ def _referenced_spec_ids(
         | {origins[spec_id] for spec_id in stated if spec_id in origins}
         | offered
         | set(picked_candidates(state))
-        | set(_SPEC_ID.findall(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or "")))
+        | set(_brief_spec_ids(state))
     )
 
 
@@ -639,6 +640,8 @@ async def run_minimal_planner(
         prior_program=prior_program,
         resuming=answered is not None,
     )
+    # Kept before the run can end with no program sent.
+    _keep_planned(state, _brief_spec_ids(state))
     # The conversation's readings, validated once, and one index of the blocks
     # earlier turns stored, which the pin sources, the brief's list and lowering's
     # readings all read, and the reads of the blocks admission's prices make.
@@ -684,6 +687,23 @@ async def run_minimal_planner(
     return run.record
 
 
+def _keep_planned(state: dict[str, Any], spec_ids: Sequence[str]) -> None:
+    """Add `spec_ids` to the series the turn plans with (`PLANNED_SPECS_SLOT`)."""
+    if spec_ids:
+        held = PLANNED_SPECS_SLOT.read(state)
+        PLANNED_SPECS_SLOT.write(state, list(dict.fromkeys([*held, *spec_ids])))
+
+
+def _brief_spec_ids(state: Mapping[str, Any]) -> list[str]:
+    """The spec ids the orchestrator's brief names, in its order."""
+    return _SPEC_ID.findall(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""))
+
+
+def _specs_read(draft: Draft) -> list[str]:
+    """The spec id of each reading `draft` reads, once."""
+    return list(dict.fromkeys(step.spec for step in draft.steps if step.spec is not None))
+
+
 @dataclass(frozen=True)
 class _PicksNotHeld:
     """The user's picks a draft cannot hold (`scope_picks_not_held`)."""
@@ -722,6 +742,9 @@ class _Run:
     conversation_id: str | None = None
     # The step ids of the last program `plan` was sent, to name a problem's step by.
     draft_ids: tuple[str, ...] = ()
+    # Why each share of the last program lowered answers no party apart
+    # (`harness.agents.planner.draft.lower.Lowered.unkeyed`).
+    unkeyed: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     # That program as it was sent, to name the asks a step's failed read leaves out by.
     draft: Draft | None = None
     # Why the last program lowered declines each ask no code explains
@@ -1062,6 +1085,7 @@ class _Run:
             if self.record.plan is not None and self.program is not None:
                 # The next entry on this plan edits this program.
                 store_program(self.state, self.record.plan, self.program)
+                PLANNED_SPECS_SLOT.write(self.state, _specs_read(self.program))
             return {"outcome": Outcome.OK.value}
         steps = self.draft.steps if self.draft is not None else ()
         if outcome != Outcome.OK.value:
@@ -1069,7 +1093,9 @@ class _Run:
             if detail.get("issue") == YEARS_APART_REASON:
                 share = draft_step(str(detail["requirement_id"]), self.draft_ids)
                 self._note_gap(share, YEARS_APART_REASON)
-            return self._answer(admission_problems(answer, arguments, self.draft_ids, steps))
+            return self._answer(
+                admission_problems(answer, arguments, self.draft_ids, steps, unkeyed=self.unkeyed)
+            )
         translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
         gap = translation.get("gap")
@@ -1205,6 +1231,8 @@ class _Run:
         draft = _prices_the_user_named(draft)
         self.draft_ids = tuple(step.id for step in draft.steps)
         self.draft = draft
+        # Kept before anything can refuse the program (`PLANNED_SPECS_SLOT`).
+        _keep_planned(self.state, _specs_read(draft))
         logger.info("plan draft %d states years: %s", len(self.record.drafts), stated_years(draft))
         draft, problems = await self._found_years(draft)
         return problems or self._lowered(await self._years_moving(draft))
@@ -1287,6 +1315,7 @@ class _Run:
             lowered_years(found.proposal.evidence_requirements),
         )
         self.program = lowered_from
+        self.unkeyed = found.unkeyed
         self.decline_reasons = found.reasons
         self._log_unexplained_declines()
         return found.proposal
