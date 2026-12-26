@@ -68,6 +68,7 @@ from analysis_mcp.opspec.types import (
     MAX_AGGREGATION_NAME_CHARS,
     MAX_CATEGORY_VALUE_CHARS,
     MAX_COLUMN_NAME_CHARS,
+    MAX_LEFT_OUT_VALUES,
     MAX_RANK_LIMIT,
     ConvertedUnit,
     FilterRolling,
@@ -157,7 +158,11 @@ _LeftOutColumn = Annotated[
 ]
 _LeftOutValues = Annotated[
     tuple[Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...],
-    Field(min_length=1, description="The members: dcids, or a sector's code or label."),
+    Field(
+        min_length=1,
+        max_length=MAX_LEFT_OUT_VALUES,
+        description="The members: dcids, or a sector's code or label.",
+    ),
 ]
 
 
