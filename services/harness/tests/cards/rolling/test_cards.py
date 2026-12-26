@@ -236,6 +236,7 @@ class _Datasets:
         self.held = held
         self.definition_refusal: str | None = None
         self.version_refusal: str | None = None
+        self.redirects: dict[str, httpx2.Response] = {}
         self.failing = False
         self.asked: list[str] = []
 
@@ -256,7 +257,7 @@ class _Datasets:
         if not version and self.definition_refusal:
             return problem_response(self.definition_refusal)
         if dataset not in self.held:
-            return problem_response("dataset_unknown")
+            return self.redirects.get(dataset) or problem_response("dataset_unknown")
         definition, facts = self.held[dataset]
         if version:
             return httpx2.Response(200, json=version_facts(dataset, version[1], **facts))
@@ -422,6 +423,51 @@ async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route()
             assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
         finally:
             set_definition_store(None)
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("closed", HarnessCode.RELATIVE_PERIOD_ON_CLOSED_WINDOW),
+        ("open", None),
+        ("unmapped", "frame_unavailable"),
+        ("external", "frame_unavailable"),
+        ("rollback", None),
+    ],
+)
+async def test_a_bare_ops_alias_is_judged_on_the_mapped_datasets_window(
+    monkeypatch: pytest.MonkeyPatch, case: str, code: str | None
+) -> None:
+    alias = "ops_" + "a" * 32
+    canonical_path = f"/v2/datasets/{_GROWTH}"
+    window = {"kind": "range", "from": 2014, "to": 2022} if case != "open" else {"kind": "all"}
+    settings = DataSettings(
+        v2_graph_enabled=case != "rollback", live_refresh_principal="refresh-grant"
+    )
+    async with (
+        UpstreamClient(settings=settings) as graph,
+        _served({_GROWTH: _derived(_GROW), _AID: _base(**window)}) as datasets,
+    ):
+        monkeypatch.setattr(rolling_cards, "data_client", lambda: graph)
+        if case == "external":
+            datasets.redirects[alias] = httpx2.Response(
+                308, headers={"Location": f"https://elsewhere.test{canonical_path}"}
+            )
+        elif case == "unmapped":
+            datasets.definition_refusal = "not_found"
+        else:
+            datasets.redirects[alias] = httpx2.Response(308, headers={"Location": canonical_path})
+        card = _card({"spec_id": alias}, window=_WINDOW)
+        if code is None:
+            assert await _admit(RollingCards(), card) == card
+        else:
+            with pytest.raises(CardWithheld) as withheld:
+                await _admit(RollingCards(), card)
+            assert withheld.value.refusal["code"] == code
+        expected = [] if case == "rollback" else [f"/v2/datasets/{alias}"]
+        if case in {"closed", "open"}:
+            expected += [canonical_path, f"/v2/datasets/{_AID}"]
+        assert datasets.asked == expected
 
 
 @pytest.mark.parametrize("code", ["dataset_unknown", "dataset_not_carried_over"])

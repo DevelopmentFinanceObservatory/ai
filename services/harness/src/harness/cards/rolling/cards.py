@@ -757,7 +757,9 @@ async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
     return definition["identity"]
 
 
-async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
+async def _stored_dataset_window(
+    dataset_id: str, *, require_mapping: bool = False
+) -> _Stated | str | None:
     """The window of the `/v2` definition dfo-apis stores for the dataset `dataset_id`,
     read from its dataset route (route 6, `GET /v2/datasets/{id}`,
     `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
@@ -765,14 +767,21 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     (`harness.plan.state.plan_slots.requested_window`). A derived dataset has the window of its
     one input, and none over several. `None` when the process holds no
     client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
-    other failed read."""
+    other failed read. A bare calculation alias must name a canonical `spec_` dataset.
+    """
     client = record_lookup_client()
     if client is None:
-        return None
+        return _UNAVAILABLE if require_mapping else None
     try:
-        definition = await client.read_dataset_definition(dataset_id=dataset_id)
+        if require_mapping:
+            mapped = await client.read_dataset(dataset_id=dataset_id)
+            definition = mapped.get("definition")
+            if not _BARE_SPEC_ID.fullmatch(mapped["id"]) or not isinstance(definition, Mapping):
+                return _INTEGRITY_FAILED
+        else:
+            definition = await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
-        if (exc.status, exc.code) in _DATASET_UNHELD:
+        if not require_mapping and (exc.status, exc.code) in _DATASET_UNHELD:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
@@ -896,16 +905,22 @@ async def _timing(frame: FrameRef, *, wait_s: float) -> FrameTiming:
 _BARE_SPEC_ID = re.compile(r"^spec_[0-9a-f]{32}$")
 
 
-def _drawn_frame(ref: Mapping[str, Any]) -> FrameRef | str | None:
+def _drawn_frame(
+    ref: Mapping[str, Any], *, allow_bare_alias: bool = False
+) -> FrameRef | str | None:
     """The frame a write of a card on `ref` draws, read from its `spec_id` and
     `content_version` alone, as presentation-mcp reads them, any other key being the
     platform's to judge. A pair whose ids match their patterns names that frame, and a
     `spec_` id passed alone names the dataset whose newest version the platform draws.
-    `None` when a key present fails its id pattern or an `ops_` id comes with no version,
-    a ref no stored object is kept under, which the platform refuses itself."""
+    With `allow_bare_alias`, an `ops_` id passed alone must be mapped before its
+    window can be used. `None` for a ref whose supplied keys fail their patterns."""
     spec_id, content_version = ref.get("spec_id"), ref.get("content_version")
     if content_version is None:
-        return spec_id if isinstance(spec_id, str) and _BARE_SPEC_ID.fullmatch(spec_id) else None
+        if not isinstance(spec_id, str):
+            return None
+        if _BARE_SPEC_ID.fullmatch(spec_id) or (allow_bare_alias and OPS_ID.fullmatch(spec_id)):
+            return spec_id
+        return None
     try:
         return FrameRef.model_validate({"spec_id": spec_id, "content_version": content_version})
     except ValidationError:
@@ -1218,7 +1233,8 @@ class RollingCards:
 
     async def window(self, ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """The window the frame `ref` was fetched with, read the same way on every
-        surface. An exact v2 pair is certified on every call. Other window reads in flight
+        surface. An exact v2 pair is certified and a bare v2 alias resolved on every call.
+        Other window reads in flight
         are joined and kept for `WINDOW_KEPT_S` (`kept_window`). The caller waits
         `WINDOW_WAIT_S`, and the read goes on, so a retry gets its answer. `None` for a
         frame resting on several retrievals, whose card is written as asked, and for a
@@ -1228,10 +1244,11 @@ class RollingCards:
             WindowUnread: No stored object states the window, or it could not be read in
                 time.
         """
-        drawn = _drawn_frame(ref)
+        native = data_client().v2_graph_enabled
+        drawn = _drawn_frame(ref, allow_bare_alias=native)
         if drawn is None:
             return None
-        if isinstance(drawn, FrameRef) and data_client().v2_graph_enabled:
+        if isinstance(drawn, FrameRef) and native:
             try:
                 return (await _timing(drawn, wait_s=WINDOW_WAIT_S)).window
             except SavedFrameWithheld:
@@ -1245,6 +1262,10 @@ class RollingCards:
         frame = {"spec_id": drawn} if isinstance(drawn, str) else drawn.model_dump()
         try:
             async with asyncio.timeout(WINDOW_WAIT_S):
+                if isinstance(drawn, str) and OPS_ID.fullmatch(drawn):
+                    if not LIFECYCLE.admitting:
+                        raise WindowUnread(_UNAVAILABLE, _CLOSED)
+                    return await self._bare_window(drawn)
                 return await self.kept_window(frame, lambda: self._read_window(drawn))
         except TimeoutError as exc:
             raise WindowUnread(
@@ -1285,14 +1306,21 @@ class RollingCards:
 
     async def _bare_window(self, spec_id: str) -> Mapping[str, Any] | None:
         """The window of the dataset `spec_id` passed with no version, from its own
-        definition (`_dataset_window`). With none held there is no version to ask
-        dfo-apis for, so the window is unknown and the card is written as asked.
+        definition (`_dataset_window`). With none held a bare Spec is written as asked.
+        A bare calculation alias needs a verified mapping and a readable window decision.
 
         Raises:
             WindowUnread: The definition fails its check (`frame_integrity_failed`), or a
                 store or dfo-apis read failed (`_dataset_window`'s code).
         """
-        stated = await self._dataset_window(spec_id)
+        alias = OPS_ID.fullmatch(spec_id) is not None
+        stated = (
+            await _stored_dataset_window(spec_id, require_mapping=True)
+            if alias
+            else await self._dataset_window(spec_id)
+        )
+        if stated is None and alias:
+            raise WindowUnread(_FRAME_UNAVAILABLE, f"the window of {spec_id} could not be read")
         if stated is False:
             raise WindowUnread(_INTEGRITY_FAILED, f"the definition {spec_id} fails its check")
         if isinstance(stated, str):
