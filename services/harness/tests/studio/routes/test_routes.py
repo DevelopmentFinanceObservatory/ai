@@ -7578,13 +7578,27 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
     )
 
 
-async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or_places(
-    held_rows: Any,
+@pytest.mark.parametrize(
+    ("ordered", "falls", "ranking", "members"),
+    [
+        pytest.param(None, 0, "largest", _DONORS[4:], id="largest"),
+        pytest.param("ascending", 0, "smallest", _DONORS[:8], id="smallest"),
+        pytest.param("descending", 2, "highest", _DONORS[4:], id="highest"),
+    ],
+)
+async def test_an_edit_cut_to_some_members_says_so_and_offers_no_years_or_places(
+    held_rows: Any, ordered: str | None, falls: int, ranking: str, members: list[str]
 ) -> None:
-    """A patch leaving the donors unbound on a line chart of 12 is cut to the 8
-    largest, as a create is. The reply states the cut after the model's own sentence,
-    and the revised card offers no other years or places."""
-    patch = {"select": {"stat_var": "dcid:Aid"}}
+    """A patch leaving the donors unbound on a line chart of 12 is cut to 8 of them, by
+    the order the patch names, else to the largest, as a create is. The title and the
+    reply state the cut, the reply after the model's own sentence, and the revised card
+    offers no other years or places."""
+    patch: dict[str, Any] = {"select": {"stat_var": "dcid:Aid"}}
+    if ordered is not None:
+        patch["order"] = {"by": "value", "direction": ordered}
+    values = _donor_values()
+    for donor in _DONORS[:falls]:
+        values[donor] = dict.fromkeys(values[donor], -50.0)
 
     frames, executor = await _edited(
         _STORED_LINE_OF_THREE,
@@ -7592,13 +7606,14 @@ async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or
         view=_donor_view(),
         writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         hold=held_rows,
-        values=_donor_values(),
+        values=values,
     )
 
     (write,) = _edit_writes(executor)
-    assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
+    assert sorted(write["intent"]["select"]["financingProvider"]) == members
+    assert write["intent"]["title"] == f"Aid by donor (8 {ranking} of 12 in 2023)"
     assert frame_of(frames, "message.complete")["text"] == (
-        "Done. The chart shows the 8 largest of 12 with a value in 2023."
+        f"Done. The chart shows the 8 {ranking} of 12 with a value in 2023."
     )
     assert frame_of(frames, "component.revised").get("card_changes") is None
 

@@ -606,11 +606,11 @@ def _recut_title(
     stored: Mapping[str, Any],
     held: CutTitle | None,
     view: Mapping[str, Any],
-) -> CutTitle | None:
+) -> CutTitle:
     """`title`, the stored card's or the one its edit drafts, stating the `cut` and the
     period of `card` in place of those the stored card states: its record's (`held`), or
-    for a card that keeps none, those its own members state (`_unrecorded_title`). None
-    where such a card's title does not end in them."""
+    for a card that keeps none, those its own members state (`_unrecorded_title`). A title
+    that ends in neither gains the cut, so a reader is told of every one."""
     request = ChartRequest(
         type=stored["type"],
         select=dict(stored.get("select") or {}),
@@ -618,10 +618,15 @@ def _recut_title(
     )
     period = cut_range(request, view=view, select=request.select, rolls=bool(view.get("rolling")))
     shown = "" if period is None else f", {period}"
-    known = held or _unrecorded_title(stored, cut, clause=shown, view=view)
-    if known is None or (held is None and known.parts(title) is None):
-        return None
-    recut = cut_title(title, cut.cut, held=known)
+    if held is None:
+        held = _unrecorded_title(stored, cut, clause=shown, view=view)
+        if held is None or held.parts(title) is None:
+            if not shown or not title.endswith(shown):
+                return cut_title(title, cut.cut, held=None)
+            # The periods an uncut card states are its title's clause.
+            held = CutTitle(subject="", clause=shown, cut=cut.cut)
+            title += cut.cut.words
+    recut = cut_title(title, cut.cut, held=held)
     if not recut.clause.endswith(shown):
         return recut
     now = "" if card.period is None else f", {card.period}"
@@ -651,23 +656,20 @@ def _written_edit(
     periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
     does not work out (a `scale`, and a create-only `type` or `frame_ref`, which the
     platform or the rebuild refuses). The title of an edit that cuts the card states that
-    cut in place of the one the card states (`_recut_title`), and an edit that draws other
-    members with no cut takes the words of the cut its `record` keeps off the title. A
-    title whose stated cut cannot be told from the user's words stays as it is. A recreate
-    is a full intent, so the patch also sets or clears every other key that differs from
-    the stored one. The written intent is the stored one with the patch merged in, on
+    cut, in place of the one the card states where it states one (`_recut_title`), and an
+    edit that draws other members with no cut takes the words of the cut its `record`
+    keeps off the title. A recreate is a full intent, so the patch also sets or clears
+    every other key that differs from the stored one. The written intent is the stored one with the patch merged in, on
     `frame_ref`, so a revise in place, a rebuild for want of a write token, a rebuild on
     another frame and a recreate all write the same card."""
     carried = dict(drafted) if recreate else {**stored, **drafted}
     after = edited_record(record, edit)
     title = carried.get("title") or ""
     if card.cut is not None:
-        recut = None
+        after = replace(after, title=None)
         if title:
             recut = _recut_title(title, card, card.cut, stored=stored, held=record.title, view=view)
-        after = replace(after, title=recut)
-        if recut is not None:
-            carried["title"] = recut.text
+            after, carried["title"] = replace(after, title=recut), recut.text
     elif record.title is not None and not same_select(stored.get("select") or {}, card.select):
         after = replace(after, title=None)
         if (parts := record.title.parts(title)) is not None:
