@@ -45,6 +45,7 @@ import pytest
 from common.service.logging import JSON_FIELDS
 from fastapi.responses import JSONResponse
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
@@ -486,7 +487,7 @@ def _entry(
 def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     """A stored entry holds the id of every series its card draws, past the
     twelve the platform's fact summary lists. No canvas view, recall or
-    manifest states them, nor the card's plan link or readable arguments,
+    manifest states them, nor the card's plan link, readable arguments or record,
     and a revised card's ids follow its new payload."""
     codes = [f"country/P{number:02d}" for number in range(24)]
     series = {code: {"2024": 1.0} for code in codes}
@@ -497,7 +498,12 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     intent = {"type": "bar_chart", "title": "t", "select": {"observationAbout": codes}}
     plan = PlanLink(plan_version_id="plan_secret", plan_step_id="step_secret")
     land_component(
-        state, card, intent=intent, plan=plan, unit_card={"spec_id": "spec_secret", "args": {}}
+        state,
+        card,
+        intent=intent,
+        plan=plan,
+        unit_card={"spec_id": "spec_secret", "args": {}},
+        record=CardRecord(chosen_order="descending"),
     )
     card_id = card["component_id"]
 
@@ -519,6 +525,7 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     assert "series_ids" not in model_facing
     assert "drawn_card" not in model_facing
+    assert "chosen_order" not in model_facing
     assert "plan_secret" not in model_facing
     assert "spec_secret" not in model_facing
     assert ids[11] in model_facing

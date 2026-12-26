@@ -172,7 +172,8 @@ from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
 from harness.cards.charts import limits as model_facing_limits
-from harness.cards.charts.binding import CUT_SUFFIX, cut_title, frame_span
+from harness.cards.charts.binding import frame_span
+from harness.cards.charts.cuts import cut_title
 from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
@@ -299,7 +300,7 @@ _SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
     "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
     "select": ("show", lambda sent, given: True),
     "window": ("window", lambda sent, given: True),
-    "title": ("title", lambda sent, given: given.startswith(CUT_SUFFIX.sub("", sent))),
+    "title": ("title", lambda sent, given: True),
 }
 
 
@@ -892,7 +893,7 @@ async def _drawn_of(
     if decided.cut is not None:
         # A cut chart given no title is named by what it compares, so that its title
         # states the cut.
-        title = cut_title(title or role_nouns(named)[1].capitalize(), decided.cut)
+        title = cut_title(title or role_nouns(named)[1].capitalize(), decided.cut.cut).text
     return Drawn(
         intent=intent_of(request, view, decided, title=title),
         unchanged_intent=(

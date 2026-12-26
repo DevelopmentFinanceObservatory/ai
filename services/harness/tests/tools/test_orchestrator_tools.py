@@ -55,6 +55,7 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
+from harness.cards.charts.cuts import Cut, CutTitle, Ranking
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
@@ -334,6 +335,7 @@ def _tools(
     recall_part=None,
     canvas_series=None,
     canvas_cards=None,
+    cut_titles=None,
     remove_cards=None,
     stated_scope=None,
 ):
@@ -345,6 +347,7 @@ def _tools(
         recall_part=recall_part,
         canvas_series=canvas_series,
         canvas_cards=canvas_cards,
+        cut_titles=cut_titles,
         remove_cards=remove_cards,
         stated_scope=stated_scope,
     )
@@ -4209,7 +4212,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
-    assert charts_.cut_cards(ctx.state) == (frozenset({drawn}) if cap == 2 else frozenset())
+    assert charts_.cut_cards(ctx.state).keys() == ({drawn} if cap == 2 else set())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -5427,19 +5430,30 @@ async def test_a_chart_over_its_cap_offers_a_cut_within_the_turns_time(
     assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
-@pytest.mark.parametrize("ranking", ["largest", "largest, positive or negative,"])
+@pytest.mark.parametrize("ranking", [None, *Ranking])
 async def test_make_charts_cut_title_carries_one_suffix(
-    monkeypatch: pytest.MonkeyPatch, ranking: str
+    monkeypatch: pytest.MonkeyPatch, ranking: Ranking | None
 ) -> None:
-    """A chart titled with the title of a card already cut, as the model copies
-    it from the first card's result, ends in one suffix."""
-    cut = "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
-    copied = cut.replace("largest", ranking)
+    """A chart titled with the title of a card already cut, one drawn this turn or one the
+    conversation holds with a cut by `ranking`, ends in one suffix."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
+    held = CutTitle(
+        subject="Aid to Kenya",
+        clause=", 2019 to 2022",
+        cut=Cut(drawn=8, ranking=ranking or Ranking.LARGEST, holding=30, period="2022"),
+    )
+    executor, tools, ctx = _landing_tools(WideFrameExecutor(), cut_titles=lambda: [held])
+    await tools["fetch"](SPEC_LIFE, ctx)
+    copied = held.text
+    if ranking is None:
+        drawn = await tools["make_charts"]([_wide_chart(type="line_chart")], ctx)
+        copied = drawn["charts"][0]["title"]
+        assert copied != held.text
 
-    executor, _ = await _draw_wide(monkeypatch, HeldFrames(), type="table", title=copied)
+    await tools["make_charts"]([_wide_chart(type="table", title=copied)], ctx)
 
-    (intent,) = _intents(executor)
-    assert intent["title"] == cut
+    title = _intents(executor)[-1]["title"]
+    assert title == "Aid to Kenya, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
 class Landing:
@@ -5492,7 +5506,9 @@ class Landing:
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
-def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
+def _landing_tools(
+    executor: FakeExecutor, **callables: Any
+) -> tuple[Landing, dict[str, Any], SimpleNamespace]:
     """The tools over `executor`, its cards landing on one conversation's
     canvas, which the tools read through the Studio interfaces."""
     state = ConversationState(conversation_id="c1")
@@ -5502,6 +5518,7 @@ def _landing_tools(executor: FakeExecutor) -> tuple[Landing, dict[str, Any], Sim
         canvas_series=state.canvas_series_ids,
         canvas_cards=state.canvas_cards,
         remove_cards=_remove_callable(state),
+        **callables,
     )
     return landing, tools, ctx
 

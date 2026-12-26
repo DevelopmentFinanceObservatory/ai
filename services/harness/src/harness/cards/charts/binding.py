@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, get_args
+from typing import Any
 
 import pyarrow as pa
 from analysis_mcp.opspec.units import coordinate_text
@@ -45,6 +45,7 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
+from harness.cards.charts.cuts import Cut, Direction, Ranking
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.
@@ -811,15 +812,6 @@ def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int])
     )
 
 
-Direction = Literal["ascending", "descending"]
-# Which members a cut lists, in the words a title states it in. Of values of zero or
-# more it lists the largest, or the smallest when the request asks for ascending order.
-# Where a value is negative it lists the highest or the lowest as the request asks, and
-# with no order asked for the largest whatever their sign, named plainly when none of
-# them is negative.
-Ranking = Literal["largest", "smallest", "highest", "lowest", "largest, positive or negative,"]
-
-
 @dataclass(frozen=True)
 class TopMembers:
     """The `members` of one dimension that rank first by `ranking` at `period`, in
@@ -827,24 +819,24 @@ class TopMembers:
     there. `unvalued` are the compared members with no value at `period`, and
     `other_kinds` counts the members left uncompared as group totals, unallocated
     amounts or members of another level. `ranking` decides the members listed, the
-    order the card draws them in (`direction`) and the words that state the cut."""
+    order the card draws them in and the words that state the cut."""
 
     members: list[str]
     period: str
     holding: int
     unvalued: list[str]
     other_kinds: int
-    ranking: Ranking = "largest"
+    ranking: Ranking = Ranking.LARGEST
 
     @property
-    def direction(self) -> Direction:
-        """The order by value the card is drawn in."""
-        return "ascending" if self.ranking in {"smallest", "lowest"} else "descending"
-
-    @property
-    def suffix(self) -> str:
-        """The words a cut card's title ends with."""
-        return f" ({len(self.members)} {self.ranking} of {self.holding} in {self.period})"
+    def cut(self) -> Cut:
+        """The cut as the card's title states it."""
+        return Cut(
+            drawn=len(self.members),
+            ranking=self.ranking,
+            holding=self.holding,
+            period=self.period,
+        )
 
     def stated(self) -> dict[str, Any]:
         """What the cut draws and leaves out, as counts. `ranking` is given for any but
@@ -856,20 +848,9 @@ class TopMembers:
             "other_kinds": self.other_kinds,
             "unvalued": len(self.unvalued),
         }
-        return counts if self.ranking == "largest" else counts | {"ranking": self.ranking}
-
-
-# The longest title a card takes.
-TITLE_CHARS = 120
-# The words `TopMembers.suffix` ends a title with.
-CUT_SUFFIX = re.compile(rf" \(\d+ (?:{'|'.join(get_args(Ranking))}) of \d+ in [^()]+\)$")
-
-
-def cut_title(title: str, cut: TopMembers) -> str:
-    """`title` ending in what `cut` lists (`TopMembers.suffix`), in place of any such
-    words it already ends in, and shortened before them to fit `TITLE_CHARS`."""
-    subject = CUT_SUFFIX.sub("", title)
-    return f"{subject[: max(0, TITLE_CHARS - len(cut.suffix))]}{cut.suffix}"
+        if self.ranking is Ranking.LARGEST:
+            return counts
+        return counts | {"ranking": self.ranking.words}
 
 
 # The frame columns that are not coordinates of a series.
@@ -947,21 +928,20 @@ def top_members(
     held = set().union(*observed.values())
     period = held.pop() if len(held) == 1 else latest_anchor([observed]).period
     values = {member: periods[period] for member, periods in observed.items() if period in periods}
-    ranking: Ranking
     if all(value >= 0 for value in values.values()):
-        ranking = "smallest" if direction == "ascending" else "largest"
+        ranking = Ranking.SMALLEST if direction == "ascending" else Ranking.LARGEST
     elif direction is None:
         by_size = sorted(values, key=lambda member: (-abs(values[member]), member))
         falls = any(values[member] < 0 for member in by_size[:limit])
-        ranking = "largest, positive or negative," if falls else "largest"
+        ranking = Ranking.LARGEST_OF_EITHER_SIGN if falls else Ranking.LARGEST
     else:
-        ranking = "lowest" if direction == "ascending" else "highest"
+        ranking = Ranking.LOWEST if direction == "ascending" else Ranking.HIGHEST
 
     def rank(member: str) -> tuple[float, str]:
         value = values[member]
-        if ranking == "largest, positive or negative,":
+        if ranking is Ranking.LARGEST_OF_EITHER_SIGN:
             return -abs(value), member
-        return (value if ranking in {"smallest", "lowest"} else -value), member
+        return (value if ranking.direction == "ascending" else -value), member
 
     ranked = sorted(values, key=rank)
     return TopMembers(

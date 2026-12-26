@@ -13,12 +13,12 @@ from dfo_frame_grammar.grammar import TimeGrain
 from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
 from harness.cards.charts.binding import (
-    Direction,
     TopMembers,
     dimension_count,
     frame_span,
     held_period,
 )
+from harness.cards.charts.cuts import Direction
 from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ class Order:
     """An order of a chart's members by value: its `direction`, and the `period` it
     ranks at, None for the platform's own choice. `chosen` is False for an order DFO
     gives a chart whose request names none, which does not decide the members a cut
-    lists (`harness.cards.charts.binding.Ranking`)."""
+    lists (`harness.cards.charts.cuts.Ranking`)."""
 
     direction: Direction
     period: str | None = None
