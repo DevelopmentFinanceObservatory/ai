@@ -78,9 +78,9 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
-from harness.cards.charts.cuts import Direction, RankedMembers
+from harness.cards.charts.cuts import RankedMembers
 from harness.cards.frames.arguments import frame_arguments
-from harness.cards.frames.derived import DerivedFile, PlanRanking, derived_file
+from harness.cards.frames.derived import DerivedFile, Direction, PlanRanking, derived_file
 
 logger = logging.getLogger(__name__)
 

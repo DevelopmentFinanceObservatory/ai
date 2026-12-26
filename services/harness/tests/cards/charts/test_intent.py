@@ -2680,8 +2680,8 @@ async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> Non
             "line_chart",
             {"stat_var": "dcid:aid"},
             Order("ascending", "2023"),
-            {"by": "value", "direction": "descending", "period": "2024"},
-            id="cut-descending-at-the-cut",
+            {"by": "value", "direction": "ascending", "period": "2024"},
+            id="cut-at-the-period-it-ranked-at",
         ),
         pytest.param(
             "line_chart", {"financingProvider": _PROVIDERS[:3]}, None, None, id="none-asked"
@@ -2693,7 +2693,8 @@ async def test_the_order_a_request_states_is_the_order_a_card_writes(
 ) -> None:
     """A line chart or table writes the order it is asked for, period included; a bar
     chart drops the period, which its window pins; a stat card writes none; a cut
-    writes descending at the period it ranked at, whatever the request says."""
+    keeps the members the asked direction puts first, and writes that direction at the
+    period it ranked at, whatever period the request names."""
     request = ChartRequest(type=type_, select=select, order=order)
 
     decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())

@@ -7,17 +7,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
-type Direction = Literal["ascending", "descending"]
+from harness.cards.frames.derived import Direction
 
 
 class Ranking(StrEnum):
     """Which members a cut lists, as a title, a note and a reply name them. A cut that
     follows neither a plan's ranking nor an order its request states lists the `LARGEST`.
-    One that follows either lists the
-    largest or the smallest of values of zero or more, and the highest or the lowest
-    where a value is negative."""
+    One that follows either lists the largest or the smallest of values of zero or more,
+    and the highest or the lowest where a value is negative."""
 
     LARGEST = "largest"
     SMALLEST = "smallest"

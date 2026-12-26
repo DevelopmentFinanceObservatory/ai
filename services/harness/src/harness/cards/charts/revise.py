@@ -8,9 +8,9 @@ from enum import Enum
 from typing import Any, Literal
 
 from harness.cards.charts.binding import dimension_count, period_inside
-from harness.cards.charts.cuts import Direction
 from harness.cards.charts.facts import ChangeDropped, ChartRequest, ChartType, Order
 from harness.cards.charts.intent import window_held_whole, window_of
+from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode
 from harness.wire.base import ErrorCode
 

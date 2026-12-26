@@ -46,7 +46,8 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
-from harness.cards.charts.cuts import Direction, RankedMembers, Ranking
+from harness.cards.charts.cuts import RankedMembers, Ranking
+from harness.cards.frames.derived import Direction
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.

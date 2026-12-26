@@ -26,7 +26,7 @@ from __future__ import annotations
 import io
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import pyarrow.parquet as pq
 from analysis_mcp.runner.derived import read_derived_file, read_derived_manifest
@@ -34,10 +34,9 @@ from common.materialisation.frame_ref import FrameRef
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 
-from harness.cards.charts.cuts import Direction
-
 __all__ = [
     "DerivedFile",
+    "Direction",
     "PlanRanking",
     "derived_file",
     "derived_recipe",
@@ -47,6 +46,10 @@ __all__ = [
 ]
 
 _RANK = "rank"
+
+
+# The order by value a ranking places members in, and a chart draws them in.
+type Direction = Literal["ascending", "descending"]
 
 
 @dataclass(frozen=True, kw_only=True)

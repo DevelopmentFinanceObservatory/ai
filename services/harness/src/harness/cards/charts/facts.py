@@ -13,8 +13,8 @@ from dfo_frame_grammar.grammar import TimeGrain
 from dfo_spec_kit.units import Percent, RelativeChange, parse_unit
 
 from harness.cards.charts.binding import TopMembers, dimension_count, frame_span, held_period
-from harness.cards.charts.cuts import Direction
 from harness.cards.charts.rows import PlacementFacts, PlacementQuery, drawn_at_one
+from harness.cards.frames.derived import Direction
 
 logger = logging.getLogger(__name__)
 
