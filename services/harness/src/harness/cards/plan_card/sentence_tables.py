@@ -1105,6 +1105,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "members_not_held",
             "open_axis_unresolved",
             "statistics_unavailable",
+            "sum_overlap_undecided",
             "authorisation_mismatch",
             "manifest_outside_authorisation",
             HarnessCode.PROVENANCE_UNAVAILABLE,
