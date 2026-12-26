@@ -14,6 +14,7 @@ from analysis_mcp.opspec.models import (
     FilterOpSpec,
     GrowthOpSpec,
     JoinOpSpec,
+    LeaveOut,
     PairingInvalidError,
     QuotientOfOpSpec,
     RankOpSpec,
@@ -29,7 +30,9 @@ from analysis_mcp.opspec.types import (
     RollingRef,
     Verb,
 )
+from annotated_types import MaxLen
 from common.materialisation.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import LeaveOut as EngineLeaveOut
 from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
@@ -775,3 +778,19 @@ def test_a_pairing_of_two_columns_with_one_refuses_where_it_is_turned() -> None:
     pair when it is turned (`turn_on`)."""
     with pytest.raises(PairingInvalidError):
         turn_on({"recipient": "place", "donor": "place"})
+
+
+def test_a_sum_names_as_many_members_to_leave_out_as_the_engine_takes() -> None:
+    def left_out(count: int) -> dict[str, object]:
+        values = [f"country/{number}" for number in range(count)]
+        return {"column": "origin", "values": values}
+
+    most = max(
+        rule.max_length
+        for rule in EngineLeaveOut.model_fields["values"].metadata
+        if isinstance(rule, MaxLen)
+    )
+
+    assert len(LeaveOut.model_validate(left_out(most)).values) == most
+    with pytest.raises(ValidationError):
+        LeaveOut.model_validate(left_out(most + 1))

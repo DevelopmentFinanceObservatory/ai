@@ -2774,12 +2774,15 @@ class ResultScopeGap(NamedTuple):
     names), `role` the `across` word of the party it keeps one figure per
     member of, and
     `dataset_id` the dataset requirement whose `across` opened that role.
+    `listed_at` is the aggregate whose `by` lists that party for an ask that
+    totals across it (`AskBreakdown.over`), `None` where no step names it.
     """
 
     output_id: str
     ask: int | None
     role: str
     dataset_id: str
+    listed_at: str | None = None
 
 
 class PeriodReductionGap(NamedTuple):

@@ -95,6 +95,7 @@ from harness.agents.planner.submit.pins import (
     ask_list,
     entity_refs,
     left_out_unasked,
+    owed_asks,
     pinned_sources,
     repinned_decisions,
     statement,
@@ -829,7 +830,16 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         # and a first draft with no `question` is one raised above.
         cause = _unsupported_cause(exc)
         if cause is not None:
-            view.record_unsupported(cause.operation)
+            answered = {
+                answer.ask: answer.outputs
+                for answer in (*(previous.answered if previous else ()), *patch.answered)
+            }
+            view.record_unsupported(
+                cause.operation,
+                owed_asks(
+                    cause, requirements_after, answered=answered, asks=ASKS_SLOT.read(view.state)
+                ),
+            )
         unknown = _first_year_unknown_cause(exc)
         if unknown is not None:
             exc = _first_year_refusal(

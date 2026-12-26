@@ -73,6 +73,7 @@ from harness.plan.search.scope_choices import (
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     AlignedPin,
+    OwedAsk,
     PinSource,
     PinVerdict,
     WindowedPin,
@@ -160,8 +161,11 @@ class SessionView(Protocol):
         """The option the user picked on the plan card that this proposal's planner entry replans to hold, or `None`."""
         ...
 
-    def record_unsupported(self, operation: UnsupportedOperation) -> None:
-        """Record that a proposal in this planner entry was answered `unsupported` for `operation`."""
+    def record_unsupported(
+        self, operation: UnsupportedOperation, owed: Sequence[OwedAsk] = ()
+    ) -> None:
+        """Record that a proposal in this planner entry was answered `unsupported` for
+        `operation`, owed by the asks `owed`."""
         ...
 
     def record_optional_decline(self, operation: UnsupportedOperation) -> None:

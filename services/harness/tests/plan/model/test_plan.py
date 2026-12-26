@@ -6157,6 +6157,32 @@ def test_an_answer_keeps_open_each_party_its_ask_breaks_down_by(
     ]
 
 
+def test_a_list_two_asks_share_is_a_gap_for_the_one_that_totals_it(
+    decision: DecisionFactory,
+) -> None:
+    """An ask to total across creditors is answered by no list of them, though another ask
+    wants that list; a plan stored with the answer has no gap when it is amended."""
+    single = _creditor_plan(decision, ("creditor",))
+    summed = aggregate_of("summed", "debt_service", GroupBy.ENTITY, GroupBy.PERIOD, by="creditor")
+    plan = Plan.model_validate(
+        single.model_dump()
+        | {
+            "evidence_requirements": [*single.evidence_requirements, summed],
+            "asks": [*_BY_CREDITOR_ASKS, "Total debt service"],
+            "ask_breakdowns": [
+                AskBreakdown(ask=0, by=("creditor",)),
+                AskBreakdown(ask=1, over=("creditor",)),
+            ],
+            "answered": [AskAnswer(ask=ask, outputs=("summed",)) for ask in (0, 1)],
+        }
+    )
+
+    [gap] = unstated_result_scopes(plan)
+
+    assert (gap.output_id, gap.ask, gap.role, gap.listed_at) == ("summed", 1, "creditor", "summed")
+    assert unstated_result_scopes(plan, previous=plan) == []
+
+
 _AFRICA = Entity(name="Africa")
 _AFRICAN_COUNTRIES = Entity(name="Africa", members=True)
 

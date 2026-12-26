@@ -53,6 +53,7 @@ from typing import Any
 from common.reading.lists import joined
 
 from harness.agents.planner.draft.lower_ops import requirement_inputs
+from harness.agents.planner.draft.model import Step
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -439,12 +440,13 @@ def admission_problems(
     answer: Mapping[str, Any],
     arguments: Mapping[str, Any],
     ids: Sequence[str] = (),
+    steps: Sequence[Step] = (),
     *,
     unkeyed: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
     serves: Mapping[str, Sequence[int]] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
-    """Admission's refusal `answer` of the lowered `arguments`, whose shares are `unkeyed` for
-    the reasons lowering gave, as problems: one per
+    """Admission's refusal `answer` of the lowered `arguments` of a draft of `steps`, whose
+    shares are `unkeyed` for the reasons lowering gave, as problems: one per
     gap of a `result_scope_unstated` refusal (`_scope_problems`), per ask of an
     `ask_role_dropped` one (`_role_problems`), or per step of a calculation the system
     does not make (`_unsupported_problems`), else one per
@@ -454,7 +456,7 @@ def admission_problems(
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (
-        scoped := _scope_problems(detail, arguments, ids)
+        scoped := _scope_problems(detail, arguments, ids, steps)
     ):
         return scoped
     if code == ProblemCode.OPERATION_UNSUPPORTED and detail.get("reason"):
@@ -541,7 +543,8 @@ def _unsupported_problems(
             why = f"{step} computes from {ref}, which gives {_COMBINED[kind]}, and no step computes from that."
             instead = (
                 "For a total less named members, aggregate its read with those members in "
-                "without, and compute from that"
+                "without, and compute from that. For those members' own part, filter the read "
+                "to keep them, and compute from that"
                 if kind == "comparison"
                 else f"Compute it from one of the results {ref} joins"
             )
@@ -740,15 +743,53 @@ def _names(read: Mapping[str, Any], side: BreakdownWord) -> bool:
     return len(named) > 1 or any(entity.get("members") for entity in named)
 
 
+def _sent(step: Step) -> dict[str, Any]:
+    """`step` as the `plan` tool takes it, holding the fields it states."""
+    return step.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+
+
+def _listed_total_problem(
+    output: str, listing: str, side: str, answered: Sequence[int], steps: Sequence[Step]
+) -> dict[str, Any]:
+    """The problem of a result `output` that step `listing` totals by `side` for asks that
+    total across it: its fix is the same total by no side, a step of its own since another
+    ask or step may use the list."""
+    ids = [step.id for step in steps]
+    why = (
+        f"{output} answers {_asks(answered)} with one figure per {side}, since {listing} totals "
+        f"by {side}, and {_asks(answered)} totals across every {side}."
+    )
+    step = next((step for step in steps if step.id == listing), None)
+    total = f"an aggregate like {listing} with no `by`"
+    fix = None
+    if step is not None:
+        total = _added_total(listing, ids)
+        held = {"ask": list(answered)} if output == listing else {}
+        kept = {name: value for name, value in _sent(step).items() if name not in ("by", "ask")}
+        fix = [kept | {"id": total} | held]
+    remedy = (
+        f"Take {_asks(answered)} off {output} and put {_asks(answered)} on {total}."
+        if output == listing
+        else f"Add {total} and compute {output} from it."
+    )
+    code = ProblemCode.RESULT_SCOPE_UNSTATED.value
+    return problem(output, "", code, why, fix, remedy=remedy, cause=why, asks=answered)
+
+
 def _scope_problems(
-    detail: Mapping[str, Any], arguments: Mapping[str, Any], ids: Sequence[str]
+    detail: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str],
+    steps: Sequence[Step] = (),
 ) -> list[dict[str, Any]]:
     """A `result_scope_unstated` refusal in the draft's words: for each result kept
     per member of a side nobody named, the two programs that settle it, a total of
     the read, or one figure per member, by sector through an aggregate and by party
     through a whole ranking. Where the program totals the read already, a read
     answering an ask leaves the ask to that total, and a step computed from
-    the read computes from the total. A result with a gap for several asks is one problem."""
+    the read computes from the total. A result with a gap for several asks is one problem.
+    A result listed by a party its asks total across has one program, the total
+    (`_listed_total_problem`)."""
     code = ProblemCode.RESULT_SCOPE_UNSTATED.value
     lowered = _lowered(arguments)
     problems = []
@@ -764,6 +805,10 @@ def _scope_problems(
         output = draft_step(str(gap.get("requirement_id") or ""), ids)
         read = draft_step(str(gap.get("dataset_requirement_id") or ""), ids)
         side = str(gap.get("role") or "")
+        if gap.get("listed_at"):
+            listing = draft_step(str(gap["listed_at"]), ids)
+            problems.append(_listed_total_problem(output, listing, side, answered, steps))
+            continue
         each = (
             {"id": f"{read}_by_{side}", "op": "aggregate", "of": read, "by": side}
             if side == "sector"

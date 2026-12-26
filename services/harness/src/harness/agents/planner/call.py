@@ -49,6 +49,7 @@ from harness.plan.state.plan_slots import (
     PIN_VERDICTS_SLOT,
     PLAN_ROUNDS_SLOT,
     WINDOWED_PINS_SLOT,
+    OwedAsk,
     earlier_blocks,
     record_optional_decline,
     record_reduction_refused_asks,
@@ -812,9 +813,11 @@ class CallSession:
         (`harness.plan.state.held_plan.decision_pick`)."""
         return decision_pick(self.call.state)
 
-    def record_unsupported(self, operation: UnsupportedOperation) -> None:
-        """Record `operation` as answered `unsupported` in this planner entry."""
-        record_unsupported(self.call.state, operation)
+    def record_unsupported(
+        self, operation: UnsupportedOperation, owed: Sequence[OwedAsk] = ()
+    ) -> None:
+        """Record `operation` as answered `unsupported` in this planner entry, owed by `owed`."""
+        record_unsupported(self.call.state, operation, owed)
 
     def record_optional_decline(self, operation: UnsupportedOperation) -> None:
         """Permit `operation` as an optional decline in this planner entry."""

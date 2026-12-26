@@ -69,7 +69,7 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
-from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord
+from harness.plan.terms.parties import PARTY_ROLES, BreakdownWord, PartyRole
 from harness.plan.terms.records import EntityKey
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
@@ -335,12 +335,14 @@ def wire_form(draft: Draft) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Ask:
-    """One ask the brief lists, whether it puts several years to one figure, and the parties
-    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`)."""
+    """One ask the brief lists, whether it puts several years to one figure, the parties
+    its answer lists one by one (`harness.plan.model.asks.AskBreakdown.by`), and those it
+    totals across (`over`)."""
 
     text: str
     across_years: bool = False
     by: tuple[BreakdownWord, ...] = ()
+    over: tuple[PartyRole, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -588,9 +590,14 @@ class Readings:
         given."""
         session = dict(state)
         marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
-        listed = {each.ask: each.by for each in ASK_BREAKDOWNS_SLOT.read(session)}
+        parties = {each.ask: each for each in ASK_BREAKDOWNS_SLOT.read(session)}
         asks = tuple(
-            Ask(text=text, across_years=number in marked, by=listed.get(number, ()))
+            Ask(
+                text=text,
+                across_years=number in marked,
+                by=parties[number].by if number in parties else (),
+                over=parties[number].over if number in parties else (),
+            )
             for number, text in enumerate(ASKS_SLOT.read(session))
         )
         held = held if held is not None else HeldReadings.from_state(session)

@@ -209,6 +209,7 @@ from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     MAX_PLAN_ROUNDS,
     OPTIONAL_DECLINES_SLOT,
+    OWED_ASKS_SLOT,
     PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
     PIN_VERDICTS_SLOT,
@@ -222,6 +223,7 @@ from harness.plan.state.plan_slots import (
     WINDOWED_PINS_STATE_KEY,
     AlignedPin,
     FullHistory,
+    OwedAsk,
     PinSource,
     RefusedSpec,
     WindowedPin,
@@ -15715,6 +15717,32 @@ def test_a_translate_unsupported_answer_has_to_be_declined_too(
     else:
         assert result["code"] == ProblemCode.DECLINE_MISSING.value
         assert result["detail"] == {"operations": [operation.value]}
+
+
+@pytest.mark.parametrize(
+    ("earlier", "whole"),
+    [(None, False), ("by-ask", False), ("stored-operation", True)],
+)
+def test_an_operation_is_owed_ask_by_ask_only_where_each_refusal_named_one(
+    earlier: str | None, whole: bool
+) -> None:
+    """A session stored before the asks were kept holds the operation alone, which the plan
+    as a whole owes, whatever a later refusal names; a refusal naming no ask does the same."""
+    operation = UnsupportedOperation.CALCULATION_OVER_COMBINED
+    owed = OwedAsk(operation, "the share", ("share_of", "", "growth:absolute"))
+    state: dict[str, Any] = {}
+    if earlier == "by-ask":
+        record_unsupported(state, operation, [owed])
+    elif earlier is not None:
+        state["planner:unsupported"] = [operation.value]
+
+    record_unsupported(state, operation, [owed])
+
+    state = json.loads(json.dumps(state))
+    assert UNSUPPORTED_SLOT.read(state) == {operation}
+    assert OWED_ASKS_SLOT.read(state) == (() if whole else (owed,))
+    record_unsupported(state, operation)
+    assert OWED_ASKS_SLOT.read(state) == ()
 
 
 def _drafted_arguments(decision: DecisionFactory, requirements: RequirementPair) -> dict[str, Any]:

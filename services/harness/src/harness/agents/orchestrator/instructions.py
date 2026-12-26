@@ -151,6 +151,10 @@ every part and ask which years (options such as "2021 to the latest") in
 the same response, stating nothing about the event. Use the years given;
 when they fall after the data, say it ends earlier.
 
+A donor, recipient or group to leave out or single out goes to plan in the
+user's own words, and plan asks the user which body is meant where the name
+fits several.
+
 Options are answers you can deliver: a series in hand, a period the data
 holds. Do not offer a step that repeats a failed search. Ask everything in
 one call, in the user's words, with `multi_select` and plain labels when

@@ -42,6 +42,8 @@ MAX_AGGREGATION_NAME_CHARS = 64
 # filter's typed interval refusal.
 _MAX_ORDERED_THRESHOLD_STRING_CHARS = 21
 MAX_RANK_LIMIT = 1000
+# The members one entry of `leave_out` names at most, as dfo-apis takes them.
+MAX_LEFT_OUT_VALUES = 100
 
 # The closed aggregation vocabulary of `aggregate` and `rank`.
 # `AggregateOpSpec.aggregation` is a plain `str`, not a pydantic `Literal`, so a
