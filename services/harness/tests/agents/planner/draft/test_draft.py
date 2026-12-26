@@ -1681,26 +1681,7 @@ def test_the_pins_name_eighteen_payloads_of_the_corpus() -> None:
     assert len(pinned) == 18
 
 
-# A /v2 definition lists only the slots it binds, so the compile cannot prove two
-# families disjoint where version 1's identity listed every slot of each family.
-_SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
-    strict=True,
-    reason="sum_overlap_undecided: /v2 definitions list bound slots only, so DAC2a aid and "
-    "IDS debt are not shown disjoint",
-)
-
-
-@pytest.mark.parametrize(
-    "task",
-    [
-        pytest.param(
-            task,
-            marks=_SUM_OVERLAP_UNDECIDED if task.id == "sum-net-flows-aid-debt-ghana" else (),
-        )
-        for task in TASKS
-    ],
-    ids=[task.id for task in TASKS],
-)
+@pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
 async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
     entry.quiet_logs()
     held = recordings.load_recording(task.id).get("translation") or {}

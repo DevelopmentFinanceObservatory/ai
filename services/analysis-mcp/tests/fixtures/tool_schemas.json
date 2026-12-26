@@ -455,6 +455,380 @@
     },
     "title": "Aggregate by group"
   },
+  "calculate": {
+    "_meta": {
+      "fastmcp": {
+        "tags": [],
+        "version": "1"
+      }
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": null,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Run several verbs as one calculation and return the frame of the last one.\n\nThe verbs are computed together, as one derived dataset, so both sides of a share,\na comparison or a join count their relative years from one latest year.",
+    "execution": null,
+    "icons": null,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "description": "The verbs of the calculation, each after the ones it reads, the last one giving the result. A frame argument holds a {spec_id, content_version} pair, or {\"call\": index} for the result of an earlier call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One verb of the calculation: the `tool` and its `arguments`, a frame argument\nnaming a frame by its pair, or the result of an earlier call as `{\"call\": index}`.",
+            "properties": {
+              "arguments": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments"
+            ],
+            "type": "object"
+          },
+          "maxItems": 24,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "name": "calculate",
+    "outputSchema": {
+      "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
+        "Exclusion": {
+          "additionalProperties": false,
+          "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
+          "properties": {
+            "entities": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "Entities",
+              "type": "object"
+            },
+            "entities_truncated": {
+              "default": false,
+              "title": "Entities Truncated",
+              "type": "boolean"
+            },
+            "reason": {
+              "enum": [
+                "unit_unbound",
+                "unit_not_selected",
+                "entity_not_selected",
+                "outside_window",
+                "endpoint_missing",
+                "zero_or_sign_crossing_base",
+                "non_finite",
+                "predicate",
+                "unmatched_key",
+                "period_unmatched",
+                "beyond_limit",
+                "zero_denominator",
+                "party_total",
+                "party_residual"
+              ],
+              "title": "Reason",
+              "type": "string"
+            },
+            "rows": {
+              "minimum": 0,
+              "title": "Rows",
+              "type": "integer"
+            },
+            "side": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "numerator",
+                    "denominator",
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Side"
+            }
+          },
+          "required": [
+            "reason",
+            "rows"
+          ],
+          "title": "Exclusion",
+          "type": "object"
+        },
+        "Interval": {
+          "additionalProperties": false,
+          "description": "The output's `time_period` stands for a span from `start` to `end`:\nthe earliest and latest real periods the output collapsed, unioned\nacross every group or entity the result carries. A verb builds one when\nit collapses a frame of points into one span (`aggregate` under sum or\nmean outside time grouping, a collapsing `rank`, `growth` over its\nwindow); a verb reading a span frame carries the input's interval on,\nand a raw materialisation labelled with one span reads as that span.\n\n`contiguous` is set when every period of the result's grain (year,\nmonth, or day) between `start` and `end` appears in at least one\ncollapsed input row. `absent` names up to 10 of the periods in that\nspan that do not, sorted; `absent_count` is the true total, so a\n10-entry `absent` list never has to be read as exhaustive. `contiguous`\nis `True`, `absent` is `()`, and `absent_count` is `0` for a span of\nexactly one period.\n\n`contiguous` is `None`, with `absent` and `absent_count` left at their\ndefaults, when contiguity cannot be computed -- unknown, not `False`:\n`start` or `end` is a calendar-invalid day the source frame carried (the\nframe grammar admits a source's own out-of-range date; see\n`dfo_frame_grammar.grammar`), or the span is a raw materialisation's own\nlabel, whose trace records no periods it collapsed.",
+          "properties": {
+            "absent": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Absent",
+              "type": "array"
+            },
+            "absent_count": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Absent Count",
+              "type": "integer"
+            },
+            "contiguous": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": true,
+              "title": "Contiguous"
+            },
+            "end": {
+              "title": "End",
+              "type": "string"
+            },
+            "kind": {
+              "const": "interval",
+              "default": "interval",
+              "title": "Kind",
+              "type": "string"
+            },
+            "start": {
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "title": "Interval",
+          "type": "object"
+        },
+        "Observation": {
+          "additionalProperties": false,
+          "description": "The output's own `time_period` names a genuine single observation.",
+          "properties": {
+            "kind": {
+              "const": "observation",
+              "default": "observation",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "title": "Observation",
+          "type": "object"
+        },
+        "StatVarsSummed": {
+          "description": "A dataset version a call read summed over its StatVars: its pair and how many\nStatVars with data the sum added, as dfo-apis' analysis answer states it.",
+          "properties": {
+            "content_version": {
+              "title": "Content Version",
+              "type": "string"
+            },
+            "count": {
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "spec_id": {
+              "title": "Spec Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spec_id",
+            "content_version",
+            "count"
+          ],
+          "title": "StatVarsSummed",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "properties": {
+        "content_version": {
+          "title": "Content Version",
+          "type": "string"
+        },
+        "dropped_key_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Dropped Key Count",
+          "type": "integer"
+        },
+        "exclusions": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
+        },
+        "frame_content_version": {
+          "title": "Frame Content Version",
+          "type": "string"
+        },
+        "ranked_before_limit": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ranked Before Limit"
+        },
+        "right_dropped_key_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Right Dropped Key Count",
+          "type": "integer"
+        },
+        "role_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
+        },
+        "rows": {
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "spec_id": {
+          "title": "Spec Id",
+          "type": "string"
+        },
+        "stat_var_count": {
+          "minimum": 0,
+          "title": "Stat Var Count",
+          "type": "integer"
+        },
+        "stat_vars_summed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StatVarsSummed"
+          },
+          "title": "Stat Vars Summed",
+          "type": "array"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec_id",
+        "content_version",
+        "frame_content_version",
+        "rows",
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
+      ],
+      "title": "VerbResult",
+      "type": "object"
+    },
+    "title": "Run several steps as one calculation"
+  },
   "compare": {
     "_meta": {
       "fastmcp": {
@@ -2793,86 +3167,6 @@
       "type": "object"
     },
     "title": "Join two results"
-  },
-  "latest_year": {
-    "_meta": {
-      "fastmcp": {
-        "tags": [],
-        "version": "1"
-      }
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": null,
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": null
-    },
-    "description": "Find the year several verbs count their relative years from when run as one calculation.\n\nThe verbs are computed together, as one derived dataset, so both sides of a share,\na comparison or a join count from one year. The frame is not returned.",
-    "execution": null,
-    "icons": null,
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "calls": {
-          "description": "The verbs of the calculation, each after the ones it reads, the last one giving the result. A frame argument holds a {spec_id, content_version} pair, or {\"call\": index} for the result of an earlier call.",
-          "items": {
-            "additionalProperties": false,
-            "description": "One verb of the calculation: the `tool` and its `arguments`, a frame argument\nnaming a frame by its pair, or the result of an earlier call as `{\"call\": index}`.",
-            "properties": {
-              "arguments": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "tool": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "tool",
-              "arguments"
-            ],
-            "type": "object"
-          },
-          "maxItems": 24,
-          "minItems": 1,
-          "type": "array"
-        }
-      },
-      "required": [
-        "calls"
-      ],
-      "type": "object"
-    },
-    "name": "latest_year",
-    "outputSchema": {
-      "additionalProperties": false,
-      "description": "What `latest_year` returns as `structuredContent`: the `period` every relative year\nof the calls counts from, `None` where the calculation states none, and the number of\n`rows` the last call gives on it.",
-      "properties": {
-        "period": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Period"
-        },
-        "rows": {
-          "title": "Rows",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "period",
-        "rows"
-      ],
-      "title": "LatestYear",
-      "type": "object"
-    },
-    "title": "Find the latest year of a calculation"
   },
   "quotient_of": {
     "_meta": {

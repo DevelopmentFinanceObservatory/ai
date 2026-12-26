@@ -175,6 +175,12 @@ def _codes(result: CompileResult) -> list[Code]:
     return [issue.code for issue in result.issues]
 
 
+def _overlap_found(result: CompileResult) -> set[Code | EvidenceIssueCode]:
+    """What the compile found of a sum's sides: refused as overlapping, warned as undecided."""
+    found = {*_codes(result), *(warning.code for warning in result.warnings)}
+    return found & {Code.SUM_SIDES_OVERLAP, EvidenceIssueCode.SUM_OVERLAP_UNDECIDED}
+
+
 def _plan_refusal(
     decisions: Sequence[Decision], requirements: Sequence[EvidenceRequirement]
 ) -> str:
@@ -4625,7 +4631,7 @@ def _family(
                 "slots": {"crsCooperationModality": "CRSModalityC01"},
                 "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
             },
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="each-binds-a-property-the-other-leaves-open",
         ),
         pytest.param(
@@ -4640,19 +4646,19 @@ def _family(
         pytest.param(
             {},
             {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": "oecd/dac2a"},
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="a-slot-left-out-of-another-family",
         ),
         pytest.param(
             {},
             {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": None},
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="no-family-stated",
         ),
         pytest.param(
             {},
             {"slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode100"}, "slot_codes": None},
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="widened-codes-unstated",
         ),
         pytest.param(
@@ -4668,7 +4674,7 @@ def _family(
                 | {"crsPurpose": {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}},
                 "slot_codes": _ODA_CODES | {"crsPurpose": None},
             },
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="a-set-whose-codes-are-not-stated",
         ),
         pytest.param(
@@ -4688,7 +4694,7 @@ def _family(
                 "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="an-unresolved-denominator-against-a-ref",
         ),
         pytest.param(
@@ -4698,7 +4704,7 @@ def _family(
                 "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"unresolved": True},
             },
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="two-unresolved-denominators-may-differ",
         ),
         pytest.param(
@@ -4718,7 +4724,7 @@ def _family(
                 "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
-            Code.SUM_OVERLAP_UNDECIDED,
+            EvidenceIssueCode.SUM_OVERLAP_UNDECIDED,
             id="a-field-one-side-leaves-out",
         ),
         pytest.param(
@@ -4740,11 +4746,11 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
     source: SourceFactory,
     left_shape: dict[str, Any],
     right_family: dict[str, Any],
-    code: CompileIssueCode | None,
+    code: CompileIssueCode | EvidenceIssueCode | None,
 ) -> None:
     """Education aid, summed with another family of the same five-tuple: a sum of
     nested families counts the inner one twice, one of disjoint families counts
-    nothing twice, and one the definitions cannot settle is refused undecided."""
+    nothing twice, and one the definitions cannot settle carries a warning."""
     requirements, translation = _summed(requirement)
     education = _family(
         "d-education",
@@ -4762,8 +4768,7 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
         },
     )
 
-    sum_codes = {Code.SUM_SIDES_OVERLAP, Code.SUM_OVERLAP_UNDECIDED} & set(_codes(result))
-    assert sum_codes == ({code} if code is not None else set())
+    assert _overlap_found(result) == ({code} if code is not None else set())
 
 
 _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
@@ -4832,11 +4837,7 @@ def test_one_family_is_summed_where_each_side_binds_its_own_parties(
         },
     )
 
-    overlap = {
-        Code.SUM_SIDES_OVERLAP,
-        Code.SUM_OVERLAP_UNDECIDED,
-    } & set(_codes(result))
-    assert overlap == ({code} if code is not None else set())
+    assert _overlap_found(result) == ({code} if code is not None else set())
 
 
 _SPEC_THIRD = "spec_" + "c" * 32

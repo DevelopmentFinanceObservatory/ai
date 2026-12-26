@@ -40,7 +40,6 @@ from harness.pipeline.compilation.rolling import (
     anchor_groups,
     group_populations,
     is_rolling,
-    named_arguments,
     relative_arguments,
     rolling_bounds,
 )
@@ -806,15 +805,11 @@ def test_a_rolling_steps_population_and_roots_are_the_retrievals_it_reads(
     assert sorted(anchor_groups(workflow), key=lambda group: group.steps) == [
         AnchorGroup(
             steps=("change",),
-            leads=("change",),
-            ends=(),
             roots=("debt",),
             population=tuple(expected),
         ),
         AnchorGroup(
             steps=("newest",),
-            leads=("newest",),
-            ends=(),
             roots=("debt",),
             population=tuple(expected),
         ),
@@ -1206,35 +1201,25 @@ def _family_frame() -> FrameColumns:
     )
 
 
-def _run_arguments(step: WorkflowStep, *, period: str | None) -> dict[str, JsonValue]:
-    """`step`'s arguments as a run sends them, its years relative to the latest one, or
-    counted from `period`, and bound to the frame."""
-    stated = (
-        relative_arguments(step.args)
-        if period is None
-        else named_arguments(step.args, period=period)
-    )
+def _run_arguments(step: WorkflowStep) -> dict[str, JsonValue]:
+    """`step`'s arguments as a run sends them, its years relative to the latest one, and
+    bound to the frame."""
     return bound_arguments(
-        step.tool, {**stated, "frame_ref": FRAME}, frames={"frame_ref": _family_frame()}
+        step.tool,
+        {**relative_arguments(step.args), "frame_ref": FRAME},
+        frames={"frame_ref": _family_frame()},
     )
 
 
-def _year(offset: int, *, period: str | None) -> JsonValue:
+def _year(offset: int) -> JsonValue:
     """The year `offset` from the latest as `_run_arguments` states it."""
-    if period is None:
-        return {"anchor": "latest", "offset": offset}
-    return str(int(period) + offset)
+    return {"anchor": "latest", "offset": offset}
 
 
-_SENT = pytest.mark.parametrize("period", [None, "2025"], ids=["relative", "named"])
-
-
-@_SENT
 def test_the_arguments_a_run_sends_are_ones_analysis_mcp_accepts(
     build: Compile,
     decision: DecisionFactory,
     requirement: RequirementFactory,
-    period: str | None,
 ) -> None:
     ranked_req, ranked = _rank_pair()
     newest_req, newest = _newest_year_pair()
@@ -1246,21 +1231,21 @@ def test_the_arguments_a_run_sends_are_ones_analysis_mcp_accepts(
         decisions=[decision(), _population_decision(decision)],
     )
 
-    rank = _run_arguments(_step(result, "ranked"), period=period)
-    kept = _run_arguments(_step(result, "newest"), period=period)
-    growth = _run_arguments(_step(result, "change"), period=period)
+    rank = _run_arguments(_step(result, "ranked"))
+    kept = _run_arguments(_step(result, "newest"))
+    growth = _run_arguments(_step(result, "change"))
 
     for sent in (rank, growth):
         assert (sent["window_start"], sent["window_end"]) == (
-            _year(-5, period=period),
-            _year(0, period=period),
+            _year(-5),
+            _year(0),
         )
     assert kept["predicates"] == [
         {
             "kind": "ordered_threshold",
             "column": "time_period",
             "op": "eq",
-            "value": _year(0, period=period),
+            "value": _year(0),
         }
     ]
     for sent, op_spec in (
@@ -1275,12 +1260,10 @@ def test_the_arguments_a_run_sends_are_ones_analysis_mcp_accepts(
     assert rolling_bounds(_step(result, "debt").args) == ()
 
 
-@_SENT
 def test_a_rank_of_the_newest_year_alone_is_a_call_analysis_mcp_accepts(
     build: Compile,
     decision: DecisionFactory,
     requirement: RequirementFactory,
-    period: str | None,
 ) -> None:
     # The input holds 2015-2024 and the window keeps one of them, so each
     # entity has one row and the call states no aggregation.
@@ -1300,7 +1283,7 @@ def test_a_rank_of_the_newest_year_alone_is_a_call_analysis_mcp_accepts(
     step = _step(result, "ranked")
     assert (step.args["window_start"], step.args["window_end"]) == ("2024", "2024")
     assert "aggregation" not in step.args
-    spec = RankOpSpec.model_validate(_run_arguments(step, period=period))
+    spec = RankOpSpec.model_validate(_run_arguments(step))
     assert spec.window_start == spec.window_end
     assert spec.aggregation is None
 

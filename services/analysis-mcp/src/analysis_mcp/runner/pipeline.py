@@ -75,7 +75,7 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.derive.compile import VerbStep
-from analysis_mcp.derive.run import Read, build_tree, run_derived
+from analysis_mcp.derive.run import Read, run_derived
 from analysis_mcp.derive.sources import DerivedApis, derived_apis_holder, together
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
@@ -94,7 +94,6 @@ from analysis_mcp.runner.tree import (
 )
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
-from analysis_mcp.tools.latest_year import LatestYear
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
@@ -479,9 +478,10 @@ def _derive_deadline(apis: DerivedApis) -> CallDeadline:
     return CallDeadline.after(apis.timeout_s if left is None else min(left, apis.timeout_s))
 
 
-async def run_latest_year(steps: Sequence[VerbStep], *, results: Sequence[FrameRef]) -> ToolResult:
-    """The reply of `latest_year` for `steps`, which name each other's results by `results`,
-    computed as one derived dataset (`analysis_mcp.derive.run.build_tree`)."""
+async def run_calculation(steps: Sequence[VerbStep]) -> ToolResult:
+    """The reply of `calculate`: the last of `steps`, computed with the others, whose results
+    it reads by their `ref`, as one derived dataset."""
+    results = [step.ref for step in steps]
     versions: dict[Pair, Read] = {}
     for frames in await together(
         v2_frames(step.op_spec, newest=(), results=results) for step in steps
@@ -494,22 +494,13 @@ async def run_latest_year(steps: Sequence[VerbStep], *, results: Sequence[FrameR
         return to_tool_result(
             ToolRefusal.op_spec_invalid(detail="the calls read no frame of a /v2 dataset")
         )
-    apis = derived_apis_holder.get()
-    version = await build_tree(steps, versions=versions, apis=apis, deadline=_derive_deadline(apis))
-    if isinstance(version, ToolRefusal):
-        return to_tool_result(version)
-    resolved = version.resolved_periods
-    answer = LatestYear(
-        period=None if resolved is None else resolved.period,
-        rows=int((version.facts.get("coverage") or {}).get("rows") or 0),
-    )
-    return ToolResult(
-        content=(
-            f"The latest year is {answer.period or 'not stated'}, for which the calculation "
-            f"has {answer.rows:,} rows."
-        ),
-        structured_content=answer.model_dump(mode="json"),
-        is_error=False,
+    *under, last = steps
+    return await _run_on_versions(
+        last.op_spec,
+        V2Frames(versions=versions),
+        place_level=last.place_level,
+        refine=None,
+        under=under,
     )
 
 
@@ -519,14 +510,20 @@ async def _run_on_versions(
     *,
     place_level: PlaceLevel | None,
     refine: Callable[[ToolRefusal], ToolRefusal] | None,
+    under: Sequence[VerbStep] = (),
 ) -> ToolResult:
-    """The reply of `op_spec` over `/v2` frames, computed as one derived dataset
+    """The reply of `op_spec` over `/v2` frames, computed with `under` as one derived dataset
     (`analysis_mcp.derive.run.run_derived`), in the form a runner reply has. An anchor
     record is not read: the derive counts its relative years from its own data."""
     apis = derived_apis_holder.get()
     deadline = _derive_deadline(apis)
     answer = await run_derived(
-        op_spec, versions=frames.versions, place_level=place_level, apis=apis, deadline=deadline
+        op_spec,
+        versions=frames.versions,
+        place_level=place_level,
+        apis=apis,
+        deadline=deadline,
+        under=under,
     )
     if isinstance(answer, ToolRefusal):
         return to_tool_result(answer if refine is None else refine(answer))

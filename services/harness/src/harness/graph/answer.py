@@ -32,6 +32,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
 
 from harness.agents.host.events import StepSettled
 from harness.cards.frames.provenance import BOTH_SIDES_VERBS
+from harness.pipeline.compilation.rolling import called_for
 from harness.pipeline.evidence.series import series_rank
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
@@ -491,13 +492,15 @@ def answer_notes(
     retrieval left out (`_left_out_entity_sentences`), one per window of the
     user's that a series misses part of and one per window a series misses
     years inside (`_short_series_sentences`), one per step that left keys out
-    (`_dropped_key_sentences`). `tool_surface` is the run's surface, which no
+    (`_dropped_key_sentences`), and one per side of a calculation that is an answer of its
+    own over other years (`_side_year_sentences`). `tool_surface` is the run's surface, which no
     note reads."""
     return [
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
         *_short_series_sentences(outcome, plan=plan, terminals=terminals),
         *_dropped_key_sentences(outcome, plan=plan, terminals=terminals),
+        *_side_year_sentences(outcome, plan=plan, terminals=terminals),
     ]
 
 
@@ -770,7 +773,6 @@ def _short_series_sentences(
         if isinstance(requirement, DatasetRequirement)
     }
     origins = plan_origins(plan)
-    steps_by_id = {step.id: step for step in plan.workflow.steps} if plan.workflow else {}
     sources: dict[str, str] = {}
     for binding in plan.workflow.evidence_bindings if plan.workflow else ():
         sources.setdefault(binding.requirement_id, binding.spec_id)
@@ -789,7 +791,7 @@ def _short_series_sentences(
             continue
         if terminal_id not in anchors:
             anchors[terminal_id] = _answer_anchors(
-                outcome, terminal_id=terminal_id, steps_by_id=steps_by_id
+                outcome, terminal_id=terminal_id, workflow=plan.workflow
             )
         anchoring = anchors[terminal_id].get(record.step_id)
         window = _users_window(
@@ -868,16 +870,17 @@ class _Anchoring(NamedTuple):
 
 
 def _answer_anchors(
-    outcome: RunOutcome, *, terminal_id: str, steps_by_id: dict[str, WorkflowStep]
+    outcome: RunOutcome, *, terminal_id: str, workflow: PlanWorkflow | None
 ) -> dict[str, _Anchoring]:
-    """How the rolling steps the answer frame `terminal_id` rests on
-    (`_upstream_steps`, `AnchorResult.steps`) read each retrieval they root
+    """How the calls the answer frame `terminal_id` rests on (`called_for`,
+    `AnchorResult.steps`) read each retrieval they root
     (`AnchorResult.roots`), by its step id: at the earliest of their years
-    where groups of them root it, over every population of those groups.
+    where several of them root it, over every population of those calls.
 
     A retrieval no rolling step of the frame's roots is absent, whatever a
-    sibling answer's rolling steps read of it."""
-    under = _upstream_steps(terminal_id, steps_by_id=steps_by_id)
+    sibling answer's rolling steps read of it, a side of the frame's
+    calculation drawn as its own answer included."""
+    under = frozenset[str]() if workflow is None else called_for(workflow, terminal_id)
     anchorings: dict[str, _Anchoring] = {}
     for anchor in outcome.anchors:
         head = anchor.period[:4]
@@ -1048,6 +1051,40 @@ def _dropped_key_sentences(
                 if sentence not in sentences:
                     sentences.append(sentence)
     return sentences
+
+
+def _side_year_sentences(
+    outcome: RunOutcome,
+    *,
+    plan: PlannerPlan,
+    terminals: Collection[str] | None = None,
+) -> list[str]:
+    """The sentence for each answer frame that is also a side of another answer's calculation
+    and counted from another latest year than it (`AnchorResult.steps`), over every answer
+    frame (`answer_frames`) or only the calculations and sides of `terminals`."""
+    if plan.workflow is None:
+        return []
+    steps_by_id = {step.id: step for step in plan.workflow.steps}
+    years = {step: anchor.period for anchor in outcome.anchors for step in anchor.steps}
+    counted = [step_id for step_id in answer_frames(outcome) if step_id in years]
+    requirements = {requirement.id: requirement for requirement in plan.evidence_requirements}
+    operations = plan.translation.operations if plan.translation is not None else ()
+    named = {operation.id: operation.requirement_id for operation in operations}
+    sentences: list[str] = []
+    for whole in counted:
+        under = _upstream_steps(whole, steps_by_id=steps_by_id) - {whole}
+        for side in counted:
+            if side not in under or years[side] == years[whole]:
+                continue
+            if terminals is not None and not {side, whole}.intersection(terminals):
+                continue
+            measure = _measure_under(named.get(side) or "", requirements) or "one side"
+            sentences.append(
+                f"On its own, {measure} counts its latest year as {years[side]}, and the "
+                f"calculation that uses it counts {years[whole]}, so its own figures are not "
+                "the ones in the calculation."
+            )
+    return list(dict.fromkeys(sentences))
 
 
 def _upstream_steps(step_id: str, *, steps_by_id: dict[str, WorkflowStep]) -> frozenset[str]:

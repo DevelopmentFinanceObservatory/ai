@@ -59,6 +59,7 @@ async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> Non
 
     assert names == [
         "aggregate",
+        "calculate",
         "compare",
         "describe",
         "download_data",
@@ -67,7 +68,6 @@ async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> Non
         "get_skill",
         "growth",
         "join",
-        "latest_year",
         "quotient_of",
         "rank",
         "read_version_types",
@@ -118,7 +118,7 @@ async def test_the_real_surface_declares_a_version_on_every_tool_and_output_sche
         "filter",
         "growth",
         "join",
-        "latest_year",
+        "calculate",
         "quotient_of",
         "rank",
         "resolve_anchor",

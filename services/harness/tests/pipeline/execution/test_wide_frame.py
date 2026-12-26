@@ -14,6 +14,8 @@ test needs a result no real verb returns.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
@@ -2719,7 +2721,6 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
                 {"side": "domestic health spending", "latest_year": "2024"},
                 {"side": "bilateral ODA", "latest_year": "2024" if every == 1 else "2023"},
             ]
-        assert [name for name, _ in surface.calls].count("join") == 0
         return
     assert isinstance(read.result, AnchorResult)
     assert (read.planned, read.result.period) == ("2024", "2023")
@@ -2735,13 +2736,11 @@ async def test_a_rolling_join_through_right_keys_counts_from_the_year_its_sides_
     ]
     assert isinstance(outcome, Accepted), outcome
     assert [anchor.period for anchor in outcome.anchors] == ["2023"]
-    windows = [
-        (sent["window_start"], sent["window_end"])
-        for name, sent in surface.calls
-        if name == "growth"
-    ]
-    # Each side that counted from 2024 is called again with the years named.
-    assert windows == [_LAST_FIVE_YEARS] * 2 + [("2018", "2023")] * late
+    # The join and both sides are one dataset, whose definition names no year.
+    assert [name for name, _ in surface.calls].count("calculate") == 1
+    stored = json.dumps([definition["steps"] for definition in derives.definitions])
+    assert '"latest"' in stored
+    assert re.findall(r"\b(?:19|20)\d\d\b", stored) == []
     held = derives.rows(outcome.results["joined_op"])
     # Each place's growth on each side, every place matched.
     assert len(held) == 2 * len(_MATCHED_PLACES)

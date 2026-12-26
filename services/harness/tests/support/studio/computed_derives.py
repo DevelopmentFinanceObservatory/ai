@@ -62,7 +62,7 @@ APIS = "http://apis.fake"
 _STORAGE = "https://storage.test/working"
 _DATASETS = "/v2/datasets"
 # What `ComputedDerives.builds` holds for a calculation of several verbs.
-LATEST_YEAR = "latest_year"
+CALCULATION = "calculate"
 _SLOTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
 
 type _Compiled = tuple[Sequence[VerbStep], Mapping[Pair, SourceFrame]]
@@ -71,7 +71,7 @@ type _Compiled = tuple[Sequence[VerbStep], Mapping[Pair, SourceFrame]]
 @dataclass
 class ComputedDerives:
     """The derived datasets of one test. `builds` holds the verb of each version request that
-    computed one, in order, and `LATEST_YEAR` for a calculation of several. `requested` holds
+    computed one, in order, and `CALCULATION` for a calculation of several. `requested` holds
     the dataset each version request names, in order, one whose caller went away included.
     While `held` is clear a build waits for it, and `building` is set once one waits. `by_pair` is whether a calculation that pairs two sides counts its
     latest year over the years both report, and over every series of both otherwise."""
@@ -89,6 +89,11 @@ class ComputedDerives:
     _compiled: dict[str, _Compiled] = field(default_factory=dict)
     _bodies: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     _facts: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def definitions(self) -> list[Mapping[str, Any]]:
+        """The definition of each derived dataset posted, once each."""
+        return list(self._bodies.values())
 
     @property
     def transport(self) -> StubTransport:
@@ -203,7 +208,7 @@ class ComputedDerives:
 
     async def _version(self, spec_id: str, body: Mapping[str, Any]) -> httpx2.Response:
         steps, frames = self._compiled[_key(body)]
-        verb = LATEST_YEAR if len(steps) > 1 else str(steps[0].op_spec.verb)
+        verb = CALCULATION if len(steps) > 1 else str(steps[0].op_spec.verb)
         self.requested.append(spec_id)
         read = {name: self._latest(bound) for name, bound in body["inputs"].items()}
         if spec_id not in self._facts or self._facts[spec_id]["inputs"] != read:

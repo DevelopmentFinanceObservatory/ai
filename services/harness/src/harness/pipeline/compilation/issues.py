@@ -69,7 +69,6 @@ class CompileIssueCode(StrEnum):
     ENTITY_NOT_ON_FRAME = "entity_not_on_frame"
     DEGENERATE_SIDES = "degenerate_sides"
     SUM_SIDES_OVERLAP = "sum_sides_overlap"
-    SUM_OVERLAP_UNDECIDED = "sum_overlap_undecided"
     FAMILY_UNSUMMABLE = "family_unsummable"
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"
