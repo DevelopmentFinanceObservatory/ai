@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
+from common.mcp.refusal import LONGEST_TURN_S
 from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
@@ -292,7 +293,7 @@ class Settings(BaseServiceSettings):
     # One request's model-call bounds; see the class docstring.
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)
-    turn_wall_s: float = Field(default=600.0, gt=0, allow_inf_nan=False)
+    turn_wall_s: float = Field(default=LONGEST_TURN_S, gt=0, allow_inf_nan=False)
     model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
     studio_fallback_model: str | None = "gemini-3.8-flash"
     # The model that writes a session's title (`STUDIO_TITLE_MODEL`). Blank writes

@@ -42,7 +42,9 @@ import logging
 import re
 from collections.abc import Mapping
 
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED, BUILDS_SPENT
 from common.mcp.refusal import (
+    BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
     SERIES_COUNTED_TWICE,
     SPEC_NOT_REGISTERED,
@@ -102,6 +104,7 @@ _FILL_KEYS: Mapping[str, str] = {
     "series_counted_twice": "amounts",
     "stock_added_over_years": "amounts",
     "share_part_outside": "amounts",
+    ALLOWANCE_EXHAUSTED: "resets_in",
 }
 
 # A fill-in the Activity log would cut the sentence at, or an identifier (a
@@ -194,8 +197,13 @@ def _failure_text(code: object, fix: Mapping[str, object] | None) -> FailureText
     )
 
 
-# The text of a code by the `fix.kind` that says whose failure it is
-# (`common.mcp.refusal`), where the code's own class would misstate it.
+_OVER_GUEST_SIZE = FailureText(
+    "That asks for more data than a visitor without an account can fetch",
+    "so sign in, or ask about fewer places or years",
+)
+
+# The text of a code by the `fix.kind` that says whose failure, or whose limit, it is
+# (`common.mcp.refusal`, `common.mcp.allowance`), where the code's own text would misstate it.
 KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
     (ToolErrorCode.UPSTREAM_ERROR, SPEC_NOT_REGISTERED): FailureText(
         "The platform refused this definition of the data", "so ask for it from another source"
@@ -206,6 +214,12 @@ KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
         "so ask about fewer places or a shorter period",
     ),
     (ToolErrorCode.ROLLUP_NOT_SUMMABLE, SERIES_COUNTED_TWICE): CODE_SENTENCES[SERIES_COUNTED_TWICE],
+    (ToolErrorCode.OVER_CEILING, BUILD_OVER_ANONYMOUS_CAP): _OVER_GUEST_SIZE,
+    ("frame_too_large", BUILD_OVER_ANONYMOUS_CAP): _OVER_GUEST_SIZE,
+    **{
+        (ALLOWANCE_EXHAUSTED, kind): FailureText(spent, filled=f"{spent}, in {{fill}}")
+        for kind, spent in BUILDS_SPENT.items()
+    },
 }
 
 

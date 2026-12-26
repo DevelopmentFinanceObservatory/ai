@@ -291,6 +291,7 @@ _EXECUTOR = _common("request_invalid", "internal_error", "capability_unavailable
 _DATA_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     **_common(
+        "allowance_exhausted",
         "service_unavailable",
         "upstream_error",
         "upstream_version_changed",
@@ -340,6 +341,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     ),
     **_GONE_VERSIONS,
     **_common(
+        "allowance_exhausted",
         "service_unavailable",
         "timeout",
         "upstream_error",

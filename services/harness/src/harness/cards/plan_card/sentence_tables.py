@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from common.mcp.allowance import ALLOWANCE_EXHAUSTED, ALLOWANCE_SPENT
 from common.mcp.search_gap import Gap, gap_clause
 
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -1267,6 +1268,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "operation_still_processing": FailureText(
         "The data is still being prepared", "and asking again in a moment may pick it up"
     ),
+    ALLOWANCE_EXHAUSTED: FailureText(ALLOWANCE_SPENT, filled=f"{ALLOWANCE_SPENT}, in {{fill}}"),
     # Only an operator's run of dfo-apis' `normalise-recipes` clears it, and
     # dfo-apis names an hour's wait.
     "recipe_not_migrated": FailureText(

@@ -555,6 +555,27 @@ def test_a_relayed_problem_asks_for_no_correction_of_a_refused_credential(
     assert relayed_problem(problem).action == relayed
 
 
+@pytest.mark.parametrize(
+    ("code", "wait", "relayed"),
+    [
+        ("rate_limited", 30, "retry"),
+        ("rate_limited", 76_523, "stop"),
+        ("service_unavailable", 3_600, "stop"),
+        ("service_unavailable", None, "retry"),
+        # Minutes before midnight the allowance is as spent as at noon.
+        ("allowance_exhausted", 120, "stop"),
+    ],
+)
+def test_a_relayed_retry_that_outlasts_the_turn_is_a_stop(
+    code: str, wait: int | None, relayed: str
+) -> None:
+    named = {} if wait is None else {"retry_after": wait}
+    problem = v2_problem(v2_contract.problem(code, action="retry", **named))
+
+    assert problem is not None
+    assert relayed_problem(problem).action == relayed
+
+
 def test_a_build_too_large_for_an_anonymous_caller_still_asks_for_a_narrower_one() -> None:
     """The body `dfo_apis.datasets.doors.worker.v2_jobs.limit_problem` answers."""
     problem = v2_problem(

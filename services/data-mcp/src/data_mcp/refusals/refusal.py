@@ -43,8 +43,10 @@ from typing import Any, Self
 
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.v2_problem import Action
+from common.mcp.allowance import allowance_spent
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
+    BUILD_OVER_ANONYMOUS_CAP,
     MINTED_FRAME,
     RETRY_MODE_BY_ACTION,
     SERIES_COUNTED_TWICE,
@@ -500,6 +502,26 @@ class ToolRefusal:
             message=message,
             fix=fix,
             retry_after_s=retry_after_s,
+            trace_id=trace_id,
+            capability_version=capability_version,
+        )
+
+    @classmethod
+    def allowance_exhausted(
+        cls,
+        *,
+        tool: str,
+        wait_s: float | None,
+        trace_id: str | None = None,
+        capability_version: str | None = None,
+    ) -> Self:
+        """The caller's allowance for the day is used up (`allowance_spent`), and starts
+        again in `wait_s`. `get_data` alone asks for builds."""
+        message, fix = allowance_spent(builds=tool == "get_data", wait_s=wait_s)
+        return cls(
+            code=ToolErrorCode.ALLOWANCE_EXHAUSTED,
+            message=message,
+            fix=fix,
             trace_id=trace_id,
             capability_version=capability_version,
         )
@@ -1235,6 +1257,24 @@ def _member_not_resolvable_refusal(exc: UpstreamError) -> ToolRefusal:
     )
 
 
+def _over_anonymous_cap_refusal(exc: UpstreamError) -> ToolRefusal:
+    """A build too large for a caller who is not signed in, as the ceiling it is over: the
+    rows, or the source requests where the rows are within theirs. `fix.kind` says that a
+    signed-in caller has a larger one."""
+    raw = exc.extensions.get("params")
+    params = raw if isinstance(raw, Mapping) else {}
+    rows = int_member(params, "rows_estimated")
+    refusal = ToolRefusal.over_ceiling(
+        detail=exc.detail or "the build is too large for a caller who is not signed in",
+        ceiling_kind="requests" if rows is None else "rows",
+        count=int_member(params, "requests_estimated") if rows is None else rows,
+        cap=int_member(params, "requests_cap" if rows is None else "cap"),
+        trace_id=exc.trace_id,
+        capability_version=exc.capability_version,
+    )
+    return replace(refusal, fix={**refusal.fix, "kind": BUILD_OVER_ANONYMOUS_CAP})
+
+
 def _map_known_upstream_code(
     code: str | None, exc: UpstreamError, *, tool: str
 ) -> ToolRefusal | None:
@@ -1305,6 +1345,12 @@ def _map_known_upstream_code(
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
         ),
+        ToolErrorCode.ALLOWANCE_EXHAUSTED: lambda: ToolRefusal.allowance_exhausted(
+            tool=tool,
+            wait_s=exc.retry_after_s,
+            trace_id=exc.trace_id,
+            capability_version=exc.capability_version,
+        ),
         ToolErrorCode.REQUEST_INVALID: lambda: (
             _definition_not_reproducible_refusal(exc, tool=tool)
             if code == "definition_not_reproducible"
@@ -1363,6 +1409,9 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
         )
+
+    if refusal_cause(exc) == BUILD_OVER_ANONYMOUS_CAP:
+        return _over_anonymous_cap_refusal(exc)
 
     code = refusal_code(exc)
     retried_in_place = (
