@@ -1372,8 +1372,8 @@ YEARS_APART_RULE: Final = "years_apart"
 # What to do about two results over different years a join would match on their years: the
 # rows of the years one side lacks drop out of any join of them.
 _LEFT_UNJOINED = (
-    "leave the two unjoined, each a result of its own, and for an amount's change between two "
-    "years use change_over on a read that holds both"
+    "leave the two unjoined; for an amount's change use change_over on a read of both years, "
+    "for places moved rank all with per_period"
 )
 
 

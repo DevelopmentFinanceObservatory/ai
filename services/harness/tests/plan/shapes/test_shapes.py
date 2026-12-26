@@ -2630,6 +2630,7 @@ def test_only_a_join_of_different_years_is_told_to_leave_the_results_apart(
         assert isinstance(reason, ShapeRefusal)
         assert reason.rule == YEARS_APART_RULE
         assert ("leave the two unjoined" in reason) is (verb is ShapeVerb.JOIN)
+        assert ("per_period" in reason) is (verb is ShapeVerb.JOIN)
 
 
 @pytest.mark.parametrize(
