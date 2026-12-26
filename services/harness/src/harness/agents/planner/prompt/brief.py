@@ -42,7 +42,7 @@ from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_fo
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
-from harness.cards.records.text import CandidateReading, SearchReading
+from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_SLOT,
@@ -205,9 +205,16 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if sides:
         fields.append(f"open {', '.join(sides)}")
     if reading.window is not None:
-        end = "latest" if lowered is not None and lowered.open_end else str(reading.window.end)
-        fields.append(f"years {reading.window.start}-{end}")
+        fields.append(_years(reading.window, lowered))
     return " | ".join([*fields, *_warnings(reading)])
+
+
+def _years(window: WindowReading, lowered: Reading | None) -> str:
+    """The years a reading holds, `latest` standing for an end that moves with the data."""
+    if lowered is not None and lowered.latest_year:
+        return f"latest year, now {window.end}"
+    end = "latest" if lowered is not None and lowered.open_end else str(window.end)
+    return f"years {window.start}-{end}"
 
 
 # What the planner reads of a dataset whose figures Search left out (`WITHHELD_CODES`).

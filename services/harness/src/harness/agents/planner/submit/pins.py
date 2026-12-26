@@ -1763,15 +1763,15 @@ def _held_years_read(plan: Plan, sources: SourceReadings) -> list[_HeldYearRead]
     Each dataset requirement of fixed years is checked over its `period` against
     its pin's runs (`unlicensed_year`). Each growth is checked at
     each fixed window end against the runs of the pins of the datasets it rests
-    on (`endpoint_licensed`). A requirement retrieved with
-    `period_end_open`, and a rolling window end, read no held-back year: dfo-apis
-    leaves the held-back rows out of open and rolling reads.
+    on (`endpoint_licensed`). A requirement whose years follow the newest data
+    (`DatasetRequirement.follows_newest`), and a rolling window end, read no held-back
+    year: dfo-apis leaves the held-back rows out of such reads.
     """
     licence = Licence(named=plan.named_years, projection=plan.projection_asked)
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     found: list[_HeldYearRead] = []
     for requirement in plan.evidence_requirements:
-        if not isinstance(requirement, DatasetRequirement) or requirement.period_end_open:
+        if not isinstance(requirement, DatasetRequirement) or requirement.follows_newest:
             continue
         period = requirement.period
         spec_id = requirement.source_spec_id

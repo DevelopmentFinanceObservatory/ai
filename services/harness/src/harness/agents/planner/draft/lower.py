@@ -63,6 +63,7 @@ from harness.agents.planner.draft.model import (
     year_of,
 )
 from harness.agents.planner.draft.paired_years import (
+    with_latest_year_settled,
     with_own_newest_years,
     with_paired_years,
 )
@@ -175,6 +176,7 @@ def _lowering(draft: Draft, readings: Readings) -> Lowering:
     uncovered = _declines_cover(draft, readings)
     draft = without_removed(draft)
     check(draft)
+    draft = with_latest_year_settled(draft, readings)
     draft, unpaired = with_paired_years(draft, readings)
     draft, copies = with_own_newest_years(draft, readings)
     state = Lowering.of(draft, readings)

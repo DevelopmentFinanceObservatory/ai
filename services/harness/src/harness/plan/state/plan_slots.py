@@ -440,6 +440,10 @@ ASKS_ACROSS_YEARS_SLOT: Final[Slot[tuple[int, ...], Sequence[int] | None]] = Slo
 MAX_PLAN_ROUNDS = 4
 
 
+# The window of a dataset that is its own latest year, in the engine form.
+LATEST_WINDOW: Final[Mapping[str, object]] = {"kind": "latest"}
+
+
 def period_window(
     period: Period, *, end_open: bool = False, include: Iterable[str] = ()
 ) -> dict[str, object]:
@@ -482,7 +486,10 @@ def retrieves_period(
     `first_year` where it reads its dataset's whole history, the year the
     plan's split reads it from (`HistorySplit.whole_history`), and from its
     period's start otherwise (`harness.agents.planner.submit.chain._window_pins`).
+    One stating `period_latest` is retrieved over the latest year (`LATEST_WINDOW`).
     """
+    if requirement.period_latest:
+        return window == LATEST_WINDOW
     if not requirement.period_end_open:
         return window == period_window(requirement.period, include=include)
     start = requirement.period.start if first_year is None else first_year

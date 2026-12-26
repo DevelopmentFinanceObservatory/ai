@@ -839,6 +839,30 @@ def test_a_version_2_latest_window_is_the_year_its_coverage_ends(
 
 
 @pytest.mark.parametrize(
+    ("moves", "end", "expected"),
+    [
+        (True, 2025, []),
+        (True, 2023, [("scope_window_short", "error")]),
+        (False, 2025, [("scope_window_short", "error")]),
+    ],
+    ids=["moved-on", "ends-before", "the-year-by-name"],
+)
+def test_a_dataset_of_the_latest_year_answers_for_the_year_it_has_moved_to(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    moves: bool,
+    end: int,
+    expected: list[Any],
+) -> None:
+    """A plan read in 2024 and run once the data holds 2025."""
+    year = Period(start=end, end=end)
+    held = source(identity=identity_v2.made(window={"kind": "latest"}), coverage_window=year)
+    stated = requirement(period=Period(start=2024, end=2024), period_latest=moves)
+
+    assert _scope_codes(stated, held) == expected
+
+
+@pytest.mark.parametrize(
     "window",
     [
         {"kind": "all"},

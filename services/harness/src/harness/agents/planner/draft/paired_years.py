@@ -5,6 +5,9 @@ A step over two results matches them on their years. Where one side reads its la
 other's stays, so admission refuses the step. The count is settled on the draft before it
 is lowered, where the read to change is known.
 
+A read of a reading over the latest year is counted so only where a step pairs it or counts
+years over it. By itself it reads Search's own dataset of that year (`with_latest_year_settled`).
+
 Whether the two sides mean the same years is for the question to say, so every such read is
 the model's to settle (`last_not_shared`), and the server sets no years on it.
 
@@ -25,6 +28,7 @@ from harness.agents.planner.draft.lower_ops import Lowering, free_id
 from harness.agents.planner.draft.lower_reads import (
     collapses_years,
     counted_last,
+    named_years,
     newest_years,
     own_newest_years,
 )
@@ -46,6 +50,56 @@ _TWO_SIDED = (Op.SHARE_OF, Op.COMPARE, Op.JOIN)
 LAST_NOT_SHARED = "last_not_shared"
 # No plan matches two spans of different years.
 _OTHER_MEANING = "If it compares different years, decline the ask"
+
+
+def with_latest_year_settled(draft: Draft, readings: Readings) -> Draft:
+    """`draft` with each read of a latest reading (`Reading.latest_year`) stating how it holds
+    that year:
+
+    - by name, where the draft names years for it: on a step over the read, or on a read of
+      that same year that a two-sided step pairs with it. The figure then stays in that year.
+    - as its one latest year (`Step.last`), where a step matches it with another read, whose
+      newest year can differ, or counts years from the newest.
+    - with no years otherwise, which reads Search's own dataset of the latest year."""
+    state = Lowering.of(draft, readings)
+    held = {
+        step.id: readings.readings.get(str(step.spec)) for step in draft.steps if step.op is Op.READ
+    }
+    latest = {
+        read: reading.window
+        for read, reading in held.items()
+        if reading is not None
+        and reading.latest_year
+        and reading.window is not None
+        and _states_only_latest(state.steps[read])
+    }
+    named: set[str] = set()
+    counted: set[str] = set()
+    for step in draft.steps:
+        if step.op is Op.READ:
+            continue
+        if _names_year(step):
+            named |= {read.id for read in state.reads_of(step.id)}
+        elif step.op in _TWO_SIDED:
+            reads = _reads(state.steps, step)
+            years = [named_years(state.steps[r], held[r]) for r in reads if r not in latest]
+            named |= {read for read in reads if read in latest and latest[read] in years}
+            # Two sides of one read are of one dataset, so of one year.
+            counted |= set(reads) if len(reads) > 1 else set()
+        elif step.op is Op.SHARE_OF_TOTAL or _states_years(step):
+            counted |= {read.id for read in state.reads_of(step.id)}
+    settled: dict[str, list[Step]] = {}
+    for read, (start, end) in latest.items():
+        step = state.steps[read]
+        years: dict[str, Any] = {"last": None, "from_": None, "to": None}
+        if read in named:
+            if _states_years(step):
+                continue
+            years |= {"from_": str(start), "to": str(end)}
+        elif read in counted:
+            years["last"] = 1
+        settled[read] = [step.model_copy(update=years)]
+    return _replaced(draft, settled)
 
 
 def with_paired_years(draft: Draft, readings: Readings) -> tuple[Draft, list[Problem]]:
@@ -404,7 +458,24 @@ def _reads(steps: Mapping[str, Step], step: Step) -> list[str]:
 
 
 def _states_years(step: Step) -> bool:
-    return (step.last, step.from_, step.to) != (None, None, None) or any(
+    return (step.last, step.from_, step.to) != (None, None, None) or _keeps_named_years(step)
+
+
+def _states_only_latest(step: Step) -> bool:
+    """Whether a read states no years, or the one latest year alone."""
+    return step.last in (None, 1) and {step.from_, step.to} <= {None, "latest"}
+
+
+def _names_year(step: Step) -> bool:
+    """Whether `step` states a year by name, as a period or in a filter on the year."""
+    return _keeps_named_years(step) or any(
+        year is not None and year.isdigit() for year in (step.from_, step.to)
+    )
+
+
+def _keeps_named_years(step: Step) -> bool:
+    """Whether `step` is a filter on the year."""
+    return any(
         (match := THRESHOLD.match(item)) is not None and match.group(1) for item in step.keep
     )
 
