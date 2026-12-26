@@ -10,6 +10,8 @@ Refusals with a shape of their own carry their own text:
 
 - a `result_scope_unstated` refusal listing gaps offers, per gap, a total of the
   read or one figure per member (`_scope_problems`);
+- an `ask_role_dropped` refusal gives one problem per ask, naming the ask,
+  the side it lost and the step that lost it, and why where lowering or the reads say (`_role_problems`);
 - a refusal whose `detail` lists validation errors gives one problem per error,
   with the requirement id, the field path and admission's own message;
 - a `requirement_unmeetable` translation offers each candidate as a read;
@@ -31,6 +33,7 @@ outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
@@ -38,6 +41,12 @@ from harness.agents.planner.translate.repairs import IssueResolution, issue_reso
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
+from harness.plan.terms.parties import (
+    COUNTRY,
+    BreakdownWord,
+    across_party,
+    on_side,
+)
 from harness.plan.texts import ASK_USER_NAME
 
 # The longest a problem's `say` runs.
@@ -355,15 +364,25 @@ def _listed(detail: Mapping[str, Any]) -> str:
 
 
 def admission_problems(
-    answer: Mapping[str, Any], arguments: Mapping[str, Any], ids: Sequence[str] = ()
+    answer: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str] = (),
+    *,
+    unkeyed: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
-    """Admission's refusal `answer` of the lowered `arguments` as problems: one per
-    gap of a `result_scope_unstated` refusal (`_scope_problems`), else one per
+    """Admission's refusal `answer` of the lowered `arguments`, whose shares are `unkeyed` for
+    the reasons lowering gave, as problems: one per
+    gap of a `result_scope_unstated` refusal (`_scope_problems`) or per ask of an
+    `ask_role_dropped` one (`_role_problems`), else one per
     validation error its `detail` lists, else one in `WORDS`."""
     code = str(answer.get("code") or answer.get("outcome"))
     detail = _mapping(answer.get("detail"))
     if code == ProblemCode.RESULT_SCOPE_UNSTATED and (scoped := _scope_problems(detail, ids)):
         return scoped
+    if code == ProblemCode.ASK_ROLE_DROPPED and (
+        dropped := _role_problems(detail, arguments, ids, unkeyed)
+    ):
+        return dropped
     errors = detail.get("errors")
     if isinstance(errors, list) and errors:
         return [_validation_problem(error, code, arguments, ids) for error in errors]
@@ -389,6 +408,77 @@ def _validation_problem(
         step = draft_step(str(requirements[loc[1]].get("id") or ""), ids)
     named = [str(element) for element in loc[2:] if isinstance(element, str)]
     return problem(step, ".".join(named), code, str(error.get("msg") or ""))
+
+
+def _role_problems(
+    detail: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str],
+    unkeyed: Mapping[str, Mapping[str, str]],
+) -> list[dict[str, Any]]:
+    """An `ask_role_dropped` refusal in the draft's words: for each ask, by its number, the
+    step that loses a side (`_lost_side`), or, where no step under the answer holds it, the
+    ask's one output, whose reads are what to change."""
+    outputs = {a["ask"]: a["outputs"] for a in arguments.get("answered") or ()}
+    code = ProblemCode.ASK_ROLE_DROPPED.value
+    problems = []
+    for dropped in detail.get("dropped") or ():
+        if (lost := _lost_side(dropped, arguments, ids, unkeyed)) is not None:
+            step, say, _ = lost
+        else:
+            ask, answers = dropped["ask"], outputs.get(dropped["ask"]) or ()
+            step = draft_step(answers[0], ids) if len(answers) == 1 else ""
+            fact = (
+                f"Ask {ask} needs one step holding {' and '.join(dropped['together'])} together."
+                if dropped.get("together")
+                else f"Ask {ask} lists {' and '.join(dropped['by'])}, which no read under it holds."
+            )
+            say = _said(code, fact)
+        problems.append(problem(step, "", code, say))
+    return problems
+
+
+def _lost_side(
+    dropped: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+    ids: Sequence[str],
+    unkeyed: Mapping[str, Mapping[str, str]],
+) -> tuple[str, str, bool] | None:
+    """Where the answer to an ask loses a side (`requirement_id`, `lost`): the draft step, the
+    sentence naming the ask, the side and the step, and whether it says why. A share says
+    why lowering left it unkeyed (`harness.agents.planner.draft.lower_ops.Lowering.unkeyed`).
+    A total by no party says the `by` that keeps a side whose members its reads name, and,
+    of a side a read holds open, which any total sums away, the read that keeps it. `None`
+    where no step under the answer loses one."""
+    lost = dropped.get("requirement_id")
+    if lost is None:
+        return None
+    step, sides = draft_step(lost, ids), list(dropped["lost"])
+    fact = f"Ask {dropped['ask']} loses {' and '.join(sides)} at {step}"
+    for role, why in unkeyed.get(lost, {}).items():
+        if any(on_side(role, side) for side in sides):
+            return step, f"{fact}: {why}.", True
+    lowered = {r["id"]: r for r in arguments.get("evidence_requirements") or ()}
+    total = lowered.get(lost) or {}
+    if total.get("kind") != "aggregate" or step != lost or len(sides) != 1:
+        return step, f"{fact}.", False
+    [side] = sides
+    read = lowered.get(total["input_id"]) or {}
+    while read.get("kind") == "filter":
+        read = lowered.get(read["input_id"]) or {}
+    if not {"entity", "breakdown"} & set(total["group_by"]) and _names(read, side):
+        return step, f"{fact}: set its by to {side}.", True
+    opened = [COUNTRY if across_party(p) == "place" else p for p in read.get("across") or ()]
+    if any(on_side(party, side) for party in opened):
+        kept = draft_step(read["id"], ids)
+        return step, f"{fact}, which sums every {side}; {kept} keeps each {side}.", True
+    return step, f"{fact}.", False
+
+
+def _names(read: Mapping[str, Any], side: BreakdownWord) -> bool:
+    """Whether the lowered `read` names several members of `side`, or a set for its members."""
+    named = [entity for entity in read.get("entities") or () if on_side(entity.get("role"), side)]
+    return len(named) > 1 or any(entity.get("members") for entity in named)
 
 
 def _scope_problems(detail: Mapping[str, Any], ids: Sequence[str]) -> list[dict[str, Any]]:

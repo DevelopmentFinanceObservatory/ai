@@ -367,9 +367,9 @@ class ConversationState:
     # of the plans the turn ran, `readings` the `SearchReading`s it read, as
     # JSON, `skills` the description of each skill those readings name, by
     # skill id, `specs` the spec block `search` returned for each source those
-    # plans used, and `identities` the `RecordedIdentity` of every source the
-    # turn's searches returned or its plans used, as JSON, by spec_id
-    # (`recorded_identity`). A record `close_turn` builds also names the
+    # plans used or the planner's programs read, and `identities` the
+    # `RecordedIdentity` of every source the turn's searches returned or its
+    # plans used, as JSON, by spec_id (`recorded_identity`). A record `close_turn` builds also names the
     # turn's `trace_id` and its `TurnUsage` as `usage`. Every key but `user`
     # and `assistant` is optional, and a record without `plans`, `readings`,
     # `specs` or `identities` holds none. Feeds the conversation digest (newest
@@ -1047,7 +1047,10 @@ class ConversationState:
             named = {skill for reading in readings for skill in reading.get("skills") or ()}
             if skills := {s: d for s, d in self.turn.skills.items() if s in named}:
                 record["skills"] = skills
-        # Keep the blocks of the sources the turn's plans used, of the source
+        # Keep the blocks of the sources the turn's plans used, of the series the
+        # planner was asked for or its programs read, whether or not one compiled
+        # (`TurnDraft.planned_specs`), without which a later turn's reading of one
+        # has no parties, sides or unit to plan with, of the source
         # each windowed copy among them copies, and of the pin each input
         # alignment moved states (`PlanSource.aligned_from`): a later turn can
         # pin or fetch that source through `earlier_block`, and of the spec each
@@ -1069,6 +1072,7 @@ class ConversationState:
                 for source in plan.sources
                 for spec_id in (source.spec_id, *source.aligned_from)
             }
+            | set(self.turn.planned_specs)
             | copied
             | self._unit_card_specs()
             | set(self.turn.identities)
@@ -1301,7 +1305,7 @@ class ConversationState:
         A reading whose requested window is `latest` contributes no block,
         since the latest year may have moved and a pin of it is confirmed by
         a fresh search. A reading with no stored block, such as a source
-        only the translator found or a spec_id no plan of its turn used,
+        only the translator found or a spec_id no plan or program of its turn read,
         contributes none either.
         """
         readings, blocks, _ = self._earlier_ledger()

@@ -1184,8 +1184,10 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
 
     `detail.dropped` holds each ask's number and the parties its answer
     drops, with every party one output has to keep as `together` for an
-    ask that breaks down by several. A dropped `country` is kept by places
-    named with no role, since no entity's `role` takes that word.
+    ask that breaks down by several, and the requirement that loses one as
+    `requirement_id`, with what it loses as `lost`, where a step under the answer keeps it. A dropped
+    `country` is kept by places named with no role, since no entity's `role` takes
+    that word.
     """
     words = {word for roles in exc.dropped.values() for word in roles}
     if COUNTRY not in words:
@@ -1214,6 +1216,11 @@ def _ask_role_dropped(exc: AskRoleDroppedError) -> dict[str, object]:
             "dropped": [
                 {"ask": number, "by": list(roles)}
                 | ({"together": list(exc.together[number])} if number in exc.together else {})
+                | (
+                    {"requirement_id": lost.requirement_id, "lost": list(lost.by)}
+                    if (lost := exc.lost_at.get(number)) is not None
+                    else {}
+                )
                 for number, roles in exc.dropped.items()
             ]
         },

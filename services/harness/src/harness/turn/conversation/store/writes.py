@@ -22,6 +22,7 @@ from harness.pipeline.stated_scope import (
     STATED_SCOPE_STATE_KEY,
     StatedScopeRecord,
 )
+from harness.plan.state.plan_slots import PLANNED_SPECS_SLOT, PLANNED_SPECS_STATE_KEY
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.conversation.store.serialize import (
     APPROVAL_ITEM_PREFIX,
@@ -401,6 +402,7 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep the plan records, search readings, skill descriptions, spec blocks,
+    the spec ids the planner's programs read,
     the turn's lasting decisions on prices and the series its fetches
     defaulted, and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
@@ -432,6 +434,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+    if PLANNED_SPECS_STATE_KEY in state:
+        conversation.turn.planned_specs = PLANNED_SPECS_SLOT.read(state)
     # A card's unit change may have added to them this turn.
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,

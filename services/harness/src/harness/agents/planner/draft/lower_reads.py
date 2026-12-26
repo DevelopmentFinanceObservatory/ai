@@ -335,8 +335,15 @@ def _rests_on_share(state: Lowering, step: Step) -> bool:
 
 def _answered_beside_change(state: Lowering, step: Step) -> bool:
     """Whether a step after `step` answers an ask with no change between the two."""
-    return any(
-        bool(consumer.ask) or _answered_beside_change(state, consumer)
-        for consumer in state.consumers.get(step.id, ())
-        if consumer.op is not Op.CHANGE_OVER
-    )
+    return any(reader.ask for reader in read_before_change(state, step))
+
+
+def read_before_change(state: Lowering, step: Step) -> list[Step]:
+    """The steps that read the result of `step`, directly or through other steps, with
+    no change between: those its years still reach, since a change puts them to one
+    figure."""
+    found: list[Step] = []
+    for consumer in state.consumers.get(step.id, ()):
+        if consumer.op is not Op.CHANGE_OVER:
+            found += [consumer, *read_before_change(state, consumer)]
+    return found
