@@ -203,9 +203,6 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     ),
     CompileIssueCode.FRAME_UNITS_DIFFER: "the figures being combined are in different units",
     CompileIssueCode.FRAME_UNIT_UNBOUND: "one of the figures being combined states no unit",
-    CompileIssueCode.FRAME_UNIT_FORMS_DIFFER: (
-        "the figures being combined state their units in different forms"
-    ),
     CompileIssueCode.FRAME_PRICE_BASES_DIFFER: (
         "the figures being combined are in prices of different base years"
     ),

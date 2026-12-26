@@ -1,7 +1,8 @@
 """Which dataset requirements a translation's operations read in one unit.
 
-analysis-mcp pairs the two sides of a `compare`, a `sum_of` or a `share_of`
-only when their frames declare one unit (`cross_frame_unit_mismatch`). A
+dfo-apis pairs the two sides of a `compare`, a `sum_of` or a `share_of` only when
+their frames are in one unit, in whatever form each states it
+(`cross_frame_unit_mismatch`). A
 frame's unit comes from the operation that writes it
 (`frame_unit_source`): a retrieval declares its source's unit, an aggregate,
 a filter, a rank or an absolute growth keeps its input's, and a `sum_of`
@@ -86,7 +87,7 @@ class ComposedShape:
 type UnitShape = frozenset[str] | ComposedShape | None
 
 
-# The operations whose two sides analysis-mcp pairs only in one unit.
+# The operations whose two sides dfo-apis pairs only in one unit.
 # `quotient_of` divides sides in any two units, and `join` sets none against
 # another.
 UNIT_PAIRING = (CompareOperation, SumOfOperation, ShareOfOperation)

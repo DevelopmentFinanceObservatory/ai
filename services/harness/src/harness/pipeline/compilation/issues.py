@@ -80,7 +80,6 @@ class CompileIssueCode(StrEnum):
     WHOLE_SUM_UNMATCHED = "whole_sum_unmatched"
     FRAME_UNITS_DIFFER = "frame_units_differ"
     FRAME_UNIT_UNBOUND = "frame_unit_unbound"
-    FRAME_UNIT_FORMS_DIFFER = "frame_unit_forms_differ"
     FRAME_PRICE_BASES_DIFFER = "frame_price_bases_differ"
     FRAME_UNITS_IRRECONCILABLE = "frame_units_irreconcilable"
     PERIODS_DISJOINT = "periods_disjoint"

@@ -32,11 +32,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_mcp.derive.compile import Derive, SourceFrame, VerbStep, compile_derive
+from analysis_mcp.derive.lines import base_lines
 from analysis_mcp.opspec.types import Predicate as RunnerPredicate
+from analysis_mcp.runner.verbs import op_spec_of
+from common.materialisation.frame_ref import FrameRef
 from data_mcp.definitions.writes import windowed_identity
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, UnitRequest
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.submit.alignment.bases import Reads
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
@@ -3952,33 +3956,14 @@ _CURRENT_NO_CURRENCY = {
 
 
 @pytest.mark.parametrize(
-    ("left_source", "left_requirement", "right_source", "code", "about", "named"),
+    ("left_source", "left_requirement", "right_source", "code", "about"),
     [
-        pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": _NOMINAL},
-            {},
-            _BOUND_BY_REQUEST,
-            Code.FRAME_UNIT_FORMS_DIFFER,
-            "annual_debt_service",
-            ["annual_debt_service"],
-            id="current-usd-as-a-ref-against-a-request",
-        ),
-        pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": _NOMINAL},
-            {},
-            {"unit_ref": "SDG_CU_USD"},
-            Code.FRAME_UNIT_FORMS_DIFFER,
-            "annual_debt_service",
-            ["annual_debt_service", "multilateral"],
-            id="current-usd-spelled-two-ways-as-refs-on-both-sides",
-        ),
         pytest.param(
             {"unit_ref": "CurrencyEUR", "identity": _NOMINAL},
             {},
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
             None,
-            [],
             id="another-currency-as-a-ref",
         ),
         pytest.param(
@@ -3987,7 +3972,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
             None,
-            [],
             id="a-ref-stating-no-price-basis",
         ),
         pytest.param(
@@ -3996,7 +3980,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
             None,
-            [],
             id="a-pinned-ref-stating-no-price-basis",
         ),
         pytest.param(
@@ -4005,7 +3988,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_IRRECONCILABLE,
             "annual_debt_service",
-            [],
             id="a-pinned-source-in-constant-prices",
         ),
         pytest.param(
@@ -4014,7 +3996,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_PRICE_BASES_DIFFER,
             None,
-            [],
             id="a-pinned-source-in-constant-prices-of-a-stated-base-year",
         ),
         pytest.param(
@@ -4023,7 +4004,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_PRICE_BASES_DIFFER,
             None,
-            [],
             id="an-unpinned-source-in-constant-prices",
         ),
         pytest.param(
@@ -4032,7 +4012,6 @@ _CURRENT_NO_CURRENCY = {
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
             None,
-            [],
             id="a-pinned-source-bound-by-request-to-current-prices",
         ),
         pytest.param(
@@ -4041,7 +4020,6 @@ _CURRENT_NO_CURRENCY = {
             _CURRENT_NO_CURRENCY,
             Code.FRAME_UNITS_IRRECONCILABLE,
             "annual_debt_service",
-            [],
             id="a-pinned-source-in-constant-prices-neither-currency-read",
         ),
     ],
@@ -4057,13 +4035,8 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
     right_source: dict[str, Any],
     code: CompileIssueCode,
     about: str | None,
-    named: list[str],
 ) -> None:
-    # analysis-mcp pairs two frames only when their unit cells are equal. A
-    # ref and a request denoting one currency and price basis differ in form
-    # alone, and the refusal names every side to retrieve by request, so the
-    # planner repairs both in one round when both are refs. A requirement
-    # may ask for constant prices only at a stated base year, so a pinned
+    # A requirement may ask for constant prices only at a stated base year, so a pinned
     # source in constant prices of an unstated year never pairs with a side
     # in current prices, and the refusal names the pinned side for the user
     # to decide. A pinned source of a stated year, or an unpinned one, is
@@ -4086,17 +4059,12 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
     )
 
     unit_codes = {
-        Code.FRAME_UNIT_FORMS_DIFFER,
         Code.FRAME_UNITS_DIFFER,
         Code.FRAME_PRICE_BASES_DIFFER,
         Code.FRAME_UNITS_IRRECONCILABLE,
     }
     found = [issue for issue in result.issues if issue.code in unit_codes]
     assert [(issue.code, issue.requirement_id) for issue in found] == [(code, about)]
-    if code is Code.FRAME_UNIT_FORMS_DIFFER:
-        assert [
-            r for r in ("annual_debt_service", "multilateral") if repr(r) in found[0].reason
-        ] == named
 
 
 # A `/v2` definition bound by request to constant 2024 US dollars, as `search` binds
@@ -4327,6 +4295,75 @@ def test_two_sides_in_different_units_report_the_code_of_the_verb_that_pairs_the
 
 # Current US dollars as a unit ref whose StatVar shape states the price basis.
 _NOMINAL_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
+_CURRENT_BY_REQUEST = {"currency": "USD", "prices": "current"}
+
+
+@pytest.mark.parametrize("ref_first", [True, False], ids=["ref-first", "request-first"])
+@pytest.mark.parametrize(
+    ("verb", "step"),
+    [
+        ("share_of", {"op": "share", "operation": "share"}),
+        ("sum_of", {"op": "compare", "operation": "sum"}),
+    ],
+)
+def test_two_forms_of_one_unit_are_calculated_in_one_posted_definition(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    verb: str,
+    step: dict[str, str],
+    ref_first: bool,
+) -> None:
+    """GDP states current US dollars as `USDollar` and aid as a request. The calculation
+    compiles, and its arguments make the body `POST /v2/datasets` takes."""
+    by_ref = {"unit_ref": "USDollar", "identity": _NOMINAL}
+    forms = [by_ref, _BOUND_BY_REQUEST] if ref_first else [_BOUND_BY_REQUEST, by_ref]
+    requirements, translation = _two_sided(verb, requirement)
+
+    result = build(
+        _draft([decision()], requirements),
+        translation,
+        discovered={
+            "annual_debt_service": source(**_pinned("DebtServicePaid", forms[0])),
+            "annual_gdp": source(spec_id=SPEC_OTHER, **_pinned("Gdp", forms[1])),
+        },
+    )
+
+    assert result.ok, result.issues
+    assert result.workflow is not None
+    (made,) = [each for each in result.workflow.steps if each.id == "two"]
+    datasets = {"debt": SPEC_KENYA, "gdp": SPEC_OTHER}
+    refs = {
+        name: FrameRef(spec_id=spec_id, content_version="cv_" + "0" * 32)
+        for name, spec_id in datasets.items()
+    }
+    units = [
+        {"facets": {"unit": form["unit_ref"]}} if form is by_ref else {"unit": _CURRENT_BY_REQUEST}
+        for form in forms
+    ]
+    frames = {
+        (ref.spec_id, ref.content_version): SourceFrame(
+            dataset_id=ref.spec_id, version_id="cv_0", lines=base_lines(definition, columns=[])
+        )
+        for ref, definition in zip(refs.values(), units, strict=True)
+    }
+    bound = {
+        name: refs[binding.from_step].model_dump(mode="json")
+        for name, binding in made.bindings.items()
+    }
+    ref = FrameRef(spec_id="ops_" + "0" * 32, content_version="ocv_" + "0" * 32)
+    call = VerbStep(ref=ref, op_spec=op_spec_of(made.tool.name, {**made.args, **bound}))
+    derived = compile_derive([call], frames=frames, result=ref)
+
+    assert isinstance(derived, Derive), derived
+    (posted,) = derived.body["derive"]["steps"]
+    assert {name: posted[name] for name in step} == step
+    assert [derived.inputs[posted[side]] for side in ("input", "of")] == [SPEC_KENYA, SPEC_OTHER]
+    if verb == "sum_of":
+        assert derived.lines.unit == (
+            "USDollar" if ref_first else UnitRequest(**_CURRENT_BY_REQUEST)
+        )
 
 
 @pytest.mark.parametrize(
@@ -4354,7 +4391,7 @@ _NOMINAL_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
             _BOUND_BY_REQUEST,
             _NOMINAL_USD,
             None,
-            [(Code.FRAME_UNIT_FORMS_DIFFER, "other", ("other",))],
+            [],
             id="a-sum-by-request-compared-with-the-unit-as-a-ref",
         ),
         pytest.param(
@@ -4362,13 +4399,7 @@ _NOMINAL_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
             _NOMINAL_USD,
             _BOUND_BY_REQUEST,
             None,
-            [
-                (
-                    Code.FRAME_UNIT_FORMS_DIFFER,
-                    "annual_debt_service",
-                    ("annual_debt_service", "uganda_debt"),
-                )
-            ],
+            [],
             id="a-sum-of-refs-compared-with-the-unit-by-request",
         ),
         pytest.param(
@@ -4398,9 +4429,7 @@ def test_a_sum_declares_its_sides_unit_to_the_operation_reading_it(
     # Kenya's and Uganda's debt service, each from a source in usd, add up to a frame
     # in usd, as `sum_of` writes its left side's unit. A compare against GDP in euros
     # or in no unit is refused, and a sum or a quotient reading the total pins it to
-    # usd. A sum in current dollars by request against a side in current dollars as
-    # a ref differs in form alone, and the refusal names every requirement in a ref,
-    # the sum's two included, to retrieve by request.
+    # usd. A sum in current dollars by request pairs with a side in current dollars as a ref.
     uganda = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
     sides = {"compare": ("left", "right"), "sum_of": ("left", "right")}
     reader_sides = sides.get(verb, ("numerator", "denominator"))

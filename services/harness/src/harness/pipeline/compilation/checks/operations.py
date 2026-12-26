@@ -13,13 +13,13 @@ from harness.pipeline.compilation.readings import (
     Upstream,
     _PerRowUnit,
     axis_phrases,
+    denoted_unit,
     frame_unit,
     keyed_axes,
 )
 from harness.pipeline.compilation.shapes import ResolvedShape, retrieved_with_a_fixed_end, rolls
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import paired_sides
-from harness.pipeline.evidence.series import source_stated_unit
 from harness.plan.model.plan import stated_names, unknown_names
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import (
@@ -189,7 +189,7 @@ class OperationChecks(BuildBase):
         distinct sources are additive is a methodological fact the plan's
         decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
         dataset requirements behind the sum are not all in the unit one of them
-        states, one stating none being in its source's (`source_stated_unit`): the
+        states, one stating none being in its source's (`denoted_unit`): the
         currency and price basis sit in the StatVar's identity, where analysis-mcp's
         own unit check does not see them.
         """
@@ -239,9 +239,9 @@ class OperationChecks(BuildBase):
             )
 
     def _served_unit(self, requirement_id: str) -> Unit | None:
-        """The unit the source selected for `requirement_id` states."""
+        """The unit the source selected for `requirement_id` denotes."""
         source = self._source_of(requirement_id)
-        return source_stated_unit(source) if source is not None else None
+        return denoted_unit(source) if source is not None else None
 
     def _sources_overlap(self, left_id: str, right_id: str) -> tuple[FamilyOverlap, str] | None:
         """How the sources two requirements' retrievals selected overlap, and what they read.

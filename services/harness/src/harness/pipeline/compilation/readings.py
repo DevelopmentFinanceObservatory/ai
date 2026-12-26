@@ -10,6 +10,7 @@ from typing import Literal, NamedTuple
 from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.shapes import ResolvedRole
+from harness.pipeline.prices import source_unit
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.shapes.rules import PLACE_PHRASE, role_named
 from harness.plan.state.plan_slots import definition_unit_request
@@ -152,6 +153,26 @@ def frame_unit(source: SelectedSource) -> FrameUnit:
     except ValidationError:
         return _PerRowUnit.PER_ROW
     return converted.model_dump(exclude_none=True)
+
+
+def denoted_unit(source: SelectedSource) -> Unit | None:
+    """The currency, price basis and base year the one unit of a frame fetched from `source`
+    (`frame_unit`) denotes, whether the frame states it as a request object or as a unit ref;
+    `None` when it holds several, states none, or one of these is not known.
+
+    A ref such as `USDollar` names its currency alone. Its prices are those the source's part
+    or its measure states (`harness.pipeline.prices.source_unit`).
+    """
+    unit = frame_unit(source)
+    try:
+        if isinstance(unit, dict):
+            return Unit.model_validate(unit)
+        if not isinstance(unit, str):
+            return None
+        reading = source_unit(source)
+        return Unit.model_validate(reading._asdict())
+    except ValidationError:
+        return None
 
 
 def canonical_key(operation: Operation) -> tuple[str, str]:

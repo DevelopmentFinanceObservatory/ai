@@ -479,8 +479,9 @@ maps the numerator's key column to the denominator's. A numerator that still hol
 several members with no `axis` is `quotient_axis_required`, and a key its frame
 carries no column for is `quotient_key_unknown`; both are repairs the planner makes.
 
-**`compare` and `sum_of` pair two sides in one unit.** analysis-mcp sets two
-frames against each other only when their `unit` cells are equal. A
+**`compare` and `sum_of` pair two sides in one unit.** Two units are one when they
+denote one currency, price basis and base year, whatever form each states: `USDollar`
+at current prices and a request for current US dollars are one unit. A
 requirement may ask for current prices or for constant prices of one base year,
 and a side whose requirement pins its source is always served in that source's
 own unit. When the pinned source serves constant prices, and either states no
@@ -492,7 +493,7 @@ it names the pinned side's requirement, the translator refers it as
 decline the pairing. Any other pair with a side in constant prices is
 `frame_price_bases_differ`, repaired by stating one unit on both sides, in
 current prices or in constant prices of one base year;
-`frame_unit_forms_differ` and `frame_units_differ` cover the rest. A side bound to
+`frame_units_differ` covers the rest. A side bound to
 a unit by request is not pinned. Its converted frame states whose prices deflated
 it (`deflation_basis`), which the request does not, so two sides in one currency
 and base year deflated by different prices are refused when they run, by
