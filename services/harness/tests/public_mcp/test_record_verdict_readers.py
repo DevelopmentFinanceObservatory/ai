@@ -16,7 +16,8 @@ from typing import Any, get_args
 import httpx2
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
-from analysis_mcp.runner import tree
+from analysis_mcp.runner import frames
+from analysis_mcp.runner.legacy import tree
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
@@ -60,6 +61,7 @@ _DNR = "do_not_retry"
 
 _READERS = (
     "analysis_root",
+    "analysis_selection",
     "analysis_rebuild",
     "presentation_send",
     "macros",
@@ -226,14 +228,23 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
 
 # A chart over a frame an earlier step stated facts over reads the frame's verdict as a new
 # chart does.
-for _, _answers in _TABLE.values():
+for _outcome, (_, _answers) in _TABLE.items():
     _answers |= {"chart_held": _answers["chart"]}
+    # A missing or revoked legacy frame reaches the old runner, which supplies the refusal.
+    _answers["analysis_selection"] = (
+        None if _outcome in {"gone", "revoked"} else _answers["analysis_root"]
+    )
 
 
 def _analysis(answer: object) -> Answer:
     if isinstance(answer, AnalysisRefusal):
         return str(answer.code), answer.retry_mode.value
     return None
+
+
+async def _analysis_selection() -> Answer:
+    _, refusal = await frames._placed(_REF, newest=())
+    return _analysis(refusal)
 
 
 async def _analysis_root() -> Answer:
@@ -333,6 +344,7 @@ async def _card_window() -> Answer:
 
 _READ_BY: dict[str, Callable[[], Awaitable[Answer]]] = {
     "analysis_root": _analysis_root,
+    "analysis_selection": _analysis_selection,
     "analysis_rebuild": _analysis_rebuild,
     "presentation_send": _presentation_send,
     "macros": _macros,
@@ -410,7 +422,8 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
 
     assert store_readers == {"packages/common/src/common/materialisation/stores/holder.py"}
     assert readers == {
-        "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
+        "services/analysis-mcp/src/analysis_mcp/runner/legacy/tree.py",
+        "services/analysis-mcp/src/analysis_mcp/runner/frames.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/rolling/cards.py",

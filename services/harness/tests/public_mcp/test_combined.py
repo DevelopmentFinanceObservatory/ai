@@ -44,6 +44,7 @@ from analysis_mcp.errors import refusal as errors_refusal
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
+from common.apis.auth import TOKEN_HEADER
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
@@ -53,6 +54,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp import refusal as refusal_module
 from common.mcp.meta_keys import (
     COMPONENT_META_KEY,
@@ -1799,6 +1801,28 @@ def _card_unit_platform(units: _CardUnits) -> Callable[..., PlatformAssembler]:
 _DRAWN_CHART = {"frame_ref": _DRAWN_FRAME, "recipe": "trend", "title": "Aid from Germany"}
 
 
+async def _store_native_drawn_frame() -> None:
+    frame = Frame.build(
+        role_keys=["financingProvider"],
+        rows=[
+            {
+                "stat_var": "dcid:Oda",
+                "financingProvider": "country/DEU",
+                "time_period": period,
+                "value": value,
+            }
+            for period, value in [("2015", 1.0), ("2024", 2.0)]
+        ],
+    )
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        dataset_content_version=_DRAWN_FRAME["content_version"],
+        v2_version=True,
+        **_DRAWN_FRAME,
+    )
+    await get_frame_store().put(FrameRef(**_DRAWN_FRAME), frame=frame, trace=trace, writer="")
+
+
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [("chart", _DRAWN_CHART), ("run_steps", _one_step("chart", _DRAWN_CHART))],
@@ -1848,9 +1872,15 @@ class _NativeComponents(_CardUnits):
     def answer(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET" and request.url.path in self.drawings:
             return httpx2.Response(200, json=self.drawings[request.url.path])
-        if request.url.path != "/v2/components":
+        if request.url.path == "/api/presentation/release":
             return super().answer(request)
-        check_body("ComponentCreateRequest", json.loads(request.content))
+        assert (request.method, request.url.path) == ("POST", "/v2/components")
+        body = json.loads(request.content)
+        check_body("ComponentCreateRequest", body)
+        assert body["source"] == {
+            "dataset": _DRAWN_FRAME["spec_id"],
+            "version": _DRAWN_FRAME["content_version"],
+        }
         token = check_header("IdempotencyKey", request)
         self.tokens.append(token)
         key = "\n".join((request.headers.get("x-dfo-caller", ""), token, request.content.decode()))
@@ -1904,8 +1934,7 @@ async def test_two_identical_public_charts_are_one_native_component(
     monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         listed = {t.name: t for t in await client.list_tools()}
-        frame = FrameRef(**_DRAWN_FRAME)
-        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        await _store_native_drawn_frame()
         results = [await client.call_tool(tool, arguments, raise_on_error=False) for _ in range(2)]
 
     schema = listed["chart"].input_schema["properties"]
@@ -1929,11 +1958,14 @@ class _RefusedCredential(_CardUnits):
     def __init__(self, code: str) -> None:
         super().__init__()
         self.code = code
+        self.requests: list[httpx2.Request] = []
 
     @override
     def answer(self, request: httpx2.Request) -> httpx2.Response:
-        if request.url.path != "/v2/components":
+        if request.url.path == "/api/presentation/release":
             return super().answer(request)
+        assert (request.method, request.url.path) == ("POST", "/v2/components")
+        self.requests.append(request)
         return problem_response(self.code, detail="No credential.")
 
 
@@ -1943,14 +1975,23 @@ async def test_a_public_chart_asks_for_no_correction_of_a_refused_credential(
 ) -> None:
     """The contract's action is `fix`, and no argument of the call mends the credential,
     which is the server's, so the platform's code is kept as `upstream_code`."""
+    credential = "Bearer fixture-platform-credential"
+
+    async def auth() -> dict[str, str]:
+        return {"Authorization": credential}
+
+    units = _RefusedCredential(code)
     monkeypatch.setenv("V2_COMPONENTS_ENABLED", "true")
     monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "principal-secret")
-    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(_RefusedCredential(code)))
+    monkeypatch.setattr(server, "apis_auth_provider", lambda **_: auth)
+    monkeypatch.setattr(server, "PlatformAssembler", _card_unit_platform(units))
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        frame = FrameRef(**_DRAWN_FRAME)
-        await get_frame_store().put_mint_record(MintRecord(frame=frame, dataset=frame, options={}))
+        await _store_native_drawn_frame()
         result = await client.call_tool("chart", _DRAWN_CHART, raise_on_error=False)
 
+    (request,) = units.requests
+    assert request.headers[TOKEN_HEADER] == credential
+    assert "Authorization" not in request.headers
     assert result.is_error
     refusal = result.meta[REFUSAL_META_KEY]
     assert (refusal["code"], refusal["retry_mode"]) == ("internal_error", "do_not_retry")

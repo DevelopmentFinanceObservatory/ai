@@ -49,6 +49,7 @@ from presentation_mcp.tools import (
 )
 from pydantic import SecretStr
 from testkit.apis_clients import only_v2_apis_requests
+from testkit.identity_v2 import vector
 from testkit.stub_transport import StubTransport, off_contract
 from testkit.v2_contract import (
     check_body,
@@ -483,9 +484,7 @@ async def test_a_registered_bare_legacy_spec_selects_the_legacy_route(create: bo
     ("body", "error"),
     [
         (
-            dataset(
-                _DATASET, definition={"identity_version": 2, "shape": {"variable": "dcid:ODA"}}
-            ),
+            dataset(_DATASET, definition=vector("no-family")),
             "not_found",
         ),
         (dataset("spec_" + "f" * 32), "response_invalid"),
