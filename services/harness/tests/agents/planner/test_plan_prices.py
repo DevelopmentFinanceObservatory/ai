@@ -865,17 +865,6 @@ async def _refused_for_the_statement() -> tuple[_Conversation, list[EvidenceRequ
     ]
 
 
-async def _refused_for_the_form() -> tuple[_Conversation, list[EvidenceRequirement]]:
-    fr_current = _in_unit(_FR, _CURRENT_CHOICE)
-    conversation = await _conversation(_US, fr_current)
-    _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
-    return conversation, [
-        _dataset(unit=_CURRENT),
-        _fr(fr_current),
-        _compare("both", "us_oda", "fr_oda"),
-    ]
-
-
 async def _refused_for_the_statement_elsewhere() -> tuple[_Conversation, list[EvidenceRequirement]]:
     constant = _in_unit(_US, _CONSTANT_2022)
     conversation = await _conversation(_US, constant)
@@ -887,19 +876,6 @@ async def _refused_for_the_statement_elsewhere() -> tuple[_Conversation, list[Ev
         _dataset(requirement_id="us_again", period=_LATER),
         _totals(input_id="us_oda", requirement_id="us_total"),
         _totals(input_id="us_again", requirement_id="again_total"),
-    ]
-
-
-async def _refused_for_the_form_down_a_chain() -> tuple[_Conversation, list[EvidenceRequirement]]:
-    fr_current = _in_unit(_FR, _CURRENT_CHOICE)
-    conversation = await _conversation(_US, _UK, fr_current)
-    _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
-    return conversation, [
-        _dataset(),
-        _uk(),
-        _fr(fr_current),
-        _compare("us_uk", "us_oda", "uk_oda"),
-        _compare("uk_fr", "uk_oda", "fr_oda"),
     ]
 
 
@@ -920,8 +896,6 @@ async def _refused_for_the_decision_and_the_form() -> tuple[
         pytest.param(_refused_for_the_decision, "us_oda", None, id="decided"),
         pytest.param(_refused_for_the_statement, "us_oda", None, id="stated"),
         pytest.param(_refused_for_the_statement_elsewhere, "us_again", None, id="stated-elsewhere"),
-        pytest.param(_refused_for_the_form, "us_oda", ["fr_oda"], id="form"),
-        pytest.param(_refused_for_the_form_down_a_chain, "us_oda", ["uk_oda"], id="form-chain"),
         pytest.param(
             _refused_for_the_decision_and_the_form, "us_oda", ["fr_oda"], id="decided-and-form"
         ),
@@ -940,10 +914,6 @@ async def test_a_unit_no_series_serves_refers_the_plan_back_naming_why(
     - none for a unit the conversation decided, the plan states on the
       read, or the plan states on another read of the part that no
       operation combines with it;
-    - the French read by request where the US read, in its unit by ref,
-      moves only for its form;
-    - the UK read the US read is compared with, where the French read by
-      request sits one comparison further down the chain;
     - the French read by request where the US read, picked in a unit its
       part offers by ref, moves for its unit and is read by request for
       the French read's form."""
@@ -4219,102 +4189,63 @@ async def test_a_conversation_taking_no_default_leaves_an_unpicked_plan_as_disco
 
 
 @pytest.mark.parametrize("french_pick", [None, _USER_2022], ids=["unpicked", "picked-elsewhere"])
-async def test_a_conversation_taking_no_default_leaves_stated_forms_to_the_compile(
+async def test_a_conversation_taking_no_default_pairs_two_forms_of_one_unit(
     french_pick: dict[str, Any] | None,
 ) -> None:
     """A conversation recorded before price decisions: the plan states
     current US dollars on US total ODA, served by ref, and on French total
     ODA, pinned to its series requesting them, and compares the two. No US
     read is picked, and the French pick, where the user made one, governs
-    no read the plan leaves unstated. No read moves to one form, nothing is
-    kept, and the compile refers the two forms back."""
+    no read the plan leaves unstated. No read moves, nothing is kept, and the
+    compile pairs the two forms."""
     fr_current = _in_unit(_FR, _CURRENT_CHOICE)
     conversation = await _conversation(_US, fr_current)
     conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
     if french_pick is not None:
         _decide(conversation.state, _FR, french_pick)
 
-    answer = await conversation.propose(
+    await conversation.propose(
         [
             _dataset(unit=_CURRENT),
             _fr(fr_current, unit=_CURRENT),
             _compare("both", "us_oda", "fr_oda"),
-        ],
-        translated=False,
+        ]
     )
 
     assert conversation.unit_edits("USA") == []
     assert not conversation.state.get(PRICE_SERIES_KEY)
-    referral = answer["translation"]
-    assert (referral["kind"], referral["constraint"]) == (
-        "requirement_needs_repair",
-        CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
-    )
 
 
-@pytest.mark.parametrize(
-    ("before_decisions", "refused"),
-    [
-        pytest.param(True, False, id="old"),
-        pytest.param(False, False, id="new"),
-        pytest.param(False, True, id="new-refused"),
-    ],
-)
-async def test_a_read_with_no_unit_links_no_reads_into_one_form(
-    before_decisions: bool, refused: bool
-) -> None:
-    """The user picked current US dollars for French total ODA, read by
-    request. The plan states current US dollars on US total ODA, served by
-    ref, and compares it with UK total ODA, undecided, then the UK part with
-    the French one.
-
-    In a conversation recorded before price decisions the UK read takes no
-    unit and keeps its form, so it links the US read to nothing: no US read
-    moves and the compile refers the two forms back. In a later
-    conversation the UK read is paired in current US dollars, the three are
-    read by request, and the plan translates; with the US series refused,
-    the referral names the UK read as the US read's partner."""
+@pytest.mark.parametrize("before_decisions", [True, False], ids=["old", "new"])
+async def test_a_chain_of_reads_in_one_unit_moves_none_of_them(before_decisions: bool) -> None:
+    """The user picked current US dollars for French total ODA, read by request. The plan
+    compares US with UK total ODA, both served in them by ref, then the UK part with the
+    French one. The three are in one unit, so none is read from another series, and Search
+    refusing every other US series stops nothing."""
     fr_current = _in_unit(_FR, _CURRENT_CHOICE)
     conversation = await _conversation(_US, _UK, fr_current)
     if before_decisions:
         conversation.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {PRICES_BEFORE_DECISIONS: True}
     _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
-    if refused:
-        conversation.translation.refused_donor = "USA"
-        conversation.translation.refusal = {
-            "code": "unit_request_unsupported",
-            "message": "no series",
-        }
+    conversation.translation.refused_donor = "USA"
+    conversation.translation.refusal = {"code": "unit_request_unsupported", "message": "no series"}
 
-    answer = await conversation.propose(
+    await conversation.propose(
         [
             _dataset(unit=_CURRENT),
             _uk(),
             _fr(fr_current),
             _compare("us_uk", "us_oda", "uk_oda"),
             _compare("uk_fr", "uk_oda", "fr_oda"),
-        ],
-        translated=not before_decisions and not refused,
+        ]
     )
 
-    us_requests = conversation.unit_edits("USA")
-    referral = answer.get("translation")
-    if before_decisions:
-        assert not us_requests
-        assert (referral["kind"], referral["constraint"]) == (
-            "requirement_needs_repair",
-            CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
-        )
-    elif refused:
-        assert (referral["requirement_id"], referral["stop_code"], referral["partners"]) == (
-            "us_oda",
-            "unit_not_served",
-            ["uk_oda"],
-        )
-    else:
-        current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
-        for requirement_id in ("us_oda", "uk_oda", "fr_oda"):
-            assert _requested(conversation, requirement_id) == current, requirement_id
+    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
+    assert [_requested(conversation, name) for name in ("us_oda", "uk_oda", "fr_oda")] == [
+        None,
+        None,
+        current,
+    ]
 
 
 def _unitless(dataset: StubDataset) -> StubDataset:
@@ -4414,7 +4345,7 @@ async def test_a_stated_only_read_of_a_part_whose_prices_are_never_open_records_
     assert _decision_of(conversation.state, unpriced) is None
 
 
-# --- one form per component -------------------------------------------------
+# --- one unit in two forms ---------------------------------------------------
 
 
 def _requested(conversation: _Conversation, requirement_id: str) -> Any:
@@ -4429,59 +4360,14 @@ def _compare(requirement_id: str, left: str, right: str) -> ComparisonRequiremen
     )
 
 
-async def test_a_chain_of_comparisons_is_read_in_one_form() -> None:
-    """US and UK total ODA, undecided, are read by ref in current US
-    dollars; French total ODA, picked by the user in current US dollars, is
-    read by request. The plan compares the US with the UK part, then the UK
-    with the French: one retrieval of the UK part sits in both, so all three
-    are read by request, and the plan translates."""
-    fr_current = _in_unit(_FR, _CURRENT_CHOICE)
-    conversation = await _conversation(_US, _UK, fr_current)
-    _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
-
-    await conversation.propose(
-        [
-            _dataset(),
-            _uk(),
-            _fr(fr_current),
-            _compare("us_uk", "us_oda", "uk_oda"),
-            _compare("uk_fr", "uk_oda", "fr_oda"),
-        ]
-    )
-
-    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
-    for requirement_id in ("us_oda", "uk_oda", "fr_oda"):
-        assert _requested(conversation, requirement_id) == current, requirement_id
-
-
-async def test_a_share_of_one_unit_under_two_refs_is_read_by_request() -> None:
-    """Two sources name current US dollars by two refs, which the API does not pair."""
+async def test_a_share_of_one_unit_under_two_refs_is_read_as_served() -> None:
+    """Two sources name current US dollars by two refs, which are one unit."""
     total = _restated(_FR, _FR.id, _FR.definition, unit_ref="USDollar")
     conversation = await _conversation(_US, total)
 
     await conversation.propose([_dataset(), _fr(total), _share(under="fr_oda")])
 
-    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
-    for requirement_id in ("us_oda", "fr_oda"):
-        assert _requested(conversation, requirement_id) == current, requirement_id
-
-
-async def test_a_stated_read_by_ref_moves_onto_the_request_in_its_stated_unit() -> None:
-    """The plan states current US dollars for US total ODA, served by ref,
-    and compares it with French total ODA, which the user picked in current US
-    dollars and is read by request. The stated read moves onto the series
-    requesting its stated unit, which the requirement still states."""
-    fr_current = _in_unit(_FR, _CURRENT_CHOICE)
-    conversation = await _conversation(_US, fr_current)
-    _decide(conversation.state, _FR, decided(_CURRENT_CHOICE, source="user"))
-
-    await conversation.propose(
-        [_dataset(unit=_CURRENT), _fr(fr_current), _compare("both", "us_oda", "fr_oda")]
-    )
-
-    current = _CURRENT_CHOICE.model_dump(mode="json", exclude_none=True)
-    assert _requested(conversation, "us_oda") == current
-    assert conversation.requirement("us_oda").unit == _CURRENT
+    assert [_requested(conversation, name) for name in ("us_oda", "fr_oda")] == [None, None]
 
 
 async def test_a_part_read_by_request_beside_its_partner_records_its_own_route() -> None:

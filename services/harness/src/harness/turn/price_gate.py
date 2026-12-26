@@ -1898,7 +1898,8 @@ class _Why:
       of its part that no operation combines with it;
     - `plan`: the plan reads its amounts of money in the unit;
     - `share`: only shares and ratios of money read it, in current prices;
-    - `form`: it is already in the unit, and moves only to be read by request.
+    - `form`: it is already in the unit, which its source does not state whole, and moves only
+      to be read by request.
 
     `form` names the member of its operations read by request whose form it
     takes, if any, and `combined` says whether an operation combines the read with another
@@ -2254,14 +2255,14 @@ def _targets(
     A read's unit is its stated unit, else its key's. A read with no unit,
     or whose own source's unit cannot be read (`_own_unit`), keeps its form
     and links no reads. In a component (`_components`) of two or more
-    reads with a unit, holding one unit, every member is read in one form:
-    by ref where each is already in the unit by one ref, so none moves (two sources can name
-    one unit by two refs, as `CurrencyUSD` and `USDollar`, which no operation pairs);
-    otherwise by request, each not already read by request in the unit
-    moving onto the series requesting it, a stated read included, into the
-    unit it states. A component holding two units moves no read by form;
-    the compile refers it. Any other unstated read with a unit moves where
-    its own source is not known to be in it, by the part's own route
+    reads with a unit, holding one unit, a member whose own source says it is in the unit
+    stays, whatever form its source states the unit in (`source_served_unit`): `CurrencyUSD`,
+    `USDollar` and a request for current US dollars are one unit. Where every member is
+    in the unit by one ref, none moves. Any other member moves onto the series requesting
+    the unit, a stated read included, into the unit it states: one out of the unit, or one
+    whose source names a currency and not its prices, which no operation pairs. A
+    component holding two units moves no read by form; the compile refers it. Any
+    other unstated read with a unit moves where its own source is not known to be in it, by the part's own route
     (`_series_wanted`), as a fetch of the part does (`serve_part`), and any
     other stated read moves the same way where its own source is known to
     be in another unit. A conversation whose parts take no default
@@ -2272,8 +2273,8 @@ def _targets(
     Each move carries why (`_Why`). A read out of its unit moves for the
     plan's statement or its key's unit (`_key_why`), and names a member of
     its operations read by request, if any, whose form it takes too. One in
-    its unit by ref moves for its form only, beside a member of its
-    operations read by request, else one moving in from another unit, else
+    its unit whose source leaves its prices unstated moves for its form only, beside a
+    member of its operations read by request, else one moving in from another unit, else
     its nearest neighbour with a unit, which moves onto the request too."""
     neighbours: dict[str, list[str]] = {}
     for group in (*groups, *divisions):
@@ -2323,7 +2324,7 @@ def _targets(
         for read, unit in held:
             requirement_id = read.id
             in_unit, by_request = at[requirement_id]
-            if in_unit and by_request:
+            if in_unit and (by_request or source_served_unit(read.source) == unit):
                 continue
             near = [rid for rid in neighbours.get(requirement_id, ()) if rid in at]
             by_request_near = [rid for rid in near if at[rid][1]]

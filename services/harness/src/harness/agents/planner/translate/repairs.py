@@ -188,7 +188,6 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.SHARE_PART_OUTSIDE_WHOLE
             | CompileIssueCode.WHOLE_SUM_UNMATCHED
             | CompileIssueCode.FRAME_UNITS_DIFFER
-            | CompileIssueCode.FRAME_UNIT_FORMS_DIFFER
             | CompileIssueCode.FRAME_PRICE_BASES_DIFFER
             | CompileIssueCode.PERIODS_DISJOINT
             | CompileIssueCode.BAD_ARGS
@@ -344,10 +343,6 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "state one unit on both sides' requirements, either one currency at current prices or "
         "one currency at constant prices of one base year, so each source is retrieved in it, "
         "and keep a pinned source's own unit on its side"
-    ),
-    CompileIssueCode.FRAME_UNIT_FORMS_DIFFER: (
-        "on each requirement the reason names, state the unit it gives and leave its "
-        "`source_spec_id` unset"
     ),
     CompileIssueCode.PERIODS_DISJOINT: (
         "give the two sides' requirements periods that share at least one year"

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
-from common.apis.identity_view import engine_view
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import (
@@ -17,18 +16,21 @@ from harness.pipeline.compilation.readings import (
     Ratio,
     StatVarPart,
     _PerRowUnit,
+    denoted_unit,
     frame_unit,
 )
 from harness.pipeline.compilation.state import BuildBase
 from harness.pipeline.compilation.unit_pairs import (
     Carried,
     Composed,
+    ComposedShape,
     DerivedUnit,
     Retrieved,
     frame_unit_source,
+    unit_shape,
 )
 from harness.pipeline.evidence.series import read_source_unit
-from harness.pipeline.evidence.units import UnitReading, read_unit_dcid
+from harness.pipeline.evidence.units import UnitReading
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.shapes.rules import ValueKind
@@ -48,14 +50,13 @@ class UnitChecks(BuildBase):
     def _check_frame_units(self: Build, op_id: str, left: Side, right: Side) -> None:
         """Report two sides whose frames declare their units differently.
 
-        analysis-mcp pairs two slices only when their `unit` cells are equal
-        (`cross_frame_unit_mismatch`), and each side's unit is read ahead as
-        its source declares it (`frame_unit`): the request object for a
-        definition bound to a unit by request, the source's unit ref for any
-        other. A converted frame's cells add whose prices deflated a
-        constant-price amount (`deflation_basis`), which no request states, so
-        two sides bound to one request compile and analysis-mcp refuses them
-        at run time when their bases differ.
+        dfo-apis pairs two sides whose units denote one currency, price basis and base
+        year, whatever form each states its unit in: the request object of a definition
+        bound to a unit by request, or the unit ref of any other source (`frame_unit`).
+        Such a pair compiles (`_one_unit`), and so does one in the same unit cell. A
+        converted frame's cells add whose prices deflated a constant-price amount
+        (`deflation_basis`), which no request states, so dfo-apis refuses two sides
+        deflated by different prices when it builds the step (`cross_frame_unit_mismatch`).
         A frame downstream of a `quotient_of` declares the composed pair of
         its two sides' units, one holding a `share_of` result declares
         `PERCENT_UNIT`, a relative `growth` declares `RELATIVE_CHANGE_UNIT`, and a
@@ -73,11 +74,6 @@ class UnitChecks(BuildBase):
         (`cross_frame_unit_unbound`), and neither `compare` nor `sum_of` has
         another operation that sets a unit-less count against a value in a
         unit. Two unit-less sides pair.
-
-        `FRAME_UNIT_FORMS_DIFFER` when both denote one currency and price
-        basis (`_denoted_unit`) and only the form differs, a ref against a
-        request: every requirement behind a side in a ref is named, with what
-        to change so it is retrieved by request too (`_report_unit_forms`).
 
         A requirement may ask for current prices or for constant prices of
         one base year, and a pinned side is always served in its source's own
@@ -130,7 +126,7 @@ class UnitChecks(BuildBase):
             ) or (unit := self._side_unit(side.input)) is _PerRowUnit.PER_ROW:
                 return
             units.append(unit)
-        if units[0] == units[1]:
+        if self._one_unit((left.input, units[0]), (right.input, units[1])):
             return
         if any(ratio is not None for ratio in ratios):
             self._report_ratio_side_units(
@@ -169,9 +165,7 @@ class UnitChecks(BuildBase):
         it is in a composed unit, or rests on more than one source, as a `sum_of`
         of two requirements does.
 
-        A composed side is `FRAME_UNITS_DIFFER` for every verb. Two units that
-        denote one currency and price basis (`_side_denoted`) are
-        `FRAME_UNIT_FORMS_DIFFER` (`_report_unit_forms`). Otherwise a share reports
+        A composed side is `FRAME_UNITS_DIFFER` for every verb. Otherwise a share reports
         `SHARE_UNITS_DIFFER`, a unit-less side against one in a unit
         `FRAME_UNIT_UNBOUND`, and any other pair `FRAME_UNITS_DIFFER`. Only a
         source-held unit-less side names its requirement as one a source in the
@@ -189,7 +183,7 @@ class UnitChecks(BuildBase):
                     else ((right, held[1]), (left, units[0]))
                 )
                 assert not isinstance(bound_unit, ComposedUnit)
-                bound_denoted = self._side_denoted(bound.input, bound_unit)
+                bound_denoted = self._side_denoted(bound.input)
                 self._report_unit_unbound(
                     op_id,
                     unbound=self._requirement_upstream(unbound.input) if unbound_held else None,
@@ -202,16 +196,6 @@ class UnitChecks(BuildBase):
                     ),
                 )
                 return
-            denoted = [
-                self._side_denoted(side.input, unit)
-                for side, unit in zip(sides, units, strict=True)
-            ]
-            if (
-                denoted[0] is not None
-                and denoted[0] == denoted[1]
-                and self._report_unit_forms(op_id, denoted[0], sides, units)
-            ):
-                return
             if shares:
                 self._report_share_units(op_id, left_words, right_words)
                 return
@@ -222,64 +206,57 @@ class UnitChecks(BuildBase):
             operation_id=op_id,
         )
 
-    def _side_denoted(self, op_id: str, unit: JsonValue | ComposedUnit) -> Unit | None:
-        """What `unit`, the frame unit at `op_id` (`_side_unit`), denotes (`_denoted_unit`),
-        read through every source the frame rests on; `None` for a composed unit, or
-        when the sources read it differently or none is known."""
-        if isinstance(unit, ComposedUnit):
-            return None
-        readings = [
-            _denoted_unit(source, unit)
-            for root in self._root_requirement_ids(op_id)
-            if (source := self._source_of(root)) is not None
-        ]
-        if not readings or any(reading != readings[0] for reading in readings):
-            return None
-        return readings[0]
-
-    def _report_unit_forms(
+    def _one_unit(
         self,
-        op_id: str,
-        denoted: Unit,
-        sides: tuple[Side, Side],
-        units: Sequence[JsonValue | ComposedUnit],
+        one: tuple[str, FrameUnit | ComposedUnit],
+        other: tuple[str, FrameUnit | ComposedUnit],
     ) -> bool:
-        """Report `FRAME_UNIT_FORMS_DIFFER` for two sides whose units both denote
-        `denoted` in different forms, a ref against a request.
-
-        Names every dataset requirement behind a side in a ref, whose source
-        binds no unit by request, with what to change so it is retrieved by
-        request too: stating `denoted` on each turns its frame, and a sum of
-        them, into the request object. apis writes a natively satisfied request
-        as the request object and an unbound definition as its ref. Returns
-        whether it reported, which it does not when no side holds a ref.
-        """
-        unbound = [
-            requirement
-            for side, unit in zip(sides, units, strict=True)
-            if not isinstance(unit, dict)
-            for root in self._root_requirement_ids(side.input)
-            if isinstance(requirement := self.requirements.get(root), DatasetRequirement)
-        ]
-        if not unbound:
+        """Whether two frames, each an operation with its frame's unit (`_side_unit`), are in
+        one unit: the same cell, or two that denote one currency, price basis and base year,
+        whatever form each states (`_denoted_by`). Two composed units are one where their
+        numerators are and their denominators are."""
+        (one_id, one_unit), (other_id, other_unit) = one, other
+        if one_unit == other_unit:
+            return True
+        if any(unit is None or isinstance(unit, _PerRowUnit) for unit in (one_unit, other_unit)):
             return False
-        subject = (
-            f"requirement {unbound[0].id!r}"
-            if len(unbound) == 1
-            else "requirements " + " and ".join(repr(req.id) for req in unbound)
+        shapes = unit_shape(self.operations, one_id), unit_shape(self.operations, other_id)
+        if isinstance(one_unit, ComposedUnit) and isinstance(other_unit, ComposedUnit):
+            first, second = shapes
+            if not isinstance(first, ComposedShape) or not isinstance(second, ComposedShape):
+                return False
+            return (
+                one_unit.numerator == other_unit.numerator
+                or self._denote_one(first.numerator, second.numerator)
+            ) and (
+                one_unit.denominator == other_unit.denominator
+                or self._denote_one(first.denominator, second.denominator)
+            )
+        first, second = shapes
+        return (
+            isinstance(first, frozenset)
+            and isinstance(second, frozenset)
+            and self._denote_one(first, second)
         )
-        self._issue(
-            CompileIssueCode.FRAME_UNIT_FORMS_DIFFER,
-            f"operation {op_id!r} pairs two sides in {_denoted_words(denoted)}, but "
-            f"the unit of {subject} is not bound by request, so the frames state it "
-            "differently and the two are not paired; state unit "
-            f"{denoted.model_dump_json(exclude_none=True)} on {subject} and leave "
-            "source_spec_id unset, so the search runs again and retrieves the data bound "
-            "to that unit",
-            operation_id=op_id,
-            requirement_id=unbound[0].id,
-        )
-        return True
+
+    def _denote_one(self, one: Iterable[str], other: Iterable[str]) -> bool:
+        """Whether the retrievals of both sets of requirements denote one unit."""
+        denoted = self._denoted_by(one)
+        return denoted is not None and denoted == self._denoted_by(other)
+
+    def _denoted_by(self, requirement_ids: Iterable[str]) -> Unit | None:
+        """The one unit the sources retrieved for `requirement_ids` denote (`denoted_unit`);
+        `None` when they denote several, one denotes none, or there is none."""
+        sources = [self._source_of(requirement_id) for requirement_id in requirement_ids]
+        denoted = {None if source is None else denoted_unit(source) for source in sources}
+        return denoted.pop() if len(denoted) == 1 else None
+
+    def _side_denoted(self, op_id: str) -> Unit | None:
+        """What the unit of the frame at `op_id` denotes, read through every requirement whose
+        unit it carries (`harness.pipeline.compilation.unit_pairs.unit_shape`); `None` for a
+        unit an operation writes or composes."""
+        carried = unit_shape(self.operations, op_id)
+        return self._denoted_by(carried) if isinstance(carried, frozenset) else None
 
     def _report_ratio_side_units(
         self, op_id: str, sides: list[tuple[Side, Ratio | None, JsonValue | ComposedUnit]]
@@ -387,7 +364,7 @@ class UnitChecks(BuildBase):
             assert source is not None
             unit = frame_unit(source)
             assert unit is not _PerRowUnit.PER_ROW
-            denoted = _denoted_unit(source, unit)
+            denoted = denoted_unit(source)
             read.append(
                 _SideUnit(
                     source=source,
@@ -420,12 +397,6 @@ class UnitChecks(BuildBase):
                 bound=bound,
                 bound_unit=_bound_unit_words(bound_unit, bound_denoted),
             )
-            return
-        if (
-            left_denoted is not None
-            and left_denoted == right_denoted
-            and self._report_unit_forms(op_id, left_denoted, (left, right), (left_unit, right_unit))
-        ):
             return
         if shares:
             self._report_share_units(
@@ -538,15 +509,15 @@ class UnitChecks(BuildBase):
     ) -> FrameUnit | ComposedUnit:
         """The unit of `operation`'s result, read from its two sides' units.
 
-        `sum_of` writes its left side's unit and refuses two sides whose units
-        differ (`cross_frame_unit_mismatch`), so two sides in one unit give the
-        result that unit. Two sides in different units, or a side whose unit
-        cannot be known ahead, give `_PerRowUnit.PER_ROW`.
+        `sum_of` writes its left side's unit, so two sides in one unit (`_one_unit`)
+        give the result that unit in the left side's form. Two sides in different units,
+        or a side whose unit cannot be known ahead, give `_PerRowUnit.PER_ROW`.
         """
         left, right = (
-            self._side_unit(side.input, seen=seen) for side in (operation.left, operation.right)
+            (side.input, self._side_unit(side.input, seen=seen))
+            for side in (operation.left, operation.right)
         )
-        return left if left == right else _PerRowUnit.PER_ROW
+        return left[1] if self._one_unit(left, right) else _PerRowUnit.PER_ROW
 
     def _quotient_unit(self, operation: QuotientOfOperation) -> ComposedUnit | _PerRowUnit:
         """The composed unit of `operation`'s result, `_PerRowUnit.PER_ROW` when a part of
@@ -591,7 +562,7 @@ class UnitChecks(BuildBase):
             return "a fraction of the start value, as a relative growth"
         if self._ratio_held(op_id) is Ratio.SHARE:
             return "per cent, as a share"
-        return _unit_cell(unit, self._side_denoted(op_id, unit))
+        return _unit_cell(unit, self._side_denoted(op_id))
 
     def _derived_whole_of(self, part: Mapping[str, object], whole: Mapping[str, object]) -> bool:
         """Whether a requirement of `whole`, the requirement ids a denominator rests
@@ -616,37 +587,6 @@ def _part_words(part: JsonValue | StatVarPart) -> str:
     return f"unit {part!r}"
 
 
-def _denoted_unit(source: SelectedSource, unit: JsonValue) -> Unit | None:
-    """The currency and price basis a frame unit `frame_unit` returns denotes; `None` when unknown.
-
-    A request object states both. A unit ref states its currency by its
-    structure (`harness.pipeline.evidence.units.read_unit_dcid`), and its price basis
-    either the same way or, for a bare currency such as `CurrencyUSD`,
-    through the StatVar shape's `measurement_qualifier`: `Nominal` is
-    current prices, which is how apis decides a request for current
-    prices is natively satisfied.
-    """
-    if isinstance(unit, dict):
-        try:
-            return Unit.model_validate(unit)
-        except ValidationError:
-            return None
-    if not isinstance(unit, str):
-        return None
-    reading = read_unit_dcid(unit)
-    prices, base_year = reading.prices, reading.base_year
-    if prices is None:
-        shape = engine_view(source.identity or {}).get("shape")
-        qualifier = shape.get("measurement_qualifier") if isinstance(shape, dict) else None
-        prices = "current" if qualifier == "Nominal" else None
-    if reading.currency is None or prices is None:
-        return None
-    try:
-        return Unit(currency=reading.currency, prices=prices, base_year=base_year)
-    except ValidationError:
-        return None
-
-
 class _SideUnit(NamedTuple):
     """One side of a pair, as `_report_source_units` reads its unit."""
 
@@ -665,7 +605,7 @@ class _SideUnit(NamedTuple):
 
 
 def _unit_reading(source: SelectedSource, denoted: Unit | None) -> UnitReading:
-    """What a side's frame unit states: what it denotes (`_denoted_unit`), else what
+    """What a side's frame unit states: what it denotes (`denoted_unit`), else what
     `source`'s own unit states, as `check_evidence` reads it."""
     if denoted is not None:
         return UnitReading(denoted.currency, denoted.prices, denoted.base_year)
