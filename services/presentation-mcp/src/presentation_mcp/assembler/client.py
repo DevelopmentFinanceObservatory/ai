@@ -347,11 +347,15 @@ class PlatformAssembler:
                 rebuild=rebuild,
                 content_keyed=content_keyed,
             )
-        latest = None
         if checked is not None and checked[1] is None:
             latest = await self._v2.resolve_bare_frame(checked[0])
             if isinstance(latest, Refusal):
                 return latest
+            dataset, version = latest
+            body = {
+                **body,
+                "frame_ref": {**body["frame_ref"], "spec_id": dataset, "content_version": version},
+            }
         native = chart_create(body)
         if native is None:
             return Refusal(
@@ -360,8 +364,6 @@ class PlatformAssembler:
                 detail="This component intent cannot be created through the v2 route.",
                 pointer="/intent",
             )
-        if latest is not None:
-            native["source"] = {"dataset": latest[0], "version": latest[1]}
         return await self._v2.create_chart(
             native, caller=caller, rebuild=rebuild and not (sent and sent.mapped)
         )

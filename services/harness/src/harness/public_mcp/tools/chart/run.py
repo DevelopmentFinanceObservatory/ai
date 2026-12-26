@@ -148,6 +148,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from common.apis.components import COMPONENT_ID, VERSION_ID
+from common.apis.frame_reference import OPS_ID, certified_saved_frame
 from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
@@ -191,6 +192,7 @@ from harness.cards.charts.revise import (
     stored_compare,
 )
 from harness.cards.charts.rows import (
+    FrameUnread,
     KindAsk,
     KindsUnread,
     PlacementFacts,
@@ -550,7 +552,9 @@ class _Run:
         if refusal.retry_after_s is not None and result.refusal is not None:
             waited = {**result.refusal, "retry_after_s": refusal.retry_after_s}
             result = dataclasses.replace(result, refusal=waited)
-        return dataclasses.replace(result, expansion=tuple(self.expansion))
+        return dataclasses.replace(
+            result, expansion=tuple(self.expansion), upstream_code=refusal.upstream_code
+        )
 
 
 class _RecordRefusedError(Exception):
@@ -1119,7 +1123,23 @@ class _McpReader:
         return (ChartRefusalError, ChildRefusedError)
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
-        return await within_reserve(placement_facts(self.frame, query))
+        native = presentation_settings().v2_components_enabled
+        dataset, version = self.frame["spec_id"], self.frame["content_version"]
+        saved = certified_saved_frame(dataset, version) is not None
+        pending = placement_facts(self.frame, query, native=native)
+        if not saved and not (native and OPS_ID.fullmatch(dataset)):
+            return await within_reserve(pending)
+        read = await in_time(pending)
+        if isinstance(read, FrameUnread):
+            if read.passes:
+                raise reads_out_of_time()
+            raise ChartRefusalError(
+                "frame_not_held",
+                f"The saved frame {dataset}, {version} could not be read.",
+                {"frame_ref": dict(self.frame)},
+                upstream_code=read.upstream_code,
+            )
+        return read
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
         """The members' kinds of a dataset frame whose rows carry none, its own

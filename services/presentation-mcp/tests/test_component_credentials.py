@@ -580,14 +580,21 @@ async def test_an_unknown_bare_spec_refuses_without_trying_v1() -> None:
 
 @pytest.mark.parametrize("has_version", [True, False])
 @pytest.mark.parametrize("asked", [_DATASET, "ops_" + "6" * 32])
-async def test_a_bare_alias_redirect_reads_the_canonical_dataset_only_in_v2(
+@pytest.mark.parametrize("operation", ["read", "line", "source", "invalid"])
+async def test_a_bare_alias_redirect_uses_the_canonical_dataset_only_in_v2(
     asked: str,
     has_version: bool,
+    operation: str,
 ) -> None:
     discovery = f"/v2/datasets/{asked}"
     canonical = "spec_" + "f" * 32
     target = f"/v2/datasets/{canonical}"
     drawing = f"/internal/presentation/datasets/{canonical}/versions/{_VERSION}/drawing"
+    stored_source = {"dataset": {"id": canonical, "href": target}, "version": _VERSION}
+    frame = {"spec_id": asked}
+    if operation == "invalid":
+        frame["unexpected"] = "keep this member for validation"
+    catalogue_intent = {"type": "source_card"} if operation == "source" else _INTENT
 
     def reply(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == discovery:
@@ -600,22 +607,58 @@ async def test_a_bare_alias_redirect_reads_the_canonical_dataset_only_in_v2(
             return httpx2.Response(
                 200, json=dataset(canonical, latest_version=latest if has_version else None)
             )
-        assert has_version and request.url.path == drawing
+        assert has_version
+        if operation == "read":
+            assert (request.method, request.url.path) == ("GET", drawing)
+            return httpx2.Response(
+                200,
+                json={**version_facts(canonical, _VERSION), "presentation": {"dimensions": []}},
+            )
+        assert operation in {"line", "source"}
+        stored = (
+            {**_chart(), "source": stored_source}
+            if operation == "line"
+            else component(_COMPONENT, kind="source", source=stored_source)
+        )
+        if request.method == "POST":
+            assert request.url.path == "/v2/components"
+            posted = json.loads(request.content)
+            assert posted["kind"] == operation
+            assert posted["source"] == {"dataset": canonical, "version": _VERSION}
+            return httpx2.Response(
+                201, json=stored, headers={"ETag": _ETAG, "Location": _COMPONENT_PATH}
+            )
+        assert (request.method, request.url.path) == ("GET", _DRAWING_PATH)
         return httpx2.Response(
-            200, json={**version_facts(canonical, _VERSION), "presentation": {"dimensions": []}}
+            200,
+            json={
+                **stored,
+                "payload": _drawing()["payload"] if operation == "line" else {"rows": []},
+            },
         )
 
     with only_v2_apis_requests() as paths:
         async with _client(reply) as client:
-            view = await client.get_frame_view(frame_ref={"spec_id": asked})
+            if operation == "read":
+                answer = await client.get_frame_view(frame_ref=frame)
+            else:
+                answer = await client.create_component(
+                    intent={**catalogue_intent, "frame_ref": frame}, caller=Caller.FIRST_PARTY
+                )
 
-    if has_version:
-        assert view == {"dimensions": []}
+    if not has_version or operation == "invalid":
+        assert isinstance(answer, Refusal)
+        assert answer.error == ("request_invalid" if has_version else "not_found")
+        assert paths == [discovery, target]
+    elif operation == "read":
+        assert answer == {"dimensions": []}
         assert paths == [discovery, target, drawing]
     else:
-        assert isinstance(view, Refusal)
-        assert view.error == "not_found"
-        assert paths == [discovery, target]
+        assert isinstance(answer, WriteReply)
+        assert answer.component_id == _COMPONENT
+        assert paths == [discovery, target, "/v2/components", _DRAWING_PATH]
+    assert frame["spec_id"] == asked
+    assert "content_version" not in frame
 
 
 @pytest.mark.parametrize(

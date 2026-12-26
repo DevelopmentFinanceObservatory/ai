@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
+from common.apis.frame_reference import saved_references_for_call
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
@@ -183,7 +184,8 @@ def lookups_for_call() -> Generator[None]:
     held: dict[tuple[str, str, bool], asyncio.Task[RecordVerdict]] = {}
     token = call_verdicts.set(held)
     try:
-        yield
+        with saved_references_for_call():
+            yield
     finally:
         call_verdicts.reset(token)
         for read in held.values():

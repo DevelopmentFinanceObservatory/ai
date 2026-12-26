@@ -489,18 +489,25 @@ async def _marked_wholes(
     if whole is None or "true" not in whole.values:
         return []
 
+    columns = (side, f"{side}_party_kind", f"{side}_party_whole")
+
     def marked(held: FrameRows) -> list[str]:
-        columns = (side, f"{side}_party_kind", f"{side}_party_whole")
         rows = zip(*(held.frame.column(name).to_pylist() for name in columns), strict=True)
         return sorted({member for member, kind, cell in rows if (kind, cell) == ("total", "true")})
 
-    wholes = await read_frame(frame, marked)
+    wholes = await read_frame(frame, marked, native=True, required_columns=columns)
     if not isinstance(wholes, FrameUnread):
         return wholes
     if wholes.passes:
         busy = RecordVerdict(verdict=Verdict.RETRY, service="frame-store")
         raise _frame_refusal(frame, busy, exp)
-    raise _RefusedError(replace(frame_not_held(exp.op, frame), expansion=tuple(exp.ran)))
+    raise _RefusedError(
+        replace(
+            frame_not_held(exp.op, frame),
+            expansion=tuple(exp.ran),
+            upstream_code=wholes.upstream_code,
+        )
+    )
 
 
 def _keeping(frame: Mapping[str, str], side: str, members: Sequence[str]) -> dict[str, Any]:

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -20,6 +22,25 @@ REFERENCE_ROUTE = "/internal/presentation/datasets/{dataset_id}/versions/{versio
 OPS_ID = re.compile(r"ops_[0-9a-f]{32}")
 _OLD_VERSION = re.compile(r"ocv_[0-9a-f]{32}")
 _PERIOD = re.compile(r"[0-9]+")
+_saved_references: ContextVar[dict[tuple[str, str], FrameRef] | None] = ContextVar(
+    "saved_references_for_call", default=None
+)
+
+
+@contextmanager
+def saved_references_for_call() -> Generator[None]:
+    """Share authenticated exact pairs with row readers inside one call."""
+    token = _saved_references.set({})
+    try:
+        yield
+    finally:
+        _saved_references.reset(token)
+
+
+def certified_saved_frame(spec_id: str, content_version: str) -> FrameRef | None:
+    """The version already certified for this pair in the enclosing call."""
+    held = _saved_references.get()
+    return None if held is None else held.get((spec_id, content_version))
 
 
 class _Sender(Protocol):
@@ -42,7 +63,10 @@ async def read_saved_frame(
     body = json_object(answer, "saved frame reference")
     if body.keys() != {"dataset", "version"}:
         raise invalid(answer, "saved frame reference")
-    return _canonical_pair(answer, body)
+    canonical = _canonical_pair(answer, body)
+    if (held := _saved_references.get()) is not None:
+        held[(frame.spec_id, frame.content_version)] = canonical
+    return canonical
 
 
 @dataclass(frozen=True, kw_only=True)

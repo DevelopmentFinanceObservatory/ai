@@ -1,12 +1,12 @@
 """The rows of a frame a chart is placed from, read once under a claim on the
 process's row budget, and the facts a chart's placement takes from them.
 
-`frame_work` and `read_frame` run a pass over one frame's rows: a stored frame
-from the frame store, a derived (`ops_`) frame from the file dfo-apis'
-analysis runner stored (`harness.cards.frames.legacy.derived`). Each read runs inside a
-`frame.read` span stating the frame's kind, the rows read and how the read
-ended (`_read_span`). Inside `frame_reads_once` a derived file is asked of
-dfo-apis once and a frame that fails for good is not read again.
+`frame_work` and `read_frame` run a pass over one frame's rows under the row
+budget. A saved frame certified earlier in the call reads its exact v2 version.
+With v2 disabled, an `ops_` frame reads the analysis runner's artifact
+(`harness.cards.frames.legacy.derived`). Each read records a `frame.read` span.
+Inside `frame_reads_once` a legacy artifact is fetched once and a frame that
+fails for good is not read again.
 
 `placement_facts` reads a frame once and gives what a chart's placement needs
 of its rows (`PlacementFacts`): the select that names every series, the cut to
@@ -39,17 +39,24 @@ import pyarrow as pa
 from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.frame_reference import certified_saved_frame
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import StoreUnread, stored_dataset
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import CallDeadline, current_call_deadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
+from data_mcp.get_data.version_path import read_typed_version
+from data_mcp.settings import settings as data_settings
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
 from presentation_mcp.assembler.contract import ChartLimits
+from pydantic import ValidationError
 
 from harness.cards.charts.binding import (
     Direction,
@@ -114,6 +121,7 @@ class FrameUnread:
 
     reason: UnreadReason
     passes: bool = False
+    upstream_code: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -215,28 +223,83 @@ async def frame_work[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
     return None if isinstance(done, FrameUnread) else done
 
 
-async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | FrameUnread:
-    """What `work` makes of the rows of the frame `ref` names, or why they
-    cannot be read. The store holds a frame `get_data` fetched. A derived
-    (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.cards.frames.legacy.derived`), once inside `frame_reads_once`
-    (`_derived_files`). dfo-apis is the authority for a derived frame, so the
-    store is not read for one: a bucket copy that dfo-apis revoked or never
-    published charts no rows, and a card on such a pair shows its select as
-    written. A copy that has expired is served again once a refresh restores it
-    from the recipe dfo-apis holds. Each pass claims the frame's rows on the
-    process's row budget, decodes them and runs `work` in a worker thread, off
-    the event loop, and the rows stay claimed until that thread returns, also
-    when the task awaiting it is cancelled first or the process shuts down
-    (`RowClaim.hold_through`). Anything `work` raises propagates."""
-    derived = _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX)
-    find = _open_derived if derived else _open_stored
-    claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+async def read_frame[T](
+    ref: Mapping[str, Any],
+    work: Callable[[FrameRows], T],
+    *,
+    native: bool = False,
+    required_columns: Sequence[str] = (),
+) -> T | FrameUnread:
+    """Read the frame's rows and run `work` while they count against the row budget.
+
+    A resolved saved pair reads its certified version from the store or v2 artifact.
+    A native `ops_` pair without a certification is unavailable. With v2 disabled the
+    analysis runner remains the authority for `ops_` files. Decoding and work run off
+    the event loop, and the budget covers work that outlasts its caller.
+    """
+    pair = _pair(ref)
+    canonical = certified_saved_frame(*pair)
+    derived = pair[0].startswith(OP_SPEC_HASH_PREFIX)
+    if canonical is not None:
+        claimed = await _read_certified(canonical, required_columns=required_columns)
+    elif derived and (native or data_settings().v2_graph_enabled):
+        return FrameUnread(reason="not_held")
+    else:
+        find = _open_derived if derived else _open_stored
+        claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
     if isinstance(claimed, FrameUnread):
         return claimed
     claim, rows = claimed
     with claim:
         return await claim.hold_through(asyncio.to_thread(work, rows))
+
+
+async def _read_certified(
+    canonical: FrameRef, *, required_columns: Sequence[str]
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """Read the certified local frame or register its exact v2 artifact under the row limit."""
+    held = await _read_span(canonical.model_dump(), _open_stored, kind="stored")
+    if isinstance(held, FrameUnread):
+        if held.reason != "not_held":
+            return held
+    else:
+        claim, rows = held
+        if set(required_columns) <= set(rows.frame.columns):
+            return held
+        claim.release()
+
+    served = await _fetch_certified(canonical)
+    if isinstance(served, FrameUnread):
+        return served
+    read = await _read_span(served.model_dump(), _open_stored, kind="stored")
+    if not isinstance(read, FrameUnread) and not set(required_columns) <= set(
+        read[1].frame.columns
+    ):
+        read[0].release()
+        return FrameUnread(reason="undecoded")
+    return read
+
+
+async def _fetch_certified(canonical: FrameRef) -> FrameRef | FrameUnread:
+    fetched = await read_typed_version(
+        dataset_id=canonical.spec_id,
+        content_version=canonical.content_version,
+        deadline=current_call_deadline()
+        or CallDeadline.after(data_settings().artifact_fetch_budget_s),
+        exact=True,
+    )
+    if fetched.is_error:
+        refusal = (fetched.meta or {}).get(REFUSAL_META_KEY) or fetched.structured_content or {}
+        return FrameUnread(
+            reason="failed",
+            passes=refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY,
+            upstream_code=refusal.get("upstream_code") or refusal.get("code"),
+        )
+    try:
+        served = FrameRef.model_validate((fetched.structured_content or {}).get("frame_ref"))
+    except ValidationError:
+        return FrameUnread(reason="undecoded")
+    return served if served.spec_id == canonical.spec_id else FrameUnread(reason="not_held")
 
 
 async def _read_span(
@@ -762,11 +825,11 @@ def _select_key(select: Mapping[str, Any]) -> str:
 
 
 async def placement_facts(
-    ref: Mapping[str, Any], query: PlacementQuery
+    ref: Mapping[str, Any], query: PlacementQuery, *, native: bool = False
 ) -> PlacementFacts | FrameUnread:
     """The `PlacementFacts` of `query` from one read of the frame `ref` names
     (`read_frame`), or why its rows could not be read."""
-    return await read_frame(ref, functools.partial(_placement, query=query))
+    return await read_frame(ref, functools.partial(_placement, query=query), native=native)
 
 
 def _counted(

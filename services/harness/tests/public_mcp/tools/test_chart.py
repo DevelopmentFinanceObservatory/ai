@@ -39,6 +39,8 @@ from analysis_mcp.runner.derived import (
     read_graph_nodes,
     runner_holder,
 )
+from common.apis.client import LiveApisClient
+from common.apis.frame_reference import certified_saved_frame, read_saved_frame
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (
@@ -5164,6 +5166,82 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     assert executor.tools().count(VERSION_TYPES_TOOL) == 1
     assert result.code == code
     assert (result.refusal or {}).get("retry_after_s") == retry_after_s
+
+
+@pytest.mark.parametrize("state", ["local", "fetch", "unverified", "withdrawn"])
+async def test_chart_placement_reuses_the_certified_version_for_rows(
+    state: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
+    canonical = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
+    store = InMemoryMaterialisationStore()
+    set_store(store)
+    monkeypatch.setattr(
+        chart, "presentation_settings", lambda: SimpleNamespace(v2_components_enabled=True)
+    )
+    requests: list[str] = []
+    fetches: list[tuple[str, str]] = []
+    frame = _donor_frame({"country/DEU": {"2020": 1.0, "2021": 2.0}})
+    trace = MaterialisationTrace(
+        upstream_trace={},
+        v2_version=True,
+        dataset_content_version=canonical.content_version,
+        **canonical.model_dump(),
+    )
+    if state == "local":
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+
+    async def no_legacy_file(*_: Any) -> None:
+        pytest.fail("native chart placement must not read the v1 artifact")
+
+    async def version_rows(
+        *, dataset_id: str, content_version: str, exact: bool, **_: Any
+    ) -> ToolResult:
+        assert exact
+        fetches.append((dataset_id, content_version))
+        if state == "withdrawn":
+            return ToolResult(is_error=True, structured_content={"code": "version_withdrawn"})
+        assert state == "fetch"
+        await store.put(canonical, frame=frame, trace=trace, writer="")
+        return ToolResult(structured_content={"frame_ref": canonical.model_dump()})
+
+    def reply(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request.url.path)
+        assert request.url.path == (
+            f"/internal/presentation/datasets/{original.spec_id}/versions/{original.content_version}/reference"
+        )
+        return httpx2.Response(
+            200, json={"dataset": canonical.spec_id, "version": canonical.content_version}
+        )
+
+    monkeypatch.setattr(frame_rows, "derived_file", no_legacy_file)
+    monkeypatch.setattr(frame_rows, "read_typed_version", version_rows)
+    async with LiveApisClient(
+        base_url="http://apis.test", transport=StubTransport(reply, apis="http://apis.test")
+    ) as client:
+        with lookups_for_call():
+            if state != "unverified":
+                await read_saved_frame(client, original)
+            view = words.FrameView.parse(original.model_dump(), {})
+            reader = chart._McpReader(view=view, run=chart._Run(executor=_Replay()))
+            query = PlacementQuery(
+                type="line_chart", select={"stat_var": ODA}, view={}, periods=True
+            )
+            if state in {"unverified", "withdrawn"}:
+                with pytest.raises(words.ChartRefusalError) as refused:
+                    await reader.rows(query)
+                assert refused.value.code == "frame_not_held"
+                assert refused.value.upstream_code == (
+                    "version_withdrawn" if state == "withdrawn" else None
+                )
+            else:
+                assert await reader.rows(query) is not None
+
+    assert certified_saved_frame(original.spec_id, original.content_version) is None
+    assert len(requests) == (0 if state == "unverified" else 1)
+    assert fetches == (
+        [(canonical.spec_id, canonical.content_version)] if state in {"fetch", "withdrawn"} else []
+    )
 
 
 async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(

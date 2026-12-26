@@ -1001,7 +1001,7 @@ async def test_read_version_types_checks_the_pinned_versions_type_columns(
     client_holder.set_client(_client(apis))
 
     result = await version_path.read_typed_version(
-        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0)
+        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0), exact=True
     )
 
     assert result.structured_content is not None
@@ -1020,6 +1020,28 @@ async def test_read_version_types_checks_the_pinned_versions_type_columns(
         assert held is not None
         assert held[0].table["financingRecipient_type"].to_pylist() == ["Country", "Country"]
         assert held[0].table["financingProvider_type"].to_pylist() == ["Country", "untyped"]
+
+
+@pytest.mark.parametrize("redirect", [True, False], ids=["redirect", "wrong-version"])
+async def test_exact_typed_read_refuses_a_moved_or_mismatched_version(redirect: bool) -> None:
+    asked = f"{_VERSIONS}/{_CV}"
+    other = "cv_" + "f" * 32
+    response = (
+        httpx2.Response(308, headers={"Location": f"{_VERSIONS}/{other}"})
+        if redirect
+        else httpx2.Response(200, json={**_facts(), "id": other})
+    )
+    apis = _apis({("GET", asked): [response]})
+    client_holder.set_client(_client(apis))
+
+    result = await version_path.read_typed_version(
+        dataset_id=_DATASET, content_version=_CV, deadline=CallDeadline.after(60.0), exact=True
+    )
+
+    assert result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert apis.routes() == [f"GET {asked}"]
 
 
 async def test_the_csv_and_parquet_files_are_fetched_at_once(
