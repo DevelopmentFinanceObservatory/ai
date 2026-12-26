@@ -663,7 +663,8 @@ async def test_two_concurrent_steps_report_under_their_own_step_ids(
     two_source_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
     # "debt" and "pop" share wave 0, so their calls run at once and their
-    # reports interleave on one callback.
+    # reports interleave on one callback. The one scripted manifest does not
+    # answer "pop", so only "totals", which rests on "debt", runs after them.
     surface = _ReportingSurface(
         schemas=real_schemas,
         responses={"get_data": [ok(manifest())], "aggregate": [ok(RESULT_FRAME)]},
@@ -686,6 +687,8 @@ async def test_two_concurrent_steps_report_under_their_own_step_ids(
         ("pop", f"{SPEC_POPULATION} 1"),
         ("debt", "Result received; checking it"),
         ("pop", "Result received; checking it"),
+        ("totals", None),
+        ("totals", "Result received; checking it"),
     ]
 
 

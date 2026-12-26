@@ -579,10 +579,15 @@ class Run:
         return tuple(step for step in wave if not self._rests_on_a_stop(step.id))
 
     def _rests_on_a_stop(self, step_id: str) -> bool:
-        """Whether step `step_id` stopped or reads, through its bindings, a step that did."""
-        return step_id in self.stops or any(
-            self._rests_on_a_stop(binding.from_step)
-            for binding in self.steps_by_id[step_id].bindings.values()
+        """Whether step `step_id` stopped or reads, through its bindings, a step that did.
+
+        A terminal id the workflow holds no step for rests on nothing: it is refused as
+        a step that produced no frame (`_answer_refusal`).
+        """
+        step = self.steps_by_id.get(step_id)
+        return step_id in self.stops or (
+            step is not None
+            and any(self._rests_on_a_stop(binding.from_step) for binding in step.bindings.values())
         )
 
     def _stop(self, stops: Sequence[Stop]) -> None:
