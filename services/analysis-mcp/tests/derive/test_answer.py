@@ -18,6 +18,7 @@ from dfo_frame_grammar import Frame
 
 _FRAME = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "a" * 32}
 _RECIPIENT = "financingRecipient"
+_SENTENCE = "Kept the figures above 1."
 
 
 def _version(**facts: Any) -> DerivedVersion:
@@ -33,7 +34,7 @@ def _version(**facts: Any) -> DerivedVersion:
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["rows", "series"])
-def test_rows_of_several_units_print_with_their_unit(listed: bool) -> None:
+def test_a_digest_opens_with_the_versions_sentence_and_prints_each_unit(listed: bool) -> None:
     ref = FrameRef(**_FRAME)
     op_spec = FilterOpSpec(
         frame_ref=_FRAME,
@@ -74,7 +75,9 @@ def test_rows_of_several_units_print_with_their_unit(listed: bool) -> None:
         return {"label": code, "unit": unit, **point}
 
     answer = answer_of(
-        _version(series=[series(*pair) for pair in units.items()], series_total=2),
+        _version(
+            sentence=_SENTENCE, series=[series(*pair) for pair in units.items()], series_total=2
+        ),
         DerivedRows(
             frame=frame,
             columns=tuple(frame.columns),
@@ -87,5 +90,6 @@ def test_rows_of_several_units_print_with_their_unit(listed: bool) -> None:
     lines_of = {
         code: line for line in answer.digest().splitlines() for code in units if code in line
     }
+    assert answer.digest().startswith(_SENTENCE)
     assert "SomeLocalUnit" in lines_of["country/GHA"]
     assert "SomeLocalUnit" not in lines_of["country/KEN"]

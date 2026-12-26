@@ -398,11 +398,16 @@ def refusal_of_failure(failure: Exception, *, words: CallWords | None = None) ->
 
 
 def refusal_of_compile(
-    refused: DeriveRefusal, *, op_spec: OpSpecVariant, sources: Mapping[str, Source]
+    refused: DeriveRefusal,
+    *,
+    op_spec: OpSpecVariant,
+    sources: Mapping[str, Source],
+    behind: Mapping[str, str | None],
 ) -> ToolRefusal:
     """The refusal of a call that has no derived definition, with what gives the role or the
-    unit it lacks: the dataset that states the role, else a search that opens it."""
-    columns = columns_of(sources.values())
+    unit it lacks: the dataset that states the role, else a search that opens it. `behind` is
+    what `stated_by` reads of the dataset the refusal names."""
+    columns = {**refused.called, **columns_of(sources.values())}
     if refused.reason is Reason.POSITIONS:
         detail = (
             "The frame holds rank positions, or differences of them, and no measured values. "
@@ -419,9 +424,8 @@ def refusal_of_compile(
     for word, name in columns.items():
         detail = re.sub(rf"\b{re.escape(word)}\b", name, detail)
     fix: dict[str, Any] = {"reason": str(refused.reason)}
-    behind = next((s for s in sources.values() if s.frame.dataset_id == refused.dataset_id), None)
     # A side the data never had is one no search gives it.
-    roles = [role for role in refused.columns if behind is not None and role in behind.columns]
+    roles = [role for role in refused.columns if role in behind]
     if refused.not_opened is not None:
         # The search that opens a role makes the edit dfo-apis refused.
         again = f"by {' and '.join(roles)}"
@@ -431,15 +435,15 @@ def refusal_of_compile(
     elif roles:
         fix |= {"columns": [columns[role] for role in roles]}
         # Opening a side the dataset states would replace its members with every one.
-        unstated = [role for role in roles if behind is not None and role not in behind.named]
+        unstated = [role for role in roles if behind[role] is None]
         again = f"with open_roles naming {' and '.join(unstated)}" if unstated else None
         if unstated:
             fix |= {"open_roles": unstated}
         if refused.reason is Reason.COLUMN_UNKNOWN:
             sides = " and ".join(columns[role] for role in roles)
             detail = f"{detail.rstrip('.')}. Its figures add up the data over {sides}"
-        if not unstated and behind is not None:
-            read = sorted({behind.named[role] for role in roles})
+        if not unstated:
+            read = sorted({base for role in roles if (base := behind[role]) is not None})
             fix |= {"spec_ids": read}
             kept = " and ".join(columns[role] for role in roles)
             detail = (

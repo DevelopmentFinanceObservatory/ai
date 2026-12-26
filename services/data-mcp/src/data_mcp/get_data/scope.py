@@ -64,10 +64,14 @@ WINDOWS = (
 class BaseDataset:
     """The base dataset a call reads or calculates over. `bound` holds the caller's name of
     each role its `scope.entities` binds, by the definition's, and `opened` the roles it left
-    out, which now list every member."""
+    out, which now list every member. `as_input` is what dfo-apis says a calculation over the
+    dataset reads, `None` where none can read it, and `variables` how many variables its latest
+    version has, `None` where no version says."""
 
     dataset_id: str
     definition: Mapping[str, Any]
+    as_input: Mapping[str, Any] | None
+    variables: int | None
     latest: str | None
     bound: Mapping[str, str]
     opened: tuple[str, ...]
@@ -136,6 +140,8 @@ async def base_dataset(
     return BaseDataset(
         dataset_id=_dataset_id(document),
         definition=_definition(document),
+        as_input=document.get("as_input"),
+        variables=document.get("variables"),
         latest=latest.get("id") if isinstance(latest, dict) else None,
         bound=bound,
         opened=opened,

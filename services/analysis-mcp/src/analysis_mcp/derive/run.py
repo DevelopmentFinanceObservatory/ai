@@ -47,6 +47,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
+from analysis_mcp.derive.lines import NotAnInputError
 from analysis_mcp.derive.overlaps import with_covering_figure
 from analysis_mcp.derive.positions import Member, positions_of
 from analysis_mcp.derive.refusals import (
@@ -60,12 +61,11 @@ from analysis_mcp.derive.sources import (
     NotOpenedError,
     Source,
     columns_by_word,
-    columns_of,
     definition_at,
-    named_of,
     opened,
     read_latest,
     read_source,
+    stated_by,
     together,
 )
 from analysis_mcp.errors.refusal import ToolRefusal
@@ -83,7 +83,7 @@ POSITIONS_TIMEOUT_S = 5.0
 ANSWER_RESERVE_S = 0.5
 
 # What a frame of a call was read from: its dataset version, or, for a bare dataset id, which
-# is read at its latest version, the dataset's definition.
+# is read at its latest version, the dataset as `GET /v2/datasets/{id}` serves it.
 type Read = FrameRef | Mapping[str, Any]
 
 # The pair the call's own result is compiled under. No frame and no verb under it has it.
@@ -112,13 +112,21 @@ async def run_derived(
             sources = _by_argument(op_spec, by_pair)
             if isinstance(compiled, DeriveRefusal):
                 refused = next((each for each in under if each.ref == compiled.step), step)
-                return refusal_of_compile(compiled, op_spec=refused.op_spec, sources=sources)
+                behind = await stated_by(apis, compiled.dataset_id) if compiled.dataset_id else {}
+                return refusal_of_compile(
+                    compiled, op_spec=refused.op_spec, sources=sources, behind=behind
+                )
             call = CallWords(op_spec=op_spec, derive=compiled, sources=sources)
             # The words are those of one verb, and a failure can be of any of several.
             words = None if under else call
             return await _computed(call, apis=apis, deadline=deadline)
     except (ApisCallError, VersionUnread, RowBudgetExhausted) as failure:
         return refusal_of_failure(failure, words=words)
+    except NotAnInputError as unread:
+        return ToolRefusal.op_spec_invalid(
+            detail=f"no calculation can read the dataset {unread.dataset_id}. Search again for "
+            "the data and pass the frame that get_data then gives"
+        )
     except TimeoutError:
         return ToolRefusal.analysis_pending(retry_after_s=5.0, operations=())
 
@@ -210,8 +218,8 @@ async def _sources(
     sources = await together(
         read_source(apis, read.spec_id, read.content_version, deadline=deadline)
         if isinstance(read, FrameRef)
-        else read_latest(apis, spec_id, read, deadline=deadline)
-        for (spec_id, _), read in versions.items()
+        else read_latest(apis, read, deadline=deadline)
+        for read in versions.values()
     )
     return dict(zip(versions, sources, strict=True))
 
@@ -291,8 +299,7 @@ def _keep_source(
                 depth=derive.depth,
                 definition=definition_at(derive.depth, inputs=inputs, steps=derive.steps),
             ),
-            columns=columns_of(words.sources.values()) | columns_by_word(rows.keys),
-            named=named_of(words.sources.values()),
+            columns=columns_by_word(rows.keys),
         )
     )
 

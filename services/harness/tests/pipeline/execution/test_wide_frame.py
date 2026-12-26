@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server
-from analysis_mcp.derive.lines import base_lines, column_word, step_lines
+from analysis_mcp.derive.lines import column_word, dataset_lines, step_lines
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
@@ -106,6 +106,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue, TypeAdapter
 from testkit import identity_v2
+from testkit.v2_contract import base_as_input
 
 from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.computed_derives import ComputedDerives, computed_derives
@@ -1427,7 +1428,8 @@ def test_each_calculations_columns_are_the_plans_beside_those_its_definition_car
 ) -> None:
     """The role columns dfo-apis' `/v2` served for each kind of calculation, held to the keys
     of the plan it was computed for: `expected` are the roles the plan's step names."""
-    base = base_lines(definition, columns=(PROVIDER, RECIPIENT))
+    dataset = {"id": "spec_a", "as_input": base_as_input(definition)}
+    base = dataset_lines(dataset, columns=(PROVIDER, RECIPIENT), unit=None)
     lines = step_lines(step, {"in0": base, "in1": base})
     carried = [name for name in columns if column_word(name) in lines.columns | lines.single]
     result = ok(_scripted_result(*columns)).model_copy(

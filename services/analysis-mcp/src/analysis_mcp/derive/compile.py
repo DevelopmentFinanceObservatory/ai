@@ -82,14 +82,14 @@ from analysis_mcp.opspec.types import (
     WindowRolling,
 )
 
-# The bounds of one derive (`x-input-bounds` of the `/v2` contract).
+# The bounds of one derive (`x-input-bounds` of the `/v2` contract, which the tests compare).
 MAX_INPUTS = 8
 MAX_STEPS = 20
 MAX_DEPTH = 3
 # The analysis nodes the steps may expand to, a step read twice counted twice
 # (`dfo_apis.datasets.analysis.runner.requests.DEFAULT_MAX_NODES`).
 MAX_NODES = 64
-# The columns one step may pair its sides by.
+# The columns one step may pair its sides by (`maxItems` of a step's `by`).
 MAX_KEYS = 8
 
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
@@ -226,7 +226,8 @@ class DeriveRefusal:
     it, `None` for a bound the whole derive passes. Under `ROLE_NOT_OPEN`, `columns` names the
     roles to open, `dataset_id` the dataset to open them on, and `not_opened` why dfo-apis did
     not. Under `COLUMN_UNKNOWN`, `columns` names each provider or recipient that the frame of
-    `dataset_id` lacks. They are empty otherwise."""
+    `dataset_id` lacks. They are empty otherwise. `called` is the frame column the call names
+    each word by."""
 
     reason: Reason
     detail: str
@@ -234,6 +235,7 @@ class DeriveRefusal:
     columns: tuple[str, ...] = ()
     dataset_id: str | None = None
     not_opened: str | None = None
+    called: Mapping[str, str] = field(default_factory=dict)
 
 
 def compile_derive(
@@ -295,6 +297,8 @@ class _Compiler:
     order: Mapping[Pair, int]
     inputs: dict[str, str] = field(default_factory=dict)
     written: list[dict[str, Any]] = field(default_factory=list)
+    # The column the call names each word by, but for the period, a common noun in a refusal.
+    called: dict[str, str] = field(default_factory=dict)
     # The name of each step by its content, and of each input by its dataset.
     by_content: dict[bytes, str] = field(default_factory=dict)
     by_dataset: dict[str, str] = field(default_factory=dict)
@@ -373,6 +377,7 @@ class _Compiler:
                 step=step,
                 columns=tuple(sorted(columns)),
                 dataset_id=dataset_id,
+                called=self.called,
             )
         )
 
@@ -551,7 +556,10 @@ class _Compiler:
             self.refuse(Reason.STAT_VAR)
         if enrichment_role(column, roles=TYPED_ROLES) is not None:
             self.refuse(Reason.PARTY_ATTRIBUTE)
-        return column_word(column)
+        word = column_word(column)
+        if word != PERIOD:
+            self.called[word] = column
+        return word
 
     def pairs(self, columns: Mapping[str, str]) -> dict[str, str]:
         """The word of the `of` column each word of an `input` column pairs with."""
@@ -626,7 +634,7 @@ class _Compiler:
 
     def amounts(self, lines: Lines) -> None:
         """Refuse a verb over rank positions, which are no amounts."""
-        if lines.positions:
+        if lines.ordinal:
             self.refuse(
                 Reason.POSITIONS,
                 "The values are rank positions. They can be subtracted, and not ranked, "

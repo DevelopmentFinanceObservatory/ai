@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,8 @@ from analysis_mcp.derive.compile import (
     API_GAPS,
     MAX_DEPTH,
     MAX_INPUTS,
+    MAX_KEYS,
+    MAX_NODES,
     MAX_STEPS,
     Definition,
     Derive,
@@ -29,7 +31,7 @@ from analysis_mcp.derive.compile import (
     VerbStep,
     compile_derive,
 )
-from analysis_mcp.derive.lines import Lines, base_lines, column_word, derived_lines
+from analysis_mcp.derive.lines import Lines, column_word, dataset_lines, step_lines
 from analysis_mcp.derive.sources import definition_at
 from analysis_mcp.opspec.models import OpSpec
 from analysis_mcp.runner.verbs import op_spec_of
@@ -37,6 +39,7 @@ from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from dfo_spec_kit.identity import canonicalize
 from pydantic import TypeAdapter
+from testkit.v2_contract import as_input, contract
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _CALLS: list[dict[str, Any]] = json.loads((_FIXTURES / "verb_call_arguments.json").read_text())
@@ -56,7 +59,15 @@ type Call = tuple[str, dict[str, Any]]
 
 def _lines(*keys: str, **fields: Any) -> Lines:
     named = {k: frozenset(v) if isinstance(v, set) else v for k, v in fields.items()}
-    return Lines(keys=frozenset(keys), base=True, **named)
+    return Lines(keys=frozenset(keys), **named)
+
+
+def _after(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> Lines:
+    """The lines of the last of `steps` over `inputs`."""
+    lines = dict(inputs)
+    for step in steps:
+        lines[step["as"]] = step_lines(step, lines)
+    return lines[steps[-1]["as"]]
 
 
 def _dataset(digit: str) -> dict[str, str]:
@@ -658,7 +669,7 @@ def test_a_side_with_more_keys_than_the_pairs_is_reduced_to_them() -> None:
                 "on": ["stat_var_crsPurpose"],
             },
         ),
-        frames=_frames(f=_frame("f", _lines("crsPurpose", "recipient", slots={"crsPurpose"}))),
+        frames=_frames(f=_frame("f", _lines("crsPurpose", "recipient"))),
     )
 
     assert isinstance(derive, Derive), derive
@@ -1188,7 +1199,7 @@ def _deep(digit: str, *steps: dict[str, Any], **versions: str) -> SourceFrame:
         )
         for name, version in versions.items()
     }
-    lines = derived_lines({"steps": steps}, {name: read.lines for name, read in inputs.items()})
+    lines = _after(steps, {name: read.lines for name, read in inputs.items()})
     definition = Definition(inputs=inputs, steps=steps)
     return _frame(digit, lines, depth=MAX_DEPTH, definition=definition)
 
@@ -1350,7 +1361,7 @@ def _recorded(call: dict[str, Any]) -> str:
             lines=_lines(
                 *map(column_word, columns),
                 unit=units[pair],
-                rate=isinstance(units[pair], ComposedUnit),
+                values="rates" if isinstance(units[pair], ComposedUnit) else "figures",
                 one_period=one_period,
             ),
         )
@@ -1388,31 +1399,26 @@ def test_the_recorded_calls_compile_or_are_refused_by_name() -> None:
 # --- Lines ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("bound", "unit"),
-    [
-        (
-            {"unit": {"currency": "USD", "prices": "constant", "base_year": 2020}},
-            UnitRequest(currency="USD", prices="constant", base_year=2020),
-        ),
-        ({"facets": {"unit": "USDollar"}}, "USDollar"),
-        # Each recipient's own currency, or a set of units, is several units.
-        ({"unit": {"currency": {"role": "recipient"}, "prices": "current"}}, None),
-        ({"facets": {"unit": {"set": ["USDollar", "Euro"]}}}, None),
-    ],
-)
-def test_the_unit_a_definition_binds_answers_a_pin_of_it(bound: dict[str, Any], unit: Any) -> None:
-    lines = base_lines({"roles": {"recipient": ["country/KEN"]}, **bound}, columns=[])
+@pytest.mark.parametrize("unit", [UnitRequest("USD", "constant", 2020), None])
+def test_a_pin_is_answered_by_the_unit_of_the_lines(unit: UnitRequest | None) -> None:
     pin = {"currency": "USD", "prices": "constant", "base_year": 2020}
-    pinned = pin if isinstance(unit, UnitRequest) else "USDollar"
 
     outcome = _compiled(
-        ("growth", {"frame_ref": _DEBT, "unit": pinned, **_WINDOW}),
-        frames=_frames(d=_frame("d", lines)),
+        ("growth", {"frame_ref": _DEBT, "unit": pin, **_WINDOW}),
+        frames=_frames(d=_frame("d", _lines(columns={"recipient"}, unit=unit))),
     )
 
-    assert lines.unit == unit
     assert isinstance(outcome, DeriveRefusal) == (unit is None)
+
+
+@pytest.mark.parametrize("values", ["rates", "a_kind_stated_later"])
+def test_values_that_are_no_amounts_are_not_summed(values: str) -> None:
+    lines = _lines("recipient", "provider", values=values)
+
+    outcome = _compiled(_BY_RECIPIENT, frames=_frames(a=_frame("a", lines)))
+
+    assert isinstance(outcome, DeriveRefusal)
+    assert outcome.reason is Reason.RATE_SUM
 
 
 def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
@@ -1432,58 +1438,103 @@ def test_a_derived_dataset_has_the_lines_its_compile_gave() -> None:
     assert isinstance(derive, Derive)
     inputs = {"in0": _FRAMES["a"], "in1": _FRAMES["e"]}
 
-    assert derived_lines({"inputs": derive.inputs, "steps": derive.steps}, inputs) == derive.lines
+    assert _after(derive.steps, inputs) == derive.lines
     assert (derive.lines.keys, derive.lines.kind) == ({"recipient"}, "span")
 
 
 @pytest.mark.parametrize(
-    ("definition", "columns", "lines"),
+    ("stated", "columns", "lines"),
     [
         (
-            {
-                "roles": {"provider": ["country/FRA"]},
-                "open_roles": ["recipient"],
-                "shape": {"slots": {"crsPurpose": {"set": ["A", "B"]}, "nettingBasis": "Gross"}},
-                "window": {"kind": "range", "from": 2022, "to": 2022},
-            },
+            as_input(
+                "recipient",
+                "crsPurpose",
+                single=["provider"],
+                summed=["flowType"],
+                one_member=["recipient"],
+                one_period=True,
+            ),
             ("origin", "destination"),
             _lines(
                 "recipient",
                 "crsPurpose",
                 columns={"provider"},
-                slots={"crsPurpose"},
+                summed={"flowType"},
+                single={"recipient"},
                 one_period=True,
             ),
         ),
+        # A column of the frame that no step can name, and one the frame does not have.
         (
-            {
-                "roles": {"place": ["country/KEN", "country/GHA"]},
-                "window": {"kind": "range", "from": 2022},
-            },
-            ("observationAbout", "origin"),
-            _lines("place", unbound={"provider"}),
+            as_input("recipient", unstated=["provider"]),
+            ("destination", "origin", "observationAbout"),
+            _lines("recipient", unbound={"provider", "place"}),
         ),
-        # A definition that names no role holds every place, and any other leaves it unbound.
         (
-            {"roles": {"provider": ["country/FRA"]}, "window": {"kind": "all"}},
-            ("origin", "observationAbout"),
-            _lines(columns={"provider"}, unbound={"place"}),
+            as_input("place", kind="ratio", spans=True, values="position_changes"),
+            ("observationAbout",),
+            _lines("place", kind="ratio", spans=True, values="position_changes"),
         ),
-        ({"window": {"kind": "all"}}, ("observationAbout",), _lines("place")),
-        ({"window": {"kind": "latest"}}, (), _lines(one_period=True)),
+        # What a later contract may state.
+        (
+            as_input("place", kind="other", columns=[{"name": "place", "state": "other"}]),
+            ("observationAbout",),
+            _lines(unbound={"place"}),
+        ),
     ],
+    ids=["one-member", "unbound", "position-changes", "unknown"],
 )
-def test_base_lines_reads_a_definition_as_dfo_apis_does(
-    definition: dict[str, Any], columns: tuple[str, ...], lines: Lines
+def test_the_lines_of_a_dataset_are_those_it_states(
+    stated: dict[str, Any], columns: tuple[str, ...], lines: Lines
 ) -> None:
-    assert base_lines(definition, columns=columns) == lines
+    dataset = {"id": "spec_a", "as_input": stated}
+
+    assert dataset_lines(dataset, columns=columns, unit=None) == lines
 
 
-def test_the_role_columns_of_a_dataset_are_never_assumed() -> None:
-    definition: Any = {"window": {"kind": "latest"}}
+@pytest.mark.parametrize(
+    ("one_member", "one_period", "refused"),
+    [
+        (["provider"], True, None),
+        ([], True, Reason.SEVERAL_SERIES),
+        (["provider"], False, Reason.SEVERAL_PERIODS),
+    ],
+    ids=["one-donor-one-year", "several-donors", "several-years"],
+)
+def test_a_rank_by_sector_reads_one_donor_and_one_year_from_the_dataset(
+    one_member: list[str], one_period: bool, refused: Reason | None
+) -> None:
+    stated = as_input("provider", "crsPurpose", one_member=one_member, one_period=one_period)
+    lines = dataset_lines({"as_input": stated}, columns=(), unit=None)
+    rank = ("rank", {"frame_ref": _dataset("a"), "rank_by": ["stat_var_crsPurpose"]})
 
-    with pytest.raises(TypeError, match="columns"):
-        base_lines(definition)  # ty: ignore[missing-argument]
+    outcome = _compiled(rank, frames=_frames(a=_frame("a", lines)))
+
+    assert (outcome.reason if isinstance(outcome, DeriveRefusal) else None) == refused
+
+
+def test_only_a_step_over_the_dataset_itself_breaks_down_a_code_it_adds_up() -> None:
+    lines = _lines("recipient", summed={"crsPurpose"})
+    by_code = _aggregate("codes", "data", {"role": "crsPurpose", "level": 0})
+
+    codes = step_lines(by_code, {"data": lines})
+
+    assert codes.members == {"crsPurpose"}
+    assert not codes.summed
+
+
+def test_the_bounds_of_a_derive_are_the_contracts() -> None:
+    bounds = contract()["x-input-bounds"]
+    by = contract()["components"]["schemas"]["StoredDerivedV2_Compare"]["properties"]["by"]
+    keys = {form["maxItems"] for form in by["anyOf"] if "maxItems" in form}
+
+    assert (
+        bounds["derive_inputs"],
+        bounds["derive_steps"],
+        bounds["derive_depth"],
+        bounds["derive_nodes"],
+    ) == (MAX_INPUTS, MAX_STEPS, MAX_DEPTH, MAX_NODES)
+    assert keys == {MAX_KEYS}
 
 
 def test_every_gap_has_a_reason_no_other_table_names() -> None:

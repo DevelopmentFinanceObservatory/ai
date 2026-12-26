@@ -102,7 +102,7 @@ from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S, problem_json, retry_after_s
 from common.apis.errors import ApisCallError
-from common.apis.parsers import dataset_definition, segment, text
+from common.apis.parsers import segment, stored_dataset, text
 from common.apis.v2_problem import read_v2_problem
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
@@ -281,16 +281,16 @@ async def _placed(
     """What `ref` was read from where it is a `/v2` frame, else `None`, with the refusal of a
     read that could not tell."""
     if _bare(ref, newest):
-        definition = await _v2_definition(ref.spec_id)
-        return (None, definition) if isinstance(definition, ToolRefusal) else (definition, None)
+        dataset = await _v2_dataset(ref.spec_id)
+        return (None, dataset) if isinstance(dataset, ToolRefusal) else (dataset, None)
     if ref.spec_id.startswith("spec_") and ref.content_version.startswith("cv_"):
         read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
         return read.version, _refused(ref, read, rebuilding=False)
     return None, None
 
 
-async def _v2_definition(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
-    """The definition of the dfo-apis `/v2` dataset a bare `spec_id` argument names
+async def _v2_dataset(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None:
+    """The dfo-apis `/v2` dataset a bare `spec_id` argument names
     (`_V2_DATASET_PATH`). It names none, `None`, only when route 6 says so
     (`_NOT_A_V2_DATASET`, or a 308 to the dataset an identity version 1 id maps to), and then
     goes to the runner as a Spec root.
@@ -306,7 +306,7 @@ async def _v2_definition(spec_id: str) -> Mapping[str, Any] | ToolRefusal | None
     status = answer.status_code
     if status == HTTPStatus.OK:
         try:
-            return dataset_definition(answer)
+            return stored_dataset(answer)
         except ApisCallError as unusable:
             return refusal_of_failure(unusable)
     if status == HTTPStatus.PERMANENT_REDIRECT:

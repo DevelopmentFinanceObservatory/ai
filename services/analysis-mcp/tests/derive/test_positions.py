@@ -70,7 +70,7 @@ async def test_positions_are_those_of_the_ranking_the_change_was_computed_from(
     apis = DerivedApis(
         client=LiveApisClient(base_url="https://apis.test"), max_rows=100, timeout_s=5.0
     )
-    lines = Lines(keys=frozenset({"recipient"}), positions=True)
+    lines = Lines(keys=frozenset({"recipient"}), values="positions")
     apis.keep(
         Source(
             frame=SourceFrame(dataset_id=_RANKING, version_id=_READ, lines=lines),

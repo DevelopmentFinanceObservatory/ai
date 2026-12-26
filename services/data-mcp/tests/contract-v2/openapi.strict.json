@@ -17,15 +17,15 @@
  ],
  "x-request-checks": {
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
-  "content-type": "A POST to routes 4, 5, 8 or 16 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
-  "origin": "A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
+  "content-type": "A POST to routes 4, 5, 8, 16 or 21 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
+  "origin": "A request to routes 4, 8, 16, 19, 20 or 21 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "credentials": "On a route whose x-reads-headers lists Authorization, a request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone, and a repeated Authorization header answers 400 request_invalid. Every other route reads neither header and answers the same whatever they hold.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
-  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title.",
+  "description": "Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
   "question_characters": 2000,
   "parts": 6,
   "page_items": 24,
@@ -34,11 +34,12 @@
   "derive_inputs": 8,
   "derive_steps": 20,
   "derive_depth": 3,
+  "derive_nodes": 64,
   "json_depth": 32,
   "body_kib": 64
  },
  "x-limits": {
-  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.",
+  "description": "Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. The daily build count adds one for each build a version request starts, a rebuild included, so a stored version, a joined build and a refused request add none, and a caller at the limit still gets the first two. X-RateLimit headers on a version request show the minute's count, and on its 429 allowance_exhausted the day's.",
   "anonymous": {
    "answer": {
     "minute": 20,
@@ -57,8 +58,7 @@
     "day": 3000
    },
    "file_redirects": {
-    "day": 1000,
-    "bytes_day": 10737418240
+    "day": 1000
    },
    "component_writes": {
     "day": 500,
@@ -115,7 +115,6 @@
     "source_requests": 800
    }
   },
-  "hosted-mcp-ranges": "Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address.",
   "spend_share": "The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.",
   "spend": "When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5."
  },
@@ -200,8 +199,8 @@
    "x-cause": "The cause that a new build of the same steps is refused with. Present only where the value surely counts amounts twice, in a version stored before such a step was refused, and no new calculation reads such a version.",
    "x-periods": "Of one series added over years, the first two of the years added. Of one amount that two sums added to each other both have, every period of it.",
    "x-inputs": "The names of the inputs whose rows have the series. Absent where the warning comes from an input, whose own definition has other names.",
-   "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. A version built before amounts was stated names a share of one series once. Absent, with every other param, where the check could not be made.",
-   "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, and in a version built before amounts was stated.",
+   "x-members": "The two series a value adds up, averages or takes away although both include the same amounts, or may. The first includes the other where one of them does. One node where a value adds the years of one series. The part and then the whole where a share may not be of a whole that has its part, which are one node twice where the two sides have the same series. Each is a node of the graph under its own name, which can differ from what detail calls the amount, so a client uses members for ids and shows amounts or detail. Absent, with every other param, where the check could not be made.",
+   "x-amounts": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount.",
    "x-period": "The period of an amount both members include, as the rows state it. Absent where none is known."
   },
   "currency_not_yet_shared": {
@@ -490,7 +489,7 @@
     "codes",
     "code_count"
    ],
-   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. codes_without_data where a calculation adds up the codes of a definition and the source has no figure of some of them for some parties, and does not say whether that means zero. figures_known_wrong where figures of some places were left out because they are known to differ from their publisher's own. Absent on an answer, and on a version kept from a saved /api dataset, whose record does not say. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
    "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for. With figures_known_wrong, the first five of the places whose figures were left out in one or more years, each with those years in years. A calculation states only the years it reads of an input that is a dataset. With codes_without_data, the first five of the places or parties that lack a code in one or more years.",
    "x-combinations": "With codes_without_data, in place of places where the rows have several members of more than one role, the first five combinations of members that lack a code in one or more years.",
    "x-count": "With places_without_data or figures_known_wrong, how many such places there are. With codes_without_data, how many places or combinations lack a code.",
@@ -503,7 +502,7 @@
     "places",
     "count"
    ],
-   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset. A version built before the years were stated names them in detail alone.",
+   "x-places": "The first 20 places with figures that are served and known to differ from their publisher's own by more than 3%, each with those years in years. A calculation states only the years it reads of an input that is a dataset.",
    "x-count": "How many such places there are."
   },
   "empty_result": {
@@ -667,6 +666,10 @@
    "action": "stop"
   },
   "dataset_unknown": {
+   "status": 404,
+   "action": "fix"
+  },
+  "version_unknown": {
    "status": 404,
    "action": "fix"
   },
@@ -1422,6 +1425,7 @@
      "rate_limited",
      "allowance_exhausted",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "version_withdrawn",
      "version_replaced",
@@ -1846,7 +1850,7 @@
     "x-cors": "first-party allow-list",
     "x-join": "The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and the body's priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.",
     "x-freshness": "A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.",
-    "x-metered": "build",
+    "x-metered": "build by minute, and by UTC day for each build the request starts",
     "x-reads-headers": [
      "Prefer",
      "Authorization",
@@ -1899,6 +1903,7 @@
      "capacity_exhausted",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "requested_option_unavailable",
      "unauthenticated",
@@ -2170,6 +2175,7 @@
      "request_invalid",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "internal_error",
      "service_unavailable"
@@ -2280,6 +2286,7 @@
      "capacity_exhausted",
      "request_invalid",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -2363,7 +2370,7 @@
      "versions"
     ],
     "summary": "Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. parquet, csv, xlsx and json have the same rows, columns and names, which are read from the graph when the version is built. They are read again only when a repair writes the files of a version that lacks its parquet, or when a build replaces the files of a version after storage loses one of them. stat_var is the variable's id without the `dcid:` prefix and stat_var_label its name. Each role has its name, its code and that code's system in <role>_code_system. unit_label, measurementMethod_label and provenance_label name the unit, the method and the source. A cell with no value is null in parquet and json and empty in csv and xlsx, which put an apostrophe before a text a spreadsheet would run as a formula. frame is the canonical frame, for one use, checking a version id. Its rows are the ones the id is computed from, its stat_var has the `dcid:` prefix and it has no names, so read parquet for anything else. The xlsx is written from the parquet, and the bundle from the csv and the codebook written with them, so a version with no codebook makes no bundle. A version whose parquet is not written yet answers parquet, json and xlsx, one prepared before included, with 503 service_unavailable, cause file_pending and Retry-After. A version kept from a pinned frame has its frame and its csv, whose names are empty until its parquet is written, and no bundle, since it has no codebook. Only a repair, or a build after storage loses one of its files, writes the codebook. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild. An anonymous caller past the day's file redirects answers a file with 429 allowance_exhausted, with Retry-After and the X-RateLimit headers of the daily count, and still reads format=json.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2376,8 +2383,9 @@
      }
     ],
     "x-caller": "any",
-    "x-metered": "An anonymous caller's file redirects are counted per day, by number and by bytes.",
+    "x-metered": "file_redirects by UTC day, one for each 302 an anonymous caller is answered, a repeated request included. A page of rows, a 304, a 308 and a problem count nothing.",
     "x-reads-headers": [
+     "Authorization",
      "If-None-Match"
     ],
     "parameters": [
@@ -2415,8 +2423,11 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
      "allowance_exhausted",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -2478,6 +2489,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
      },
      "403": {
       "$ref": "#/components/responses/Problem"
@@ -3118,11 +3132,11 @@
      "components"
     ],
     "summary": "Create a component or page",
-    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. A create can be stored and then fail to be read back, which answers a problem although the component exists. The outcome of the commit can also be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error too, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe in both cases. It returns the component if one was stored, and never makes a second one.",
+    "description": "A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. The answer is the component as stored, without its drawing, which GET serves. A page can list components by id, show them as an item states them, and state new ones inline. The components it makes for its items are stored with it, all or none, under the page's Idempotency-Key. A refusal of an item points into /items. The outcome of the commit can be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe. It returns the component if one was stored, and never makes a second one.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
-    "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
+    "x-metered": "write by minute, component by UTC day, one for the component and one for each component a page makes for an item, inline or as a copy, and cite by UTC day for a citation",
     "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
@@ -3166,6 +3180,7 @@
      "select_limit_exceeded",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "dataset_not_carried_over",
      "version_expired",
      "version_replaced",
@@ -3179,7 +3194,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.",
+      "description": "The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is stored now. Two creates with different keys make two components, whatever their bodies.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3212,13 +3227,13 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Component"
+         "$ref": "#/components/schemas/ComponentStored"
         }
        }
       }
      },
      "201": {
-      "description": "Created.",
+      "description": "Created. The component as stored, in the form of ComponentStored.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3251,7 +3266,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Component"
+         "$ref": "#/components/schemas/ComponentStored"
         }
        }
       }
@@ -3266,10 +3281,10 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "415": {
       "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
@@ -3278,7 +3293,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "422": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3287,7 +3302,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
-      "$ref": "#/components/responses/ComponentReadRetry"
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -3514,6 +3529,7 @@
      "rate_limited",
      "allowance_exhausted",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_withdrawn",
      "version_replaced",
@@ -3623,7 +3639,7 @@
      "components"
     ],
     "summary": "Revise",
-    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. The same request sent again within 24 hours, with the same caller, component, If-Match and body, is not stored twice. It answers as a fresh write does while the state the first one stored still stands, 412 edit_conflict with the current validator once another write has changed the component, and 410 component_withdrawn once it is withdrawn. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph before it stores, so with the graph unavailable it is stored, and answers 204 where the component's rows then cannot be read back. version_expired and version_withdrawn apply when the result is published, when the patch changes source or select, and when fix fixes the version drawn by a live component, or by a live item the caller owns on a page. An item that is already fixed is not checked, so a page whose own items are all fixed is unpublished with fix true whatever the state of their versions. A patch that sets published false, leaves source, select and items alone and fixes nothing live is stored and answers 204 whatever the state of the version. The daily component count leaves out one patch only, published false with no other member, sent to a published component. A patch with any member beside it, fix included, counts, and so does an unpublish of a component that is already private. An unpublish that also changes items keeps the versions of the items it adds, so it can answer 503 with nothing stored. A change of a page's items without fix is stored too. An expired or withdrawn drawing already saved on the page does not refuse it. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. A 503 means this request stored nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the change may be stored. A 503 to the same request sent again says nothing of the first one, whose change may be stored too. Either way the same request is safe to send again. One error can follow a stored change. A takedown of the drawn version that arrives while the patch finishes withdraws the component and answers 410 version_withdrawn or version_replaced, and later reads answer 410 component_withdrawn. A 204 means the change is stored and no representation is sent; read the component to see it.",
+    "description": "application/merge-patch+json with If-Match. The answer is the component as this patch stored it, without its drawing, which GET serves. A citation is not revised, and a patch of one answers 400 request_invalid. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph. version_expired and version_withdrawn apply when the result is published and when the patch changes source or select. A patch that leaves the component unpublished and source, select and items alone is stored whatever the state of the version. An expired or withdrawn drawing already saved on a page does not refuse a change of its items. An unpublish that also changes items keeps the versions of the items it adds, so it can answer 503 with nothing stored. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. The same request sent again within 24 hours, with the same caller, component, If-Match and body, is not stored twice. It answers as the first did while the state that one stored still stands, 412 edit_conflict with the current validator once another write has changed the component, and 410 component_withdrawn once it is withdrawn. A 503 means this request stored nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, the change may be stored, and the same request is safe to send again. One error can follow a stored change. A takedown of the drawn version that arrives while the patch finishes withdraws the component and answers 410 version_withdrawn or version_replaced, and later reads answer 410 component_withdrawn.",
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner; a curator, whose token has the listed scope, on another owner's public component, for a patch of listed alone",
@@ -3674,6 +3690,7 @@
      "forbidden",
      "not_found",
      "dataset_unknown",
+     "version_unknown",
      "component_withdrawn",
      "subject_inactive",
      "edit_conflict",
@@ -3694,7 +3711,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The revised component, with its new ETag. A published result, or a new source or selection, that cannot be drawn, such as one on a version that has expired, answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.",
+      "description": "The component as this patch stored it, in the form of ComponentStored, with the ETag the next write sends as If-Match. A published result, or a new source or selection, that cannot be drawn answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown or version_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3724,37 +3741,8 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Component"
+         "$ref": "#/components/schemas/ComponentStored"
         }
-       }
-      }
-     },
-     "204": {
-      "description": "The change is stored and no representation is sent; read the component to see it. A stored patch that sets published false always answers 204, whatever else it sets, and so does any other patch whose change is stored when the drawing of the new state then fails or runs out of time, or when another write has changed the component since. ETag is the withdrawal validator of the state this patch stored, which the next PATCH or DELETE sends as If-Match.",
-      "headers": {
-       "Cache-Control": {
-        "$ref": "#/components/headers/ComponentCacheNoStore"
-       },
-       "x-dfo-commit": {
-        "$ref": "#/components/headers/DfoCommit"
-       },
-       "x-dfo-trace-id": {
-        "$ref": "#/components/headers/DfoTraceId"
-       },
-       "Server-Timing": {
-        "$ref": "#/components/headers/ServerTiming"
-       },
-       "ETag": {
-        "$ref": "#/components/headers/ComponentETag"
-       },
-       "X-RateLimit-Limit": {
-        "$ref": "#/components/headers/RateLimitLimit"
-       },
-       "X-RateLimit-Remaining": {
-        "$ref": "#/components/headers/RateLimitRemaining"
-       },
-       "X-RateLimit-Reset": {
-        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -3808,7 +3796,7 @@
      "components"
     ],
     "summary": "Withdraw",
-    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a citation leaves its version permanent. The same request sent again within 24 hours, with the same If-Match, answers 204 again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again.",
+    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a citation leaves its version permanent. The answer is the component as stored, with withdrawn true. The same request sent again within 24 hours, with the same If-Match, answers it again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again.",
     "x-route": 20,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -3849,11 +3837,11 @@
      "service_unavailable"
     ],
     "responses": {
-     "204": {
-      "description": "Withdrawn.",
+     "200": {
+      "description": "Withdrawn. The component as stored, in the form of ComponentStored.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
+        "$ref": "#/components/headers/ComponentCacheNoStore"
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -3864,6 +3852,9 @@
        "Server-Timing": {
         "$ref": "#/components/headers/ServerTiming"
        },
+       "ETag": {
+        "$ref": "#/components/headers/ComponentETag"
+       },
        "X-RateLimit-Limit": {
         "$ref": "#/components/headers/RateLimitLimit"
        },
@@ -3872,6 +3863,13 @@
        },
        "X-RateLimit-Reset": {
         "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComponentStored"
+        }
        }
       }
      },
@@ -3900,6 +3898,159 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/v2/components/{id}/fix": {
+   "post": {
+    "operationId": "fixComponent",
+    "tags": [
+     "components"
+    ],
+    "summary": "Fix a live component on the version it draws",
+    "description": "Sent with If-Match. The component's source then names the version it draws. On a page, every item the caller owns is fixed in the same transaction, and the page keeps each at its fixed revision. An item another caller owns, or one that is withdrawn, stays as it is. version_expired and version_withdrawn apply to a published result and to every version this request fixes. An item that is already fixed is not checked. A note has nothing to fix and a citation is fixed already, and both answer 400 request_invalid. The answer, a repeat of the request and an unknown outcome are those of the PATCH of the component.",
+    "x-route": 21,
+    "x-cache-class": "no-store",
+    "x-caller": "owner",
+    "x-metered": "write by minute and component by UTC day, one for the component and one for each item it fixes",
+    "x-reads-headers": [
+     "Authorization",
+     "If-Match",
+     "Content-Type",
+     "Origin"
+    ],
+    "security": [
+     {
+      "bearerAuth": [
+       "components"
+      ]
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ComponentIdPath"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ComponentFixRequest"
+       }
+      }
+     }
+    },
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "payload_too_large",
+     "unauthenticated",
+     "invalid_api_key",
+     "forbidden",
+     "not_found",
+     "dataset_unknown",
+     "version_unknown",
+     "component_withdrawn",
+     "subject_inactive",
+     "edit_conflict",
+     "precondition_required",
+     "select_limit_exceeded",
+     "rate_limited",
+     "allowance_exhausted",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
+     "dataset_not_carried_over",
+     "internal_error",
+     "service_unavailable",
+     "binding_invalid",
+     "constraint_violation",
+     "resource_exhausted",
+     "unsupported_media_type"
+    ],
+    "responses": {
+     "200": {
+      "description": "The fixed component as stored, in the form of ComponentStored, with the ETag the next write sends as If-Match.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/ComponentCacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "ETag": {
+        "$ref": "#/components/headers/ComponentETag"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComponentStored"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "412": {
+      "$ref": "#/components/responses/ComponentEditConflict"
+     },
+     "415": {
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
+     },
+     "413": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "428": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
@@ -3975,7 +4126,7 @@
       "name": "chart",
       "routes": [
        "16, then 18 for a new component",
-       "18, 19, then 18 for a revision"
+       "18, 19 or 21 for fix, then 18 for a revision"
       ],
       "hints": {
        "idempotentHint": false,
@@ -4102,7 +4253,7 @@
      "versions"
     ],
     "summary": "The citation link of a version",
-    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
+    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "x-reads-headers": [
@@ -4115,6 +4266,7 @@
     ],
     "x-problem-codes": [
      "not_found",
+     "version_unknown",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -4199,7 +4351,7 @@
      "versions"
     ],
     "summary": "The data link of a cited version",
-    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
+    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "parameters": [
@@ -4226,6 +4378,7 @@
     "x-problem-codes": [
      "request_invalid",
      "not_found",
+     "version_unknown",
      "version_withdrawn",
      "version_replaced",
      "internal_error",
@@ -4373,6 +4526,17 @@
        "type": "integer",
        "minimum": 1
       }
+     },
+     {
+      "name": "expand",
+      "in": "query",
+      "description": "With expand=items a page has its items drawn in place, each with its chart, description and warnings, as an anonymous caller can read them. An item that cannot be shown stays an id, and problems says why. Each item is held to 2 MiB, as its drawing read by itself is, and the items together to 8 MiB. One that does not fit has the problem select_limit_exceeded, and the items after it are drawn while they fit. A page answers 200 whatever the problems of its items.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "items"
+       ]
+      }
      }
     ],
     "x-problem-codes": [
@@ -4381,6 +4545,7 @@
      "invalid_api_key",
      "forbidden",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_expired",
      "version_replaced",
@@ -4516,6 +4681,7 @@
      "invalid_api_key",
      "forbidden",
      "not_found",
+     "version_unknown",
      "component_withdrawn",
      "version_expired",
      "version_replaced",
@@ -4639,6 +4805,7 @@
      "unauthenticated",
      "forbidden",
      "not_found",
+     "version_unknown",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
@@ -4968,7 +5135,7 @@
     "name": "If-Match",
     "in": "header",
     "required": false,
-    "description": "One strong tag from a response to a caller who may write the component, its owner or a curator of a public one. It is a read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag any other reader gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A request identical to one already stored is answered before its tag is compared, as routes 19 and 20 state. A PATCH or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, three writes still go through. They are DELETE, a patch that replaces source, and a patch that leaves source, select and items alone, fixes nothing live and leaves the component unpublished, whether it unpublishes it or it was unpublished already, such as a new title.",
+    "description": "One strong tag from a response to a caller who may write the component, its owner or a curator of a public one. It is a read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag any other reader gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A request identical to one already stored is answered before its tag is compared, as routes 19, 20 and 21 state. A PATCH, fix or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, three writes still go through. They are DELETE, a patch that replaces source, and a patch that leaves source, select and items alone and leaves the component unpublished, whether it unpublishes it or it was unpublished already, such as a new title.",
     "schema": {
      "type": "string"
     }
@@ -5070,7 +5237,7 @@
    },
    "ComponentETag": {
     "required": true,
-    "description": "A strong entity tag, which clients treat as opaque. Two callers may write a component. They are its owner, and a curator, which is a caller whose token has the listed scope, on a public component. Both get a tag with two parts, the component's stored state and the digest of the response body. Any other reader gets the quoted digest of the body for that format, so a change the body does not show, such as an unpublish and a republish, leaves it as it was. Anything that changes the body changes the tag, a fallback note included. A page read with expand=items has a separate tag, from the expanded body. Every component read returns one, an owner's read of an unpublished component included, so no-store component responses have it too. If-None-Match compares the whole tag. The withdrawal validator is the stored-state part alone, as a tag of its own. A 412 edit_conflict and a PATCH's 204 carry it, and so does a problem of a read by the owner or a curator, as ComponentProblemETag states. A response whose tag has a stored-state part is no-store, no-transform on every status, so no shared cache holds one. Responses with this header use no-transform to keep the tag strong.",
+    "description": "A strong entity tag, which clients treat as opaque. Two callers may write a component. They are its owner, and a curator, which is a caller whose token has the listed scope, on a public component. Both get a tag with two parts, the component's stored state and the digest of the response body. Any other reader gets the quoted digest of the body for that format, so a change the body does not show, such as an unpublish and a republish, leaves it as it was. Anything that changes the body changes the tag, a fallback note included. A page read with expand=items has a separate tag, from the expanded body. Every component read returns one, an owner's read of an unpublished component included, so no-store component responses have it too. If-None-Match compares the whole tag. The withdrawal validator is the stored-state part alone, as a tag of its own. Every write's answer and a 412 edit_conflict carry it, and so does a problem of a read by the owner or a curator, as ComponentProblemETag states. A response whose tag has a stored-state part is no-store, no-transform on every status, so no shared cache holds one. Responses with this header use no-transform to keep the tag strong.",
     "schema": {
      "type": "string",
      "pattern": "^\"[0-9a-f]+\"$"
@@ -5278,7 +5445,7 @@
     }
    },
    "ComponentReadProblem": {
-    "description": "A problem of a component read, or of a create whose component is stored and then cannot be read back. A problem to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current and is no-store, no-transform, as ComponentProblemETag states. Every other problem has no ETag and is no-store.",
+    "description": "A problem of a component read. A problem to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current and is no-store, no-transform, as ComponentProblemETag states. Every other problem has no ETag and is no-store.",
     "headers": {
      "Cache-Control": {
       "required": true,
@@ -5321,7 +5488,7 @@
     }
    },
    "ComponentReadRetry": {
-    "description": "A 503 of a component read, or of a create whose component is stored and then cannot be read back. A 503 to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current, which PATCH and DELETE accept as If-Match, and is no-store, no-transform, as ComponentProblemETag states. Every other 503 has no ETag and is no-store.",
+    "description": "A 503 of a component read. A 503 to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current, which PATCH and DELETE accept as If-Match, and is no-store, no-transform, as ComponentProblemETag states. Every other 503 has no ETag and is no-store.",
     "headers": {
      "Cache-Control": {
       "required": true,
@@ -6202,7 +6369,7 @@
         "type": "array",
         "minItems": 1,
         "maxItems": 2,
-        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series, and in a problem stored before amounts was stated.",
+        "description": "The amounts that detail names, in its words and with its quotation marks, each with its place or party where detail gives one. They are in the order of members, but can be more or fewer: one series of two donors is one member and two amounts, and a series inside another can be a member that detail does not name. A side of a share without a name of its own is called by its place, such as the denominator. Absent where detail names no amount, as where it says two series.",
         "items": {
          "type": "string"
         }
@@ -9677,10 +9844,19 @@
       ]
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "The title of the latest version of a base dataset. A derived dataset has none here, and each of its versions states its own sentence."
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
+     },
+     "as_input": {
+      "$ref": "#/components/schemas/DatasetAsInput"
+     },
+     "variables": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many variables the rows of latest_version have. With more than one, a line of the dataset has a row for each variable at a period, and a total over it adds them. Absent with no latest version, and where that version was stored without the count."
      },
      "latest_version": {
       "oneOf": [
@@ -9720,6 +9896,85 @@
      "whole": {
       "$ref": "#/components/schemas/DatasetWhole",
       "description": "The whole the dataset sums. Every answer to a whole create ({base, whole}) has it, whether the dataset is new or stored already, and no other answer does."
+     }
+    },
+    "additionalProperties": false
+   },
+   "DatasetAsInput": {
+    "type": "object",
+    "required": [
+     "columns",
+     "kind",
+     "spans",
+     "one_period",
+     "depth"
+    ],
+    "description": "What a calculation reads when the dataset is one of its inputs, by the rules that check the steps of a derive. It follows from the definition alone, so a dataset with no version has it too. A line is the rows that share a value in every key column. Absent for a dataset that no calculation can read, because no version of its definition can build or a definition under it is no longer stored.",
+    "properties": {
+     "columns": {
+      "type": "array",
+      "description": "The columns of the dataset by the word a step names each with, in the order of their names. A step that names any other column is refused.",
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "state"
+       ],
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "The word that by and a filter of a step name the column with, such as recipient or crsPurpose."
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "key",
+          "single",
+          "summed",
+          "unstated"
+         ],
+         "description": "What the column is to a step. key: the rows differ by it, one line for each member. A key that a filter cut to one member stays a key. single: the definition binds it to one member, which every row has. summed: the values add up its codes, and only an aggregate that reads the dataset directly can name it, which then has one line for each code. unstated: a provider or a recipient of the flow that the definition does not mention, which no step can name until an edit of the definition opens it. A value that the client does not know reads as a column that no step can name."
+        },
+        "one_member": {
+         "type": "boolean",
+         "const": true,
+         "description": "Present on a key that holds one member by definition, because the role behind it is bound to one or a filter cut it to one. The column stays a key, and leaving it out of a step's by adds up nothing. Absent on any other column, and on a key whose rows can hold more than one, such as the codes below one code."
+        }
+       },
+       "additionalProperties": false
+      }
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "points",
+       "span",
+       "ratio"
+      ],
+      "description": "The rows of a line. points: one for each period. span: one for all its periods, as after a growth. ratio: those of a share, whose values are ratios. A value that the client does not know reads as points."
+     },
+     "spans": {
+      "type": "boolean",
+      "description": "Whether a value of the dataset stands for several periods, or was computed from one that does. The period of a row then says where its value comes from, such as the year of a line's highest value, and not which periods the line has."
+     },
+     "one_period": {
+      "type": "boolean",
+      "description": "Whether each line has one period in every version of the dataset, by its definition, as with a window of the latest year or of one year, a filter to one year, and a growth, rank or aggregate that leaves one row for a line's years. Where spans is true, the periods of two lines can differ, such as the years of their highest values. Where false, a version can hold several periods."
+     },
+     "values": {
+      "type": "string",
+      "enum": [
+       "figures",
+       "rates",
+       "positions",
+       "position_changes"
+      ],
+      "description": "What the values are to a step that adds them up. figures: amounts, counts and percentages. rates: one measure per another, such as aid per person, which have no sum. positions: places in a ranking. position_changes: differences of such places. A value that the client does not know reads as values that no step can add up. Absent where the definition does not say, because its shape names a variable alone or has a denominator, which a rate and a percentage both have."
+     },
+     "depth": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many calculations deep the dataset is, 0 for a base dataset and one more than its deepest input for a derived one. A calculation over it is one deeper, and x-input-bounds.derive_depth of this document is the deepest that a derive can be."
      }
     },
     "additionalProperties": false
@@ -11828,7 +12083,7 @@
      "inputs",
      "steps"
     ],
-    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {
@@ -11976,7 +12231,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -11998,27 +12254,58 @@
      "rows_exact": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
-     },
-     "add": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "On an entity the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item and where route 5 refuses the edit."
-     },
-     "remove": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "On an entity the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item and where route 5 refuses the edit, as it refuses a role left with no member."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
+   },
+   "OptionEdits": {
+    "type": "array",
+    "description": "The changes an option offers, each ready to post to route 5. An edit route 5 refuses is left out, such as the one that states the unit the dataset already states. A source, unit or method option offers none, and neither does a constraint slot's code with no counted rows, whose edit route 5 may still accept.",
+    "items": {
+     "type": "object",
+     "required": [
+      "label",
+      "change",
+      "edit"
+     ],
+     "properties": {
+      "label": {
+       "type": "string",
+       "description": "The words of the choice, such as Kenya, Add Kenya or Constant 2022 euros."
+      },
+      "change": {
+       "type": "string",
+       "enum": [
+        "set",
+        "add",
+        "remove"
+       ],
+       "description": "What the edit does to the axis. set gives the dataset this option alone. add and remove change the members of an entity role by this entity. An entity the role does not bind has add, and one it binds remove."
+      },
+      "prices": {
+       "type": "string",
+       "enum": [
+        "current",
+        "constant"
+       ],
+       "description": "The price basis the edit states, on a currency or base_year option. A currency has at most one edit at each. Where the basis has years_without_rate, the edit also sets the window to its coverage, and it is absent on a dataset of the latest year, which no window of coverage states."
+      },
+      "edit": {
+       "$ref": "#/components/schemas/Edit"
+      }
+     },
+     "additionalProperties": false
+    }
    },
    "OptionFacet": {
     "type": "object",
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12040,9 +12327,8 @@
      "rows_exact": {
       "type": "boolean"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12052,7 +12338,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12075,9 +12362,8 @@
       "$ref": "#/components/schemas/NodeId",
       "description": "The code's parent node in its hierarchy."
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12087,7 +12373,8 @@
     "required": [
      "kind",
      "id",
-     "label"
+     "label",
+     "edits"
     ],
     "description": "The id is the currency's ISO 4217 code and the label its plural noun, such as euros.",
     "properties": {
@@ -12114,6 +12401,9 @@
      "constant": {
       "$ref": "#/components/schemas/ConversionPrices",
       "description": "Its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts."
+     },
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      }
     },
     "additionalProperties": false
@@ -12124,7 +12414,8 @@
      "kind",
      "id",
      "label",
-     "active"
+     "active",
+     "edits"
     ],
     "properties": {
      "kind": {
@@ -12136,9 +12427,8 @@
      "label": {
       "type": "string"
      },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that states constant prices in the listed currency at this base year, ready to post to route 5. Where the constant prices of the currency item have years_without_rate, it also sets the window to their coverage, and it is absent as theirs is. Absent when route 5 refuses it."
+     "edits": {
+      "$ref": "#/components/schemas/OptionEdits"
      },
      "active": {
       "type": "boolean",
@@ -12182,7 +12472,7 @@
      },
      "years_without_rate": {
       "type": "array",
-      "description": "The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the edit then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
+      "description": "The years in which the dataset has rows and the conversion tables have no exchange rate this price basis reads, as spans of first and last year. A build refuses a year without one, so the option's edit at this price basis then also sets the window to coverage. Absent when every such year has its rates, as at current prices in the currency the rows are in, which reads none.",
       "minItems": 1,
       "items": {
        "type": "object",
@@ -12224,11 +12514,7 @@
      },
      "base_year": {
       "type": "integer",
-      "description": "At constant prices, the base year a question that names none takes, and the one edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it."
-     },
-     "edit": {
-      "$ref": "#/components/schemas/Edit",
-      "description": "The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. With years_without_rate it also sets the window to coverage. Absent when route 5 refuses it, the unit the dataset already states included, and on a dataset of the latest year with years_without_rate, which no window of coverage states."
+      "description": "At constant prices, the base year a question that names none takes, and the one the option's edit states. It is the default base year where that converts, else the latest year before it that has both an exchange rate and a deflator, else the first after it."
      },
      "active": {
       "type": "boolean",
@@ -12281,180 +12567,6 @@
     },
     "unevaluatedProperties": false
    },
-   "StoredVersionFacts": {
-    "type": "object",
-    "additionalProperties": false,
-    "description": "The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding id, dataset and built_at, files from the version's recorded files, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. Every stored document carries facts_format 1 and holds none of the members added at read.",
-    "required": [
-     "rows_sha256",
-     "facts_format",
-     "coverage",
-     "series",
-     "series_total",
-     "files"
-    ],
-    "properties": {
-     "facts_format": {
-      "const": 1
-     },
-     "data_built_at": {
-      "$ref": "#/components/schemas/DataBuiltAt"
-     },
-     "release": {
-      "$ref": "#/components/schemas/ReleaseId"
-     },
-     "sentence": {
-      "type": "string"
-     },
-     "rows_sha256": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/rows_sha256"
-     },
-     "coverage": {
-      "$ref": "#/components/schemas/Coverage"
-     },
-     "series": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/series"
-     },
-     "series_total": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/series_total"
-     },
-     "preview": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/preview"
-     },
-     "citation": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/citation"
-     },
-     "files": {
-      "$ref": "#/components/schemas/StoredFiles"
-     },
-     "dimensions": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/dimensions"
-     },
-     "warnings": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/warnings"
-     },
-     "party_totals_left_out": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/party_totals_left_out"
-     },
-     "amounts_check": {
-      "type": "object",
-      "description": "Of a derived version, how the check that no value counts an amount twice ended. rules is the version of the rules it was made under. tries is how many builds left it open for a cause that a later one may not meet, absent where the last one settled it.",
-      "required": [
-       "rules"
-      ],
-      "additionalProperties": false,
-      "properties": {
-       "rules": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "tries": {
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 3
-       },
-       "tried_under": {
-        "type": "integer",
-        "minimum": 1,
-        "description": "The version of the rules that the tries were made under."
-       },
-       "tried_at": {
-        "type": "string",
-        "format": "date-time",
-        "description": "The time of the last try."
-       }
-      }
-     },
-     "keeps_amounts": {
-      "const": true,
-      "description": "Of a derived version, that every step of it and of the versions under it gives amounts of what its inputs are amounts of, so a value with no unit is one too. Absent where a step can give another value, such as a ratio or a position."
-     },
-     "quotient_prices": {
-      "enum": [
-       "current",
-       "constant"
-      ],
-      "description": "Of a derived version whose rows divide amounts in native units of money, the prices of those units. Absent where they are several or not known."
-     },
-     "written_amounts": {
-      "type": "object",
-      "description": "Of a derived version, the currency and prices of the amounts under each computed variable, by the variable's id. A variable computed from amounts of several kinds, or of a kind not known, has none.",
-      "propertyNames": {
-       "pattern": "^(ops|spec)_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "object",
-       "required": [
-        "currency",
-        "prices"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "currency": {
-         "enum": [
-          "USD",
-          "international",
-          "local",
-          "not_known"
-         ]
-        },
-        "prices": {
-         "enum": [
-          "current",
-          "constant",
-          "not_known"
-         ]
-        },
-        "collection": {
-         "type": "string"
-        },
-        "base_year": {
-         "type": "integer"
-        }
-       }
-      }
-     },
-     "sums_cover_years": {
-      "type": "boolean",
-      "const": true,
-      "description": "Of a derived version, that the period of a sum over years reaches over the years without a row that are next to those with one and count as zero for every line it adds, as years_reported states them. A version without this member has the period of the years with a row alone."
-     },
-     "years_reported": {
-      "type": "object",
-      "description": "Of a derived version, the years in which donors reported aid, which a mean, a lowest value, or a total over years of aid, or a growth in its first or last year, counts as zero where a line has no row, as the first and last year of each run. They are by the version that has the amounts, then by the ids of the donors, an empty name for every donor. Where a line has some of the codes of that version, an entry by the ids of those codes has the years in which any donor has an amount under them, and a year counts only where both have it. An entry by \"to \" and the id of a recipient has the first and last year of aid to it in any table of the same publisher, and no year outside them counts. It is empty for a recipient the tables do not list, and absent from a version that did not read it. Empty where no step counts such a year. A version without this member read the years with a row alone.",
-      "propertyNames": {
-       "pattern": "^cv_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "object",
-       "additionalProperties": {
-        "type": "array",
-        "items": {
-         "type": "array",
-         "minItems": 2,
-         "maxItems": 2,
-         "items": {
-          "type": "integer"
-         }
-        }
-       }
-      }
-     },
-     "written_by": {
-      "type": "object",
-      "description": "Of a derived version, the name of the step that wrote the rows under each computed variable, by the variable's id. A component names its variables by it.",
-      "propertyNames": {
-       "pattern": "^ops_[0-9a-f]{32}$"
-      },
-      "additionalProperties": {
-       "type": "string"
-      }
-     },
-     "resolved_periods": {
-      "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"
-     }
-    }
-   },
    "VersionFactsBase": {
     "type": "object",
     "required": [
@@ -12466,7 +12578,7 @@
      "series_total",
      "files"
     ],
-    "description": "Members common to VersionFacts and StoredVersionFacts.",
+    "description": "What a version states of its rows and of how they were made, on route 8, on route 10 and in a tool's answer.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -12477,7 +12589,7 @@
      "facts_format": {
       "type": "integer",
       "minimum": 1,
-      "description": "The format of the stored facts the body is rendered from."
+      "description": "The format of a version's facts. Every version the service serves has the same one."
      },
      "cite_as": {
       "type": "string",
@@ -12495,7 +12607,8 @@
       "$ref": "#/components/schemas/ReleaseId"
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
      },
      "rows_sha256": {
       "type": "string",
@@ -12529,6 +12642,7 @@
      },
      "citation": {
       "type": "array",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }
@@ -12538,7 +12652,7 @@
      },
      "dimensions": {
       "type": "array",
-      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components.",
+      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components. Of a derived version, the columns of its rows other than the period and the variable, without a count, and absent where the version has no rows.",
       "items": {
        "type": "object",
        "required": [
@@ -12551,7 +12665,7 @@
         "count": {
          "type": "integer",
          "minimum": 0,
-         "description": "The number of members the version holds on the dimension."
+         "description": "The number of members the version holds on the dimension. Absent on a derived version, which does not record it."
         },
         "axis": {
          "type": "string",
@@ -12679,7 +12793,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -12699,7 +12813,7 @@
      },
      "party_totals_left_out": {
       "type": "array",
-      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none. A derived version without this member was computed with every group total of the parties its inputs leave unstated.",
+      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
       }
@@ -12803,6 +12917,10 @@
        }
       },
       "additionalProperties": false
+     },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      }
     },
     "additionalProperties": false
@@ -12912,39 +13030,6 @@
      }
     },
     "additionalProperties": false
-   },
-   "StoredFiles": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "csv",
-     "parquet"
-    ],
-    "properties": {
-     "csv": {
-      "$ref": "#/components/schemas/StoredFileDigest"
-     },
-     "parquet": {
-      "$ref": "#/components/schemas/StoredFileDigest"
-     }
-    }
-   },
-   "StoredFileDigest": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "bytes",
-     "sha256"
-    ],
-    "properties": {
-     "bytes": {
-      "type": "integer",
-      "minimum": 0
-     },
-     "sha256": {
-      "type": "string"
-     }
-    }
    },
    "FileDigest": {
     "type": "object",
@@ -13392,7 +13477,7 @@
     "properties": {
      "rebuild": {
       "$ref": "#/components/schemas/VersionId",
-      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts."
+      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 version_unknown. The next of 410 version_expired is this request, {method POST, href /v2/datasets/{id}/versions, body {rebuild cv_...}}. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts."
      },
      "priority": {
       "const": "background",
@@ -14520,7 +14605,7 @@
      },
      "live": {
       "type": "boolean",
-      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
+      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
      },
      "drawn_on": {
       "type": "object",
@@ -14545,7 +14630,7 @@
        },
        "stale": {
         "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
        },
        "stale_reason": {
         "type": "string",
@@ -14661,7 +14746,11 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+     },
+     "withdrawn": {
+      "const": true,
+      "description": "Present only in the answer to a DELETE. A read of a withdrawn component answers 410 component_withdrawn."
      },
      "payload": {
       "type": "object",
@@ -15148,7 +15237,7 @@
      "caveats": {
       "type": "array",
       "maxItems": 50,
-      "description": "What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit stated for them, unit_not_as_stated or, on an older version, unit_conversion_unavailable, is always among the caveats.",
+      "description": "What to keep in mind. A caveat that repeats one of the component's warnings has the code of that warning as its kind and its detail as its text, and appears once. A warning that the figures are not in the unit stated for them, unit_not_as_stated or unit_conversion_unavailable, is always among the caveats.",
       "items": {
        "type": "object",
        "required": [
@@ -15230,7 +15319,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version made before its description was stored has steps without counts, and each count it lacks is named here."
+      "description": "The members that are unknown, as dotted paths into this description. An item of a list is named by its place from 0, and a step by its id. A version with no stored description has steps without counts, and each count it lacks is named here."
      },
      "built_from": {
       "type": "object",
@@ -15648,6 +15737,123 @@
      }
     ]
    },
+   "ComponentStored": {
+    "description": "The component as a write stored it, which every write answers. items holds ids. payload, warnings, description, links, cite_as and history are absent, and GET of the component gives them.",
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComponentExtensible"
+     }
+    ]
+   },
+   "ComponentShownRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "revision"
+    ],
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ComponentId"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The component's current revision. Another one answers 400 request_invalid at the item. It saves a note or a page on this page at that revision."
+     },
+     "version": {
+      "$ref": "#/components/schemas/VersionId",
+      "description": "The version the component draws now, drawn_on.version. It saves the item at that revision and version, and a copy names it in its source. Without it the item follows the component. Another version, or a component with no drawing, answers 400 request_invalid at the item, and one for a note or a page at the item's version."
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Left out, the title is the component's. A title that differs from it has at most 120 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "text": {
+      "type": "string",
+      "description": "Left out, the text is the component's. A text that differs from it has at most 1000 characters. One equal to it can be longer, as a component mapped from a v1 card holds it."
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "Left out, the view is the component's. The kind of a component without a view is the view it is shown by."
+     }
+    }
+   },
+   "ComponentItemRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "kind"
+    ],
+    "description": "A component created as an item of the page that states it. Its members other than saved are those of ComponentCreateRequest, with the same defaults.",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "line",
+       "bar",
+       "key_number",
+       "table",
+       "note",
+       "source"
+      ]
+     },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView"
+     },
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "source": {
+      "$ref": "#/components/schemas/ComponentSourceRequest"
+     },
+     "select": {
+      "$ref": "#/components/schemas/ComponentSelect"
+     },
+     "published": {
+      "type": "boolean",
+      "default": true
+     },
+     "saved": {
+      "const": true,
+      "description": "Saves the item on the page as it is made, at its first revision and the version it draws. Without it the item follows the component."
+     }
+    },
+    "if": {
+     "properties": {
+      "kind": {
+       "const": "note"
+      }
+     },
+     "required": [
+      "kind"
+     ]
+    },
+    "else": {
+     "required": [
+      "source"
+     ]
+    }
+   },
+   "ComponentFixRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "{} fixes the component.",
+    "properties": {
+     "require_snapshot": {
+      "const": true,
+      "description": "For a page only. Refuses the fix with 400 request_invalid where an item, one in a nested page included, would stay live. Unavailable items with saved revisions count as fixed. The page it saves reads live false."
+     }
+    }
+   },
    "ComponentCreateRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -15681,8 +15887,19 @@
      "items": {
       "type": "array",
       "maxItems": 24,
+      "description": "The items of a page in order. Each is the id of a component, which the item follows, a component shown as the item states it, or a new one.",
       "items": {
-       "$ref": "#/components/schemas/ComponentId"
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentShownRequest"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentItemRequest"
+        }
+       ]
       }
      },
      "layout": {
@@ -15691,28 +15908,6 @@
       "description": "For a page only. How its cards are laid out, one entry per item, in item order. Leave it out to state no layout. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
       "items": {
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
-      }
-     },
-     "snapshot": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 24,
-      "description": "For a page only. One entry per item, in order. Saves the caller's own drawings at the given current revisions and versions without changing the original components. An item that draws on a source names its version; a note or a page names its revision alone, and one of those with a version answers 400 request_invalid. A mismatch refuses the create. Retries use these exact references.",
-      "items": {
-       "type": "object",
-       "required": [
-        "revision"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "revision": {
-         "type": "integer",
-         "minimum": 1
-        },
-        "version": {
-         "$ref": "#/components/schemas/VersionId"
-        }
-       }
       }
      },
      "published": {
@@ -15802,12 +15997,7 @@
    "ComponentPatch": {
     "type": "object",
     "additionalProperties": false,
-    "dependentRequired": {
-     "require_snapshot": [
-      "fix"
-     ]
-    },
-    "description": "A merge patch of a revision's editing state, with fix. listed is changed only by a first-party token. A revise cannot change kind, and a patch that sends a different kind answers 400 request_invalid at /kind. The chart tool sends no kind.",
+    "description": "A merge patch of a revision's editing state. listed is changed only by a first-party token. A revise cannot change kind, and a patch that sends a different kind answers 400 request_invalid at /kind. The chart tool sends no kind.",
     "properties": {
      "kind": {
       "$ref": "#/components/schemas/ComponentKind",
@@ -15859,7 +16049,7 @@
        "null"
       ],
       "maxItems": 24,
-      "description": "The new layout of a page, one entry per item the page has after the patch, in item order, or null to remove it. A patch that changes items, their number or their order and sends no layout removes the stored one. Any other patch keeps it, fix included. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
+      "description": "The new layout of a page, one entry per item the page has after the patch, in item order, or null to remove it. A patch that changes items, their number or their order and sends no layout removes the stored one. Any other patch keeps it, and so does a fix. Another number of entries than items, or a layout on another kind, answers 400 request_invalid at /layout.",
       "items": {
        "$ref": "#/components/schemas/ComponentLayoutCardRequest"
       }
@@ -15869,14 +16059,6 @@
      },
      "listed": {
       "type": "boolean"
-     },
-     "fix": {
-      "const": true,
-      "description": "Turns a live component into a fixed one on the version it draws. On a page it does the same, in one request and one transaction, to every item the caller owns."
-     },
-     "require_snapshot": {
-      "const": true,
-      "description": "Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed. The page it saves reads live false."
      }
     }
    },
@@ -15896,7 +16078,7 @@
      },
      "partial": {
       "type": "boolean",
-      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. Each of an item's edits was checked and posts to route 5 as it is; an item with none has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"
@@ -16555,13 +16737,48 @@
     "additionalProperties": false
    },
    "ComponentDrawing": {
-    "description": "A component with the drawing of its revision on its recorded version.",
+    "description": "A component with the drawing of its revision on its recorded version. The components of a page read with expand=items have their drawings too.",
     "allOf": [
      {
       "$ref": "#/components/schemas/ComponentExtensible"
      }
     ],
     "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/ComponentId"
+        },
+        {
+         "$ref": "#/components/schemas/ComponentDrawing"
+        }
+       ]
+      }
+     },
+     "problems": {
+      "type": "array",
+      "description": "Why each item of a page read with expand=items stays an id, in item order. Absent when every item is shown.",
+      "items": {
+       "type": "object",
+       "required": [
+        "pointer",
+        "code"
+       ],
+       "properties": {
+        "pointer": {
+         "type": "string",
+         "description": "The item, as /items/3 for the fourth."
+        },
+        "code": {
+         "type": "string",
+         "description": "The code of the problem that the item answers when it is read."
+        }
+       },
+       "additionalProperties": false
+      }
+     },
      "payload": {
       "type": "object",
       "required": [
@@ -17089,7 +17306,7 @@
          "$ref": "#/components/schemas/ComponentId"
         },
         {
-         "$ref": "#/components/schemas/Component"
+         "$ref": "#/components/schemas/ComponentExtensible"
         }
        ]
       }
@@ -17104,7 +17321,7 @@
      },
      "live": {
       "type": "boolean",
-      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
+      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A fix with require_snapshot true succeeds only when the page it saves reads false."
      },
      "drawn_on": {
       "type": "object",
@@ -17129,7 +17346,7 @@
        },
        "stale": {
         "type": "boolean",
-        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and the answers to writes."
        },
        "stale_reason": {
         "type": "string",
@@ -17245,7 +17462,11 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at, the day its detail names, where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+     },
+     "withdrawn": {
+      "const": true,
+      "description": "Present only in the answer to a DELETE. A read of a withdrawn component answers 410 component_withdrawn."
      },
      "payload": {
       "type": "object",
@@ -17452,7 +17673,7 @@
      "series_total",
      "files"
     ],
-    "description": "Members common to VersionFacts and StoredVersionFacts.",
+    "description": "What a version states of its rows and of how they were made, on route 8, on route 10 and in a tool's answer.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/VersionId"
@@ -17463,7 +17684,7 @@
      "facts_format": {
       "type": "integer",
       "minimum": 1,
-      "description": "The format of the stored facts the body is rendered from."
+      "description": "The format of a version's facts. Every version the service serves has the same one."
      },
      "cite_as": {
       "type": "string",
@@ -17481,7 +17702,8 @@
       "$ref": "#/components/schemas/ReleaseId"
      },
      "sentence": {
-      "type": "string"
+      "type": "string",
+      "description": "What the version holds. Of a base version, its title. Of a derived version, what its last step does and to what, such as Ranked recipients by gross ODA, keeping the top 10. or, where the build chose the periods of a growth, the name of the result. The sentence of a derived version is written at each read, so it can change while the rows do not. Absent where it cannot be written."
      },
      "rows_sha256": {
       "type": "string",
@@ -17515,6 +17737,7 @@
      },
      "citation": {
       "type": "array",
+      "description": "The sources to cite. Of a derived version, those of every base version under it, each once, gathered at each read. Absent where a version under it is no longer stored or states none.",
       "items": {
        "$ref": "#/components/schemas/Citation"
       }
@@ -17524,7 +17747,7 @@
      },
      "dimensions": {
       "type": "array",
-      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components.",
+      "description": "Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components. Of a derived version, the columns of its rows other than the period and the variable, without a count, and absent where the version has no rows.",
       "items": {
        "type": "object",
        "required": [
@@ -17537,7 +17760,7 @@
         "count": {
          "type": "integer",
          "minimum": 0,
-         "description": "The number of members the version holds on the dimension."
+         "description": "The number of members the version holds on the dimension. Absent on a derived version, which does not record it."
         },
         "axis": {
          "type": "string",
@@ -17665,7 +17888,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs. A version built before cautions were passed on states its own alone, and so does a calculation over one, so read the warnings of each version in inputs for those.",
+      "description": "The cautions of this version. A calculation states those of its own build first, then each caution of its inputs that holds for the rows it reads, once, with the names of those inputs in the warning's inputs.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }
@@ -17685,7 +17908,7 @@
      },
      "party_totals_left_out": {
       "type": "array",
-      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none. A derived version without this member was computed with every group total of the parties its inputs leave unstated.",
+      "description": "Of a version of a definition with party_totals left_out, the entries it left out. Of a derived version, the group totals its inputs were read without, empty where there were none.",
       "items": {
        "$ref": "#/components/schemas/LabelledNode"
       }
@@ -17789,6 +18012,10 @@
        }
       },
       "additionalProperties": false
+     },
+     "unit": {
+      "$ref": "#/components/schemas/DescriptionUnit",
+      "description": "The one unit that every row is in, the same value as description.about.unit of a component that draws them all. ref is the id that the rows carry. Null where the rows are in several units, or where the data declares none. Absent from a version whose build did not state it, which says nothing of its units."
      }
     }
    }
