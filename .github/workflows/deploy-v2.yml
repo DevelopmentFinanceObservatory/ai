@@ -10,8 +10,8 @@ name: Deploy v2
 #
 # The repository variable DEPLOY_V2 switches the deploy on. A repository
 # admin sets it to `true` once the `v2` GitHub Environment holds its vars and
-# secrets (deploy/README.md); until then a push runs CI and skips the deploy
-# with a green run. The deploy also requires the ref refs/heads/v2.
+# secrets (deploy/README.md); until then a push runs its checks and skips the
+# deploy with a green run. The deploy also requires the ref refs/heads/v2.
 #
 # There is no workflow_dispatch trigger, since a manual run could start from
 # another branch. The deploy steps and the vars and secrets they read are the
@@ -81,11 +81,7 @@ jobs:
           pin=$(uv run --no-project --with packaging python services/analysis-mcp/tests/runner_record/pins.py)
           target="$RUNNER_TEMP/apis"
           git clone --quiet --no-checkout --filter=blob:none https://github.com/DevelopmentFinanceObservatory/apis.git "$target"
-          git -C "$target" merge-base --is-ancestor "$pin" origin/v2 || {
-            echo "::error::apis v2 does not contain $pin"
-            exit 1
-          }
-          git -C "$target" cat-file -e origin/v2:packages/spec-kit/pyproject.toml
+          .github/scripts/apis_pin_on_branch.sh "$target" "$pin" v2
 
   # ci.yml runs with the contents: read grant above and needs no secrets.
   ci:
