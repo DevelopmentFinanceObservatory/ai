@@ -344,6 +344,19 @@ def turn_licence(state: SessionState) -> Licence:
     return read.licence if read is not None else licence_record(state).licence
 
 
+def years_named(state: SessionState) -> frozenset[int] | None:
+    """The calendar years the user's words name, as the licence the turn holds has them
+    (`turn_licence`); `None` where they are unknown, since the turn's words hold no reading,
+    or the turn has no words and the conversation holds no licence."""
+    words = _turn_words(current_user_message.get())
+    if words is None:
+        known = bool(LICENCE_SLOT.read(state))
+    else:
+        record = stated_scope_record(state)
+        known = record is not None and words in record.readings
+    return frozenset(turn_licence(state).named) if known else None
+
+
 def _licence_read(reading: TextReading) -> LicenceRecord | None:
     """The licence `reading`, the turn's words as Search read them, sets, or
     `None` where it sets none. A reading that names years or asks about the
