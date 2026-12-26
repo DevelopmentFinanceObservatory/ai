@@ -177,11 +177,12 @@ async def _compiled(
         )
         if not isinstance(compiled, DeriveRefusal) or compiled.reason is not Reason.ROLE_NOT_OPEN:
             return compiled, by_pair
-        closed = next(
+        matching = [
             source for source in by_pair.values() if source.frame.dataset_id == compiled.dataset_id
-        )
-        if closed.frame.fixed:
+        ]
+        if any(source.frame.fixed for source in matching):
             return compiled, by_pair
+        closed = matching[0]
         try:
             edited = await opened(apis, closed, compiled.columns, deadline=deadline)
         except NotOpenedError as refused:

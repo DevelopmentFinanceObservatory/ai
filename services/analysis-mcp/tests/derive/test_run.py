@@ -1599,3 +1599,37 @@ async def test_saved_source_build_posts_its_certified_pair_and_keeps_that_versio
     request = next(call for call in apis.calls if call.method == "POST")
     assert json.loads(request.content)["derive"]["inputs"] == {"aid": bound}
     assert built.inputs[0].built == bound["version"]
+
+
+@pytest.mark.parametrize("fixed_first", [False, True], ids=["native-first", "fixed-first"])
+async def test_an_unopened_role_never_edits_any_alias_of_a_certified_dataset(
+    apis: RecordedDerives, monkeypatch: pytest.MonkeyPatch, fixed_first: bool
+) -> None:
+    await _leaving_recipient_out(apis)
+    derived = derived_apis_holder.get()
+    deadline = CallDeadline.after(5.0)
+    saved = await run._source_of(derived, run.SavedRead(ref=FrameRef(**_CLOSED)), deadline=deadline)
+    native = replace(saved, exact=False, frame=replace(saved.frame, fixed=False))
+    alias = ("spec_" + "8" * 32, "cv_" + "8" * 32)
+    original = (_CLOSED["spec_id"], _CLOSED["content_version"])
+    pairs = (
+        [(alias, saved), (original, native)]
+        if fixed_first
+        else [(original, native), (alias, saved)]
+    )
+    sources = dict(pairs)
+    calls: list[object] = []
+
+    async def open_role(*args: object, **kwargs: object) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(run, "opened", open_role)
+    op = verbs.op_spec_of("aggregate", {**_AGGREGATE, "frame_ref": _CLOSED})
+    result, returned = await run._compiled(
+        [VerbStep(ref=run._RESULT, op_spec=op)], sources, apis=derived, deadline=deadline
+    )
+    assert isinstance(result, run.DeriveRefusal)
+    assert result.reason is run.Reason.ROLE_NOT_OPEN
+    assert returned == sources
+    assert calls == []
+    assert not [call for call in apis.calls if call.method == "POST"]
