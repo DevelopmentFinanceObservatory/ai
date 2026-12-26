@@ -251,6 +251,14 @@ APPROVED_RUN_SLOT: Final[Slot[str | None]] = Slot(APPROVED_RUN_KEY)
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
 # Loaded as stored: `plan_done` tells an unset key from an empty list.
 ORCHESTRATOR_AMENDMENTS_SLOT: Final[Slot[Sequence[str] | None]] = Slot(ORCHESTRATOR_AMENDMENTS_KEY)
+# Each ask the user agreed to go on without, as `{"ask", "reason"}`, once the plan of the
+# others is on the card. Written by the planner's adapter
+# (`harness.agents.host.adapter.PlannerAdapter`) and handed to the agent with every
+# hand-back of a plan by `plan_done`. `plan_start` drops an ask its call lists again.
+ORCHESTRATOR_LEFT_ASKS_KEY = "orchestrator:left_asks"
+ORCHESTRATOR_LEFT_ASKS_SLOT: Final[
+    Slot[tuple[Mapping[str, str], ...], Sequence[Mapping[str, str]]]
+] = Slot(ORCHESTRATOR_LEFT_ASKS_KEY, load=tuple_of, dump=list)
 # Why the turn's next plan card is a new attempt. It names the step the
 # approved plan stopped at and what happened there, with no advice, since the
 # new plan is the way past it. `plan_done` writes it when it gives the plan call

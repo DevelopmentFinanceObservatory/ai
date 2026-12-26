@@ -9,14 +9,17 @@ import pytest
 from common.reading.breakdown_labels import CellLabels
 from dfo_frame_grammar import Frame
 from harness.cards.charts.binding import FrameColumns, TopMembers
+from harness.cards.charts.cuts import Ranking
 from harness.cards.charts.reply_figures import (
     DrawnSeries,
+    card_holds,
     card_result,
     drawn_series,
     frame_with_coordinates,
     labelled,
     unplaced_names,
 )
+from harness.studio.translate.details import cut_sentence
 
 from ...support import drawn_cards
 from ...support.resolved_revision import resolved_revision
@@ -395,6 +398,34 @@ def test_figures_of_a_card_of_24_series_cover_every_series_it_draws() -> None:
     ]
     assert result["reply_figures"][-1]["among"] == {"drawn": 24, "with_a_value": 30}
     assert "not_in_card" not in result
+
+
+@pytest.mark.parametrize(
+    ("ranking", "by_own_value", "said"),
+    [
+        (Ranking.LARGEST, True, "The chart shows the 1 largest of 3 with a value in 2023."),
+        (Ranking.LOWEST, True, "The chart shows the 1 lowest of 3 with a value in 2023."),
+        (
+            Ranking.LOWEST,
+            False,
+            "The chart shows 1 of 3 with a value in 2023, ranked by another measure.",
+        ),
+    ],
+)
+def test_a_cut_card_says_which_members_it_kept(
+    ranking: Ranking, by_own_value: bool, said: str
+) -> None:
+    cut = TopMembers(
+        members=["A"],
+        period="2023",
+        holding=3,
+        unvalued=[],
+        other_kinds=0,
+        ranking=ranking,
+        by_own_value=by_own_value,
+    )
+
+    assert cut_sentence(card_holds([], cut=cut)["cut"]) == said
 
 
 def test_a_direction_count_covers_all_24_series_of_a_card() -> None:

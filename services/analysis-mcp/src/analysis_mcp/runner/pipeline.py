@@ -63,7 +63,7 @@ from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
-from analysis_mcp.digest.header import digest_cells, render_summary_digest
+from analysis_mcp.digest.header import digest_cells, render_summary_digest, stating_one_year
 from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
@@ -442,6 +442,7 @@ async def _run_on_runner(
         missed=NO_LABELS,
         what="reading the cell labels",
     )
+    answer = stating_one_year(answer, labels=labels)
     if labels.labels:
         with stating_caveats() as caveats, listing(lists):
             digest = render_summary_digest(answer, labels=labels, decided=True)

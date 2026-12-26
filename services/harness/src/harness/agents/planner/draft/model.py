@@ -88,6 +88,7 @@ __all__ = [
     "Readings",
     "Step",
     "Unit",
+    "asks_served",
     "picked_candidates",
     "raw_steps",
     "wire_form",
@@ -839,6 +840,18 @@ LATEST = re.compile(r"^latest(?:-(\d+))?$")
 
 def inputs(step: Step) -> list[str]:
     return [ref for ref in (step.of, step.with_, step.per) if ref is not None]
+
+
+def asks_served(draft: Draft) -> dict[str, tuple[int, ...]]:
+    """The asks each step of `draft` serves, by step id: those it answers, and those of
+    every step that reads its result."""
+    serves: dict[str, set[int]] = {}
+    for step in reversed(draft.steps):
+        asks = serves.setdefault(step.id, set())
+        asks.update(step.ask)
+        for ref in inputs(step):
+            serves.setdefault(ref, set()).update(asks)
+    return {step_id: tuple(sorted(asks)) for step_id, asks in serves.items()}
 
 
 def check(draft: Draft) -> dict[str, Step]:

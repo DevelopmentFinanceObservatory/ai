@@ -251,8 +251,10 @@ from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     Identifier,
     OpenPeriodFault,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
+    SideReadWholeError,
     Year,
 )
 from harness.plan.terms.workflow import SelectedSource
@@ -1049,7 +1051,9 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     unstated what its whole totals across (`ShareWholeUnstatedError`)
     answers `_share_whole_unstated`, and decisions no
     requirement cites (`DecisionsUncitedError`) answer `_decisions_uncited`. A rolling period a rule refused
-    (`RollingPlanError`) answers `_rolling_refused`, which names the rule.
+    (`RollingPlanError`) answers `_rolling_refused`, which names the rule. A rule
+    that refused given requirements (`RequirementRefusedError`) has an empty `loc`, so
+    its error carries their ids (`_refused_requirements`).
 
     `exc.errors()` carries a `loc` tuple and, for a `model_validator` failure,
     the raised exception itself in `ctx["error"]`. Neither is JSON on its own,
@@ -1060,7 +1064,12 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     if isinstance(exc, RollingPlanError):
         return _rolling_refused(exc)
     if not isinstance(exc, ValidationError):
-        return _rule_refused(exc, proposer) or invalid_plan(f"Invalid plan data: {exc}")
+        return _rule_refused(exc, proposer) or problem(
+            ProblemCode.INVALID_PLAN,
+            f"Invalid plan data: {exc}",
+            outcome=Outcome.INVALID_INPUT,
+            detail=_refused_requirements(exc) or None,
+        )
     cause = _unsupported_cause(exc)
     if cause is not None:
         return unsupported(cause, proposer)
@@ -1071,10 +1080,12 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
             return refused
     reported = [
         {**error, "loc": tuple(_cut_loc_element(element) for element in error["loc"])}
+        | _refused_requirements(error.get("ctx", {}).get("error"))
         for error in errors[:_MAX_REPORTED_ERRORS]
     ]
     lines = [
-        f"{'.'.join(map(str, error['loc'])) or 'the plan'}: {error['msg']}" for error in reported
+        f"{'.'.join(map(str, error['loc'])) or 'the plan'}: {error['msg']}"
+        for error in errors[:_MAX_REPORTED_ERRORS]
     ]
     if len(errors) > len(reported):
         lines.append(f"and {len(errors) - len(reported)} more")
@@ -1084,6 +1095,22 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
         outcome=Outcome.INVALID_INPUT,
         detail={"errors": to_jsonable_python(reported, serialize_unknown=True)},
     )
+
+
+def _refused_requirements(raised: object) -> dict[str, object]:
+    """What `raised` says of the requirements it refuses, for a problem's `detail`: their
+    ids, the rule's own words as `reason`, and, for a side read whole, the party nobody
+    named and the dataset requirement reading each of its members. Empty for an error
+    naming none."""
+    if not isinstance(raised, RequirementRefusedError):
+        return {}
+    named: dict[str, object] = {
+        "requirement_ids": list(raised.requirement_ids),
+        "reason": str(raised),
+    }
+    if isinstance(raised, SideReadWholeError):
+        named |= {"party": raised.party, "dataset_requirement_id": raised.dataset_id}
+    return named
 
 
 def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | None:

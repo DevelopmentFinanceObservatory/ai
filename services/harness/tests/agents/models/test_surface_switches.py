@@ -357,6 +357,7 @@ def test_minimal_texts_keep_the_token_caps(name: str) -> None:
         ("search", "parts.time", "'between YYYY and the latest'"),
         ("search", "parts.open_roles", "none for a total or a named side"),
         ("plan", "asks.across_years", "false per year"),
+        ("plan", "asks.across_years", "or for a change"),
     ],
 )
 def test_minimal_texts_keep_the_rules_the_answer_depends_on(name, path, rule) -> None:

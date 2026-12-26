@@ -283,15 +283,40 @@ def collapses_years(state: Lowering, step: Step) -> bool:
 
 def keeps_years(state: Lowering, step: Step) -> bool:
     """Whether the nearest aggregate to asks all marked across years keeps its years for
-    a change after it, which compares two of them. It keeps none where another step
-    after it answers an ask with no change between, since that ask would get a figure per
-    year; where it totals a share, since yearly shares add up to no share; nor where a
-    share reads its average or peak, which is no whole or part of one."""
+    a change after it, which compares two of them (`_years_compared`). It keeps none where
+    another step after it answers an ask with no change between, since that ask would get a
+    figure per year; such a step reads a total over the years beside it where it can
+    (`reads_total_beside`)."""
+    return _years_compared(state, step) and not _answered_beside_change(state, step)
+
+
+def reads_total_beside(state: Lowering, step: Step) -> list[Step]:
+    """The steps that read aggregate `step` over all its years while a change reads it per
+    year (`_years_compared`): where a step after it answers an ask with no change between,
+    each step reading it that no change follows. Empty where one step both answers such an
+    ask and feeds the change, since it needs one figure and the years at once."""
+    if not (_years_compared(state, step) and _answered_beside_change(state, step)):
+        return []
+    beside: list[Step] = []
+    for consumer in state.consumers.get(step.id, ()):
+        if consumer.op is Op.CHANGE_OVER:
+            continue
+        if not feeds(state, consumer, Op.CHANGE_OVER):
+            beside.append(consumer)
+        elif consumer.ask or _answered_beside_change(state, consumer):
+            return []
+    return beside
+
+
+def _years_compared(state: Lowering, step: Step) -> bool:
+    """Whether a change after aggregate `step`, the nearest to asks all marked across years,
+    can compare its years. It cannot where the aggregate totals a share, since yearly shares
+    add up to no share, nor where a share reads its average or peak, which is no whole or
+    part of one."""
     return (
         step.over != YEARS
         and _nearest_to_marked(state, step)
         and feeds(state, step, Op.CHANGE_OVER)
-        and not _answered_beside_change(state, step)
         and not _rests_on_share(state, step)
         and not (step.how in ("mean", "max") and feeds(state, step, *_SHARES))
     )

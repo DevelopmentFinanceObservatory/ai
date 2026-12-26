@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import AsyncGenerator, Mapping
 from typing import Any
 
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.charts.facts import stored_stated_change
 from harness.cards.frames.provenance import CARD_FRAME_KEY
 from harness.cards.units.card import CARD_UNIT_KEY, UnitCard
@@ -18,6 +20,7 @@ from harness.studio.edit.decide import (
     decided_edit,
     described,
     drafted_edit,
+    edited_record,
     merge_patch,
     named_patch,
     record_revision,
@@ -38,7 +41,7 @@ from harness.studio.edit.reads import (
     swapped,
 )
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation.digest import block_title, card_runs
+from harness.turn.conversation.digest import block_title, card_record, card_runs, keep_card_record
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import StepProduced, component_revised
 
@@ -158,7 +161,10 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         return
     if recreate and not patch:
         recreate = retyped(recreate, stored)
-    edit = drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
+    kept_record = card_record(c.components.get(component_id))
+    edit = drafted_edit(
+        stored, patch=patch, recreate=None if patch else recreate, record=kept_record
+    )
     if patch:
         patch = named_patch(patch, edit)
         if not patch:
@@ -180,6 +186,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             recreate=not patch,
             viewed=viewed,
             write_deadline_s=write_deadline_s,
+            record=kept_record,
         )
         if made is not None and not isinstance(made, EditDecided):
             for frame in refused("e2", "Apply the edit", _EDIT_REFUSED, made):
@@ -204,6 +211,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
             patch["change"] = change
     sentence = decided.sentence if decided is not None else ""
     cut = decided.cut if decided is not None else None
+    record = decided.record if decided is not None else edited_record(kept_record, edit)
 
     write_token = c.write_tokens.get(component_id)
     # Set when the revise was refused because the new select needs another frame.
@@ -235,6 +243,9 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         ):
             # The platform treats an effectively-equal patch as a no-op.
             yield step("e2", "Apply the edit")
+            if record != kept_record:
+                # An order the user chose that the card is already drawn in.
+                yield CanvasChange(functools.partial(_keep_record, component_id, record))
             frames = close(closing("The card already looks like that; nothing changed.", sentence))
         else:
             component = written["component"]
@@ -277,6 +288,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                     entry.pop(CARD_UNIT_KEY, None)
                 else:
                     entry[CARD_UNIT_KEY] = offered.card
+                keep_card_record(entry, record)
                 return refresh_block(
                     work, component_id=component_id, revision=revised.revision, title=title
                 )
@@ -345,7 +357,18 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         card=UnitCard.from_json((c.components.get(component_id) or {}).get(CARD_UNIT_KEY)),
         intent=intent,
         cut=cut,
+        record=record,
     )
+
+
+def _keep_record(component_id: str, record: CardRecord, work: ConversationState) -> bool:
+    """Keep `record` on the stored entry of card `component_id` (`CanvasChange`), which
+    leaves the canvas as it is."""
+    if (held := work.components.get(component_id)) is not None:
+        entry = dict(held)
+        keep_card_record(entry, record)
+        work.components[component_id] = entry
+    return False
 
 
 def _reframes(stored: Mapping[str, Any], intent: Mapping[str, Any]) -> bool:

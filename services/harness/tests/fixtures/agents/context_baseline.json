@@ -4,13 +4,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 0,
-      "total_chars": 8538,
+      "total_chars": 8835,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -36,13 +36,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 1,
-      "total_chars": 8625,
+      "total_chars": 8922,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -68,13 +68,13 @@
       "agent": "planner",
       "scenario": "answered",
       "call_index": 2,
-      "total_chars": 8798,
+      "total_chars": 9095,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -105,13 +105,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 0,
-      "total_chars": 8538,
+      "total_chars": 8835,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -137,13 +137,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 1,
-      "total_chars": 41419,
+      "total_chars": 41716,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -179,13 +179,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 2,
-      "total_chars": 42007,
+      "total_chars": 42326,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -197,7 +197,7 @@
         }
       ],
       "contents": {
-        "total_chars": 33961,
+        "total_chars": 33983,
         "buckets": [
           {
             "bucket": "functionResponse:get_skill",
@@ -212,7 +212,7 @@
           {
             "bucket": "functionResponse:plan",
             "count": 1,
-            "chars": 238
+            "chars": 260
           },
           {
             "bucket": "functionCall:plan",
@@ -231,13 +231,13 @@
       "agent": "planner",
       "scenario": "realistic",
       "call_index": 3,
-      "total_chars": 42180,
+      "total_chars": 42499,
       "system_instruction_chars": 1068,
-      "declaration_total_chars": 6612,
+      "declaration_total_chars": 6926,
       "declarations": [
         {
           "name": "plan",
-          "chars": 4173
+          "chars": 4487
         },
         {
           "name": "ask_user",
@@ -249,7 +249,7 @@
         }
       ],
       "contents": {
-        "total_chars": 34057,
+        "total_chars": 34079,
         "buckets": [
           {
             "bucket": "functionResponse:get_skill",
@@ -264,7 +264,7 @@
           {
             "bucket": "functionResponse:plan",
             "count": 1,
-            "chars": 238
+            "chars": 260
           },
           {
             "bucket": "functionCall:plan",
@@ -286,6 +286,6 @@
     }
   ],
   "declaration_digests": {
-    "served": "36a3e21face8ac27d2dc1837e5fddd3573770d7740925685d161520669569734"
+    "served": "066d6e91c406f447d647caa745794fc4f7c42147ce5a6c04c6ae42b0ba353579"
   }
 }

@@ -84,7 +84,8 @@ class AskedOutput(BaseModel):
             'across several years: a total, an average, a peak or a low over them ("the '
             'total between 2015 and 2022", "in total, over all years", "the year aid '
             'peaked"). It permits the plan to combine the years and requires nothing. Leave '
-            "it false for a figure for each year and for one year, and for a total or a "
+            "it false for a change, growth or drop between two years, even beside each year's "
+            "figure, for a figure for each year and for one year, and for a total or a "
             "ranking when the user named no years: the years a source holds are not a span "
             "the user asked for"
         ),

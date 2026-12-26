@@ -10,22 +10,26 @@ harness reader of a verb's result reads it from dfo-apis
   `harness.studio.clients.executor.McpExecutor.publish_result` takes its replay
   key.
 - `derived_file` is the frame's rows as its Parquet file, with whether its
-  values are rank positions (`holds_rank_positions`). `make_charts` ranks it
+  values are rank positions (`holds_rank_positions`) and the one ranking its plan
+  holds (`plan_ranking`). `make_charts` ranks it
   and checks a select against it (`harness.cards.charts.rows`).
+- `derived_ranking` is that ranking alone, from the frame's manifest, for a chart that
+  reads no rows.
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
   which `harness.studio.clients.executor.McpExecutor` adds to a card drawn from
   the frame.
 
-All three raise `analysis_mcp.runner.derived.DerivedUnread` for a frame dfo-apis
+Each raises `analysis_mcp.runner.derived.DerivedUnread` for a frame dfo-apis
 does not serve.
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 import pyarrow.parquet as pq
 from analysis_mcp.runner.derived import read_derived_file, read_derived_manifest
@@ -35,23 +39,45 @@ from dfo_frame_grammar import Frame
 
 __all__ = [
     "DerivedFile",
+    "Direction",
+    "PlanRanking",
     "derived_file",
+    "derived_ranking",
     "derived_recipe",
     "derived_warnings",
     "holds_rank_positions",
+    "plan_ranking",
 ]
 
 _RANK = "rank"
 
 
+# The order by value a ranking places members in, and a chart draws them in.
+type Direction = Literal["ascending", "descending"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlanRanking:
+    """The one ranking behind a derived frame: the frame's `column` holding the members
+    it ranks, the `direction` it ranks their values in, and the frame it gave
+    (`ranked_frame`), which holds one value for each member of its `ranked_column`."""
+
+    column: str
+    direction: Direction
+    ranked_frame: FrameRef
+    ranked_column: str
+
+
 @dataclass(frozen=True, kw_only=True)
 class DerivedFile:
     """A derived frame's rows as one Parquet file, with `num_rows` read from its
-    footer and whether its values are rank positions, before any row is decoded."""
+    footer, whether its values are rank positions, and the one ranking its plan holds,
+    None for none or several, before any row is decoded."""
 
     data: bytes
     num_rows: int
     rank_positions: bool
+    ranking: PlanRanking | None = None
 
     def frame(self) -> Frame:
         """The frame the file holds. The runner serves a derived frame as it serves a
@@ -124,18 +150,112 @@ def holds_rank_positions(tree: Mapping[str, Any]) -> bool:
     return any(holds_rank_positions(child) for child in tree["inputs"].values())
 
 
-async def derived_file(ref: FrameRef) -> DerivedFile:
-    """The rows file of the derived frame `ref`, and its manifest's word on whether
-    they are rank positions.
+def plan_ranking(tree: Mapping[str, Any]) -> PlanRanking | None:
+    """The ranking the frame `tree` computes follows: the one `rank` step in the tree,
+    when it places the members of one column in one order and the frame still keys its
+    rows by that column. None for a tree with no `rank` step or with several, for one
+    that ranks each period or each partition apart or ranks combinations of columns, and
+    for one whose column a later step drops."""
+    ranks = list(_ranks(tree))
+    if len({_pair(node["frame"]) for node, _ in ranks}) != 1:
+        return None
+    node, _ = ranks[0]
+    parameters = node["op_spec"]["parameters"]
+    if (
+        len(parameters.get("rank_by") or ()) != 1
+        or parameters.get("partition_by")
+        or parameters.get("per_period")
+    ):
+        return None
+    columns = {column for _, column in ranks if column is not None}
+    if len(columns) != 1:
+        return None
+    return PlanRanking(
+        column=columns.pop(),
+        direction="ascending" if parameters.get("ascending") else "descending",
+        ranked_frame=FrameRef(**_pair(node["frame"])._asdict()),
+        ranked_column=parameters["rank_by"][0],
+    )
+
+
+class _Pair(NamedTuple):
+    spec_id: str
+    content_version: str
+
+
+def _pair(frame: Mapping[str, Any]) -> _Pair:
+    return _Pair(str(frame["spec_id"]), str(frame["content_version"]))
+
+
+def _ranks(tree: Mapping[str, Any]) -> Iterator[tuple[Mapping[str, Any], str | None]]:
+    """Each `rank` step of `tree`, once for each path to it, with the column that holds
+    the first column it ranks by in the frame `tree` computes, None once a step on the
+    path drops it."""
+    if "root" in tree:
+        return
+    op_spec = tree["op_spec"]
+    if op_spec["verb"] == _RANK:
+        yield tree, next(iter(op_spec["parameters"].get("rank_by") or ()), None)
+    for slot, child in tree["inputs"].items():
+        for node, column in _ranks(child):
+            yield node, None if column is None else _carried(op_spec, slot, column)
+
+
+def _carried(op_spec: Mapping[str, Any], slot: str, column: str) -> str | None:
+    """The column of the frame `op_spec` computes that holds the members of `column` in
+    its input at `slot`, None when it keeps none. A step over two frames pairs their
+    columns by name and names the pair as its `frame_ref` side does."""
+    parameters = op_spec["parameters"]
+    match op_spec["verb"]:
+        case "aggregate" | "growth" | "rank" as verb:
+            keys = {
+                "aggregate": ("group_by",),
+                "growth": ("entity_by",),
+                "rank": ("rank_by", "partition_by"),
+            }[verb]
+            kept = {name for key in keys for name in parameters.get(key) or ()}
+            return column if column in kept else None
+        case "join" if slot != "frame_ref" and parameters.get("join_keys"):
+            pairs = parameters.get("right_keys") or {name: name for name in parameters["join_keys"]}
+        case "share_of" | "quotient_of" if slot != "frame_ref":
+            pairs = parameters.get("denominator_by") or {}
+        case "share_of" | "quotient_of":
+            return column if column in (parameters.get("numerator_by") or ()) else None
+        case _:
+            return column
+    return next((name for name, paired in pairs.items() if paired == column), None)
+
+
+def _tree(manifest: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The recipe tree a derived frame's `manifest` holds, None for one with no recipe."""
+    recipe = manifest.get("recipe")
+    return recipe["tree"] if isinstance(recipe, Mapping) else None
+
+
+async def derived_ranking(ref: FrameRef) -> PlanRanking | None:
+    """The one ranking the plan behind the derived frame `ref` holds (`plan_ranking`),
+    from its manifest alone.
 
     Raises:
         DerivedUnread: dfo-apis serves no such frame, or the read failed.
     """
-    manifest = await read_derived_manifest(ref)
-    recipe = manifest.get("recipe")
-    data = await read_derived_file(ref)
+    tree = _tree(await read_derived_manifest(ref))
+    return None if tree is None else plan_ranking(tree)
+
+
+async def derived_file(ref: FrameRef) -> DerivedFile:
+    """The rows file of the derived frame `ref`, its manifest's word on whether they are
+    rank positions, and the ranking its recipe holds (`plan_ranking`). The manifest and
+    the file are read together.
+
+    Raises:
+        DerivedUnread: dfo-apis serves no such frame, or the read failed.
+    """
+    manifest, data = await asyncio.gather(read_derived_manifest(ref), read_derived_file(ref))
+    tree = _tree(manifest)
     return DerivedFile(
         data=data,
         num_rows=pq.ParquetFile(io.BytesIO(data)).metadata.num_rows,
-        rank_positions=isinstance(recipe, Mapping) and holds_rank_positions(recipe["tree"]),
+        rank_positions=tree is not None and holds_rank_positions(tree),
+        ranking=None if tree is None else plan_ranking(tree),
     )

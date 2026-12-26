@@ -396,6 +396,27 @@ class RollingPlanError(ValueError):
         self.spec_id = spec_id
 
 
+class RequirementRefusedError(ValueError):
+    """A plan rule refused the requirements `requirement_ids`, for what its message says."""
+
+    def __init__(self, message: str, *, requirement_ids: Sequence[str]) -> None:
+        super().__init__(message)
+        self.requirement_ids = tuple(requirement_ids)
+
+
+class SideReadWholeError(RequirementRefusedError):
+    """A step reads a side whole over a result holding every member of a party nobody named
+    (`harness.plan.shapes.roles.open_on_whole_side`): `party` is that party, and
+    `dataset_id` the dataset requirement that reads each of its members."""
+
+    def __init__(
+        self, message: str, *, requirement_ids: Sequence[str], party: str, dataset_id: str
+    ) -> None:
+        super().__init__(message, requirement_ids=requirement_ids)
+        self.party = party
+        self.dataset_id = dataset_id
+
+
 class RelativePeriod(StrictModel):
     """A year stated against the newest year the data holds."""
 

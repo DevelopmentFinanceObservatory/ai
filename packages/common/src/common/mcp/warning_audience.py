@@ -32,6 +32,10 @@ from types import MappingProxyType
 
 logger = logging.getLogger(__name__)
 
+# The code of the warning that a change between two years rests on members with a figure
+# in one of them alone (`analysis_mcp.digest.one_year`), stated beside the change.
+ONE_YEAR_MEMBERS = "one_year_members"
+
 
 class Audience(StrEnum):
     """Who reads a warning: the model, or only the harness and its logs."""
@@ -97,6 +101,7 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             # dfo-ai's own: a file rendered after a failed graph read
             # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
             "metadata_incomplete",
+            ONE_YEAR_MEMBERS,
         ),
         # Caller input the model can fix, and the reason a part refused, which
         # is the only statement of why.

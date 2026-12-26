@@ -528,14 +528,20 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     return (template or _UNKNOWN_REFUSAL).format_map(_refusal_fields(refused, None))
 
 
+def refusal_clause(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
+    """Why `refused` refused, as `refusal_reason` words it, as a clause a longer
+    sentence can hold."""
+    code = refused.get("code")
+    template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
+    return template.format_map(_refusal_fields(refused, words))
+
+
 def refusal_reason(refused: Mapping[str, object], *, words: PlanWords = _NO_WORDS) -> str:
     """Why `refused` refused, as one sentence for the user (`STOP_REASONS`),
     naming the plan's requirements by `words`, since an id reads as a
     fault. A code in no table gives a plain clause that claims nothing
     about why."""
-    code = refused.get("code")
-    template = STOP_REASONS.get(code, _STOPPED) if isinstance(code, str) else _STOPPED
-    reason = template.format_map(_refusal_fields(refused, words))
+    reason = refusal_clause(refused, words=words)
     first = next(index for index, char in enumerate(reason) if char.isalpha())
     return f"{reason[:first]}{reason[first].upper()}{reason[first + 1 :]}."
 

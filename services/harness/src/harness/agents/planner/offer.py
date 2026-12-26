@@ -1,0 +1,295 @@
+"""The question put to the user when an entry ends without a plan and some of its asks are
+sound: whether to go on with those, leaving the rest out.
+
+The part offered is that of one draft (`harness.agents.planner.asks.soundest`), compiled on a
+copy of the turn's state before the question is put (`offered`), so a part that translation
+refuses is not offered. The server holds the draft in the state under the question's call id
+(`Offer`), and a pick of `GO_ON` compiles it again as any plan is, with no model call.
+
+An offer holds while the draft lowers to the proposal it lowered to when it was made, for the
+same asks (`stamp`). Other asks, readings, prices or draft vocabulary lower it to another
+proposal or to none, and the caller plans the question again.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from typing import Any, Final
+
+from common.canonical import canonical_digest
+from common.reading.lists import joined
+
+from harness.agents.planner.asks import AskOutcome, asked_part, narrowed, user_why
+from harness.agents.planner.carried import mapping, proposal_arguments
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Draft, DraftError, Readings, asks_served
+from harness.agents.planner.draft.program import drop_program, store_program
+from harness.agents.planner.prompt.refusals import (
+    CAUSE,
+    admission_problems,
+    translation_problems,
+)
+from harness.pipeline.results import Outcome
+from harness.plan.model.plan import Plan
+from harness.plan.model.text import truncate
+from harness.plan.state.held_plan import load_plan
+from harness.plan.state.plan_slots import (
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+    PLAN_ROUNDS_SLOT,
+    PLANNED_SPECS_SLOT,
+)
+from harness.plan.state.slot import SessionState, Slot
+
+# Admission, translation and compiling of `propose_plan` arguments on a state
+# (`harness.agents.planner.tools.propose_and_translate`).
+Compile = Callable[[dict[str, Any], dict[str, Any]], Awaitable[Mapping[str, Any]]]
+
+# The ids of the question's options. Code writes each label, so a pick of one is no words
+# of the user's (`harness.studio.answers.answer_turn_lines`).
+OFFER_OPTION_PREFIX = "sound_asks:"
+GO_ON = f"{OFFER_OPTION_PREFIX}go_on"
+STOP = f"{OFFER_OPTION_PREFIX}stop"
+
+# The turn's offer (`hold`), kept once answered so that no other is made.
+OFFER_STATE_KEY = "planner:sound_asks_offer"
+OFFER_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(OFFER_STATE_KEY)
+
+# The longest the question and its options quote an ask.
+_ASK_CHARS = 120
+# Why an ask sound in another draft than the one offered is left out.
+_APART = "no one plan held it together with the rest"
+# What the card, the question or the refusal of an entry that planned again opens with.
+STALE_NOTE = (
+    "What the plan would have rested on changed after you were asked, so the question was "
+    "planned again."
+)
+
+
+@dataclass(frozen=True)
+class CompiledPart:
+    """A part that compiled: the state it is recorded in, narrowed to its asks, its plan and
+    the plan's summary (`harness.agents.planner.tools.declare_ready`)."""
+
+    state: dict[str, Any]
+    plan: Plan
+    summary: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class RefusedPart:
+    """A part that did not compile: what refused it, and what each ask it fails came to."""
+
+    answer: Mapping[str, Any]
+    failed: tuple[AskOutcome, ...]
+
+
+@dataclass(frozen=True)
+class Offer:
+    """An offer put to the user: the `draft`, the `asks` it would go on with, by number, each
+    ask it would leave out with why (`left`), its `stamp`, and the refusal the entry ends on
+    (`refused`, with what each ask came to under `said`) where the user does not take it."""
+
+    draft: Draft
+    asks: tuple[int, ...]
+    left: tuple[Mapping[str, str], ...]
+    stamp: str
+    refused: Mapping[str, Any]
+    said: tuple[Mapping[str, Any], ...]
+
+    def stored(self, call_id: str) -> dict[str, Any]:
+        """The offer as `OFFER_SLOT` keeps it, under the question's `call_id`."""
+        return {
+            "call_id": call_id,
+            "draft": self.draft.model_dump(mode="json", by_alias=True, exclude_defaults=True),
+            "asks": list(self.asks),
+            "left": [dict(each) for each in self.left],
+            "stamp": self.stamp,
+            "refused": dict(self.refused),
+            "said": [dict(each) for each in self.said],
+        }
+
+
+async def compiled_part(
+    state: Mapping[str, Any], draft: Draft, asks: Sequence[int], compile_: Compile
+) -> CompiledPart | RefusedPart:
+    """The part of `draft` that answers `asks`, admitted, translated and compiled on a copy of
+    `state` narrowed to them. The program kept beside the plan is the part's own steps, where
+    they lower to the plan; where they do not, the plan reads as one with none.
+
+    Raises:
+        DraftError: If the part does not lower.
+    """
+    _, arguments = asked_part(draft, state, asks)
+    alone = narrowed(state, asks)
+    PLAN_ROUNDS_SLOT.write(alone, 0)
+    program = _program(draft, asks)
+    answer = await compile_(alone, arguments)
+    plan, summary = load_plan(alone), mapping(answer.get("summary"))
+    if plan is None or summary is None:
+        return RefusedPart(answer, _failed(answer, arguments, program, asks))
+    drop_program(alone)
+    with suppress(DraftError):
+        if proposal_arguments(lower(program, Readings.from_state(alone))) == arguments:
+            store_program(alone, plan, program)
+    PLANNED_SPECS_SLOT.write(alone, list(dict.fromkeys(s.spec for s in program.steps if s.spec)))
+    return CompiledPart(alone, plan, summary)
+
+
+def _program(draft: Draft, asks: Sequence[int]) -> Draft:
+    """The steps of `draft` that serve `asks`, which it numbers afresh in order."""
+    number = {ask: index for index, ask in enumerate(sorted(asks))}
+    serves = asks_served(draft)
+    return Draft(
+        steps=tuple(
+            step.model_copy(update={"ask": tuple(number[ask] for ask in step.ask if ask in number)})
+            for step in draft.steps
+            if number.keys() & set(serves[step.id])
+        )
+    )
+
+
+def _failed(
+    answer: Mapping[str, Any], arguments: Mapping[str, Any], program: Draft, asks: Sequence[int]
+) -> tuple[AskOutcome, ...]:
+    """What the refusal `answer` of the part `arguments` state makes of each of `asks` it is
+    about: those the step it names serves, every one where it names none."""
+    ids = tuple(step.id for step in program.steps)
+    serves = asks_served(program)
+    translation = mapping(answer.get("translation")) or {}
+    if answer.get("outcome") == Outcome.OK.value and "submission" not in answer:
+        problems = translation_problems(translation, ids, arguments)
+    else:
+        gate = mapping(answer.get("submission")) or answer
+        problems = admission_problems(gate, arguments, ids, serves=serves)
+    listed, why = sorted(asks), user_why(answer)
+    found: dict[int, AskOutcome] = {}
+    for each in problems:
+        named = each.get("asks") or serves.get(each["step"]) or range(len(listed))
+        for ask in (listed[number] for number in named):
+            reason = str(each.get(CAUSE) or each["say"])
+            found.setdefault(
+                ask, AskOutcome(ask, code=each["code"], step=each["step"], reason=reason, why=why)
+            )
+    return tuple(found.values()) or tuple(
+        AskOutcome(ask, code=str(answer.get("code") or answer.get("outcome")), why=why)
+        for ask in listed
+    )
+
+
+async def offered(
+    state: Mapping[str, Any],
+    part: tuple[Draft, tuple[int, ...]],
+    outcomes: Sequence[AskOutcome],
+    compile_: Compile,
+) -> tuple[tuple[Draft, tuple[int, ...]] | None, tuple[AskOutcome, ...]]:
+    """The largest share of `part`, a draft and its sound asks, that compiles, and `outcomes`
+    with each ask compiling refused now failed; `None` where nothing of it compiles, or where
+    it leaves no ask out. Each refusal takes at least one ask off, so it ends."""
+    draft, asks = part
+    settled = {outcome.ask: outcome for outcome in outcomes}
+    while asks:
+        tried = await compiled_part(state, draft, asks, compile_)
+        if isinstance(tried, CompiledPart):
+            break
+        settled |= {outcome.ask: outcome for outcome in tried.failed}
+        asks = tuple(ask for ask in asks if settled[ask].sound)
+    told = tuple(settled.values())
+    return ((draft, asks) if asks and len(asks) < len(told) else None), told
+
+
+def left_out(
+    state: Mapping[str, Any], outcomes: Sequence[AskOutcome], asks: Sequence[int]
+) -> tuple[Mapping[str, str], ...]:
+    """Each ask `asks` leaves out, in the words it was put in, with why as the user reads it."""
+    listed = ASKS_SLOT.read(state)
+    return tuple(
+        {"ask": listed[o.ask], "reason": _APART if o.sound else o.why}
+        for o in outcomes
+        if o.ask not in asks
+    )
+
+
+def stamp(state: dict[str, Any], draft: Draft, asks: Sequence[int]) -> str:
+    """A digest of what an offer of `draft` for `asks` rests on: every ask as put, the plan on
+    record, and the proposal the part lowers to.
+
+    Raises:
+        DraftError: If the part does not lower.
+    """
+    _, arguments = asked_part(draft, state, asks)
+    plan = load_plan(state)
+    return canonical_digest(
+        {
+            "asks": list(ASKS_SLOT.read(state)),
+            "breakdowns": [b.model_dump(mode="json") for b in ASK_BREAKDOWNS_SLOT.read(state)],
+            "across_years": list(ASKS_ACROSS_YEARS_SLOT.read(state)),
+            "plan": plan.model_dump(mode="json") if plan is not None else None,
+            "proposal": arguments,
+        }
+    )
+
+
+def held_offer(state: SessionState, call_id: str) -> Mapping[str, Any] | None:
+    """The offer the question of `call_id` put to the user, as `hold` keeps it."""
+    held = OFFER_SLOT.read(state)
+    return held if held is not None and held["call_id"] == call_id else None
+
+
+def standing_draft(state: dict[str, Any], held: Mapping[str, Any]) -> Draft | None:
+    """The draft of the offer `held`, `None` where what it rests on has changed (`stamp`)."""
+    try:
+        draft = Draft.model_validate(held["draft"])
+        return draft if stamp(state, draft, held["asks"]) == held["stamp"] else None
+    except (DraftError, ValueError, LookupError):
+        # The draft's vocabulary, or the asks it numbers, moved on.
+        return None
+
+
+def hold(state: dict[str, Any], offer: Offer) -> tuple[str, dict[str, Any]]:
+    """Keep `offer` in `state`, with the asks it goes on with in words (`kept`), and give the
+    id and arguments of the question that puts it to the user, as
+    `harness.agents.planner.tools.hold_ask` takes them."""
+    call_id = f"offer_{uuid.uuid4().hex}"
+    listed = ASKS_SLOT.read(state)
+    kept = quoted([listed[ask] for ask in offer.asks])
+    OFFER_SLOT.write(state, {**offer.stored(call_id), "kept": kept})
+    return call_id, {
+        "message": f"{left_out_words(offer.left)} Go on with {kept} only?",
+        "candidates": [],
+        "options": [
+            {"id": GO_ON, "label": f"Go on with {kept}"},
+            {"id": STOP, "label": "Do not go on without the rest"},
+        ],
+        "recommended_spec_id": None,
+        "rationale": None,
+    }
+
+
+def quoted(asks: Sequence[str]) -> str:
+    """`asks` as an English list, each quoted in the words it was put in."""
+    return joined([f'"{truncate(ask.strip().rstrip("."), _ASK_CHARS)}"' for ask in asks])
+
+
+def left_out_words(left: Sequence[Mapping[str, str]]) -> str:
+    """One sentence for each ask left out: that it is not planned, and why."""
+    return " ".join(
+        f"{quoted([each['ask']])} cannot be planned: {each['reason']}." for each in left
+    )
+
+
+def refused_again(
+    said: Sequence[Mapping[str, Any]], failed: Sequence[AskOutcome]
+) -> list[dict[str, Any]]:
+    """`said`, what each ask came to as the orchestrator reads it, with `failed` in place."""
+    now = {outcome.ask: outcome for outcome in failed}
+    return [
+        {"number": o.ask, "could_be_planned": False, "code": o.code, "reason": o.reason}
+        if (o := now.get(each["number"])) is not None
+        else dict(each)
+        for each in said
+    ]

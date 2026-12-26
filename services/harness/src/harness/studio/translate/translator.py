@@ -74,6 +74,7 @@ from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
+from harness.cards.charts.cuts import CardRecord
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.units.card import (
@@ -140,7 +141,7 @@ from harness.studio.translate.retries import (
     retry_key,
 )
 from harness.tools.call import HANDED_OFF
-from harness.tools.charts import cut_cards, left_out_cards
+from harness.tools.charts import card_records, cut_cards, left_out_cards
 from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
@@ -355,6 +356,9 @@ class Translator:
         # Who the values of each card `make_charts` drew leave out, by id
         # (`left_out_cards`).
         self._left_out: dict[str, str] = {}
+        # The records of the cards it drew cut or in an order its call stated, by id, as the
+        # same state holds them (`card_records`).
+        self._card_records: Mapping[str, CardRecord] = {}
         # The plan card the user approved on this segment's first answer to
         # its interrupt; `plan.approved` states it once the `approve` node
         # takes the approval, and only then.
@@ -464,6 +468,7 @@ class Translator:
                 keep_turn_records(self._conversation, state)
                 self._cut = cut_cards(state)
                 self._left_out = left_out_cards(state)
+                self._card_records = card_records(state)
                 return await self._agent_answers(self._answered(answers), records)
             case NodeDone(node="orchestrate", label="answered", output=dict() as carried):
                 # A `full` turn's conversation as its run closed on the reply
@@ -1234,6 +1239,7 @@ class Translator:
                 unit_card=unit_card.as_json() if unit_card is not None else None,
                 lineage=card_lineage,
                 plan=plan,
+                record=self._card_records.get(str(component["component_id"])),
             )
 
         return await self._recorder.store.change_canvas(

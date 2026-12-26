@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
+from common.reading.lists import listed_first
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, field_validator, model_validator
 
@@ -77,9 +78,11 @@ from harness.plan.terms.records import (
     RankLimit,
     Reduction,
     RelativePeriod,
+    RequirementRefusedError,
     RollingIssue,
     RollingPlanError,
     RollingWindow,
+    SideReadWholeError,
     SpecId,
     StatVarReading,
     StrictModel,
@@ -1054,11 +1057,15 @@ class UnsupportedPlanError(ValueError):
     Distinct from a malformed draft. No reshaping of the plan states the
     calculation, so `propose_plan` (`harness.agents.planner.tools.propose`) answers with the
     `unsupported` outcome and requires a `Decline` naming `operation`.
+    `requirement_ids` are the requirements that ask for it.
     """
 
-    def __init__(self, operation: UnsupportedOperation, message: str) -> None:
+    def __init__(
+        self, operation: UnsupportedOperation, message: str, *, requirement_ids: Sequence[str]
+    ) -> None:
         super().__init__(message)
         self.operation = operation
+        self.requirement_ids = tuple(requirement_ids)
 
 
 class Decline(StrictModel):
@@ -1322,7 +1329,7 @@ def check_wholes_name_their_parts(
         if isinstance(requirement, DatasetRequirement) and (
             fault := whole_of_fault(requirement, requirements_by_id)
         ):
-            raise ValueError(fault)
+            raise RequirementRefusedError(fault, requirement_ids=[requirement.id])
 
 
 def whole_of_fault(
@@ -2257,10 +2264,14 @@ def growth_shape(requirement: GrowthRequirement, input_shape: FrameShape) -> Fra
     window = Period(start=requirement.window_start, end=requirement.window_end)
     reason = shape_rejects(ShapeVerb.GROWTH, input_shape, change=requirement.change, window=window)
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     outside = window_outside(input_shape, window)
     if outside is not None:
-        raise ValueError(f"{requirement.id!r}'s {outside}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}'s {outside}", requirement_ids=[requirement.id]
+        )
     leaves = growth_endpoint_leaves(input_shape, window, requirement.rolling)
     if leaves is not None:
         raise RollingPlanError(
@@ -2307,22 +2318,26 @@ def rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameSh
         rolling=requirement.rolling,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     axis_role = _selected_role(input_shape.roles, requirement.axis)
     if requirement.among is None:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement.id!r} states no `among`, and axis {axis_role.role!r} admits only "
-            f"among={admitted_among(axis_role).value!r}; state it"
+            f"among={admitted_among(axis_role).value!r}; state it",
+            requirement_ids=[requirement.id],
         )
     if requirement.among is RankAmong.NAMED and not axis_role.narrowed:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement.id!r} states among='named', but axis {axis_role.role!r} carries no "
             "narrowing filter; a named rank needs a visible FilterRequirement with an EntityIn "
-            "on that role, or state among='population' instead"
+            "on that role, or state among='population' instead",
+            requirement_ids=[requirement.id],
         )
     reduction_reason = _rank_reduction_reason(requirement, input_shape)
     if reduction_reason is not None:
-        raise ValueError(reduction_reason)
+        raise RequirementRefusedError(reduction_reason, requirement_ids=[requirement.id])
     return ranked(
         input_shape,
         axis=requirement.axis,
@@ -2445,9 +2460,13 @@ def _check_side_entity_is_named(
     if side.entity is None:
         role = open_on_whole_side(side_shape.roles, keyed=keyed)
         if role is not None:
-            raise ValueError(
+            assert role.role is not None, "an open dimension is one `across` word"
+            raise SideReadWholeError(
                 f"{requirement_id!r} reads its {field} ({side.input_id!r}) whole, "
-                f"{open_whole_side_reason(role, one_figure=one_figure, keyable=keyable)}"
+                f"{open_whole_side_reason(role, one_figure=one_figure, keyable=keyable)}",
+                requirement_ids=[requirement_id],
+                party=role.role,
+                dataset_id=role.requirement_id,
             )
         return
     names: set[str] = set()
@@ -2456,15 +2475,17 @@ def _check_side_entity_is_named(
         assert isinstance(dataset, DatasetRequirement)
         names.update(entity.name for entity in dataset.entities)
     if not names:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement_id!r} narrows its {field} ({side.input_id!r}) to entity "
             f"{side.entity!r}, but that input carries no entity: it is a total, so the side "
-            "names none"
+            "names none",
+            requirement_ids=[requirement_id],
         )
     if side.entity not in names:
-        raise ValueError(
+        raise RequirementRefusedError(
             f"{requirement_id!r} narrows its {field} ({side.input_id!r}) to entity "
-            f"{side.entity!r}, which is not one of {sorted(names)!r}"
+            f"{side.entity!r}, which is not one of {listed_first(sorted(names))}",
+            requirement_ids=[requirement_id],
         )
 
 
@@ -2534,7 +2555,7 @@ def share_of_shape(
     if requirement.pools_its_own_axis:
         reason = _pools_one_member(requirement, numerator_shape, requirements_by_id)
         if reason is not None:
-            raise ValueError(reason)
+            raise RequirementRefusedError(reason, requirement_ids=[requirement.id])
     # The denominator's own *in* rule (measures, time, not ordinal) is
     # checked with no axis: the numerator's side alone gives the output its
     # role lineage, so only the numerator's call states the real axis, with
@@ -2546,7 +2567,9 @@ def share_of_shape(
         entity=requirement.denominator.entity,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.SHARE_OF,
         numerator_shape,
@@ -2556,7 +2579,9 @@ def share_of_shape(
         entity=requirement.numerator.entity,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     return shared(
         numerator_shape,
         denominator_shape,
@@ -2597,7 +2622,9 @@ def quotient_of_shape(
     # as `other` for the periods and for `denominator_axis`.
     reason = shape_rejects(ShapeVerb.QUOTIENT_OF, denominator_shape)
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     reason = shape_rejects(
         ShapeVerb.QUOTIENT_OF,
         numerator_shape,
@@ -2606,7 +2633,9 @@ def quotient_of_shape(
         other=denominator_shape,
     )
     if reason is not None:
-        raise ValueError(f"{requirement.id!r}: {reason}")
+        raise RequirementRefusedError(
+            f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+        )
     return quotiented(
         numerator_shape,
         denominator_shape,
@@ -2631,7 +2660,9 @@ def comparison_shape(
     for shape, other in ((minuend_shape, subtrahend_shape), (subtrahend_shape, minuend_shape)):
         reason = shape_rejects(ShapeVerb.COMPARE, shape, other=other)
         if reason is not None:
-            raise ValueError(f"{requirement.id!r}: {reason}")
+            raise RequirementRefusedError(
+                f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+            )
     return compared(minuend_shape, subtrahend_shape)
 
 
@@ -2651,7 +2682,9 @@ def sum_of_shape(
     for shape, other in ((left_shape, right_shape), (right_shape, left_shape)):
         reason = shape_rejects(ShapeVerb.SUM_OF, shape, other=other)
         if reason is not None:
-            raise ValueError(f"{requirement.id!r}: {reason}")
+            raise RequirementRefusedError(
+                f"{requirement.id!r}: {reason}", requirement_ids=[requirement.id]
+            )
     return summed_sides(left_shape, right_shape)
 
 

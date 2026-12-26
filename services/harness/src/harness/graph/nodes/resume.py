@@ -237,8 +237,10 @@ def run_resumer(
         standing = run_hand_back(finished)
         if finished.status is not RunStatus.COMPLETED or not isinstance(outcome, Accepted):
             return standing, None
-        await link_accepted_run(surface, outcome, workflow=submission.workflow, ledger=run_ledger)
         plan = await stored_run_plan(run_ledger, run_id=run.run_id, revision=submission.revision)
+        await link_accepted_run(
+            surface, outcome, workflow=submission.workflow, ledger=run_ledger, plan=plan
+        )
         hand_back = HandBack(
             executor,
             summaries=[

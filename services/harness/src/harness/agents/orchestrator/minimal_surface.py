@@ -101,7 +101,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "charts": "One chart from a fetched or planned frame.",
         "charts.frame": "Id of a frame returned this turn.",
         "charts.latest_periods": "Show the N latest periods, e.g. 5.",
-        "charts.order_by_value": "True to draw largest first.",
+        "charts.order": "Only an order the user asked for.",
         "charts.state_values_for": "Series the user asked to be told a value of.",
         "charts.state_span": "True to return first and last values.",
         "charts.state_period": "One earlier period to return values at.",
@@ -112,7 +112,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.text": "The output in the user's terms, one line.",
         "asks.by": "Listed one by one; 'country' where no flow; [] for a total; not in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
-        "asks.across_years": "True for one figure across years the user named; false per year.",
+        "asks.across_years": "True for one figure across years the user named; false per year or for a change.",
     },
     "sources": {
         "ref": "A catalogue ref; unset for the catalogue.",

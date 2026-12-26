@@ -519,13 +519,13 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
     if pending:
         assert done.label == "pending_refusal"
         assert done.output["version"] == prior.version
-        assert "last_refusal" not in done.output
+        assert "asks_planned" not in done.output
     else:
         assert done.label == "refused"
         assert done.output["code"] == StopCode.PLAN_NOT_READY
-        # The code the last of the three drafts was refused on, so the
-        # orchestrator can say why.
-        assert done.output["last_refusal"] == "unknown_spec"
+        # What the ask came to, so the orchestrator can say why.
+        [said] = done.output["asks_planned"]
+        assert (said["could_be_planned"], said["code"]) == (False, "unknown_spec")
 
 
 async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:

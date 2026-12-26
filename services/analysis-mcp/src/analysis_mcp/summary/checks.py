@@ -39,6 +39,7 @@ from analysis_mcp.summary.models import (
     folded,
     refusal,
 )
+from analysis_mcp.summary.one_year import OneYearMembers
 from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed, VerbResult
 
 logger = logging.getLogger(__name__)
@@ -283,7 +284,9 @@ class VerbSummary(BaseModel):
     with none. `stat_vars_summed` is each dataset version the call read summed over
     its StatVars, which the answer also states beside the summary, and
     `answer_warnings` each warning the answer raises for the whole answer
-    (`AnalysisWarning`), which `verb_result` states as `warnings`. `move_facts` is
+    (`AnalysisWarning`), which `verb_result` states as `warnings`. `one_year_members` is
+    what the answer states of the members behind each change with a figure in one of its
+    two years, empty when it states none or does not say. `move_facts` is
     `None` when dfo-apis states none.
     """
 
@@ -313,6 +316,7 @@ class VerbSummary(BaseModel):
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
     answer_warnings: tuple[AnalysisWarning, ...] = ()
+    one_year_members: tuple[OneYearMembers, ...] = ()
     move_facts: Annotated[MoveFacts | None, LineOnly] = None
 
     @property
