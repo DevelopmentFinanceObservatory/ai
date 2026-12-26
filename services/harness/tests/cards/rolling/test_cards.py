@@ -230,6 +230,7 @@ class _Datasets:
 
     def __init__(self, held: Mapping[str, _Dataset]) -> None:
         self.held = held
+        self.definition_refusal: str | None = None
         self.failing = False
         self.asked: list[str] = []
 
@@ -245,6 +246,8 @@ class _Datasets:
         if self.failing:
             return problem_response("service_unavailable")
         _, _, _, dataset, *version = request.url.path.split("/")
+        if not version and self.definition_refusal:
+            return problem_response(self.definition_refusal)
         if dataset not in self.held:
             return problem_response("dataset_unknown")
         definition, facts = self.held[dataset]
@@ -346,6 +349,45 @@ async def test_a_derived_dataset_rolls_by_its_definition_and_that_of_its_inputs(
         await cards.frame({"spec_id": _RANKED, "content_version": _CV})
         assert datasets.asked == asked
         assert await cards.frame({"spec_id": _AID, "content_version": _CV}) is None
+
+
+@pytest.mark.parametrize("code", ["not_found", "identity_quarantined"])
+async def test_an_unreadable_definition_does_not_make_a_rolling_card_fixed(code: str) -> None:
+    held = {_GROWTH: _derived(_GROW, latest="2022"), _AID: _base()}
+    async with _served(held) as datasets:
+        cards = RollingCards()
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        datasets.definition_refusal = code
+        with pytest.raises(CardWithheld) as withheld:
+            await cards.frame(ref)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        assert f"/v2/datasets/{_GROWTH}" in datasets.asked
+        datasets.definition_refusal = None
+        assert await cards.frame(ref) is not None
+
+
+async def test_a_bare_rolling_window_requires_an_answer_from_the_dataset_route() -> None:
+    async with _served({}) as datasets:
+        set_definition_store(WindowDefinitions(None, held=False))
+        try:
+            datasets.definition_refusal = "not_found"
+            with pytest.raises(WindowUnread) as refused:
+                await RollingCards().window({"spec_id": _GROWTH})
+            assert refused.value.refusal["code"] == "frame_unavailable"
+            datasets.definition_refusal = "dataset_unknown"
+            assert await RollingCards().window({"spec_id": _GROWTH}) is None
+            assert datasets.asked == [f"/v2/datasets/{_GROWTH}"] * 2
+        finally:
+            set_definition_store(None)
+
+
+@pytest.mark.parametrize("code", ["dataset_unknown", "dataset_not_carried_over"])
+async def test_a_definition_known_to_be_absent_has_no_rolling_frame(code: str) -> None:
+    async with _served({}) as datasets:
+        datasets.definition_refusal = code
+        ref = {"spec_id": _GROWTH, "content_version": _CV}
+        assert await RollingCards().frame(ref) is None
+        assert f"/v2/datasets/{_GROWTH}" in datasets.asked
 
 
 async def test_a_derived_dataset_that_cannot_be_read_leaves_its_card_pending() -> None:

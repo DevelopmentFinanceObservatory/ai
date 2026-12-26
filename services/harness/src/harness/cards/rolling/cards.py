@@ -661,8 +661,13 @@ _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
 
 
-# The codes dfo-apis' dataset route refuses an id with that it holds no dataset under.
-_DATASET_UNHELD = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
+# A generic 404 cannot distinguish an absent dataset from an unavailable route.
+_DATASET_UNHELD = frozenset(
+    {
+        (HTTPStatus.NOT_FOUND, "dataset_unknown"),
+        (HTTPStatus.GONE, "dataset_not_carried_over"),
+    }
+)
 
 
 def _unread_code(exc: LiveApisError, what: str) -> str:
@@ -722,7 +727,7 @@ async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
     try:
         definition = await client.read_dataset_definition(dataset_id=dataset_id)
     except LiveApisError as exc:
-        if exc.code in _DATASET_UNHELD:
+        if (exc.status, exc.code) in _DATASET_UNHELD:
             logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
             return None
         return _unread_code(exc, f"the dataset {dataset_id}")
@@ -888,11 +893,13 @@ class RollingCards:
         try:
             periods = await _moving_periods(client, frame.spec_id, frame.content_version)
         except LiveApisError as exc:
-            if exc.status == HTTPStatus.NOT_FOUND:
+            if (exc.status, exc.code) in _DATASET_UNHELD or (
+                exc.status == HTTPStatus.NOT_FOUND and exc.code == "version_unknown"
+            ):
                 return None
             if _unread_code(exc, f"the calculation of {frame.spec_id}") == _UNAVAILABLE:
                 raise recipe_pending(frame.spec_id) from exc
-            return None
+            raise _refused_frame() from exc
         found = None if periods is None else RollingFrame(ref=frame, periods=periods)
         self._keep(key, found)
         return found
